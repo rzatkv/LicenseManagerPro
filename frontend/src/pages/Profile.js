@@ -1,10 +1,13 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import {get, post, put} from "../utils/api";
+import {DEMO_MODE} from "../config";
 import {updateCurrentUser} from "../utils/auth";
 import {formatDateTime} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
-import {loadTelegramWidget, startOAuthRedirect} from "../utils/socialAuth";
+import {startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
+import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
+import "../styles/SocialButtons.css";
 import CopyButton from "../components/CopyButton";
 import Modal from "../components/Modal";
 import "../styles/Profile.css";
@@ -99,7 +102,6 @@ function Profile() {
     const [socialLinks, setSocialLinks] = useState(null);
     const [socialConfig, setSocialConfig] = useState(null);
     const [socialBusy, setSocialBusy] = useState("");
-    const telegramBoxRef = useRef(null);
 
     const fetchSocialLinks = useCallback(async () => {
         try {
@@ -319,8 +321,10 @@ function Profile() {
     };
 
     // Connected accounts (v3.0.14): Google/GitHub link through the
-    // same OAuth redirect as login, with intent "link"; Telegram links
-    // through the Login Widget rendered below.
+    // same OAuth redirect as login, with intent "link". Telegram links
+    // through the Login API behind a brand button (v3.0.15) — the
+    // widget iframe is gone (see socialAuth.js: its data-onauth eval
+    // is blocked by the CSP, so the widget never rendered).
     const handleLinkSocial = (provider) => {
         const clientId = socialConfig && socialConfig[`${provider}_client_id`];
         if (!clientId) {
@@ -355,22 +359,31 @@ function Profile() {
             setSocialBusy("");
         }
     };
-    const telegramLinkRef = useRef(null);
-    telegramLinkRef.current = handleTelegramLink;
 
-    // Render the Telegram Login Widget while Telegram is unlinked and
-    // the bot username is configured.
-    useEffect(() => {
-        if (!socialConfig || !socialConfig.telegram_bot_username) return undefined;
-        if (!socialLinks || socialLinks.telegram_linked) return undefined;
-        if (!telegramBoxRef.current) return undefined;
-        return loadTelegramWidget(
-            telegramBoxRef.current,
-            socialConfig.telegram_bot_username,
-            (auth) => { if (telegramLinkRef.current) telegramLinkRef.current(auth); },
-            () => toast.error(t("social.telegramWidgetFailed")),
+    // Telegram link button (v3.0.15): in the demo the bot does not
+    // exist, so the link posts the demo payload straight to the same
+    // endpoint; with a real bot the auth popup returns the signed
+    // object and it goes to the same endpoint.
+    const handleTelegramButton = () => {
+        if (socialBusy) return;
+        if (DEMO_MODE) {
+            handleTelegramLink(demoTelegramAuth());
+            return;
+        }
+        if (!socialConfig || !socialConfig.telegram_bot_id) {
+            toast.error(t("social.telegramNotConfigured"));
+            return;
+        }
+        setSocialBusy("telegram");
+        startTelegramAuth(
+            socialConfig.telegram_bot_id,
+            (auth) => handleTelegramLink(auth),
+            () => {
+                setSocialBusy("");
+                toast.error(t("social.telegramWidgetFailed"));
+            },
         );
-    }, [socialConfig, socialLinks, toast, t]);
+    };
 
     const name = displayName || (me && me.email) || "";
     const roleLabel = me && me.role ? t(`roles.${me.role}`) : "";
@@ -681,13 +694,15 @@ function Profile() {
                                             </button>
                                         ) : provider === "telegram" ? (
                                             socialConfig && socialConfig.telegram_bot_username ? (
-                                                <div className="telegram-widget-box" ref={telegramBoxRef} />
+                                                <button type="button" className="social-btn social-btn-telegram" onClick={handleTelegramButton} disabled={socialBusy === provider}>
+                                                    <TelegramIcon /> {t("social.link")}
+                                                </button>
                                             ) : (
                                                 <span className="hint">{t("social.telegramNotConfigured")}</span>
                                             )
                                         ) : (
-                                            <button type="button" className="btn-ghost" onClick={() => handleLinkSocial(provider)} disabled={socialBusy === provider || !socialConfig || !socialConfig[`${provider}_client_id`]}>
-                                                {t("social.link")}
+                                            <button type="button" className={`social-btn social-btn-${provider}`} onClick={() => handleLinkSocial(provider)} disabled={socialBusy === provider || !socialConfig || !socialConfig[`${provider}_client_id`]}>
+                                                {provider === "google" ? <GoogleIcon /> : <GitHubIcon />} {t("social.link")}
                                             </button>
                                         )}
                                     </div>

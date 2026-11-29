@@ -1,8 +1,18 @@
 # Changelog
 
-Release history for LicenseManagerPro. The current release (v3.0.14) lives in the [README](README.md#whats-new-in-v314) — this file holds everything before it.
+Release history for LicenseManagerPro. The current release (v3.0.15) lives in the [README](README.md#whats-new-in-v315) — this file holds everything before it.
 
 > **Note:** v2.3.4 was renamed to v3.0.0 before release and never shipped under that number; its scope (login-dropdown fix, no money anywhere) is the v3.0.0 entry below.
+
+## v3.0.14 — 2026-11-29
+
+Login and update improvements, as the user asked:
+
+- **2FA honours the email/SMS channel:** setup sends a code instead of an authenticator QR when email/SMS is the 2FA channel, login resends the code, and SMS codes can use an IPPanel pattern.
+- **Telegram, Google and GitHub login:** social login with per-user linking from Profile.
+- **Passwordless phone login:** email or phone as the login identifier.
+- **About → Update installs and rebuilds first:** the in-app update now installs backend dependencies and rebuilds the frontend before restarting.
+- **Version bump:** 3.0.14 everywhere, demo storage key `lmp-demo-db-v28`, `smoke_test_314.py`, all 10 module ZIPs rebuilt at 3.0.14 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## v3.0.13 — 2026-11-28
 

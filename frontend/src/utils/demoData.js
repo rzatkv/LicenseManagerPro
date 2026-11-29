@@ -14,7 +14,7 @@ import {APP_VERSION} from "../version";
 
 export {DEMO_MODE};
 
-const STORAGE_KEY = "lmp-demo-db-v28";
+const STORAGE_KEY = "lmp-demo-db-v29";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v315-release", title: {en: "LicenseManagerPro v3.0.15 is out", fa: "نسخه ۳٫۰٫۱۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The IPPanel balance now reads in Persian — ۱٬۲۵۰٬۰۰۰ ریال — instead of Latin digits, package prices are formatted the same way, and Telegram finally links: the login widget never rendered because its eval was blocked by the security policy, so Telegram now signs in through its own button and auth popup, with a brand-colored button for Telegram, Google and GitHub on the login page and in Profile.", fa: "موجودی آی‌پی‌پنل حالا به فارسی خوانده می‌شود — ۱٬۲۵۰٬۰۰۰ ریال — به‌جای اعداد لاتین، قیمت بسته‌ها هم همین‌طور قالب‌بندی می‌شوند، و تلگرام بالاخره متصل می‌شود: ویجت ورود هیچ‌وقت رندر نمی‌شد چون eval آن توسط سیاست امنیتی مسدود بود، پس تلگرام حالا با دکمه خودش و پنجره احراز هویت وارد می‌شود، و دکمه‌های تلگرام، گوگل و گیت‌هاب در صفحه ورود و پروفایل هر کدام رنگ برند خودشان را دارند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v314-release", title: {en: "LicenseManagerPro v3.0.14 is out", fa: "نسخه ۳٫۰٫۱۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two-factor login now honours the email/SMS channel with a resend button, SMS codes can go out as an IPPanel pattern, and you can sign in with Telegram, Google or GitHub — linked per user from Profile — or with a passwordless SMS code on your phone. About → Update now installs backend dependencies and rebuilds the frontend before restarting, so one click really updates.", fa: "ورود دو مرحله‌ای حالا کانال ایمیل/پیامک را رعایت می‌کند و دکمه ارسال دوباره دارد، کدهای پیامکی می‌توانند با الگوی آی‌پی‌پنل ارسال شوند، و می‌توانید با تلگرام، گوگل یا گیت‌هاب — با اتصال جداگانه هر کاربر از پروفایل — یا با کد پیامکی بدون رمز روی گوشی وارد شوید. «درباره ما ← آپدیت» حالا پیش از ریستارت وابستگی‌های بک‌اند را نصب و فرانت‌اند را دوباره می‌سازد، پس یک کلیک واقعاً آپدیت می‌کند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v313-release", title: {en: "LicenseManagerPro v3.0.13 is out", fa: "نسخه ۳٫۰٫۱۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "The login page fits on phones without scrolling now — the hero and form compact on short screens so the login box sits higher, and the language menu hides the hero lines instead of pushing them down.", fa: "صفحه ورود حالا در گوشی بدون اسکرول جا می‌شود — هیرو و فرم در صفحه‌های کوتاه جمع‌وجورتر می‌شوند تا باکس ورود بالاتر بنشیند، و منوی زبان به‌جای هل‌دادن خط‌های هیرو، آن‌ها را پنهان می‌کند."}, date: "2026-11-28", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v312-release", title: {en: "LicenseManagerPro v3.0.12 is out", fa: "نسخه ۳٫۰٫۱۲ لایسنس منیجر پرو منتشر شد"}, body: {en: "Widget titles wrap instead of clipping on phones, the topbar icons sit on one shared center line, and every widget control lives in its own raised card that closes with its widget — the customize bar too — while the four “view all” links are real buttons now.", fa: "عنوان ویجت‌ها به‌جای بریده‌شدن در گوشی می‌شکنند و می‌روند خط بعد، آیکون‌های هدر روی یک خط وسط مشترک نشستند، و همه کنترل‌های هر ویجت توی کارت برجسته‌ی خودشان‌اند که با بسته‌شدن ویجت بسته می‌شوند — نوار سایز و جابه‌جایی هم — و چهار لینک «مشاهده همه» حالا دکمه‌ی واقعی‌اند."}, date: "2026-11-28", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -1031,7 +1032,7 @@ export async function mockRequest(method, endpoint, body) {
     // uses demo_login_bot, Google/GitHub use demo client ids. Any OAuth
     // code logs in as the demo admin; Telegram login 404s until the
     // account is linked from Profile, exactly like the real backend.
-    const DEMO_SOCIAL_CONFIG = {telegram_bot_username: "demo_login_bot", google_client_id: "demo-google-client-id", github_client_id: "demo-github-client-id"};
+    const DEMO_SOCIAL_CONFIG = {telegram_bot_username: "demo_login_bot", telegram_bot_id: null, google_client_id: "demo-google-client-id", github_client_id: "demo-github-client-id"};
     const demoSocialLinks = () => {
         if (!db.socialLinks) db.socialLinks = {telegram_linked: false, google_linked: false, github_linked: false};
         return db.socialLinks;

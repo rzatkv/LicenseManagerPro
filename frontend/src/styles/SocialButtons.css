@@ -1,0 +1,41 @@
+/* Brand buttons for social login / link (v3.0.15): each button takes
+ * its own brand color and mark. Shared by the Login page (full-width
+ * stacked buttons) and Profile -> Connected accounts (inline row-end
+ * buttons). The unlink buttons stay neutral (.btn-ghost) — only the
+ * link / login actions are branded. */
+
+.social-btn-telegram {
+    background: #229ED9;
+    border-color: #229ED9;
+    color: #fff;
+}
+.social-btn-telegram:hover:not(:disabled) {
+    background: #1d8cc4;
+    border-color: #1d8cc4;
+}
+
+.social-btn-google {
+    background: #fff;
+    border: 1px solid #dadce0;
+    color: #1f1f1f;
+}
+.social-btn-google:hover:not(:disabled) {
+    background: #f8f9fa;
+}
+
+.social-btn-github {
+    background: #181717;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #fff;
+}
+.social-btn-github:hover:not(:disabled) {
+    background: #000;
+}
+
+/* Profile rows: the brand button sits at the row end, sized to content
+ * (scoped to .profile-card — the Login page's .social-row stacks its
+ * buttons full-width instead). */
+.profile-card .social-row .social-btn {
+    width: auto;
+    padding: 8px 14px;
+}

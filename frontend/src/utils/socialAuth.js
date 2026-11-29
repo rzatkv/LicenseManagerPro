@@ -64,34 +64,89 @@ export function normalizePhone(value) {
 }
 
 /**
- * Render the Telegram Login Widget into `container` for `botUsername`.
- * The widget calls the global function named in data-onauth with the
- * auth object, so a stable global is installed that forwards to the
- * latest `onAuth`. Returns a cleanup that removes the script tag.
- * `onError` fires when the widget script itself fails to load.
+ * Telegram auth via the programmatic Login API (v3.0.15). The Login
+ * Widget IFRAME is gone: its data-onauth handler is eval()ed by
+ * telegram-widget.js (__parseFunction), which the app's CSP (no
+ * 'unsafe-eval') blocks — initWidget threw before the iframe was
+ * ever created, so the Profile/Login Telegram row stayed empty for
+ * every bot, real or demo (live-DOM measured 2026-11-29: the script
+ * tag was injected and executed, window.Telegram existed, but no
+ * iframe appeared and the script died with an uncaught EvalError).
+ *
+ * The script is therefore loaded PLAIN (no data-telegram-login
+ * attributes, so initWidget finds no widgets and eval never runs),
+ * and the button calls Telegram.Login.auth, which opens Telegram's
+ * auth popup and hands back the signed auth object — no eval, no
+ * iframe, no CSP change. The popup needs the bot's NUMERIC id
+ * (from GET /auth/social-config), not the username.
  */
-export function loadTelegramWidget(container, botUsername, onAuth, onError) {
-    if (!container || !botUsername) return () => {};
-    container.innerHTML = "";
-    window.__lmpTelegramAuth = (user) => {
-        try {
-            onAuth(user);
-        } catch (e) {}
-    };
-    const script = document.createElement("script");
-    script.src = "https://telegram.org/js/telegram-widget.js?22";
-    script.async = true;
-    script.setAttribute("data-telegram-login", botUsername);
-    script.setAttribute("data-size", "large");
-    script.setAttribute("data-onauth", "__lmpTelegramAuth(user)");
-    script.setAttribute("data-request-access", "write");
-    script.onerror = () => {
-        if (onError) onError();
-    };
-    container.appendChild(script);
-    return () => {
-        try {
-            container.removeChild(script);
-        } catch (e) {}
+const TELEGRAM_WIDGET_URL = "https://telegram.org/js/telegram-widget.js?22";
+
+let telegramScriptPromise = null;
+
+/** Load the Telegram widget script once; resolves when window.Telegram.Login exists. */
+export function ensureTelegramScript() {
+    if (typeof window !== "undefined" && window.Telegram && window.Telegram.Login) {
+        return Promise.resolve();
+    }
+    if (telegramScriptPromise) return telegramScriptPromise;
+    telegramScriptPromise = new Promise((resolve, reject) => {
+        // A stale tag that never loaded must not hang later retries.
+        const stale = document.querySelector(`script[src="${TELEGRAM_WIDGET_URL}"]`);
+        if (stale) stale.remove();
+        const script = document.createElement("script");
+        script.src = TELEGRAM_WIDGET_URL;
+        script.async = true;
+        script.onload = () => {
+            if (window.Telegram && window.Telegram.Login) resolve();
+            else reject(new Error("telegram script loaded without Login API"));
+        };
+        script.onerror = () => reject(new Error("telegram script failed to load"));
+        document.head.appendChild(script);
+    });
+    // A failed load must not poison later retries.
+    telegramScriptPromise.catch(() => {
+        telegramScriptPromise = null;
+    });
+    return telegramScriptPromise;
+}
+
+/**
+ * Open Telegram's auth popup for `botId` and call onAuth with the
+ * signed auth object ({id, first_name, username, auth_date, hash}).
+ * onError fires only for real failures (script load, missing bot
+ * id); a popup the user simply closes calls neither callback.
+ */
+export async function startTelegramAuth(botId, onAuth, onError) {
+    if (!botId) {
+        if (onError) onError(new Error("telegram bot id missing"));
+        return;
+    }
+    try {
+        await ensureTelegramScript();
+        window.Telegram.Login.auth({bot_id: botId, request_access: "write"}, (auth) => {
+            if (auth) {
+                try {
+                    onAuth(auth);
+                } catch (e) {}
+            }
+            // Falsy auth = the user closed the popup without signing in.
+        });
+    } catch (err) {
+        if (onError) onError(err);
+    }
+}
+
+/** Demo-mode Telegram auth payload: the demo bot does not exist, so
+ * Telegram can never sign a real object for it. The demo mock accepts
+ * any body for /auth/telegram/link (and /auth/telegram once linked),
+ * exactly like it accepts any OAuth code for Google/GitHub. */
+export function demoTelegramAuth() {
+    return {
+        id: 1,
+        first_name: "Demo",
+        username: "demo_user",
+        auth_date: Math.floor(Date.now() / 1000),
+        hash: "demo",
     };
 }

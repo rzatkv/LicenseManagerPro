@@ -4,7 +4,9 @@ import {login as loginRequest} from "../utils/auth";
 import {get, post} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
-import {isPhoneIdentifier, loadTelegramWidget, startOAuthRedirect} from "../utils/socialAuth";
+import {isPhoneIdentifier, startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
+import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
+import "../styles/SocialButtons.css";
 import ThemeToggle from "../components/ThemeToggle";
 import LanguageMenu from "../components/LanguageMenu";
 import "../styles/Login.css";
@@ -18,7 +20,6 @@ function Login() {
     // v3.0.14: social login config (public) + phone-login code step.
     const [socialConfig, setSocialConfig] = useState(null);
     const [telegramWidgetError, setTelegramWidgetError] = useState(false);
-    const telegramBoxRef = useRef(null);
     const [phoneCode, setPhoneCode] = useState("");
     const [phoneDestination, setPhoneDestination] = useState("");
     const [phoneDemoCode, setPhoneDemoCode] = useState("");
@@ -171,9 +172,13 @@ function Login() {
         navigate("/dashboard");
     };
 
-    // Telegram login (v3.0.14): the widget hands us the auth object;
+    // Telegram login (v3.0.15): the button (not the widget iframe —
+    // its data-onauth eval is blocked by the CSP, see socialAuth.js)
+    // opens Telegram's auth popup and hands us the signed object;
     // the backend verifies the hash and returns a JWT (or 404 when no
     // account is linked yet — the user must link it from Profile first).
+    // In the demo the bot does not exist, so the demo payload goes
+    // straight to the same endpoint.
     const handleTelegramAuth = async (auth) => {
         setError("");
         try {
@@ -184,21 +189,23 @@ function Login() {
             else setError((err && err.message) || t("login.invalid"));
         }
     };
-    // The widget callback lives on window (data-onauth names a global),
-    // so the effect below reads the latest handler through this ref.
-    const telegramAuthRef = useRef(null);
-    telegramAuthRef.current = handleTelegramAuth;
 
-    // Render the Telegram Login Widget once the bot username is known.
-    useEffect(() => {
-        if (!socialConfig || !socialConfig.telegram_bot_username || !telegramBoxRef.current) return undefined;
-        return loadTelegramWidget(
-            telegramBoxRef.current,
-            socialConfig.telegram_bot_username,
-            (auth) => { if (telegramAuthRef.current) telegramAuthRef.current(auth); },
+    const handleTelegramButton = () => {
+        setTelegramWidgetError(false);
+        if (DEMO_MODE) {
+            handleTelegramAuth(demoTelegramAuth());
+            return;
+        }
+        if (!socialConfig || !socialConfig.telegram_bot_id) {
+            setTelegramWidgetError(true);
+            return;
+        }
+        startTelegramAuth(
+            socialConfig.telegram_bot_id,
+            (auth) => handleTelegramAuth(auth),
             () => setTelegramWidgetError(true),
         );
-    }, [socialConfig]);
+    };
 
     // Phone login (v3.0.14): request a 6-digit SMS code, then verify it.
     // The backend's error detail is shown as-is (SMS not configured,
@@ -553,13 +560,13 @@ function Login() {
                             <div className="social-divider"><span>{t("login.socialTitle")}</span></div>
                             <div className="social-row">
                                 {socialConfig.google_client_id && (
-                                    <button type="button" className="social-btn" onClick={() => startOAuthRedirect("google", "login", socialConfig.google_client_id)}>{t("login.socialGoogle")}</button>
+                                    <button type="button" className="social-btn social-btn-google" onClick={() => startOAuthRedirect("google", "login", socialConfig.google_client_id)}><GoogleIcon /> {t("login.socialGoogle")}</button>
                                 )}
                                 {socialConfig.github_client_id && (
-                                    <button type="button" className="social-btn" onClick={() => startOAuthRedirect("github", "login", socialConfig.github_client_id)}>{t("login.socialGitHub")}</button>
+                                    <button type="button" className="social-btn social-btn-github" onClick={() => startOAuthRedirect("github", "login", socialConfig.github_client_id)}><GitHubIcon /> {t("login.socialGitHub")}</button>
                                 )}
                                 {socialConfig.telegram_bot_username && (
-                                    <div className="telegram-widget-box" ref={telegramBoxRef} />
+                                    <button type="button" className="social-btn social-btn-telegram" onClick={handleTelegramButton}><TelegramIcon /> {t("login.socialTelegram")}</button>
                                 )}
                                 {telegramWidgetError && <p className="login-subtitle">{t("social.telegramWidgetFailed")}</p>}
                             </div>

@@ -785,10 +785,13 @@ class SocialCodeRequest(BaseModel):
 
 
 class SocialConfigResponse(BaseModel):
-    """Public social-login config: client IDs + bot username ONLY —
-    never secrets or tokens."""
+    """Public social-login config: client IDs + bot username + the
+    bot's numeric id ONLY — never secrets or tokens. The bot id is
+    the public numeric prefix of the bot token; the frontend needs
+    it for Telegram.Login.auth (v3.0.15, no widget iframe)."""
 
     telegram_bot_username: str | None = None
+    telegram_bot_id: int | None = None
     google_client_id: str | None = None
     github_client_id: str | None = None
 

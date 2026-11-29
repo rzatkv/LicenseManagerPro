@@ -541,6 +541,9 @@ def test_social_config_exposes_no_secrets(client, auth_headers):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["telegram_bot_username"] == BOT_USERNAME
+    # v3.0.15: the public numeric bot id (token prefix) is exposed
+    # for Telegram.Login.auth; the token itself never is.
+    assert body["telegram_bot_id"] == int(BOT_TOKEN.split(":")[0])
     assert body["google_client_id"] == "google-client-id-123"
     assert body["github_client_id"] == "github-client-id-456"
     assert "client_secret" not in resp.text
@@ -555,9 +558,23 @@ def test_social_config_missing_values_are_null(client):
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
         "telegram_bot_username": None,
+        "telegram_bot_id": None,
         "google_client_id": None,
         "github_client_id": None,
     }
+
+
+def test_social_config_telegram_bot_id_from_token(client, auth_headers):
+    # v3.0.15: telegram_bot_id is the numeric prefix of the bot token.
+    _set_telegram_config(client, auth_headers, token="987654321:AAFakeTokenForTestsOnly")
+    resp = client.get("/api/auth/social-config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["telegram_bot_id"] == 987654321
+    # A token without a numeric prefix exposes no bot id.
+    _set_telegram_config(client, auth_headers, token="not-a-bot-token")
+    resp = client.get("/api/auth/social-config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["telegram_bot_id"] is None
 
 
 def test_social_links_reflects_linked_state(client, auth_headers, monkeypatch):

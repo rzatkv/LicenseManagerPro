@@ -490,16 +490,25 @@ def _check_link_conflict(
 
 @router.get("/social-config", response_model=SocialConfigResponse)
 def social_config(db: Session = Depends(get_db)):
-    """Public social-login config (no auth): client IDs and the bot
-    username ONLY — never secrets or tokens; missing values are null."""
+    """Public social-login config (no auth): client IDs, the bot
+    username and the bot's numeric id ONLY — never secrets or
+    tokens; missing values are null. The bot id is the public
+    numeric prefix of the bot token (v3.0.15: the frontend's
+    Telegram button calls Telegram.Login.auth, which needs the
+    numeric id, not the username)."""
     from services import telegram as telegram_service
     from services.settings import get_setting_default
 
+    telegram_config = telegram_service.get_telegram_config(db)
+    bot_token = telegram_config.get("bot_token") or ""
+    bot_id = None
+    if ":" in bot_token:
+        prefix = bot_token.split(":", 1)[0]
+        if prefix.isdigit():
+            bot_id = int(prefix)
     return {
-        "telegram_bot_username": telegram_service.get_telegram_config(db).get(
-            "bot_username"
-        )
-        or None,
+        "telegram_bot_username": telegram_config.get("bot_username") or None,
+        "telegram_bot_id": bot_id,
         "google_client_id": get_setting_default(db, "google_client_id", "") or None,
         "github_client_id": get_setting_default(db, "github_client_id", "") or None,
     }

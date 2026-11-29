@@ -9,7 +9,7 @@ import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
 import EmptyState from "../components/EmptyState";
 import {TableSkeleton} from "../components/Skeleton";
-import {formatDateTime} from "../utils/format";
+import {formatDateTime, formatCurrency} from "../utils/format";
 import {
     Send, Inbox, FileText, BookOpen, Hash, Users, User, Ticket,
     PenLine, Package, KeyRound, MessageSquare,
@@ -2303,7 +2303,7 @@ function DraftsSection() {
 // --- Packages -----------------------------------------------------------
 
 function PackagesSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
     const {toast} = useToast();
     const [rows, setRows] = useState([]);
     const [total, setTotal] = useState(0);
@@ -2356,7 +2356,7 @@ function PackagesSection() {
                                 <tr key={p.id}>
                                     <td>{p.name}</td>
                                     <td>{p.sms_count}</td>
-                                    <td>{p.price} {p.currency || ""}</td>
+                                    <td>{formatCurrency(p.price, p.currency, lang)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -2385,7 +2385,7 @@ const SECTIONS = [
 ];
 
 function Ippanel() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
     const [section, setSection] = useState("send");
     const [balance, setBalance] = useState(null);
     const [balanceError, setBalanceError] = useState(null);
@@ -2403,7 +2403,7 @@ function Ippanel() {
             <div className="ippanel-credit glass-card">
                 <span><MessageSquare size={18} /> {t("ippanel.credit")}: </span>
                 {balance ? (
-                    <strong>{balance.configured ? `${balance.credit ?? "—"} ${balance.unit || ""}` : t("ippanel.notConfigured")}</strong>
+                    <strong>{balance.configured ? formatCurrency(balance.credit, balance.unit, lang) : t("ippanel.notConfigured")}</strong>
                 ) : balanceError ? (
                     <span className="ippanel-error">{balanceError}</span>
                 ) : (

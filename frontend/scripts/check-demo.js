@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.14
+  // 1. Seed versions bumped to 3.0.15
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.14", settings.app_version === "3.0.14", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.14", settings.latest_version === "3.0.14", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.15", settings.app_version === "3.0.15", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.15", settings.latest_version === "3.0.15", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
 
   // 1b. v3.0.6: "/api/..." callers must hit the bare-path routes — the
@@ -210,13 +210,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.14", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.14/licensemanagerpro-whmcs-3.0.14.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.15", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.15/licensemanagerpro-whmcs-3.0.15.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.14", versions.whmcs && versions.whmcs.local === "3.0.14" && versions.odoo && versions.odoo.latest === "3.0.14", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.15", versions.whmcs && versions.whmcs.local === "3.0.15" && versions.odoo && versions.odoo.latest === "3.0.15", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.14", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.15", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -329,10 +329,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.14: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.15: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 12 seeded items", Array.isArray(news.items) && news.items.length === 12, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.14 release note, both languages", news.items[0].id === "v314-release" && news.items[0].title.en.includes("3.0.14") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 13 seeded items", Array.isArray(news.items) && news.items.length === 13, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.15 release note, both languages", news.items[0].id === "v315-release" && news.items[0].title.en.includes("3.0.15") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -387,7 +387,7 @@ function check(name, cond, extra) {
   const litRow = (litRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "license_created" && r.details.text === "Hi {nope} %nope% {{nope}}");
   check("unknown placeholders stay literal in all three syntaxes", !!litRow && litRow.details.mode === "webservice", JSON.stringify(litRow && litRow.details));
 
-  // 36. v3.0.14: IPPanel demo mocks — the full /api/ippanel/* surface.
+  // 36. v3.0.15: IPPanel demo mocks — the full /api/ippanel/* surface.
   const ipPatterns = await mockRequest("GET", "/ippanel/patterns?page=1&per_page=10");
   check("ippanel patterns seeded (2)", ipPatterns.items && ipPatterns.items.length === 2 && ipPatterns.total === 2 && ipPatterns.items[0].code === "lic-new", JSON.stringify(ipPatterns && ipPatterns.total));
   const newPattern = await mockRequest("POST", "/ippanel/patterns", {description: "Demo pattern", message: "Hi {code}", variable: ["code"]});
@@ -521,7 +521,7 @@ function check(name, cond, extra) {
   const groupsAfter = await mockRequest("GET", "/ippanel/drafts/groups");
   check("ippanel draft group delete works", Array.isArray(groupsAfter) && groupsAfter.length === 2, JSON.stringify(groupsAfter && groupsAfter.length));
 
-  // v3.0.14: sms-config is IPPanel-only now.
+  // v3.0.15: sms-config is IPPanel-only now.
   const smsCfg = await mockRequest("GET", "/settings/sms-config");
   check("sms-config is ippanel-only with the demo key configured", smsCfg && Object.keys(smsCfg.providers).length === 1 && smsCfg.providers.ippanel.configured === true && smsCfg.providers.ippanel.sender === "+9810001234", JSON.stringify(smsCfg));
   let removedProviderRejected = false;

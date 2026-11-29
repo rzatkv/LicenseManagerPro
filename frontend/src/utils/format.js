@@ -55,6 +55,25 @@ export function formatDateTime(value, lang) {
     });
 }
 
+// Grouped number, e.g. "۱٬۲۵۰٬۰۰۰" (fa) / "1,250,000" (en).
+// Null / non-numeric renders as an em dash, never as 0.
+export function formatNumber(value, lang) {
+    if (value === null || value === undefined || value === "") return "—";
+    const n = Number(value);
+    return Number.isFinite(n) ? n.toLocaleString(localeFor(lang)) : String(value);
+}
+
+// Currency amount with a localized unit label, e.g. "۱٬۲۵۰٬۰۰۰ ریال"
+// (fa) / "1,250,000 Rials" (en). The "rial" label matches the
+// dashboard SMS-balance unit (dashboard.smsBalanceUnit); unknown
+// units render raw after the amount, and a missing unit is omitted.
+export function formatCurrency(value, unit, lang) {
+    const amount = formatNumber(value, lang);
+    const u = String(unit || "").trim().toLowerCase();
+    const label = u === "rial" ? (lang === "fa" ? "ریال" : "Rials") : String(unit || "").trim();
+    return label ? `${amount} ${label}` : amount;
+}
+
 // Short month name for chart labels, in the current language.
 export function formatMonthShort(date, lang) {
     return date.toLocaleDateString(calendarLocale(lang), {month: "short"});
