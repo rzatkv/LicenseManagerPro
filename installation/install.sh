@@ -597,6 +597,10 @@ if [ -d "$INSTALL_DIR/.git" ]; then
         info "Would refresh the checkout: git -C $INSTALL_DIR fetch --depth 1 origin $BRANCH && git -C $INSTALL_DIR reset --hard origin/$BRANCH"
     else
         info "Refreshing the checkout to the latest $BRANCH from GitHub..."
+        # The checkout is owned by the service user, but the installer
+        # runs as root — git refuses such repos ("dubious ownership")
+        # unless the directory is allow-listed first.
+        git config --global --add safe.directory "$INSTALL_DIR" 2>/dev/null || true
         run git -C "$INSTALL_DIR" fetch --depth 1 origin "$BRANCH" \
             || die "Step 2 failed: could not fetch the latest code from GitHub."
         run git -C "$INSTALL_DIR" reset --hard "origin/$BRANCH" \
