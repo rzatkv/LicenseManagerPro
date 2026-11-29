@@ -774,6 +774,7 @@ if [ "$DRY_RUN" = "1" ]; then
     info "Would wait for MySQL to answer, then run as root:"
     info "  CREATE DATABASE IF NOT EXISTS \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
     info "  CREATE USER IF NOT EXISTS '$DB_USER'@'%' IDENTIFIED BY '<password>';"
+    info "  ALTER USER '$DB_USER'@'%' IDENTIFIED BY '<password>'; (always syncs the password to this run's .env)"
     info "  GRANT ALL PRIVILEGES ON \`$DB_NAME\`.* TO '$DB_USER'@'%'; FLUSH PRIVILEGES;"
     info "Schema is created/migrated by the backend itself on startup (ensure_schema); no migration step."
 elif [ "$REPAIR" -eq 1 ]; then
@@ -793,6 +794,11 @@ else
     {
         printf 'CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n' "$DB_NAME"
         printf "CREATE USER IF NOT EXISTS '%s'@'%%' IDENTIFIED BY '%s';\n" "$DB_USER" "${DB_PASSWORD//\'/\'\'}"
+        # CREATE USER IF NOT EXISTS is a no-op when the user already exists,
+        # so without this the re-run would leave MySQL with the previous
+        # run's password while step 5 writes a fresh one into backend/.env -
+        # and the backend would then fail to log in (access denied).
+        printf "ALTER USER '%s'@'%%' IDENTIFIED BY '%s';\n" "$DB_USER" "${DB_PASSWORD//\'/\'\'}"
         printf "GRANT ALL PRIVILEGES ON \`%s\`.* TO '%s'@'%%';\n" "$DB_NAME" "$DB_USER"
         printf 'FLUSH PRIVILEGES;\n'
     } > "$SQL_FILE"
@@ -962,14 +968,19 @@ step "Step 9/10 - systemd service '$SERVICE_NAME'"
 
 if [ "$DRY_RUN" = "1" ]; then
     render_systemd_unit
-    info "Would run: systemctl daemon-reload && systemctl enable --now $SERVICE_NAME"
+    info "Would run: systemctl daemon-reload && systemctl enable $SERVICE_NAME && systemctl restart $SERVICE_NAME"
     info "Would wait for readiness: GET http://127.0.0.1:8000/api/system/ready (up to ~60s)"
 else
     render_systemd_unit > "/etc/systemd/system/$SERVICE_NAME.service" \
         || die "Step 9 failed: could not write /etc/systemd/system/$SERVICE_NAME.service."
     run systemctl daemon-reload || die "Step 9 failed: 'systemctl daemon-reload' did not succeed."
-    run systemctl enable --now "$SERVICE_NAME" \
-        || die "Step 9 failed: 'systemctl enable --now $SERVICE_NAME' did not succeed."
+    # Restart (not just start): on a re-run the service may already be
+    # running with the previous run's .env, and only a restart makes it pick
+    # up the fresh backend/.env (e.g. a new DB password from step 5).
+    run systemctl enable "$SERVICE_NAME" \
+        || die "Step 9 failed: 'systemctl enable $SERVICE_NAME' did not succeed."
+    run systemctl restart "$SERVICE_NAME" \
+        || die "Step 9 failed: 'systemctl restart $SERVICE_NAME' did not succeed."
     info "Waiting for the backend to answer GET /api/system/ready ..."
     READY=0
     for _ in $(seq 1 30); do
