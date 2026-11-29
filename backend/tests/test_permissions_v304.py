@@ -112,8 +112,8 @@ def test_sms_email_telegram_configs_need_new_permissions(client, auth_headers):
         client.put(
             "/api/settings/sms-config",
             json={
-                "active_provider": "kavenegar",
-                "providers": {"kavenegar": {"api_key": "SECRETKEY123", "sender": "1000"}},
+                "active_provider": "ippanel",
+                "providers": {"ippanel": {"api_key": "SECRETKEY123", "sender": "1000"}},
             },
             headers=manager_headers,
         ).status_code

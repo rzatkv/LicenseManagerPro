@@ -1,0 +1,28 @@
+/* IPPanel area (v3.0.14): same glass-card / settings-field / table-wrap
+   building blocks as the Settings and list pages — no new visual
+   language, just page-specific layout. */
+.ippanel-container { padding: 20px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.ippanel-container h1 { flex-shrink: 0; }
+.ippanel-credit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; }
+.ippanel-credit span { display: inline-flex; align-items: center; gap: 6px; }
+.ippanel-credit .btn-ghost { margin-inline-start: auto; }
+.ippanel-tabs { margin-bottom: 16px; max-width: 420px; }
+.ippanel-sections { display: flex; flex-direction: column; gap: 16px; }
+.ippanel-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.ippanel-form-grid .settings-field { max-width: none; }
+.ippanel-result { margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 12px; overflow-x: auto; }
+.ippanel-result-title { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+.ippanel-result pre { margin: 0; font-size: 13px; white-space: pre-wrap; word-break: break-word; direction: ltr; text-align: left; }
+.ippanel-error { color: var(--danger); font-size: 14px; margin: 8px 0 0; }
+.ippanel-pager { display: flex; align-items: center; gap: 12px; justify-content: center; margin-top: 12px; }
+.ippanel-pager span { font-size: 14px; color: var(--muted); }
+.ippanel-row-actions { white-space: nowrap; text-align: end; }
+.ippanel-row-actions .btn-ghost { padding: 4px 8px; }
+.ippanel-subtabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.ippanel-subtabs .btn-ghost.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.ippanel-check { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--muted); }
+.ippanel-check input { width: auto; }
+.ippanel-selected-row { background: var(--surface-2); }
+.ippanel-interactions { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ippanel-interactions li { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+.ippanel-interactions li p { margin: 6px 0 0; }

@@ -234,7 +234,7 @@ def seed_settings(db):
         # Product & license notes (v3.0): on by default.
         "product_notes_enabled": "on",
         # JSON configs (v3.0) — written by their dedicated endpoints.
-        "sms_config": '{"active_provider": "", "providers": {"ippanel": {}, "kavenegar": {}, "faraz": {}}}',
+        "sms_config": '{"active_provider": "", "providers": {"ippanel": {}}}',
         "email_config": "{}",
         "telegram_config": '{"bot_token": "", "chat_ids": []}',
         "notification_channels": "{}",

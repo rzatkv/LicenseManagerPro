@@ -387,6 +387,147 @@ function check(name, cond, extra) {
   const litRow = (litRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "license_created" && r.details.text === "Hi {nope} %nope% {{nope}}");
   check("unknown placeholders stay literal in all three syntaxes", !!litRow && litRow.details.mode === "webservice", JSON.stringify(litRow && litRow.details));
 
+  // 36. v3.0.14: IPPanel demo mocks — the full /api/ippanel/* surface.
+  const ipPatterns = await mockRequest("GET", "/ippanel/patterns?page=1&per_page=10");
+  check("ippanel patterns seeded (2)", ipPatterns.items && ipPatterns.items.length === 2 && ipPatterns.total === 2 && ipPatterns.items[0].code === "lic-new", JSON.stringify(ipPatterns && ipPatterns.total));
+  const newPattern = await mockRequest("POST", "/ippanel/patterns", {description: "Demo pattern", message: "Hi {code}", variable: ["code"]});
+  check("ippanel pattern create returns a code", newPattern && typeof newPattern.code === "string" && newPattern.state === "pending", JSON.stringify(newPattern && newPattern.code));
+  const gotPattern = await mockRequest("GET", `/ippanel/patterns/${newPattern.code}`);
+  check("ippanel pattern get by code", gotPattern && gotPattern.code === newPattern.code, JSON.stringify(gotPattern && gotPattern.code));
+  const updPattern = await mockRequest("PUT", `/ippanel/patterns/${newPattern.code}`, {description: "Demo pattern v2"});
+  check("ippanel pattern update persists", updPattern && updPattern.description === "Demo pattern v2", JSON.stringify(updPattern && updPattern.description));
+  const delPattern = await mockRequest("DELETE", `/ippanel/patterns/${newPattern.code}`);
+  check("ippanel pattern delete works", delPattern && delPattern.deleted === true, JSON.stringify(delPattern));
+  let pattern404 = false;
+  try { await mockRequest("GET", `/ippanel/patterns/${newPattern.code}`); } catch (e) { pattern404 = e.status === 404; }
+  check("deleted ippanel pattern 404s", pattern404);
+
+  const sent = await mockRequest("POST", "/ippanel/send", {sending_type: "webservice", from_number: "+9810001234", message: "Hello demo", params: {recipients: ["+989121234567"]}});
+  check("ippanel webservice send returns outbox ids + bulk", sent && Array.isArray(sent.message_outbox_ids) && sent.message_outbox_ids.length === 1 && typeof sent.bulk_id === "string", JSON.stringify(sent));
+  const price = await mockRequest("POST", "/ippanel/send/calculate-price", {number: "+989121234567", message: "Hello"});
+  check("ippanel price calculator returns parts + prices", price && price.parts === 1 && price.mci_price === 120 && price.other_price === 150, JSON.stringify(price));
+  const outbox = await mockRequest("POST", "/ippanel/reports/outbox", {page: 1, limit: 10});
+  check("ippanel outbox lists the sent message first", outbox.items && outbox.items[0].id === sent.message_outbox_ids[0] && outbox.total === 3, JSON.stringify(outbox && outbox.total));
+  const byId = await mockRequest("GET", `/ippanel/reports/outbox/by-id?messages_outbox_id=${sent.message_outbox_ids[0]}`);
+  check("ippanel outbox by-id returns the message", byId && byId.id === sent.message_outbox_ids[0], JSON.stringify(byId && byId.id));
+  const stats = await mockRequest("GET", `/ippanel/reports/bulk-stats?bulk_id=${sent.bulk_id}`);
+  check("ippanel bulk stats add up", stats && stats.total === 1 && stats.sent + stats.delivered === 1, JSON.stringify(stats));
+  const recips = await mockRequest("GET", `/ippanel/reports/recipients?bulk_id=${sent.bulk_id}&page=1&per_page=10`);
+  check("ippanel recipients list the number", recips.items && recips.items.length === 1 && recips.items[0].number === "+989121234567", JSON.stringify(recips.items));
+  const cancelled = await mockRequest("POST", "/ippanel/send/cancel", {message_outbox_id: sent.message_outbox_ids[0]});
+  check("ippanel cancel marks the message cancelled", cancelled && cancelled.cancelled === true, JSON.stringify(cancelled));
+  const inbox = await mockRequest("POST", "/ippanel/inbox", {page: 1, per_page: 10});
+  check("ippanel inbox seeded (2)", inbox.items && inbox.items.length === 2 && inbox.total === 2, JSON.stringify(inbox && inbox.total));
+  const provinces = await mockRequest("GET", "/ippanel/send/provinces");
+  check("ippanel provinces lookup returns 5", Array.isArray(provinces) && provinces.length === 5, JSON.stringify(provinces && provinces.length));
+  const counties = await mockRequest("GET", "/ippanel/send/counties?province_id=1");
+  check("ippanel counties lookup follows province", Array.isArray(counties) && counties.length === 2, JSON.stringify(counties && counties.length));
+  const v2counts = await mockRequest("GET", "/ippanel/send/v2/counts?province_id=1");
+  check("ippanel v2 counts returns a count", v2counts && typeof v2counts.count === "number", JSON.stringify(v2counts));
+  const jobCats = await mockRequest("GET", "/ippanel/send/jobs/categories");
+  check("ippanel job categories seeded (3)", Array.isArray(jobCats) && jobCats.length === 3, JSON.stringify(jobCats && jobCats.length));
+
+  const books = await mockRequest("GET", "/ippanel/phonebooks?page=1&per_page=10");
+  check("ippanel phonebooks seeded (2) with counts", books.items && books.items.length === 2 && books.items[0].numbers_count === 3, JSON.stringify(books.items && books.items[0]));
+  const newBook = await mockRequest("POST", "/ippanel/phonebooks", {title: "Demo list"});
+  check("ippanel phonebook create works", newBook && newBook.title === "Demo list", JSON.stringify(newBook && newBook.id));
+  const added = await mockRequest("POST", "/ippanel/phonebooks/numbers/add-list", {list: [{number: "+989129999999", phonebook_id: newBook.id, name: "Demo Contact"}]});
+  check("ippanel contact add works", added && added.added === 1, JSON.stringify(added));
+  const contacts = await mockRequest("GET", `/ippanel/phonebooks/numbers?phonebook_id=${newBook.id}&page=1&per_page=10`);
+  check("ippanel contacts list the new number", contacts.items && contacts.items.length === 1 && contacts.items[0].number === "+989129999999", JSON.stringify(contacts.items));
+  const contactId = contacts.items[0].id;
+  const updContact = await mockRequest("PUT", `/ippanel/phonebooks/numbers/${contactId}`, {number: "+989129999999", phonebook_id: newBook.id, name: "Demo Contact 2"});
+  check("ippanel contact update persists", updContact && updContact.name === "Demo Contact 2", JSON.stringify(updContact && updContact.name));
+  const exported = await mockRequest("GET", `/ippanel/phonebooks/${newBook.id}/export`);
+  check("ippanel phonebook export lists its contacts", exported.items && exported.items.length === 1, JSON.stringify(exported && exported.total));
+  const sample = await mockRequest("GET", `/ippanel/phonebooks/${newBook.id}/import/sample`);
+  check("ippanel import sample returns headers", sample && Array.isArray(sample.headers) && sample.headers.includes("number"), JSON.stringify(sample));
+  const imported = await mockRequest("POST", `/ippanel/phonebooks/${newBook.id}/import`, {file_names: ["demo.csv"]});
+  check("ippanel import adds demo contacts", imported && imported.imported === 2, JSON.stringify(imported));
+  const opt = await mockRequest("POST", "/ippanel/phonebooks/options", {type: "city", title: "Karaj"});
+  check("ippanel option create works", opt && opt.title === "Karaj", JSON.stringify(opt && opt.id));
+  const opts = await mockRequest("GET", "/ippanel/phonebooks/options?type=city&page=1&per_page=10");
+  check("ippanel options filter by type", opts.items && opts.items.length === 3 && opts.items.every((o) => o.type === "city"), JSON.stringify(opts && opts.total));
+  await mockRequest("POST", "/ippanel/phonebooks/options/delete-list", {listOptions: [opt.id]});
+  const optsAfter = await mockRequest("GET", "/ippanel/phonebooks/options?type=city&page=1&per_page=10");
+  check("ippanel option delete-list works", optsAfter.total === 2, JSON.stringify(optsAfter && optsAfter.total));
+  await mockRequest("POST", "/ippanel/phonebooks/numbers/delete-list", {listNumbers: [contactId]});
+  await mockRequest("POST", "/ippanel/phonebooks/delete-list", {listPhonebooks: [newBook.id]});
+  const booksAfter = await mockRequest("GET", "/ippanel/phonebooks?page=1&per_page=10");
+  check("ippanel phonebook delete-list works", booksAfter.total === 2, JSON.stringify(booksAfter && booksAfter.total));
+
+  const numbers = await mockRequest("GET", "/ippanel/numbers?page=1&per_page=10");
+  check("ippanel numbers seeded (2)", numbers.items && numbers.items.length === 2, JSON.stringify(numbers && numbers.total));
+  const assigned = await mockRequest("POST", "/ippanel/numbers/assign", {number: "+9810001234", target_user: "demo", send: true, gets: true});
+  check("ippanel number assign works", assigned && assigned.assigned === true && assigned.assigned_to === "demo", JSON.stringify(assigned));
+  const unassigned = await mockRequest("POST", "/ippanel/numbers/unassign", {number: "+9810001234"});
+  check("ippanel number unassign works", unassigned && unassigned.unassigned === true, JSON.stringify(unassigned));
+
+  const tariff = await mockRequest("GET", "/ippanel/users/tariff");
+  check("ippanel tariff returns the demo tariff", tariff && tariff.name === "Standard" && tariff.price_per_sms === 120, JSON.stringify(tariff));
+  const exists = await mockRequest("POST", "/ippanel/users/check-exist", {user_name: "demo"});
+  check("ippanel check-exist finds the demo user", exists && exists.exists === true, JSON.stringify(exists));
+  const notExists = await mockRequest("POST", "/ippanel/users/check-exist", {user_name: "nobody"});
+  check("ippanel check-exist reports a free name", notExists && notExists.exists === false, JSON.stringify(notExists));
+  const shown = await mockRequest("GET", "/ippanel/users/show?user_id=1");
+  check("ippanel show user returns the demo user", shown && shown.user_name === "demo", JSON.stringify(shown && shown.user_name));
+  const tree = await mockRequest("GET", "/ippanel/users/parents-tree?user_id=1");
+  check("ippanel parents tree returns the root parent", tree && Array.isArray(tree.parents) && tree.parents[0].user_name === "root", JSON.stringify(tree));
+  const docs = await mockRequest("GET", "/ippanel/users/documents");
+  check("ippanel documents seeded (2)", Array.isArray(docs) && docs.length === 2, JSON.stringify(docs && docs.length));
+  const newUser = await mockRequest("POST", "/ippanel/users", {user_name: "demo2", password: "secret123", national_code: "0012345678", mobile_number: "+989120000000", birth_date: "1990-01-01", acl_id: 1});
+  check("ippanel user create works", newUser && newUser.user_name === "demo2" && !("password" in newUser), JSON.stringify(newUser && newUser.id));
+  const updUser = await mockRequest("PUT", "/ippanel/users", {user_id: newUser.id, company: "Demo Co 2"});
+  check("ippanel user update persists", updUser && updUser.company === "Demo Co 2", JSON.stringify(updUser && updUser.company));
+
+  const pkgs = await mockRequest("GET", "/ippanel/packages?page=1&per_page=10");
+  check("ippanel packages seeded (2)", pkgs.items && pkgs.items.length === 2 && pkgs.items[0].name === "Starter", JSON.stringify(pkgs && pkgs.total));
+
+  const authLogin = await mockRequest("POST", "/ippanel/auth/login", {username: "demo", password: "secret"});
+  check("ippanel auth login returns a token", authLogin && authLogin.token === "demo-ippanel-token", JSON.stringify(authLogin && authLogin.token));
+  const otpSent = await mockRequest("POST", "/ippanel/auth/send-sms-otp", {token: "demo-ippanel-token"});
+  check("ippanel auth otp returns the demo code", otpSent && otpSent.sent === true && otpSent.demo_code === "123456", JSON.stringify(otpSent));
+  let wrongOtpRejected = false;
+  try { await mockRequest("POST", "/ippanel/auth/confirm-otp", {token: "demo-ippanel-token", otp: "000000"}); } catch (e) { wrongOtpRejected = e.status === 401; }
+  check("ippanel auth wrong otp is rejected", wrongOtpRejected);
+  const otpOk = await mockRequest("POST", "/ippanel/auth/confirm-otp", {token: "demo-ippanel-token", otp: "123456"});
+  check("ippanel auth confirm-otp with the demo code works", otpOk && otpOk.confirmed === true, JSON.stringify(otpOk));
+  const tokenOk = await mockRequest("POST", "/ippanel/auth/check-token", {token: "demo-ippanel-token"});
+  check("ippanel auth check-token validates the demo token", tokenOk && tokenOk.valid === true, JSON.stringify(tokenOk));
+  const tokenBad = await mockRequest("POST", "/ippanel/auth/check-token", {token: "nope"});
+  check("ippanel auth check-token rejects a bad token", tokenBad && tokenBad.valid === false, JSON.stringify(tokenBad));
+
+  const ticket = await mockRequest("POST", "/ippanel/tickets", {subject: "Demo ticket", category_id: 1, description: "Demo issue"});
+  check("ippanel ticket create works", ticket && ticket.status === "open", JSON.stringify(ticket && ticket.id));
+  const tickets = await mockRequest("GET", "/ippanel/tickets?page=1&per_page=10");
+  check("ippanel tickets list the new ticket first", tickets.items && tickets.items[0].id === ticket.id && tickets.total === 3, JSON.stringify(tickets && tickets.total));
+  const shownTicket = await mockRequest("GET", `/ippanel/tickets/show?ticket_id=${ticket.id}`);
+  check("ippanel ticket show works", shownTicket && shownTicket.subject === "Demo ticket", JSON.stringify(shownTicket && shownTicket.id));
+  const replied = await mockRequest("POST", "/ippanel/tickets/interaction", {ticket_id: ticket.id, description: "We are on it."});
+  check("ippanel ticket reply appends an interaction", replied && replied.interactions.length === 1 && replied.status === "answered", JSON.stringify(replied && replied.interactions));
+
+  const group = await mockRequest("POST", "/ippanel/drafts/groups", {title: "Demo group"});
+  check("ippanel draft group create works", group && group.title === "Demo group", JSON.stringify(group && group.id));
+  const draft = await mockRequest("POST", "/ippanel/drafts", {draft_group_id: group.id, message: "Demo draft text"});
+  check("ippanel draft create works", draft && draft.message === "Demo draft text", JSON.stringify(draft && draft.id));
+  const drafts = await mockRequest("GET", `/ippanel/drafts?draft_group_id=${group.id}`);
+  check("ippanel drafts list per group", drafts.items && drafts.items.length === 1, JSON.stringify(drafts && drafts.total));
+  const updDraft = await mockRequest("PUT", "/ippanel/drafts", {draft_id: draft.id, message: "Demo draft v2"});
+  check("ippanel draft update persists", updDraft && updDraft.message === "Demo draft v2", JSON.stringify(updDraft && updDraft.message));
+  await mockRequest("POST", "/ippanel/drafts/delete", {draft_ids: [draft.id]});
+  const draftsAfter = await mockRequest("GET", `/ippanel/drafts?draft_group_id=${group.id}`);
+  check("ippanel draft delete works", draftsAfter.total === 0, JSON.stringify(draftsAfter && draftsAfter.total));
+  await mockRequest("POST", "/ippanel/drafts/groups/delete", {draft_group_id: group.id});
+  const groupsAfter = await mockRequest("GET", "/ippanel/drafts/groups");
+  check("ippanel draft group delete works", Array.isArray(groupsAfter) && groupsAfter.length === 2, JSON.stringify(groupsAfter && groupsAfter.length));
+
+  // v3.0.14: sms-config is IPPanel-only now.
+  const smsCfg = await mockRequest("GET", "/settings/sms-config");
+  check("sms-config is ippanel-only with the demo key configured", smsCfg && Object.keys(smsCfg.providers).length === 1 && smsCfg.providers.ippanel.configured === true && smsCfg.providers.ippanel.sender === "+9810001234", JSON.stringify(smsCfg));
+  let removedProviderRejected = false;
+  try { await mockRequest("PUT", "/settings/sms-config", {providers: {kavenegar: {api_key: "x"}}}); } catch (e) { removedProviderRejected = e.status === 400; }
+  check("sms-config rejects a removed provider", removedProviderRejected);
+
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

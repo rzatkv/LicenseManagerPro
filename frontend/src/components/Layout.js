@@ -13,7 +13,7 @@ import {DEMO_MODE} from "../config";
 import {
   LayoutDashboard, Package, Lock, KeyRound, Users, ShieldCheck, Globe,
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
-  Bell, Folder, ChevronDown,
+  Bell, Folder, ChevronDown, MessageSquare,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -35,6 +35,7 @@ const ICONS = {
   blacklist: <Ban size={18} />,
   notifications: <Bell size={18} />,
   groups: <Folder size={18} />,
+  ippanel: <MessageSquare size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
@@ -206,11 +207,20 @@ function Layout() {
           {GROUPS.map((group) => renderGroup(group.id, group.label, group.icon, group.items, groupActive(group)))}
           {/* Settings is a top-level link, not a group (v3.0.6): it is
               the one configuration area, a different kind of thing from
-              every group. */}
+              every group. IPPanel sits next to it for the same reason:
+              the SMS provider console is a configuration area, not a
+              license, access or resource page. Admin/manager only — the
+              SMS config API is admin/manager-only. */}
           <NavLink to="/settings" className={({isActive}) => `layout-nav-link${isActive ? " active" : ""}`} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.settings}</span>
             <span>{t("nav.settings")}</span>
           </NavLink>
+          {canManage && (
+            <NavLink to="/ippanel" className={({isActive}) => `layout-nav-link${isActive ? " active" : ""}`} onClick={() => setSidebarOpen(false)}>
+              <span className="layout-nav-icon">{ICONS.ippanel}</span>
+              <span>{t("nav.ippanel")}</span>
+            </NavLink>
+          )}
         </nav>
       </aside>
       <div

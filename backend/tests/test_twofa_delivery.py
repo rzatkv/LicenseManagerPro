@@ -547,8 +547,6 @@ def _set_sms_config_ippanel(db):
                 "active_provider": "ippanel",
                 "providers": {
                     "ippanel": {"api_key": "test-key", "sender": "1000"},
-                    "kavenegar": {},
-                    "faraz": {},
                 },
             }
         ),
@@ -650,8 +648,11 @@ def test_sms_no_pattern_uses_free_text(client, auth_headers, monkeypatch):
         db.close()
 
 
-def test_sms_pattern_non_ippanel_falls_back_to_free_text(client, auth_headers, monkeypatch):
-    """Pattern configured but another provider active: free text."""
+def test_sms_pattern_no_provider_falls_back_to_free_text(client, auth_headers, monkeypatch):
+    """Pattern configured but IPPanel is NOT the active provider (no
+    provider active): the code goes out as free text. With only
+    IPPanel left, 'another provider active' can no longer happen —
+    the equivalent case is no provider active at all."""
     import json
 
     from services.settings import update_setting
@@ -671,7 +672,7 @@ def test_sms_pattern_non_ippanel_falls_back_to_free_text(client, auth_headers, m
         update_setting(
             db,
             "sms_config",
-            json.dumps({"active_provider": "kavenegar", "providers": {"kavenegar": {"api_key": "k", "sender": "1000"}, "ippanel": {}, "faraz": {}}}),
+            json.dumps({"active_provider": "", "providers": {"ippanel": {}}}),
         )
         update_setting(db, "twofa_sms_pattern", "pat-42")
         ok, error = delivery.send_code(db, user, "sms")

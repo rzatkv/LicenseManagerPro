@@ -11,6 +11,8 @@ passlib==1.7.4
 bcrypt==4.0.1
 python-dotenv==1.2.2
 email-validator==2.2.0
+# IPPanel Edge API (v3.0.14): multipart file uploads (UploadFile/Form).
+python-multipart==0.0.34
 
 # Tests
 pytest==9.0.3

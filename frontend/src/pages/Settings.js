@@ -1,5 +1,5 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
-import {useSearchParams} from "react-router-dom";
+import {useSearchParams, Link} from "react-router-dom";
 import {get, put, post} from "../utils/api";
 import {useLanguage} from "../i18n";
 import {useTheme, THEME_PRESETS, DEFAULT_CUSTOM} from "../theme";
@@ -28,11 +28,9 @@ const SECURITY_SUBTAB_ICONS = {
   twofa: <KeyRound size={16} />,
   strip: <Filter size={16} />,
 };
-const SMS_PROVIDERS = ["ippanel", "kavenegar", "faraz"];
+const SMS_PROVIDERS = ["ippanel"];
 const SMS_PROVIDER_FIELDS = {
     ippanel: ["api_key", "sender"],
-    kavenegar: ["api_key", "sender"],
-    faraz: ["username", "password", "sender"],
 };
 const NOTIFY_EVENTS = ["license_created", "license_reissued", "license_expiring", "license_expired", "webhook_failed", "webhook_blocked", "user_created", "api_key_expiring"];
 // v3.0.7: context variables each event provides to its SMS/Telegram
@@ -403,7 +401,9 @@ function Settings() {
         }
     };
 
-    // --- SMS: one save button (provider config + SMS channel toggles) ----
+    // --- SMS: one save button (IPPanel config + SMS channel toggles) --
+    // v3.0.14: IPPanel is the only SMS provider — no switcher, no other
+    // provider fields. active_provider is always "ippanel".
     const handleSaveSms = async () => {
         setSaving(true);
         try {
@@ -421,7 +421,7 @@ function Settings() {
                     if (src[field] !== undefined) providers[name][field] = src[field];
                 }
             }
-            await put("/settings/sms-config", {active_provider: sms.active_provider || null, providers});
+            await put("/settings/sms-config", {active_provider: "ippanel", providers});
             await put("/settings/notification-channels", channels);
             await put("/settings/notification-texts", texts);
             await put("/settings/notification-patterns", patterns);
@@ -1174,36 +1174,26 @@ function Settings() {
                     <div className="glass-card settings-section">
                         <h3><MessageSquare size={18} />{t("settings.smsTitle")}</h3>
                         <p className="hint">{t("settings.smsHint")}</p>
-                        {SMS_PROVIDERS.map((name) => {
-                            const active = sms.active_provider === name;
-                            const configured = !!(sms.providers[name] && sms.providers[name].configured);
-                            return (
-                                <div key={name} className={`sms-provider-card${active ? " active" : ""}`}>
-                                    <div className="sms-provider-head">
-                                        <strong>{t(`settings.smsProviders.${name}`)}</strong>
-                                        <span className="badge">{configured ? t("settings.configured") : t("settings.notConfigured")}</span>
-                                        {active ? (
-                                            <span className="badge badge-accent">{t("settings.active")}</span>
-                                        ) : (
-                                            <button type="button" className="btn-ghost" onClick={() => setSms((prev) => ({...prev, active_provider: name}))}>
-                                                {t("settings.activate")}
-                                            </button>
-                                        )}
-                                    </div>
-                                    {active && SMS_PROVIDER_FIELDS[name].map((field) => (
-                                        <label key={field} className="settings-field">
-                                            {t(`settings.smsFields.${field}`)}
-                                            <input
-                                                type={field === "password" || field === "api_key" ? "password" : "text"}
-                                                placeholder={field === "sender" ? (sms.providers[name] && sms.providers[name].sender) || "" : ""}
-                                                value={(sms.providers[name] && sms.providers[name][field]) || ""}
-                                                onChange={(e) => setSmsField(name, field, e.target.value)}
-                                            />
-                                        </label>
-                                    ))}
-                                </div>
-                            );
-                        })}
+                        {/* v3.0.14: IPPanel is the only SMS provider — one
+                            card, no provider switcher, no activate buttons. */}
+                        <div className="sms-provider-card active">
+                            <div className="sms-provider-head">
+                                <strong>{t("settings.smsProviders.ippanel")}</strong>
+                                <span className="badge">{sms.providers.ippanel && sms.providers.ippanel.configured ? t("settings.configured") : t("settings.notConfigured")}</span>
+                                <Link className="btn-ghost" to="/ippanel">{t("ippanel.openSettings")}</Link>
+                            </div>
+                            {SMS_PROVIDER_FIELDS.ippanel.map((field) => (
+                                <label key={field} className="settings-field">
+                                    {t(`settings.smsFields.${field}`)}
+                                    <input
+                                        type={field === "api_key" ? "password" : "text"}
+                                        placeholder={field === "sender" ? (sms.providers.ippanel && sms.providers.ippanel.sender) || "" : ""}
+                                        value={(sms.providers.ippanel && sms.providers.ippanel[field]) || ""}
+                                        onChange={(e) => setSmsField("ippanel", field, e.target.value)}
+                                    />
+                                </label>
+                            ))}
+                        </div>
                         <div className="row-actions">
                             <label className="settings-field sms-test-field">
                                 {t("settings.smsTestEvent")}
@@ -1222,7 +1212,7 @@ function Settings() {
                                     onChange={(e) => setSmsTestNumber(e.target.value)}
                                 />
                             </label>
-                            <button type="button" className="btn-ghost" onClick={handleSmsTest} disabled={(smsTest && smsTest.sending) || !smsTestNumber.trim() || !sms.active_provider}>
+                            <button type="button" className="btn-ghost" onClick={handleSmsTest} disabled={(smsTest && smsTest.sending) || !smsTestNumber.trim() || !(sms.providers.ippanel && sms.providers.ippanel.configured)}>
                                 {t("settings.smsTestSend")}
                             </button>
                             {smsTest && !smsTest.sending && (

@@ -13,19 +13,17 @@ with a generic detail string.
 Check fidelity, stated honestly:
 - database: a real SELECT 1.
 - email: real SMTP connect + EHLO (+ login when credentials exist).
-- sms kavenegar: real API call (account/info.json — validates the key).
 - sms IPPanel: real API call (GET /api/payment/credit/mine — validates
   the key; the credit is fetched through the shared ~5-minute cache in
   services/sms_ippanel.py, so a status check right after the dashboard
-  widget does not cost a second live call).
-- sms faraz: no documented ping endpoint exists, so the check is a TCP
-  connect to the provider host (reachability only).
+  widget does not cost a second live call). IPPanel is the only SMS
+  provider (v3.0.14); any other stored provider name is reported as
+  not configured.
 - telegram: real getMe call (validates the bot token).
 - github: GET https://api.github.com (update-check upstream).
 """
 import logging
 import smtplib
-import socket
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -112,55 +110,27 @@ def _check_sms(cfg: dict) -> dict:
     name = cfg.get("active_provider") or ""
     if not name:
         return _item("sms", "SMS", "not_configured", "No SMS provider active")
+    if name != "ippanel":
+        # IPPanel is the only SMS provider (v3.0.14); a stored name
+        # from an older install degrades to not configured.
+        return _item("sms", "SMS", "not_configured", "SMS provider not configured")
     fields = (cfg.get("providers") or {}).get(name) or {}
     label = f"SMS ({name})"
-    if name == "kavenegar":
-        api_key = fields.get("api_key") or ""
-        if not api_key:
-            return _item("sms", label, "not_configured", "Kavenegar API key missing")
-        try:
-            resp = httpx.get(
-                f"https://api.kavenegar.com/v1/{api_key}/account/info.json",
-                timeout=_TIMEOUT, trust_env=False,
-            )
-            if resp.status_code == 200:
-                return _item("sms", label, "connected", "Kavenegar account OK")
-            if resp.status_code in (401, 403):
-                return _item("sms", label, "auth_failed", "Kavenegar rejected the API key")
-            return _item("sms", label, "unreachable", f"Kavenegar HTTP {resp.status_code}")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Service check failed for sms (%s): %s", name, exc)
-            return _item("sms", label, "unreachable", "Could not reach the SMS provider")
-    if name == "ippanel":
-        # Real key-validating check: the documented credit endpoint
-        # (GET /api/payment/credit/mine — see services/sms_ippanel.py).
-        from services import sms_ippanel as ippanel
+    # Real key-validating check: the documented credit endpoint
+    # (GET /api/payment/credit/mine — see services/sms_ippanel.py).
+    from services import sms_ippanel as ippanel
 
-        api_key = (fields.get("api_key") or "").strip()
-        if not api_key:
-            return _item("sms", label, "not_configured", "IPPanel API key missing")
-        try:
-            credit = ippanel.get_credit_cached(api_key)
-            return _item(
-                "sms", label, "connected",
-                f"IPPanel account OK — credit {credit['credit']:,.0f}",
-            )
-        except ippanel.IppanelAuthError:
-            return _item("sms", label, "auth_failed", "IPPanel rejected the API key")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Service check failed for sms (%s): %s", name, exc)
-            return _item("sms", label, "unreachable", "Could not reach the SMS provider")
-    # faraz has no documented ping endpoint: host reachability.
-    hosts = {"faraz": "rest.payamak-panel.com"}
-    host = hosts.get(name)
-    if not host:
-        return _item("sms", label, "not_configured", "Unknown provider")
-    if not any((fields.get(f) or "").strip() for f in ("api_key", "username", "password")):
-        return _item("sms", label, "not_configured", f"{name} credentials missing")
+    api_key = (fields.get("api_key") or "").strip()
+    if not api_key:
+        return _item("sms", label, "not_configured", "IPPanel API key missing")
     try:
-        sock = socket.create_connection((host, 443), timeout=_TIMEOUT)
-        sock.close()
-        return _item("sms", label, "connected", f"{host} reachable")
+        credit = ippanel.get_credit_cached(api_key)
+        return _item(
+            "sms", label, "connected",
+            f"IPPanel account OK — credit {credit['credit']:,.0f}",
+        )
+    except ippanel.IppanelAuthError:
+        return _item("sms", label, "auth_failed", "IPPanel rejected the API key")
     except Exception as exc:  # noqa: BLE001
         logger.warning("Service check failed for sms (%s): %s", name, exc)
         return _item("sms", label, "unreachable", "Could not reach the SMS provider")

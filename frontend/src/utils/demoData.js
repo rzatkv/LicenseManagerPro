@@ -234,7 +234,11 @@ function seed() {
             github_client_id: "",
             github_client_secret: "",
             // v3.0: JSON configs (mirrors the backend settings).
-            sms_config: JSON.stringify({active_provider: "", providers: {ippanel: {}, kavenegar: {}, faraz: {}}}),
+            // v3.0.14: IPPanel is the only SMS provider — the demo seeds
+            // a demo API key + sender so the IPPanel area works end to
+            // end (the live backend returns 400 "IPPanel is not
+            // configured" when no key is stored).
+            sms_config: JSON.stringify({active_provider: "ippanel", providers: {ippanel: {api_key: "demo-key", sender: "+9810001234"}}}),
             email_config: JSON.stringify({}),
             telegram_config: JSON.stringify({bot_token: "", bot_username: "", chat_ids: []}),
             notification_channels: JSON.stringify({}),
@@ -284,6 +288,76 @@ function seed() {
         nextRoleId: 5,
         // v3.0.14: per-user linked social accounts (demo: single user).
         socialLinks: {telegram_linked: false, google_linked: false, github_linked: false},
+        // v3.0.14: IPPanel demo state — patterns, phonebooks, tickets,
+        // drafts, outbox/inbox, numbers, users, packages. The mock
+        // routes below read/write these; the demo DB persists them.
+        ippanel: {
+            patterns: [
+                {code: "lic-new", title: "License created", description: "Sent when a license is created", message: "License {license_key} for {product_name} is ready. Expires {expiry_date}.", variable: ["license_key", "product_name", "expiry_date"], is_share: false, state: "approved", type: "normal", created_at: isoDaysAgo(10)},
+                {code: "twofa-code", title: "2FA code", description: "Two-factor login code", message: "Your verification code is {code}.", variable: ["code"], is_share: false, state: "approved", type: "normal", created_at: isoDaysAgo(20)},
+            ],
+            phonebooks: [
+                {id: 1, title: "Customers", created_at: isoDaysAgo(15)},
+                {id: 2, title: "VIP clients", created_at: isoDaysAgo(8)},
+            ],
+            contacts: [
+                {id: 1, phonebook_id: 1, number: "+989121234567", pre: "98", name: "Ali Rezaei", email: "ali.rezaei@example.com", options: {}, created_at: isoDaysAgo(15)},
+                {id: 2, phonebook_id: 1, number: "+989352221100", pre: "98", name: "Sara Mohammadi", email: "", options: {}, created_at: isoDaysAgo(14)},
+                {id: 3, phonebook_id: 1, number: "+989123334455", pre: "98", name: "", email: "", options: {}, created_at: isoDaysAgo(12)},
+                {id: 4, phonebook_id: 2, number: "+989121234567", pre: "98", name: "Ali Rezaei", email: "ali.rezaei@example.com", options: {}, created_at: isoDaysAgo(8)},
+            ],
+            options: [
+                {id: 1, type: "city", title: "Tehran"},
+                {id: 2, type: "city", title: "Isfahan"},
+                {id: 3, type: "job", title: "Developer"},
+            ],
+            tickets: [
+                {id: 1, subject: "Sender number not delivering", category_id: 2, description: "Messages from +9810001234 arrive late.", status: "open", created_at: isoDaysAgo(3), interactions: [{id: 1, author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
+                {id: 2, subject: "Invoice question", category_id: 1, description: "Please send the latest invoice.", status: "answered", created_at: isoDaysAgo(6), interactions: []},
+            ],
+            draftGroups: [
+                {id: 1, title: "Promotions"},
+                {id: 2, title: "Reminders"},
+            ],
+            drafts: [
+                {id: 1, draft_group_id: 1, message: "Special offer: 20% off CloudPanel Pro this week!", created_at: isoDaysAgo(4)},
+                {id: 2, draft_group_id: 2, message: "Your license expires in 3 days — renew now.", created_at: isoDaysAgo(2)},
+            ],
+            outbox: [
+                {id: 101, bulk_id: "demo-bulk-1", from_number: "+9810001234", message: "License LIC-DEMO-1234 for CloudPanel Pro is ready.", recipients: ["+989121234567", "+989352221100"], status: "sent", created_at: isoDaysAgo(1)},
+                {id: 102, bulk_id: "demo-bulk-2", from_number: "+9810001234", message: "Your verification code is 123456.", recipients: ["+989121234567"], status: "delivered", created_at: isoDaysAgo(2)},
+            ],
+            inbox: [
+                {id: 1, from_number: "+989121234567", to_number: "+9810001234", message: "STOP", received_at: isoDaysAgo(1)},
+                {id: 2, from_number: "+989352221100", to_number: "+9810001234", message: "Thanks, got it.", received_at: isoDaysAgo(3)},
+            ],
+            numbers: [
+                {id: 1, number: "+9810001234", assigned_to: null, send: true, gets: true},
+                {id: 2, number: "+9810005678", assigned_to: "demo", send: true, gets: false},
+            ],
+            users: [
+                {id: 1, user_name: "demo", name_family: "Demo User", mobile_number: "+989121234567", email: "demo@demo.com", company: "Demo Co", status: "active", created_at: isoDaysAgo(30)},
+            ],
+            tariff: {name: "Standard", price_per_sms: 120, currency: "rial", discount: 0},
+            documents: [
+                {id: 1, title: "National ID card", status: "approved"},
+                {id: 2, title: "Business licence", status: "pending"},
+            ],
+            packages: [
+                {id: 1, name: "Starter", sms_count: 1000, price: 1200000, currency: "rial"},
+                {id: 2, name: "Business", sms_count: 10000, price: 10000000, currency: "rial"},
+            ],
+            nextPatternSeq: 3,
+            nextPhonebookId: 3,
+            nextContactId: 5,
+            nextOptionId: 4,
+            nextTicketId: 3,
+            nextInteractionId: 2,
+            nextDraftGroupId: 3,
+            nextDraftId: 3,
+            nextOutboxId: 103,
+            nextUserId: 2,
+        },
     };
 }
 
@@ -341,6 +415,24 @@ function loadDb() {
                 for (const key of ["google_client_id", "google_client_secret", "github_client_id", "github_client_secret"]) {
                     if (parsed.settings[key] === undefined) parsed.settings[key] = "";
                 }
+                // v3.0.14: backfill the IPPanel demo state + drop the
+                // removed SMS providers (kavenegar/faraz) from an older
+                // demo DB — the live backend normalises them away the
+                // same way.
+                if (!parsed.ippanel) parsed.ippanel = fresh.ippanel;
+                else for (const key of Object.keys(fresh.ippanel)) {
+                    if (parsed.ippanel[key] === undefined) parsed.ippanel[key] = fresh.ippanel[key];
+                }
+                try {
+                    const oldCfg = JSON.parse(parsed.settings.sms_config || "{}");
+                    const oldProviders = oldCfg.providers || {};
+                    if (oldProviders.kavenegar || oldProviders.faraz) {
+                        delete oldProviders.kavenegar;
+                        delete oldProviders.faraz;
+                        if (oldCfg.active_provider === "kavenegar" || oldCfg.active_provider === "faraz") oldCfg.active_provider = "";
+                        parsed.settings.sms_config = JSON.stringify({...oldCfg, providers: oldProviders});
+                    }
+                } catch (e) {}
                 return parsed;
             }
         }
@@ -546,15 +638,16 @@ function strip4byteDeep(value) {
 }
 
 // ---- SMS / Email / Telegram configs (v3.0, mirrors the backend) ---------
-const SMS_PROVIDERS = ["ippanel", "kavenegar", "faraz"];
-const SMS_PROVIDER_FIELDS = {ippanel: ["api_key", "sender"], kavenegar: ["api_key", "sender"], faraz: ["username", "password", "sender"]};
+// v3.0.14: IPPanel is the only SMS provider (kavenegar/faraz removed).
+const SMS_PROVIDERS = ["ippanel"];
+const SMS_PROVIDER_FIELDS = {ippanel: ["api_key", "sender"]};
 
 function smsConfig() {
     try {
         const cfg = JSON.parse(db.settings.sms_config || "{}");
-        return {active_provider: cfg.active_provider || "", providers: {ippanel: {}, kavenegar: {}, faraz: {}, ...(cfg.providers || {})}};
+        return {active_provider: cfg.active_provider || "", providers: {ippanel: {}, ...(cfg.providers || {})}};
     } catch {
-        return {active_provider: "", providers: {ippanel: {}, kavenegar: {}, faraz: {}}};
+        return {active_provider: "", providers: {ippanel: {}}};
     }
 }
 
@@ -2474,6 +2567,524 @@ export async function mockRequest(method, endpoint, body) {
             else if (exp <= horizon && lic.status === "active") expiring += 1;
         }
         return {expiring_notified: expiring, expired_notified: expired};
+    }
+
+    // ---- IPPanel (v3.0.14) ----------------------------------------------
+    // Demo mock of /api/ippanel/* — the live Edge API is down, so the
+    // demo is the only way the IPPanel area is exercised. The demo does
+    // NOT enforce the stored API key: the area works end to end out of
+    // the box. The live backend returns 400 "IPPanel is not configured"
+    // when no key is stored, and the page surfaces that detail verbatim.
+    // In demo mode file uploads arrive as JSON (file_names / rows) —
+    // api.js cannot send FormData through the mock; the live page sends
+    // real multipart FormData instead.
+    if (parts[0] === "ippanel") {
+        const ipState = () => {
+            if (!db.ippanel) db.ippanel = seed().ippanel;
+            return db.ippanel;
+        };
+        const ipPage = (list, page, perPage) => {
+            const p = Math.max(1, Number(page) || 1);
+            const n = Math.min(100, Math.max(1, Number(perPage) || 10));
+            return {items: list.slice((p - 1) * n, p * n), total: list.length, page: p, per_page: n};
+        };
+        const ipNumbersCount = (phonebookId) => ipState().contacts.filter((c) => c.phonebook_id === phonebookId).length;
+        const IP_PROVINCES = [{id: 1, title: "Tehran"}, {id: 2, title: "Isfahan"}, {id: 3, title: "Fars"}, {id: 4, title: "Khorasan Razavi"}, {id: 5, title: "East Azerbaijan"}];
+        const IP_COUNTIES = {1: [{id: 11, title: "Tehran"}, {id: 12, title: "Shemiranat"}], 2: [{id: 21, title: "Isfahan"}, {id: 22, title: "Kashan"}], 3: [{id: 31, title: "Shiraz"}], 4: [{id: 41, title: "Mashhad"}], 5: [{id: 51, title: "Tabriz"}]};
+        const IP_CITIES = {11: [{id: 111, title: "Tehran"}, {id: 112, title: "Karaj"}], 12: [{id: 121, title: "Shemiran"}], 21: [{id: 211, title: "Isfahan"}], 22: [{id: 221, title: "Kashan"}], 31: [{id: 311, title: "Shiraz"}], 41: [{id: 411, title: "Mashhad"}], 51: [{id: 511, title: "Tabriz"}]};
+        const IP_GENDERS = [{id: 1, title: "Male"}, {id: 2, title: "Female"}];
+        const IP_JOB_CATEGORIES = [{id: 1, title: "IT & Software"}, {id: 2, title: "Healthcare"}, {id: 3, title: "Education"}];
+        const IP_JOB_SUB = {1: [{id: 11, title: "Developer"}, {id: 12, title: "DevOps"}], 2: [{id: 21, title: "Doctor"}, {id: 22, title: "Nurse"}], 3: [{id: 31, title: "Teacher"}]};
+        const DEMO_IPPANEL_TOKEN = "demo-ippanel-token";
+        const rest = parts.slice(1);
+
+        // Auth (credentials in the body, not the stored key).
+        if (method === "POST" && barePath === "/ippanel/auth/login") {
+            if (!body || !body.username || !body.password) fail(400, "username and password are required");
+            return {token: DEMO_IPPANEL_TOKEN, user: {username: body.username}, expires_at: isoDaysFromNow(1)};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/send-sms-otp") {
+            if (!body || !body.token) fail(400, "token is required");
+            return {sent: true, demo_code: DEMO_2FA_CODE};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/confirm-otp") {
+            if (!body || !body.token || !body.otp) fail(400, "token and otp are required");
+            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
+            return {token: DEMO_IPPANEL_TOKEN, confirmed: true};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/forgot-password") {
+            if (!body || !body.username || !body.mobile) fail(400, "username and mobile are required");
+            return {sent: true, demo_code: DEMO_2FA_CODE};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/change-password") {
+            if (!body || !body.token || !body.otp || !body.password) fail(400, "token, otp and password are required");
+            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
+            return {changed: true};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/logout") {
+            if (!body || !body.token) fail(400, "token is required");
+            return {logged_out: true};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/check-token") {
+            if (!body || !body.token) fail(400, "token is required");
+            return {valid: body.token === DEMO_IPPANEL_TOKEN, username: body.token === DEMO_IPPANEL_TOKEN ? "demo" : null};
+        }
+
+        // Send lookups.
+        if (method === "GET" && barePath === "/ippanel/send/provinces") return IP_PROVINCES;
+        if (method === "GET" && barePath === "/ippanel/send/counties") return IP_COUNTIES[Number(query.get("province_id"))] || [];
+        if (method === "GET" && barePath === "/ippanel/send/cities") return IP_CITIES[Number(query.get("county_id"))] || [];
+        if (method === "GET" && barePath === "/ippanel/send/genders") return IP_GENDERS;
+        if (method === "GET" && barePath === "/ippanel/send/v2/counts") {
+            const provinceId = Number(query.get("province_id"));
+            if (!provinceId) fail(400, "province_id is required");
+            return {province_id: provinceId, from_age: query.get("from_age"), to_age: query.get("to_age"), county_id: query.get("county_id"), city_id: query.get("city_id"), gender: query.get("gender"), pre: query.get("pre"), count: 12345};
+        }
+        if (method === "GET" && barePath === "/ippanel/send/v2/provinces") return IP_PROVINCES;
+        if (method === "GET" && barePath === "/ippanel/send/v2/counties") return IP_COUNTIES[Number(query.get("province_id"))] || [];
+        if (method === "GET" && barePath === "/ippanel/send/v2/cities") return IP_CITIES[Number(query.get("county_id"))] || [];
+        if (method === "GET" && barePath === "/ippanel/send/jobs/number-count") {
+            if (!query.get("main_category_id")) fail(400, "main_category_id is required");
+            return {main_category_id: Number(query.get("main_category_id")), sub_category_id: query.get("sub_category_id"), count: 987};
+        }
+        if (method === "GET" && barePath === "/ippanel/send/jobs/categories") return IP_JOB_CATEGORIES;
+        if (method === "GET" && barePath === "/ippanel/send/jobs/sub-categories") return IP_JOB_SUB[Number(query.get("main_category_id"))] || [];
+
+        // Send (one route, sending_type dispatches the 13 variants).
+        if (method === "POST" && barePath === "/ippanel/send") {
+            const st = ipState();
+            if (!body || !body.sending_type) fail(400, "sending_type is required");
+            const recipients = Array.isArray(body.recipients) ? body.recipients
+                : (body.params && Array.isArray(body.params.recipients) ? body.params.recipients : []);
+            const id = st.nextOutboxId++;
+            const bulkId = `demo-bulk-${id}`;
+            const row = {id, bulk_id: bulkId, from_number: body.from_number || null, message: body.message || "", code: body.code || null, sending_type: body.sending_type, recipients, status: "sent", created_at: new Date().toISOString()};
+            st.outbox.unshift(row);
+            save();
+            return {message_outbox_ids: [id], bulk_id: bulkId, sent_count: Math.max(recipients.length, 1)};
+        }
+        if (method === "POST" && barePath === "/ippanel/send/upload") {
+            const st = ipState();
+            if (!body || !body.sending_type) fail(400, "sending_type is required");
+            if (!["peer_to_peer_file", "keyword", "file"].includes(body.sending_type)) fail(400, `Multipart send not supported for '${body.sending_type}'`);
+            const id = st.nextOutboxId++;
+            const bulkId = `demo-bulk-${id}`;
+            st.outbox.unshift({id, bulk_id: bulkId, from_number: body.from_number || null, message: body.message || "", sending_type: body.sending_type, recipients: [], files: body.file_names || [], status: "sent", created_at: new Date().toISOString()});
+            save();
+            return {message_outbox_ids: [id], bulk_id: bulkId, files: body.file_names || []};
+        }
+        if (method === "POST" && barePath === "/ippanel/send/via-url") {
+            if (!body || !body.sender || !body.message || !body.to) fail(400, "sender, message and to are required");
+            if (!body.apikey && !(body.username && body.password)) fail(400, "Provide apikey or username+password");
+            const st = ipState();
+            const id = st.nextOutboxId++;
+            const bulkId = `demo-bulk-${id}`;
+            st.outbox.unshift({id, bulk_id: bulkId, from_number: body.sender, message: body.message, sending_type: "via-url", recipients: [body.to], status: "sent", created_at: new Date().toISOString()});
+            save();
+            return {message_outbox_ids: [id], bulk_id: bulkId};
+        }
+        if (method === "POST" && barePath === "/ippanel/send/cancel") {
+            const st = ipState();
+            const row = st.outbox.find((r) => r.id === Number(body && body.message_outbox_id));
+            if (!row) fail(404, "Scheduled message not found");
+            row.status = "cancelled";
+            save();
+            return {cancelled: true, message_outbox_id: row.id};
+        }
+        if (method === "POST" && barePath === "/ippanel/send/calculate-price") {
+            if (!body || !body.number || !body.message) fail(400, "number and message are required");
+            const parts = Math.max(1, Math.ceil(String(body.message).length / 70));
+            return {number: body.number, parts, mci_price: parts * 120, other_price: parts * 150, currency: "rial"};
+        }
+
+        // Patterns.
+        if (method === "POST" && barePath === "/ippanel/patterns") {
+            const st = ipState();
+            if (!body || !body.description || !body.message) fail(400, "description and message are required");
+            const pattern = {code: `demo-${st.nextPatternSeq++}`, description: body.description, is_share: !!body.is_share, message: body.message, variable: body.variable || [], title: body.title || null, website: body.website || null, state: "pending", type: "normal", created_at: new Date().toISOString()};
+            st.patterns.unshift(pattern);
+            save();
+            return pattern;
+        }
+        if (method === "GET" && barePath === "/ippanel/patterns") {
+            let list = [...ipState().patterns];
+            if (query.get("code")) list = list.filter((p) => p.code === query.get("code"));
+            if (query.get("title")) list = list.filter((p) => (p.title || "").includes(query.get("title")));
+            if (query.get("is_share") != null) list = list.filter((p) => String(p.is_share) === query.get("is_share"));
+            if (query.get("state")) list = list.filter((p) => p.state === query.get("state"));
+            if (query.get("type")) list = list.filter((p) => p.type === query.get("type"));
+            return ipPage(list, query.get("page"), query.get("per_page"));
+        }
+        if (rest[0] === "patterns" && rest[1]) {
+            const st = ipState();
+            const code = decodeURIComponent(rest[1]);
+            const row = st.patterns.find((p) => p.code === code);
+            if (method === "GET") {
+                if (!row) fail(404, "Pattern not found");
+                return row;
+            }
+            if (method === "PUT") {
+                if (!row) fail(404, "Pattern not found");
+                Object.assign(row, body || {});
+                save();
+                return row;
+            }
+            if (method === "DELETE") {
+                if (!row) fail(404, "Pattern not found");
+                st.patterns = st.patterns.filter((p) => p.code !== code);
+                save();
+                return {deleted: true, code};
+            }
+        }
+
+        // Inbox.
+        if (method === "POST" && barePath === "/ippanel/inbox") {
+            let list = [...ipState().inbox];
+            if (body && body.from_id != null) list = list.filter((m) => m.id > Number(body.from_id));
+            return ipPage(list, body && body.page, body && body.per_page);
+        }
+
+        // Numbers.
+        if (method === "POST" && barePath === "/ippanel/numbers/assign") {
+            const st = ipState();
+            const row = st.numbers.find((n) => (body.number_id != null && n.id === Number(body.number_id)) || (body.number && n.number === body.number));
+            if (!row) fail(404, "Number not found");
+            row.assigned_to = body.target_user || (body.target_user_id != null ? String(body.target_user_id) : row.assigned_to);
+            if (body.send != null) row.send = !!body.send;
+            if (body.gets != null) row.gets = !!body.gets;
+            save();
+            return {assigned: true, number: row.number, assigned_to: row.assigned_to};
+        }
+        if (method === "POST" && barePath === "/ippanel/numbers/unassign") {
+            const st = ipState();
+            const row = st.numbers.find((n) => (body.number_id != null && n.id === Number(body.number_id)) || (body.number && n.number === body.number));
+            if (!row) fail(404, "Number not found");
+            row.assigned_to = null;
+            save();
+            return {unassigned: true, number: row.number};
+        }
+        if (method === "GET" && barePath === "/ippanel/numbers") {
+            return ipPage([...ipState().numbers], query.get("page"), query.get("per_page"));
+        }
+
+        // Reports.
+        if (method === "POST" && barePath === "/ippanel/reports/outbox") {
+            let list = [...ipState().outbox];
+            const filters = (body && body.filters) || {};
+            if (filters.status) list = list.filter((r) => r.status === filters.status);
+            if (filters.from_number) list = list.filter((r) => r.from_number === filters.from_number);
+            if (filters.bulk_id) list = list.filter((r) => r.bulk_id === filters.bulk_id);
+            return ipPage(list, body && body.page, body && body.limit);
+        }
+        if (method === "GET" && barePath === "/ippanel/reports/outbox/by-id") {
+            const row = ipState().outbox.find((r) => r.id === Number(query.get("messages_outbox_id")));
+            if (!row) fail(404, "Outbox message not found");
+            return row;
+        }
+        if (method === "GET" && barePath === "/ippanel/reports/bulk-stats") {
+            const row = ipState().outbox.find((r) => r.bulk_id === query.get("bulk_id"));
+            if (!row) fail(404, "Bulk not found");
+            const total = Math.max((row.recipients || []).length, 1);
+            const delivered = row.status === "delivered" ? total : 0;
+            return {bulk_id: row.bulk_id, total, sent: total - delivered, delivered, failed: 0, pending: 0};
+        }
+        if (method === "GET" && barePath === "/ippanel/reports/recipients") {
+            const row = ipState().outbox.find((r) => r.bulk_id === query.get("bulk_id"));
+            const list = row ? (row.recipients || []).map((number, i) => ({id: i + 1, bulk_id: row.bulk_id, number, status: row.status === "delivered" ? "delivered" : "sent"})) : [];
+            return ipPage(list, query.get("page"), query.get("per_page"));
+        }
+
+        // Users.
+        if (method === "GET" && barePath === "/ippanel/users/parents-tree") {
+            const user = ipState().users.find((u) => u.id === Number(query.get("user_id")));
+            if (!user) fail(404, "User not found");
+            return {user_id: user.id, parents: [{id: 0, user_name: "root", name_family: "Root Admin"}]};
+        }
+        if (method === "GET" && barePath === "/ippanel/users") {
+            return ipPage([...ipState().users], query.get("page"), query.get("per_page"));
+        }
+        if (method === "POST" && barePath === "/ippanel/users") {
+            const st = ipState();
+            for (const f of ["user_name", "password", "national_code", "mobile_number", "birth_date", "acl_id"]) {
+                if (body == null || body[f] == null || body[f] === "") fail(400, `${f} is required`);
+            }
+            const user = {id: st.nextUserId++, status: "active", created_at: new Date().toISOString(), ...(body || {})};
+            delete user.password;
+            st.users.unshift(user);
+            save();
+            return user;
+        }
+        if (method === "GET" && barePath === "/ippanel/users/tariff") return {...ipState().tariff};
+        if (method === "POST" && barePath === "/ippanel/users/check-exist") {
+            if (!body || !body.user_name) fail(400, "user_name is required");
+            return {exists: ipState().users.some((u) => u.user_name === body.user_name), user_name: body.user_name};
+        }
+        if (method === "PUT" && barePath === "/ippanel/users") {
+            const st = ipState();
+            const user = st.users.find((u) => u.id === Number(body && body.user_id));
+            if (!user) fail(404, "User not found");
+            const {user_id: _id, password: _pw, ...fields} = body || {};
+            Object.assign(user, fields);
+            save();
+            return user;
+        }
+        if (method === "GET" && barePath === "/ippanel/users/show") {
+            const user = ipState().users.find((u) => u.id === Number(query.get("user_id")));
+            if (!user) fail(404, "User not found");
+            return user;
+        }
+        if (method === "GET" && barePath === "/ippanel/users/documents") {
+            return [...ipState().documents];
+        }
+        if (method === "POST" && barePath === "/ippanel/users/documents/upload") {
+            if (!body || body.document_id == null) fail(400, "document_id is required");
+            return {uploaded: true, document_id: Number(body.document_id), files: body.file_names || []};
+        }
+        if (method === "POST" && barePath === "/ippanel/users/documents/remove") {
+            const st = ipState();
+            if (!body || body.document_id == null) fail(400, "document_id is required");
+            st.documents = st.documents.filter((d) => d.id !== Number(body.document_id));
+            save();
+            return {removed: true, document_id: Number(body.document_id)};
+        }
+
+        // Packages.
+        if (method === "GET" && barePath === "/ippanel/packages") {
+            return ipPage([...ipState().packages], query.get("page"), query.get("per_page"));
+        }
+
+        // Phonebook — numbers/export + numbers/{id} must be checked
+        // before the generic /phonebooks/{id} branches below.
+        if (method === "POST" && barePath === "/ippanel/phonebooks/numbers/add-list") {
+            const st = ipState();
+            const list = (body && body.list) || [];
+            if (!Array.isArray(list) || list.length === 0) fail(400, "list must be a non-empty array");
+            for (const entry of list) {
+                st.contacts.push({id: st.nextContactId++, phonebook_id: Number(entry.phonebook_id), number: entry.number, pre: entry.pre || "", name: entry.name || "", email: entry.email || "", options: entry.options || {}, created_at: new Date().toISOString()});
+            }
+            save();
+            return {added: list.length};
+        }
+        if (method === "POST" && barePath === "/ippanel/phonebooks/numbers/delete-list") {
+            const st = ipState();
+            const ids = new Set(((body && body.listNumbers) || []).map(Number));
+            const before = st.contacts.length;
+            st.contacts = st.contacts.filter((c) => !ids.has(c.id));
+            save();
+            return {deleted: before - st.contacts.length};
+        }
+        if (method === "GET" && barePath === "/ippanel/phonebooks/numbers/export") {
+            let list = [...ipState().contacts];
+            if (query.get("number")) list = list.filter((c) => c.number.includes(query.get("number")));
+            if (query.get("phonebook_id")) list = list.filter((c) => c.phonebook_id === Number(query.get("phonebook_id")));
+            if (query.get("phonebook_title")) {
+                const book = ipState().phonebooks.find((b) => b.title === query.get("phonebook_title"));
+                list = book ? list.filter((c) => c.phonebook_id === book.id) : [];
+            }
+            return ipPage(list, query.get("page"), query.get("per_page"));
+        }
+        if (method === "GET" && rest[0] === "phonebooks" && rest[1] === "numbers" && rest[2] != null) {
+            const st = ipState();
+            const contact = st.contacts.find((c) => c.id === Number(rest[2]));
+            if (!contact) fail(404, "Contact not found");
+            return contact;
+        }
+        if (method === "GET" && barePath === "/ippanel/phonebooks/numbers") {
+            let list = [...ipState().contacts];
+            if (query.get("number")) list = list.filter((c) => c.number.includes(query.get("number")));
+            if (query.get("phonebook_id")) list = list.filter((c) => c.phonebook_id === Number(query.get("phonebook_id")));
+            if (query.get("phonebook_title")) {
+                const book = ipState().phonebooks.find((b) => b.title === query.get("phonebook_title"));
+                list = book ? list.filter((c) => c.phonebook_id === book.id) : [];
+            }
+            return ipPage(list, query.get("page"), query.get("per_page"));
+        }
+        if (method === "PUT" && rest[0] === "phonebooks" && rest[1] === "numbers" && rest[2] != null) {
+            const st = ipState();
+            const contact = st.contacts.find((c) => c.id === Number(rest[2]));
+            if (!contact) fail(404, "Contact not found");
+            Object.assign(contact, body || {});
+            save();
+            return contact;
+        }
+        if (method === "GET" && barePath === "/ippanel/phonebooks") {
+            const list = ipState().phonebooks.map((b) => ({...b, numbers_count: ipNumbersCount(b.id)}));
+            let filtered = list;
+            if (query.get("title")) filtered = filtered.filter((b) => b.title.includes(query.get("title")));
+            if (query.get("id")) filtered = filtered.filter((b) => b.id === Number(query.get("id")));
+            return ipPage(filtered, query.get("page"), query.get("per_page"));
+        }
+        if (method === "POST" && barePath === "/ippanel/phonebooks") {
+            const st = ipState();
+            if (!body || !body.title) fail(400, "title is required");
+            const book = {id: st.nextPhonebookId++, title: body.title, options: body.options || null, created_at: new Date().toISOString()};
+            st.phonebooks.unshift(book);
+            save();
+            return {...book, numbers_count: 0};
+        }
+        if (method === "POST" && barePath === "/ippanel/phonebooks/delete-list") {
+            const st = ipState();
+            const ids = new Set(((body && body.listPhonebooks) || []).map(Number));
+            const before = st.phonebooks.length;
+            st.phonebooks = st.phonebooks.filter((b) => !ids.has(b.id));
+            st.contacts = st.contacts.filter((c) => !ids.has(c.phonebook_id));
+            save();
+            return {deleted: before - st.phonebooks.length};
+        }
+        if (method === "PUT" && rest[0] === "phonebooks" && rest[1] != null && rest[1] !== "numbers" && rest[1] !== "options") {
+            const st = ipState();
+            const book = st.phonebooks.find((b) => b.id === Number(rest[1]));
+            if (!book) fail(404, "Phonebook not found");
+            if (body && body.title !== undefined) book.title = body.title;
+            if (body && body.options !== undefined) book.options = body.options;
+            save();
+            return {...book, numbers_count: ipNumbersCount(book.id)};
+        }
+        if (method === "POST" && rest[0] === "phonebooks" && rest[1] != null && rest[2] === "import") {
+            const st = ipState();
+            const book = st.phonebooks.find((b) => b.id === Number(rest[1]));
+            if (!book) fail(404, "Phonebook not found");
+            const rows = (body && body.rows) || [];
+            let added = 0;
+            for (const row of rows) {
+                st.contacts.push({id: st.nextContactId++, phonebook_id: book.id, number: row.number, pre: row.pre || "", name: row.name || "", email: row.email || "", options: {}, created_at: new Date().toISOString()});
+                added += 1;
+            }
+            if (added === 0) {
+                for (const sample of [{number: "+989121111111", name: "Demo Import 1"}, {number: "+989122222222", name: "Demo Import 2"}]) {
+                    st.contacts.push({id: st.nextContactId++, phonebook_id: book.id, number: sample.number, pre: "98", name: sample.name, email: "", options: {}, created_at: new Date().toISOString()});
+                    added += 1;
+                }
+            }
+            save();
+            return {imported: added, phonebook_id: book.id, files: (body && body.file_names) || []};
+        }
+        if (method === "GET" && rest[0] === "phonebooks" && rest[1] != null && rest[2] === "import" && rest[3] === "sample") {
+            return {headers: ["number", "name", "email"], sample_rows: [{number: "+989121234567", name: "Ali Rezaei", email: "ali.rezaei@example.com"}]};
+        }
+        if (method === "GET" && rest[0] === "phonebooks" && rest[1] != null && rest[2] === "export") {
+            const list = ipState().contacts.filter((c) => c.phonebook_id === Number(rest[1]));
+            return ipPage(list, query.get("page"), query.get("per_page"));
+        }
+        if (method === "POST" && barePath === "/ippanel/phonebooks/options") {
+            const st = ipState();
+            if (!body || !body.type || !body.title) fail(400, "type and title are required");
+            const option = {id: st.nextOptionId++, type: body.type, title: body.title};
+            st.options.unshift(option);
+            save();
+            return option;
+        }
+        if (method === "PUT" && rest[0] === "phonebooks" && rest[1] === "options" && rest[2] != null) {
+            const st = ipState();
+            const option = st.options.find((o) => o.id === Number(rest[2]));
+            if (!option) fail(404, "Option not found");
+            if (body && body.title !== undefined) option.title = body.title;
+            save();
+            return option;
+        }
+        if (method === "GET" && barePath === "/ippanel/phonebooks/options") {
+            let list = [...ipState().options];
+            if (query.get("type")) list = list.filter((o) => o.type === query.get("type"));
+            if (query.get("title")) list = list.filter((o) => o.title.includes(query.get("title")));
+            return ipPage(list, query.get("page"), query.get("per_page"));
+        }
+        if (method === "POST" && barePath === "/ippanel/phonebooks/options/delete-list") {
+            const st = ipState();
+            const ids = new Set(((body && body.listOptions) || []).map(Number));
+            const before = st.options.length;
+            st.options = st.options.filter((o) => !ids.has(o.id));
+            save();
+            return {deleted: before - st.options.length};
+        }
+
+        // Tickets.
+        if (method === "POST" && barePath === "/ippanel/tickets") {
+            const st = ipState();
+            if (!body || !body.subject || body.category_id == null || !body.description) fail(400, "subject, category_id and description are required");
+            const ticket = {id: st.nextTicketId++, subject: body.subject, category_id: Number(body.category_id), description: body.description, sms_notification: body.sms_notification || null, status: "open", created_at: new Date().toISOString(), interactions: []};
+            st.tickets.unshift(ticket);
+            save();
+            return ticket;
+        }
+        if (method === "GET" && barePath === "/ippanel/tickets") {
+            return ipPage([...ipState().tickets], query.get("page"), query.get("per_page"));
+        }
+        if (method === "GET" && barePath === "/ippanel/tickets/show") {
+            const ticket = ipState().tickets.find((tk) => String(tk.id) === String(query.get("ticket_id")));
+            if (!ticket) fail(404, "Ticket not found");
+            return ticket;
+        }
+        if (method === "POST" && barePath === "/ippanel/tickets/interaction") {
+            const st = ipState();
+            if (!body || body.ticket_id == null || !body.description) fail(400, "ticket_id and description are required");
+            const ticket = st.tickets.find((tk) => tk.id === Number(body.ticket_id));
+            if (!ticket) fail(404, "Ticket not found");
+            const interaction = {id: st.nextInteractionId++, author: "admin", description: body.description, created_at: new Date().toISOString()};
+            ticket.interactions.push(interaction);
+            if (ticket.status === "open") ticket.status = "answered";
+            save();
+            return ticket;
+        }
+
+        // Drafts.
+        if (method === "POST" && barePath === "/ippanel/drafts/groups") {
+            const st = ipState();
+            if (!body || !body.title) fail(400, "title is required");
+            const group = {id: st.nextDraftGroupId++, title: body.title};
+            st.draftGroups.unshift(group);
+            save();
+            return group;
+        }
+        if (method === "GET" && barePath === "/ippanel/drafts/groups") {
+            return [...ipState().draftGroups];
+        }
+        if (method === "PUT" && barePath === "/ippanel/drafts/groups") {
+            const st = ipState();
+            const group = st.draftGroups.find((g) => g.id === Number(body && body.draft_group_id));
+            if (!group) fail(404, "Draft group not found");
+            group.title = body.title;
+            save();
+            return group;
+        }
+        if (method === "POST" && barePath === "/ippanel/drafts/groups/delete") {
+            const st = ipState();
+            const id = Number(body && body.draft_group_id);
+            st.draftGroups = st.draftGroups.filter((g) => g.id !== id);
+            st.drafts = st.drafts.filter((d) => d.draft_group_id !== id);
+            save();
+            return {deleted: true, draft_group_id: id};
+        }
+        if (method === "POST" && barePath === "/ippanel/drafts") {
+            const st = ipState();
+            if (!body || body.draft_group_id == null || !body.message) fail(400, "draft_group_id and message are required");
+            const draft = {id: st.nextDraftId++, draft_group_id: Number(body.draft_group_id), message: body.message, created_at: new Date().toISOString()};
+            st.drafts.unshift(draft);
+            save();
+            return draft;
+        }
+        if (method === "GET" && barePath === "/ippanel/drafts") {
+            let list = [...ipState().drafts];
+            if (query.get("draft_group_id")) list = list.filter((d) => d.draft_group_id === Number(query.get("draft_group_id")));
+            return ipPage(list, query.get("page"), query.get("per_page"));
+        }
+        if (method === "PUT" && barePath === "/ippanel/drafts") {
+            const st = ipState();
+            const draft = st.drafts.find((d) => d.id === Number(body && body.draft_id));
+            if (!draft) fail(404, "Draft not found");
+            draft.message = body.message;
+            save();
+            return draft;
+        }
+        if (method === "POST" && barePath === "/ippanel/drafts/delete") {
+            const st = ipState();
+            const ids = new Set(((body && body.draft_ids) || []).map(Number));
+            const before = st.drafts.length;
+            st.drafts = st.drafts.filter((d) => !ids.has(d.id));
+            save();
+            return {deleted: before - st.drafts.length};
+        }
+
+        fail(404, `Demo API has no route ${method} ${path}`);
     }
 
     fail(404, `Demo API has no route ${method} ${path}`);

@@ -37,6 +37,7 @@ from routers import (
     search,
     settings,
     sms,
+    ippanel,
     system,
     users,
     webhooks,
@@ -281,6 +282,7 @@ app.include_router(roles.router, prefix="/api/roles", tags=["Roles"])
 app.include_router(search.router, prefix="/api/search", tags=["Search"])
 app.include_router(settings.router, prefix="/api/settings", tags=["Settings"])
 app.include_router(sms.router, prefix="/api/sms", tags=["SMS"])
+app.include_router(ippanel.router, prefix="/api/ippanel", tags=["IPPanel"])
 app.include_router(system.router, prefix="/api/system", tags=["System"])
 app.include_router(audit_logs.router, prefix="/api/audit-logs", tags=["Audit Logs"])
 
