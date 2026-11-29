@@ -8,6 +8,54 @@ import Modal from "../components/Modal";
 import "../styles/Profile.css";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const AVATAR_MAX_DIMENSION = 512;
+const AVATAR_SMALL_BLOB_BYTES = 100 * 1024;
+
+// Downscale an avatar image to at most 512px on its longest side and
+// re-encode it as JPEG (quality 0.85). A phone photo is 100KB-2MB, and
+// avatars travel as data URLs in every profile response — the resize
+// keeps them at a few dozen KB. Images that are already small are
+// returned untouched, so they lose no quality to a re-encode.
+function downscaleAvatar(blob) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+            if (
+                img.naturalWidth <= AVATAR_MAX_DIMENSION &&
+                img.naturalHeight <= AVATAR_MAX_DIMENSION &&
+                blob.size <= AVATAR_SMALL_BLOB_BYTES
+            ) {
+                resolve(blob);
+                return;
+            }
+            const scale = Math.min(
+                1,
+                AVATAR_MAX_DIMENSION / Math.max(img.naturalWidth, img.naturalHeight)
+            );
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            canvas.toBlob(
+                (out) => (out ? resolve(out) : reject(new Error("toBlob failed"))),
+                "image/jpeg",
+                0.85
+            );
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error("image decode failed"));
+        };
+        img.src = url;
+    });
+}
 
 function initialsFor(name) {
     return (name || "?")
@@ -127,7 +175,19 @@ function Profile() {
         // which the backend rejects ("SVG is not allowed") even for a
         // perfectly valid PNG/JPEG/WebP file.
         const mime = isPng ? "image/png" : isJpeg ? "image/jpeg" : "image/webp";
-        reader.readAsDataURL(new Blob([buffer], {type: mime}));
+        const original = new Blob([buffer], {type: mime});
+        // Downscale to at most 512px and re-encode as JPEG: a phone photo
+        // is 100KB-2MB, and avatars are stored as data URLs — a
+        // full-resolution photo bloats every profile response, and it
+        // used to overflow the old 64KB TEXT column (500 on save).
+        // Falls back to the original data URL if the resize fails.
+        let resized;
+        try {
+            resized = await downscaleAvatar(original);
+        } catch (err) {
+            resized = original;
+        }
+        reader.readAsDataURL(resized);
     };
 
     const handleRemoveAvatar = async () => {

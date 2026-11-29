@@ -82,7 +82,11 @@ class User(Base):
     )
     # Profile (v2.3).
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v3.0.13 fix: a phone photo is 100KB-2MB as a data URL, but plain
+    # MySQL TEXT holds only 64KB, so saving an avatar 500'd at commit
+    # ("Data too long for column 'avatar_url'"). Text(16777215) renders
+    # MEDIUMTEXT on MySQL (16MB) and plain TEXT on SQLite.
+    avatar_url: Mapped[str | None] = mapped_column(Text(16777215), nullable=True)
     # Phone number (v3.0): used for SMS 2FA codes and SMS notifications.
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

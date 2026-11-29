@@ -153,6 +153,23 @@ def ensure_schema():
                         table_name, column_name, e,
                     )
 
+        # Avatar column widening (v3.0.13 fix): users.avatar_url was plain
+        # TEXT (64KB on MySQL) while the API accepts data URLs up to ~3MB,
+        # so saving a phone-photo avatar 500'd at commit. Fresh databases
+        # get MEDIUMTEXT from the model; widen pre-existing columns here.
+        # MySQL-only and best-effort — a failure is logged, never fatal.
+        if engine.dialect.name == "mysql" and "users" in existing_tables:
+            try:
+                col_row = conn.execute(
+                    text("SHOW COLUMNS FROM `users` LIKE 'avatar_url'")
+                ).fetchone()
+                if col_row is not None and str(col_row[1]).lower() == "text":
+                    widen_ddl = "ALTER TABLE `users` MODIFY `avatar_url` MEDIUMTEXT NULL"
+                    conn.execute(text(widen_ddl))
+                    logger.info("Schema migration: %s", widen_ddl)
+            except Exception as e:  # noqa: BLE001 - never break startup
+                logger.warning("Could not widen users.avatar_url: %s", e)
+
 
 def seed_settings(db):
     """Seed the system settings the app depends on, if they are missing."""

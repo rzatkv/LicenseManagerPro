@@ -201,3 +201,37 @@ def test_preferences_dashboard_layout_isolated_per_user(client, auth_headers):
     prefs_b = client.get("/api/users/me/preferences", headers=second_headers).json()["preferences"]
     assert prefs_a["dashboard"] == layout_a
     assert prefs_b["dashboard"] == layout_b
+
+
+def test_avatar_medium_photo_saves(client, auth_headers):
+    """v3.0.13 fix: a phone-photo avatar (~100KB data URL) must save.
+    The API allowed up to ~3MB but the column was MySQL TEXT (64KB),
+    so the commit failed with 'Data too long' and the save 500'd."""
+    big = "data:image/jpeg;base64," + "A" * 100_000
+    response = client.put(
+        "/api/users/me", json={"avatar_url": big}, headers=auth_headers
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["avatar_url"] == big
+    # Clean up so later tests see a neutral avatar.
+    cleared = client.put(
+        "/api/users/me", json={"avatar_url": ""}, headers=auth_headers
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["avatar_url"] is None
+
+
+def test_avatar_column_is_mediumtext_on_mysql():
+    """The mapped avatar_url type must create a MEDIUMTEXT column on
+    MySQL (16MB), not plain TEXT (64KB). SQLAlchemy renders
+    Text(16777215) as TEXT(16777215), and MySQL creates such a column
+    as the smallest TEXT type large enough for that length — i.e.
+    MEDIUMTEXT (MySQL manual, String Data Type Syntax)."""
+    from sqlalchemy.dialects import mysql as mysql_dialect
+
+    from models import User
+
+    ddl = str(
+        User.__table__.c.avatar_url.type.compile(dialect=mysql_dialect.dialect())
+    )
+    assert ddl.upper() == "TEXT(16777215)", ddl
