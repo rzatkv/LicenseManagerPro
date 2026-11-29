@@ -581,6 +581,24 @@ INSTALL_DIR="$PROJECT_DIR"
 [ "$DRY_RUN" = "1" ] || cd "$INSTALL_DIR" || die "Step 2 failed: could not enter $INSTALL_DIR."
 has_project "$INSTALL_DIR" || [ "$DRY_RUN" = "1" ] \
     || die "Step 2 failed: $INSTALL_DIR does not contain backend/ and frontend/ after the code step."
+# Refresh an existing checkout to the latest code on the branch, so a re-run
+# picks up fixes pushed to GitHub (e.g. a corrected package-lock.json).
+# A fresh clone is already up to date, so this is a no-op there. Untracked
+# files (.env, node_modules, build) are left alone by design; only tracked
+# files are reset to origin/$BRANCH.
+if [ -d "$INSTALL_DIR/.git" ]; then
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would refresh the checkout: git -C $INSTALL_DIR fetch --depth 1 origin $BRANCH && git -C $INSTALL_DIR reset --hard origin/$BRANCH"
+    else
+        info "Refreshing the checkout to the latest $BRANCH from GitHub..."
+        run git -C "$INSTALL_DIR" fetch --depth 1 origin "$BRANCH" \
+            || die "Step 2 failed: could not fetch the latest code from GitHub."
+        run git -C "$INSTALL_DIR" reset --hard "origin/$BRANCH" \
+            || die "Step 2 failed: could not update the checkout to origin/$BRANCH."
+    fi
+else
+    info "Project directory is not a git checkout; leaving it as-is."
+fi
 PROJECT_OWNER="$(stat -c %U "$INSTALL_DIR" 2>/dev/null || echo root)"
 info "Project directory: $INSTALL_DIR"
 
