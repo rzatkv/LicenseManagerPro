@@ -776,6 +776,7 @@ if [ "$DRY_RUN" = "1" ]; then
     info "  CREATE USER IF NOT EXISTS '$DB_USER'@'%' IDENTIFIED BY '<password>';"
     info "  ALTER USER '$DB_USER'@'%' IDENTIFIED BY '<password>'; (always syncs the password to this run's .env)"
     info "  GRANT ALL PRIVILEGES ON \`$DB_NAME\`.* TO '$DB_USER'@'%'; FLUSH PRIVILEGES;"
+    info "  Then verify the app user can log in over TCP: mysql -u '$DB_USER' -h $DB_HOST -P $DB_PORT -e 'SELECT 1;'"
     info "Schema is created/migrated by the backend itself on startup (ensure_schema); no migration step."
 elif [ "$REPAIR" -eq 1 ]; then
     info "Repair mode: database and grants are left exactly as they are (never dropped)."
@@ -804,6 +805,13 @@ else
     } > "$SQL_FILE"
     mysql --defaults-extra-file="$ROOT_CNF" < "$SQL_FILE" \
         || { rm -f "$SQL_FILE" "$ROOT_CNF"; trap - EXIT; die "Step 6 failed: CREATE DATABASE / CREATE USER did not succeed. If MySQL reported ERROR 1819, the database password does not satisfy the server's password policy (8+ characters, upper/lower/digit/special)."; }
+    # Verify the app user can actually log in the way the backend will:
+    # over TCP to $DB_HOST:$DB_PORT (the backend uses 127.0.0.1:3306, not
+    # the Unix socket the root checks above use). If this fails, the
+    # backend would die in create_tables() at step 9 - fail here instead,
+    # with the cause named.
+    MYSQL_PWD="$DB_PASSWORD" mysql -u "$DB_USER" -h "$DB_HOST" -P "$DB_PORT" -e "SELECT 1;" >/dev/null 2>&1 \
+        || { rm -f "$SQL_FILE" "$ROOT_CNF"; trap - EXIT; die "Step 6 failed: the app user '$DB_USER' cannot log in to MySQL on $DB_HOST:$DB_PORT. Check that MySQL listens on TCP (not only the Unix socket) and that the password is correct."; }
     rm -f "$SQL_FILE" "$ROOT_CNF"
     trap - EXIT
     info "Database '$DB_NAME' and user '$DB_USER' are ready."
