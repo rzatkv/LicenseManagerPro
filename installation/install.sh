@@ -194,8 +194,35 @@ url_encode() {
     python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""), end="")' "$1"
 }
 
-random_password() { # random_password BYTES
+random_password() { # random_password BYTES (hex only - for SECRET_KEY, never for MySQL)
     openssl rand -hex "${1:-24}"
+}
+
+# MySQL's validate_password component (default policy MEDIUM in MySQL 8/9)
+# requires a password of at least 8 characters with an upper-case letter, a
+# lower-case letter, a digit and a special character. A hex-only password
+# (openssl rand -hex) has no upper-case letter and no special character, so
+# MySQL rejects it with ERROR 1819 - that is exactly what broke Step 6.
+# The generated alphabet deliberately excludes the single quote (it would
+# break the SQL literal), the double quote, backslash, backtick, dollar and
+# whitespace (shell/env hazards); every other character is safe in the SQL
+# literal and in backend/.env (the DB password is URL-encoded there).
+mysql_password_ok() { # mysql_password_ok PASSWORD -> 0 if it satisfies MEDIUM
+    [ "${#1}" -ge 8 ] || return 1
+    printf '%s' "$1" | grep -q '[A-Z]' || return 1
+    printf '%s' "$1" | grep -q '[a-z]' || return 1
+    printf '%s' "$1" | grep -q '[0-9]' || return 1
+    printf '%s' "$1" | grep -q '[^A-Za-z0-9]' || return 1
+    return 0
+}
+
+mysql_password() { # prints a 24-char password satisfying validate_password MEDIUM
+    local pw=""
+    while :; do
+        pw="$(LC_ALL=C tr -dc 'A-Za-z0-9!#%*+.,:;=?@^_~-' < /dev/urandom | head -c 24)"
+        [ "${#pw}" -eq 24 ] || continue
+        mysql_password_ok "$pw" && { printf '%s\n' "$pw"; return 0; }
+    done
 }
 
 # ---------------------------------------------------------------------------
@@ -310,20 +337,32 @@ if [ "$REPAIR" -eq 0 ]; then
         die "'$DOMAIN' is not a valid hostname (no scheme, no trailing slash, letters/digits/dots/hyphens only)."
     fi
     if [ -z "$DB_PASSWORD" ]; then
-        local_pw_choice=""
-        ask_yes_no local_pw_choice "Generate a random MySQL password for the app user '$DB_USER'?" "yes"
-        if [ "$local_pw_choice" = "yes" ]; then
-            DB_PASSWORD="$(random_password 24)" || die "Could not generate a random MySQL password."
-            info "A random MySQL password was generated (it is stored in backend/.env; it is NOT printed here)."
-        else
-            printf 'MySQL password for %s (input hidden): ' "$DB_USER" > "$TTY_IN"
-            IFS= read -rs DB_PASSWORD < "$TTY_IN" || true
-            printf '\n' > "$TTY_IN"
-            [ -n "$DB_PASSWORD" ] || die "MySQL password cannot be empty."
-        fi
+        while :; do
+            local_pw_choice=""
+            ask_yes_no local_pw_choice "Generate a random MySQL password for the app user '$DB_USER'?" "yes"
+            if [ "$local_pw_choice" = "yes" ]; then
+                DB_PASSWORD="$(mysql_password)" || die "Could not generate a MySQL password."
+                info "A random MySQL password was generated (it is stored in backend/.env; it is NOT printed here)."
+                break
+            else
+                printf 'MySQL password for %s (input hidden): ' "$DB_USER" > "$TTY_IN"
+                IFS= read -rs DB_PASSWORD < "$TTY_IN" || true
+                printf '\n' > "$TTY_IN"
+                [ -n "$DB_PASSWORD" ] || die "MySQL password cannot be empty."
+                if mysql_password_ok "$DB_PASSWORD"; then break; fi
+                warn "That password does not satisfy MySQL's password policy (at least 8 characters, with an upper-case letter, a lower-case letter, a digit and a special character). Choose 'generate', or type a stronger one."
+                DB_PASSWORD=""
+            fi
+        done
     fi
 else
     info "Repair mode: admin account, domain and database credentials are kept from the existing install."
+fi
+
+# A database password from the environment (LMP_DB_PASSWORD) skips the wizard,
+# so check it here too: a weak one fails Step 6 with MySQL ERROR 1819.
+if [ "$DRY_RUN" != "1" ] && [ "$REPAIR" -eq 0 ] && ! mysql_password_ok "$DB_PASSWORD"; then
+    die "The MySQL password does not satisfy MySQL's password policy (at least 8 characters, with an upper-case letter, a lower-case letter, a digit and a special character). Re-run and choose 'generate', or set a stronger LMP_DB_PASSWORD."
 fi
 
 # Derived values (same in dry-run and real runs).
@@ -667,12 +706,18 @@ setup_mysql_root() { # sets ROOT_CNF (temp defaults file, mode 600)
             sleep 2
         done
         [ -n "$temp_pw" ] || die "Step 6 failed: could not read the temporary MySQL root password from /var/log/mysqld.log."
-        root_pw="$(random_password 24)" || die "Step 6 failed: could not generate a MySQL root password."
+        root_pw="$(mysql_password)" || die "Step 6 failed: could not generate a MySQL root password."
         sql_tmp="$(mktemp)"
         chmod 600 "$sql_tmp"
         printf "ALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\n" "$root_pw" > "$sql_tmp"
-        MYSQL_PWD="$temp_pw" mysql -u root --connect-expired-password < "$sql_tmp" \
-            || { rm -f "$sql_tmp"; die "Step 6 failed: could not rotate the MySQL root password."; }
+        if ! MYSQL_PWD="$temp_pw" mysql -u root --connect-expired-password < "$sql_tmp" 2>/dev/null; then
+            # Some servers run a stricter-than-MEDIUM policy (custom length or
+            # dictionary rules). Lower it just for the retry, then continue.
+            warn "MySQL rejected the new root password (password policy). Retrying with the policy temporarily lowered."
+            MYSQL_PWD="$temp_pw" mysql -u root --connect-expired-password -e "SET GLOBAL validate_password.policy='LOW';" 2>/dev/null || true
+            MYSQL_PWD="$temp_pw" mysql -u root --connect-expired-password < "$sql_tmp" \
+                || { rm -f "$sql_tmp"; die "Step 6 failed: could not rotate the MySQL root password. MySQL rejected the new password (ERROR 1819 = password policy). Check: SHOW VARIABLES LIKE 'validate_password%';"; }
+        fi
         rm -f "$sql_tmp"
         printf '# MySQL root password for this server (generated by install.sh). Keep it safe.\n%s\n' "$root_pw" > /root/.license-manager-pro-mysql-root
         chmod 600 /root/.license-manager-pro-mysql-root
@@ -712,7 +757,7 @@ else
         printf 'FLUSH PRIVILEGES;\n'
     } > "$SQL_FILE"
     mysql --defaults-extra-file="$ROOT_CNF" < "$SQL_FILE" \
-        || { rm -f "$SQL_FILE" "$ROOT_CNF"; trap - EXIT; die "Step 6 failed: CREATE DATABASE / CREATE USER did not succeed."; }
+        || { rm -f "$SQL_FILE" "$ROOT_CNF"; trap - EXIT; die "Step 6 failed: CREATE DATABASE / CREATE USER did not succeed. If MySQL reported ERROR 1819, the database password does not satisfy the server's password policy (8+ characters, upper/lower/digit/special)."; }
     rm -f "$SQL_FILE" "$ROOT_CNF"
     trap - EXIT
     info "Database '$DB_NAME' and user '$DB_USER' are ready."
