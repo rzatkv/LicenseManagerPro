@@ -79,7 +79,7 @@ function Login() {
         get("/system/maintenance")
             .then((data) => { if (!cancelled && data) setMaintenance(data); })
             .catch(() => {});
-        get("/api/captcha/config")
+        get("/captcha/config")
             .then((data) => { if (!cancelled && data) setCaptchaConfig(data); })
             .catch(() => {});
         return () => { cancelled = true; };
@@ -88,7 +88,7 @@ function Login() {
     const fetchChallenge = useCallback(() => {
         setChallenge(null);
         setCaptchaAnswer("");
-        post("/api/captcha/challenge", {})
+        post("/captcha/challenge", {})
             .then((data) => { if (data) setChallenge(data); })
             .catch(() => {});
     }, []);

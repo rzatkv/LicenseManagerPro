@@ -230,35 +230,35 @@ function Settings() {
                 applySettingsMap(data);
             } catch (err) { /* settings load failure: forms stay empty */ }
             try {
-                const sec = await get("/api/settings/license-security");
+                const sec = await get("/settings/license-security");
                 setSecurity(sec);
             } catch (err) { setSecurityError(err.message || "Failed to load"); }
             try {
-                const cap = await get("/api/settings/captcha-config");
+                const cap = await get("/settings/captcha-config");
                 setCaptcha((prev) => ({...prev, ...cap, secret_key: ""}));
             } catch (err) { /* captcha stays off by default */ }
             try {
-                const s = await get("/api/settings/sms-config");
+                const s = await get("/settings/sms-config");
                 setSms({active_provider: s.active_provider || "", providers: s.providers || {}});
             } catch (err) { /* sms stays unconfigured */ }
             try {
-                const e = await get("/api/settings/email-config");
+                const e = await get("/settings/email-config");
                 setEmail((prev) => ({...prev, ...e, password: ""}));
             } catch (err) { /* email stays unconfigured */ }
             try {
-                const tg = await get("/api/settings/telegram-config");
+                const tg = await get("/settings/telegram-config");
                 setTelegram({bot_token: "", chat_ids: (tg.chat_ids || []).join(", "), token_configured: !!tg.token_configured});
             } catch (err) { /* telegram stays unconfigured */ }
             try {
-                const ch = await get("/api/settings/notification-channels");
+                const ch = await get("/settings/notification-channels");
                 setChannels(ch || {});
             } catch (err) { /* channels stay at defaults */ }
             try {
-                const tx = await get("/api/settings/notification-texts");
+                const tx = await get("/settings/notification-texts");
                 setTexts(tx || {});
             } catch (err) { /* texts stay at defaults */ }
             try {
-                const pt = await get("/api/settings/notification-patterns");
+                const pt = await get("/settings/notification-patterns");
                 setPatterns(pt || {});
             } catch (err) { /* patterns stay empty */ }
             setLoaded(true);
@@ -313,11 +313,11 @@ function Settings() {
         }
         setSaving(true);
         try {
-            await put("/api/settings/license-security", security);
+            await put("/settings/license-security", security);
             await saveSetting("daily_request_limit", String(limit));
             const captchaPayload = {type: captcha.type, model: captcha.model, site_key: captcha.site_key, v3_threshold: Number(captcha.v3_threshold)};
             if (captcha.secret_key) captchaPayload.secret_key = captcha.secret_key;
-            await put("/api/settings/captcha-config", captchaPayload);
+            await put("/settings/captcha-config", captchaPayload);
             await saveSetting("maintenance_mode", maintenance.mode);
             await saveSetting("maintenance_message", maintenance.message);
             // The 2FA model is main-admin-only (v3.0.4): never send it
@@ -342,10 +342,10 @@ function Settings() {
             for (const name of SMS_PROVIDERS) {
                 providers[name] = {...(sms.providers[name] || {})};
             }
-            await put("/api/settings/sms-config", {active_provider: sms.active_provider || null, providers});
-            await put("/api/settings/notification-channels", channels);
-            await put("/api/settings/notification-texts", texts);
-            await put("/api/settings/notification-patterns", patterns);
+            await put("/settings/sms-config", {active_provider: sms.active_provider || null, providers});
+            await put("/settings/notification-channels", channels);
+            await put("/settings/notification-texts", texts);
+            await put("/settings/notification-patterns", patterns);
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -365,8 +365,8 @@ function Settings() {
                 signature: email.signature, templates: email.templates,
             };
             if (email.password) payload.password = email.password;
-            await put("/api/settings/email-config", payload);
-            await put("/api/settings/notification-channels", channels);
+            await put("/settings/email-config", payload);
+            await put("/settings/notification-channels", channels);
             setEmail((prev) => ({...prev, password: ""}));
             toast.success(t("settings.saved"));
         } catch (err) {
@@ -378,7 +378,7 @@ function Settings() {
 
     const handleResetTemplates = async () => {
         try {
-            const saved = await put("/api/settings/email-config", {reset_templates: true});
+            const saved = await put("/settings/email-config", {reset_templates: true});
             setEmail((prev) => ({...prev, templates: saved.templates || {}, signature: saved.signature || ""}));
             toast.success(t("settings.saved"));
         } catch (err) {
@@ -392,9 +392,9 @@ function Settings() {
         try {
             const payload = {chat_ids: telegram.chat_ids.split(",").map((s) => s.trim()).filter(Boolean)};
             if (telegram.bot_token) payload.bot_token = telegram.bot_token;
-            await put("/api/settings/telegram-config", payload);
-            await put("/api/settings/notification-channels", channels);
-            await put("/api/settings/notification-texts", texts);
+            await put("/settings/telegram-config", payload);
+            await put("/settings/notification-channels", channels);
+            await put("/settings/notification-texts", texts);
             setTelegram((prev) => ({...prev, bot_token: "", token_configured: prev.token_configured || !!telegram.bot_token}));
             toast.success(t("settings.saved"));
         } catch (err) {
@@ -407,7 +407,7 @@ function Settings() {
     const handleTelegramTest = async () => {
         setTelegramTest({sending: true, ok: null});
         try {
-            const res = await post("/api/settings/telegram-config/test", {});
+            const res = await post("/settings/telegram-config/test", {});
             setTelegramTest({sending: false, ok: !!res.sent});
             if (res.sent) toast.success(t("settings.testSendOk"));
             else toast.error(t("settings.testSendFail"));
@@ -427,7 +427,7 @@ function Settings() {
     const handleSmsTest = async () => {
         setSmsTest({sending: true, ok: null, mode: null});
         try {
-            const res = await post("/api/sms/test", {to: smsTestNumber.trim(), event: smsTestEvent});
+            const res = await post("/sms/test", {to: smsTestNumber.trim(), event: smsTestEvent});
             setSmsTest({sending: false, ok: !!res.sent, mode: res.mode || "webservice"});
             if (res.sent) toast.success(t("settings.testSendOk"));
             else toast.error(t("settings.testSendFail"));

@@ -122,7 +122,12 @@ function Profile() {
         const reader = new FileReader();
         reader.onload = () => setAvatarUrl(String(reader.result));
         reader.onerror = () => toast.error(t("common.error"));
-        reader.readAsDataURL(new Blob([buffer]));
+        // The Blob MUST carry the MIME detected from the magic bytes:
+        // a typeless Blob produces a data:application/octet-stream URL,
+        // which the backend rejects ("SVG is not allowed") even for a
+        // perfectly valid PNG/JPEG/WebP file.
+        const mime = isPng ? "image/png" : isJpeg ? "image/jpeg" : "image/webp";
+        reader.readAsDataURL(new Blob([buffer], {type: mime}));
     };
 
     const handleRemoveAvatar = async () => {
