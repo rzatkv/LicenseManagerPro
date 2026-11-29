@@ -289,10 +289,16 @@ else
     SCRIPT_DIR="$PWD"
 fi
 
-# Ports 80/443 must be free (nginx will bind them).
+# Ports 80/443 must be free (nginx will bind them). On a repair run the
+# listener is normally this installer's own nginx, which step 8 rewrites
+# and reloads anyway — so exempt it (and only it) instead of failing.
 for port in 80 443; do
     if command -v ss >/dev/null 2>&1 && ss -ltn "sport = :$port" 2>/dev/null | grep -q ":$port"; then
-        die "Port $port is already in use (something else is listening). Stop that service first, then re-run."
+        if [ "$REPAIR" -eq 1 ] && ss -ltnp "sport = :$port" 2>/dev/null | grep -qi "nginx"; then
+            info "Port $port is held by nginx (repair run; step 8 will reload it)."
+        else
+            die "Port $port is already in use (something else is listening). Stop that service first, then re-run."
+        fi
     fi
 done
 
