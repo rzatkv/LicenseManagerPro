@@ -390,7 +390,11 @@ class SystemSetting(Base):
     __tablename__ = "system_settings"
 
     key: Mapped[str] = mapped_column(String(255), primary_key=True)
-    value: Mapped[str] = mapped_column(Text, nullable=False)
+    # v3.0.13 fix: was plain Text (64KB on MySQL) while logo_url may hold
+    # a downscaled logo data URL (up to ~200KB by validation). Text(N)
+    # creates the smallest TEXT type large enough for N, i.e. MEDIUMTEXT
+    # on MySQL and plain TEXT on SQLite (same as users.avatar_url).
+    value: Mapped[str] = mapped_column(Text(16777215), nullable=False)
 
 
 class AuditLog(Base):

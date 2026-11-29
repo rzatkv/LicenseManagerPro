@@ -20,6 +20,7 @@ import {DEMO_MODE} from "../config";
 import {APP_VERSION} from "../version";
 import {get, post, put} from "../utils/api";
 import {getCurrentUser} from "../utils/auth";
+import {refreshCurrentUser} from "../utils/auth";
 import {formatDate, formatDateTime, formatDayShort, formatMonthShort} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
@@ -650,7 +651,15 @@ function Dashboard() {
     // A second admin on the same browser never inherits the first
     // one's layout, and a logged-out dashboard resets to defaults.
     const syncLayoutFromServer = useCallback(async () => {
-        const user = getCurrentUser();
+        let user = getCurrentUser();
+        if (user && user.id == null) {
+            // Repair a cached user left without an id by a login whose
+            // /users/me call failed: without an id the per-admin keys
+            // collapse to the shared legacy key and the backend PUTs
+            // are gated off, so per-admin storage silently stops.
+            await refreshCurrentUser();
+            user = getCurrentUser();
+        }
         const key = layoutKeyFor(user?.id);
         layoutKeyRef.current = key;
         layoutServerReadyRef.current = false;

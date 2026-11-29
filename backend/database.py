@@ -170,6 +170,22 @@ def ensure_schema():
             except Exception as e:  # noqa: BLE001 - never break startup
                 logger.warning("Could not widen users.avatar_url: %s", e)
 
+        # System-setting value widening (v3.0.13 fix): system_settings.value
+        # was plain TEXT (64KB) while logo_url may hold a downscaled logo
+        # data URL (up to 200KB by validation), so saving a logo 500'd at
+        # commit the same way the avatar did. Same pattern as above.
+        if engine.dialect.name == "mysql" and "system_settings" in existing_tables:
+            try:
+                col_row = conn.execute(
+                    text("SHOW COLUMNS FROM `system_settings` LIKE 'value'")
+                ).fetchone()
+                if col_row is not None and str(col_row[1]).lower() == "text":
+                    widen_ddl = "ALTER TABLE `system_settings` MODIFY `value` MEDIUMTEXT NOT NULL"
+                    conn.execute(text(widen_ddl))
+                    logger.info("Schema migration: %s", widen_ddl)
+            except Exception as e:  # noqa: BLE001 - never break startup
+                logger.warning("Could not widen system_settings.value: %s", e)
+
 
 def seed_settings(db):
     """Seed the system settings the app depends on, if they are missing."""

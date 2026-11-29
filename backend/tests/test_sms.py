@@ -118,3 +118,38 @@ def test_sms_send_no_provider_is_false(client, auth_headers):
         assert sms_service.send_sms(db, "+989121234567", "hello") is False
     finally:
         db.close()
+
+
+def test_sms_config_tolerates_configured_flag(client, auth_headers):
+    """The Settings UI echoes the whole provider object back on save,
+    including the read-only 'configured' flag the GET response adds.
+    That flag must be ignored (it is the API's own output shape), so a
+    save with every provider field filled in succeeds."""
+    resp = client.put(
+        "/api/settings/sms-config",
+        json={
+            "active_provider": "ippanel",
+            "providers": {
+                "ippanel": {"api_key": "IPANELKEY123", "sender": "2000", "configured": True}
+            },
+        },
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["active_provider"] == "ippanel"
+    assert body["providers"]["ippanel"]["configured"] is True
+    assert body["providers"]["ippanel"]["sender"] == "2000"
+
+
+def test_sms_config_rejects_unknown_field(client, auth_headers):
+    """Any other unknown field is still rejected (fail closed)."""
+    resp = client.put(
+        "/api/settings/sms-config",
+        json={
+            "active_provider": "ippanel",
+            "providers": {"ippanel": {"api_key": "K1", "sender": "2000", "carrier": "x"}},
+        },
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, resp.text

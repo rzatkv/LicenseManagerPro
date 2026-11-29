@@ -67,6 +67,14 @@ _HOSTNAME_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 _HOSTNAME_RE = re.compile(rf"^{_HOSTNAME_LABEL}(?:\.{_HOSTNAME_LABEL})*$")
 
 
+# A logo may be an uploaded image stored as a data URL. The old 500-char
+# cap rejected every real logo the Settings page itself produced (a
+# downscaled logo data URL is ~10-30KB), so the UI made a long link and
+# the API refused it. 200,000 chars is far above any downscaled logo and
+# far below the MEDIUMTEXT storage (16MB) the value column now uses.
+LOGO_URL_MAX_LENGTH = 200_000
+
+
 def is_valid_hostname(value: str) -> bool:
     """A bare hostname/domain: labels of alphanumerics/hyphens, no scheme,
     port, path or underscores; total length <= 253. Single-label names
@@ -115,9 +123,9 @@ def validate_setting_value(key: str, value: str) -> None:
                 status_code=400, detail="site_name must be 1-100 characters"
             )
     elif key == "logo_url":
-        if len(str(value)) > 500:
+        if len(str(value)) > LOGO_URL_MAX_LENGTH:
             raise HTTPException(
-                status_code=400, detail="logo_url must be at most 500 characters"
+                status_code=400, detail=f"logo_url must be at most {LOGO_URL_MAX_LENGTH} characters"
             )
     elif key == "date_calendar":
         if value not in ("gregorian", "jalali", "hijri"):

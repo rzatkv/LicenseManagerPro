@@ -76,6 +76,10 @@ function Profile() {
     const [displayName, setDisplayName] = useState("");
     const [phone, setPhone] = useState("");
     const [avatarUrl, setAvatarUrl] = useState(null);
+    // True while a picked photo is being downscaled / read: the Save
+    // button stays disabled until the preview is ready, so a fast click
+    // cannot save the previous (stale) avatar value.
+    const [avatarProcessing, setAvatarProcessing] = useState(false);
     const [saving, setSaving] = useState(false);
     const fileInputRef = useRef(null);
 
@@ -177,8 +181,8 @@ function Profile() {
             return;
         }
         const reader = new FileReader();
-        reader.onload = () => setAvatarUrl(String(reader.result));
-        reader.onerror = () => toast.error(t("common.error"));
+        reader.onload = () => { setAvatarUrl(String(reader.result)); setAvatarProcessing(false); };
+        reader.onerror = () => { toast.error(t("common.error")); setAvatarProcessing(false); };
         // The Blob MUST carry the MIME detected from the magic bytes:
         // a typeless Blob produces a data:application/octet-stream URL,
         // which the backend rejects ("SVG is not allowed") even for a
@@ -190,6 +194,7 @@ function Profile() {
         // full-resolution photo bloats every profile response, and it
         // used to overflow the old 64KB TEXT column (500 on save).
         // Falls back to the original data URL if the resize fails.
+        setAvatarProcessing(true);
         let resized;
         try {
             resized = await downscaleAvatar(original);
@@ -376,7 +381,7 @@ function Profile() {
                                 </span>
                             </div>
                             <div className="form-row">
-                                <button type="submit" disabled={saving}>
+                                <button type="submit" disabled={saving || avatarProcessing}>
                                     {t("common.save")}
                                 </button>
                             </div>

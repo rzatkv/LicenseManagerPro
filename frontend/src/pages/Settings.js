@@ -119,6 +119,52 @@ function VariableGuide({vars, onInsert, target}) {
 // WebP file, never an SVG (it can carry scripts) and never just an
 // extension claim. Same check as the Profile avatar upload.
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+// A logo is shown at ~40px in the header, so 192px is plenty. Anything
+// already that small (and small in bytes) is kept as-is; larger files are
+// downscaled before upload, so the stored data URL stays ~10-30KB — the
+// old code sent the full file (up to 2MB) as a data URL and the backend
+// rejected it at 500 chars. Unlike the avatar downscale, the MIME is
+// preserved (a PNG logo keeps its transparency — no white background).
+const LOGO_MAX_DIMENSION = 192;
+const LOGO_SMALL_BLOB_BYTES = 100 * 1024;
+function downscaleLogo(blob, mime) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+            if (
+                img.naturalWidth <= LOGO_MAX_DIMENSION &&
+                img.naturalHeight <= LOGO_MAX_DIMENSION &&
+                blob.size <= LOGO_SMALL_BLOB_BYTES
+            ) {
+                resolve(blob);
+                return;
+            }
+            const scale = Math.min(
+                1,
+                LOGO_MAX_DIMENSION / Math.max(img.naturalWidth, img.naturalHeight)
+            );
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, w, h);
+            canvas.toBlob(
+                (out) => (out ? resolve(out) : reject(new Error("toBlob failed"))),
+                mime,
+                0.85
+            );
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error("image decode failed"));
+        };
+        img.src = url;
+    });
+}
 function logoFileIsRaster(file, bytes) {
     if (file.type === "image/png") return bytes[0] === 0x89 && bytes[1] === 0x50;
     if (file.type === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8;
@@ -205,6 +251,10 @@ function Settings() {
     const [smsTest, setSmsTest] = useState(null);
     const [smsTestNumber, setSmsTestNumber] = useState("");
     const [saving, setSaving] = useState(false);
+    // True while a picked logo is being downscaled / read: the General
+    // save button stays disabled until the new logo URL is set, so a
+    // fast click cannot save the previous (stale) logo value.
+    const [logoProcessing, setLogoProcessing] = useState(false);
     const [confirmReset, setConfirmReset] = useState(false);
 
     const applySettingsMap = useCallback((data) => {
@@ -338,9 +388,19 @@ function Settings() {
     const handleSaveSms = async () => {
         setSaving(true);
         try {
+            // Send ONLY the writable credential fields. The loaded state
+            // also carries the read-only "configured" flag the GET
+            // response adds per provider; echoing it back made the
+            // backend reject the whole save ("Unknown field 'configured'
+            // for provider 'ippanel'") even when every real field was
+            // filled in.
             const providers = {};
             for (const name of SMS_PROVIDERS) {
-                providers[name] = {...(sms.providers[name] || {})};
+                const src = sms.providers[name] || {};
+                providers[name] = {};
+                for (const field of SMS_PROVIDER_FIELDS[name]) {
+                    if (src[field] !== undefined) providers[name][field] = src[field];
+                }
             }
             await put("/settings/sms-config", {active_provider: sms.active_provider || null, providers});
             await put("/settings/notification-channels", channels);
@@ -444,17 +504,38 @@ function Settings() {
             toast.error(t("profile.avatarTooBig"));
             return;
         }
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        let bytes;
+        try {
+            bytes = new Uint8Array(await file.arrayBuffer());
+        } catch (err) {
+            toast.error(t("common.error"));
+            return;
+        }
         if (!logoFileIsRaster(file, bytes)) {
             toast.error(t("profile.avatarBadType"));
             return;
+        }
+        // The Blob MUST carry the MIME detected from the magic bytes:
+        // a typeless Blob produces a data:application/octet-stream URL.
+        const original = new Blob([bytes], {type: file.type});
+        setLogoProcessing(true);
+        let resized;
+        try {
+            resized = await downscaleLogo(original, file.type);
+        } catch (err) {
+            resized = original;
         }
         const reader = new FileReader();
         reader.onload = () => {
             const dataUrl = String(reader.result || "");
             if (dataUrl) setGeneral((prev) => ({...prev, logo_url: dataUrl}));
+            setLogoProcessing(false);
         };
-        reader.readAsDataURL(file);
+        reader.onerror = () => {
+            toast.error(t("common.error"));
+            setLogoProcessing(false);
+        };
+        reader.readAsDataURL(resized);
     };
 
     // v3.0.6 (security, M7): the demo reset loads demoData lazily —
@@ -745,7 +826,7 @@ function Settings() {
                         <p className="hint">{t("settings.notesHint")}</p>
                     </div>
                     <div className="settings-save-row">
-                        <button type="button" onClick={handleSaveGeneral} disabled={saving || !loaded}>{t("common.save")}</button>
+                        <button type="button" onClick={handleSaveGeneral} disabled={saving || logoProcessing || !loaded}>{t("common.save")}</button>
                     </div>
                     {DEMO_MODE && (
                         <div style={{marginTop: "24px", textAlign: "center"}}>

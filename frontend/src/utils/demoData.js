@@ -337,6 +337,13 @@ function loadDb() {
 
 let db = loadDb();
 
+// Self-update job simulation (v3.0.14): the mock's in-memory job state
+// for POST /system/update/start + GET /system/update-status. It is
+// deliberately NOT persisted in the demo DB — a reload resets it to
+// idle, exactly like a real backend restart clears the live job.
+const UPDATE_RUNNING_STAGES = ["checking", "downloading", "verifying", "staging", "applying", "restarting"];
+let demoUpdateJob = null;
+
 function save() {
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
@@ -480,7 +487,10 @@ function validateSettingValue(key, value) {
     } else if (key === "site_name") {
         if (!String(value).trim() || String(value).length > 100) fail(400, "site_name must be 1-100 characters");
     } else if (key === "logo_url") {
-        if (String(value).length > 500) fail(400, "logo_url must be at most 500 characters");
+        // A logo may be an uploaded image stored as a data URL (the
+        // Settings page downscales it to ~10-30KB); the old 500-char cap
+        // rejected every real logo the UI itself produced.
+        if (String(value).length > 200000) fail(400, "logo_url must be at most 200000 characters");
     } else if (key === "date_calendar") {
         if (!["gregorian", "jalali", "hijri"].includes(value)) fail(400, "date_calendar must be gregorian, jalali or hijri");
     } else if (key === "strip_4byte" || key === "product_notes_enabled") {
@@ -2266,6 +2276,39 @@ export async function mockRequest(method, endpoint, body) {
         db.settings.last_updated = new Date().toISOString().slice(0, 10);
         save();
         return {staged: true, version: db.settings.app_version, next_step: "bash scripts/update.sh"};
+    }
+    // Self-update job (v3.0.14): the demo simulates the background job —
+    // each status poll advances one stage, so the About popup's progress
+    // bar can be exercised end to end. The demo never really applies
+    // anything: the job finishes as done with the manual command.
+    if (method === "POST" && barePath === "/system/update/start") {
+        requireRole(ADMIN_MANAGER);
+        if (demoUpdateJob && UPDATE_RUNNING_STAGES.includes(demoUpdateJob.status)) {
+            return {...demoUpdateJob};
+        }
+        demoUpdateJob = {
+            status: "downloading",
+            progress: 5,
+            version: db.settings.latest_version || APP_VERSION,
+            message: null,
+            error: null,
+            auto_applied: false,
+            next_step: null,
+        };
+        return {...demoUpdateJob};
+    }
+    if (method === "GET" && barePath === "/system/update-status") {
+        requireRole(ADMIN_MANAGER);
+        if (!demoUpdateJob) {
+            return {status: "idle", progress: 0, version: null, message: null, error: null, auto_applied: false, next_step: null};
+        }
+        const next = {
+            downloading: {status: "verifying", progress: 70},
+            verifying: {status: "staging", progress: 80},
+            staging: {status: "done", progress: 100, auto_applied: false, next_step: "bash scripts/update.sh"},
+        }[demoUpdateJob.status];
+        if (next) demoUpdateJob = {...demoUpdateJob, ...next};
+        return {...demoUpdateJob};
     }
     if (method === "POST" && barePath === "/system/check-expiring") {
         requireRole(ADMIN_MANAGER);

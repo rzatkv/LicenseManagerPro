@@ -29,6 +29,8 @@ from schemas import (
     StageUpdateResponse,
     SystemInfoResponse,
     UpdateCheckResponse,
+    UpdateStartRequest,
+    UpdateStatusResponse,
 )
 from services import updates as update_service
 from services import webhooks as webhook_service
@@ -242,6 +244,28 @@ def apply_update(
     update_setting(db, "latest_version", result["version"])
     log_audit(db, _admin.email, "system.update_staged", "system", result["version"])
     return result
+
+
+@router.post("/update/start", response_model=UpdateStatusResponse)
+def start_update(
+    request: UpdateStartRequest,
+    _admin: User = Depends(require_permission("system:update")),
+):
+    """Start the background update job (v3.0.14): the About page's
+    update popup calls this after the admin clicks Update, then polls
+    GET /update-status for the live stage + progress. When a job is
+    already running this returns its live state instead of starting a
+    second one. `apply` is the admin's explicit click: it runs the
+    apply script even when LMP_ALLOW_SELF_UPDATE is off."""
+    return update_service.start_update(apply=request.apply)
+
+
+@router.get("/update-status", response_model=UpdateStatusResponse)
+def update_status(
+    _admin: User = Depends(require_permission("system:update")),
+):
+    """Live state of the background update job (v3.0.14)."""
+    return update_service.get_update_status()
 
 
 @router.post("/check-expiring", response_model=dict)

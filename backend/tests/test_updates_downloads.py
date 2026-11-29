@@ -224,3 +224,224 @@ def test_stage_update_allows_github_tarball_host(client, auth_headers, monkeypat
     resp = client.post("/api/system/update", headers=auth_headers)
     assert resp.status_code == 200, resp.text
     assert resp.json()["staged"] is True
+
+
+# --- Background update job (v3.0.14) ---------------------------------------
+# The job state is module-level (one job per process): reset it before
+# every test, or a previous test's terminal "restarting" state (the
+# process never really restarts in tests) would make the next test's
+# start_update return the old job instead of starting a new one.
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _reset_update_state():
+    with update_service._UPDATE_LOCK:
+        update_service._UPDATE_STATE.update(
+            {
+                "status": "idle",
+                "progress": 0,
+                "version": None,
+                "message": None,
+                "error": None,
+                "auto_applied": False,
+                "next_step": None,
+            }
+        )
+    yield
+    with update_service._UPDATE_LOCK:
+        update_service._UPDATE_STATE.update(
+            {
+                "status": "idle",
+                "progress": 0,
+                "version": None,
+                "message": None,
+                "error": None,
+                "auto_applied": False,
+                "next_step": None,
+            }
+        )
+
+
+def _manager_headers(client, auth_headers):
+    client.post(
+        "/api/users",
+        json={"email": "manager@example.com", "password": "managerpass123", "role": "manager"},
+        headers=auth_headers,
+    )
+    resp = client.post(
+        "/api/auth/login",
+        json={"email": "manager@example.com", "password": "managerpass123"},
+    )
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+def _poll_status(client, auth_headers, timeout=10.0):
+    """Poll GET /api/system/update-status until a terminal state
+    (done/failed/restarting) or the timeout; returns the last state."""
+    import time
+
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        resp = client.get("/api/system/update-status", headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        last = resp.json()
+        if last["status"] in ("done", "failed", "restarting"):
+            return last
+        time.sleep(0.05)
+    return last
+
+
+def test_update_status_idle_initially(client, auth_headers):
+    response = client.get("/api/system/update-status", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "idle"
+    assert data["progress"] == 0
+    assert data["version"] is None
+
+
+def test_update_start_stages_and_finishes(client, auth_headers, monkeypatch):
+    """The background job downloads + verifies the mocked release and
+    finishes with done (apply off, env off: staged only, manual step)."""
+    _mock_client(monkeypatch)
+    staged = update_service.UPDATES_DIR / "license-manager-pro-3.1.0.tar.gz"
+    if staged.exists():
+        staged.unlink()
+    try:
+        response = client.post(
+            "/api/system/update/start", json={"apply": False}, headers=auth_headers
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] in (
+            "checking",
+            "downloading",
+            "verifying",
+            "staging",
+            "done",
+        )
+        final = _poll_status(client, auth_headers)
+        assert final["status"] == "done", final
+        assert final["version"] == "3.1.0"
+        assert final["progress"] == 100
+        assert final["auto_applied"] is False
+        assert "update.sh" in (final["next_step"] or "")
+        assert staged.exists()
+    finally:
+        if staged.exists():
+            staged.unlink()
+
+
+def test_update_start_apply_runs_script(client, auth_headers, monkeypatch):
+    """apply=True is the admin's explicit click: the apply script runs
+    even though LMP_ALLOW_SELF_UPDATE is off in tests."""
+    import subprocess
+
+    _mock_client(monkeypatch)
+    calls = []
+
+    class _FakePopen:
+        def __init__(self, args, **kwargs):
+            calls.append(args)
+
+    monkeypatch.setattr(subprocess, "Popen", _FakePopen)
+    staged = update_service.UPDATES_DIR / "license-manager-pro-3.1.0.tar.gz"
+    if staged.exists():
+        staged.unlink()
+    try:
+        response = client.post(
+            "/api/system/update/start", json={"apply": True}, headers=auth_headers
+        )
+        assert response.status_code == 200, response.text
+        final = _poll_status(client, auth_headers)
+        # The script launch is the last thing the job does; the process
+        # would be killed by the real restart, so "restarting" is the
+        # terminal state the frontend ever sees.
+        assert final["status"] == "restarting", final
+        assert final["auto_applied"] is True
+        assert final["version"] == "3.1.0"
+        assert len(calls) == 1, calls
+        assert "update.sh" in calls[0][1]
+        assert str(staged) in calls[0][2]
+    finally:
+        if staged.exists():
+            staged.unlink()
+
+
+def test_update_start_second_call_returns_running_job(client, auth_headers, monkeypatch):
+    """A second start while a job is running must NOT start a second
+    download: it returns the live (running) state."""
+    import threading
+
+    import httpx
+
+    release_event = threading.Event()
+    downloads = []
+
+    def handler(request):
+        url = str(request.url)
+        if url.endswith("/releases/latest"):
+            return httpx.Response(200, json=RELEASE_311)
+        if "tarball" in url or "codeload.github.com" in url:
+            downloads.append(1)
+            assert release_event.wait(timeout=10), "download never released"
+            return httpx.Response(200, content=_gzip_bytes())
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        update_service,
+        "create_github_client",
+        lambda timeout=10.0: httpx.Client(transport=transport, timeout=timeout, trust_env=False),
+    )
+    staged = update_service.UPDATES_DIR / "license-manager-pro-3.1.0.tar.gz"
+    if staged.exists():
+        staged.unlink()
+    try:
+        first = client.post(
+            "/api/system/update/start", json={"apply": False}, headers=auth_headers
+        )
+        assert first.status_code == 200, first.text
+        second = client.post(
+            "/api/system/update/start", json={"apply": False}, headers=auth_headers
+        )
+        assert second.status_code == 200, second.text
+        assert second.json()["status"] in (
+            "checking",
+            "downloading",
+            "verifying",
+            "staging",
+        ), second.json()
+        release_event.set()
+        final = _poll_status(client, auth_headers)
+        assert final["status"] == "done", final
+        assert len(downloads) == 1, downloads
+    finally:
+        release_event.set()
+        if staged.exists():
+            staged.unlink()
+
+
+def test_update_start_failed_download(client, auth_headers, monkeypatch):
+    """A download that is not a tarball ends the job as failed (with
+    the human message), not stuck running."""
+    _mock_client(monkeypatch, tarball_bytes=b"this is not gzip")
+    response = client.post(
+        "/api/system/update/start", json={"apply": False}, headers=auth_headers
+    )
+    assert response.status_code == 200, response.text
+    final = _poll_status(client, auth_headers)
+    assert final["status"] == "failed", final
+    assert "gzip" in (final["error"] or "")
+
+
+def test_update_start_requires_update_permission(client, auth_headers):
+    """A manager (no system:update) cannot start an update, and cannot
+    read its status either."""
+    headers = _manager_headers(client, auth_headers)
+    assert client.post(
+        "/api/system/update/start", json={"apply": True}, headers=headers
+    ).status_code == 403
+    assert client.get("/api/system/update-status", headers=headers).status_code == 403

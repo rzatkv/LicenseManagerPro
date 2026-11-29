@@ -188,3 +188,45 @@ def test_system_update_when_up_to_date(client, auth_headers, monkeypatch):
     response = client.post("/api/system/update", headers=auth_headers)
     assert response.status_code == 400
     assert "up to date" in response.json()["detail"].lower()
+
+
+def test_logo_url_accepts_downscaled_data_url(client, auth_headers):
+    """A logo uploaded as a data URL must save: the old 500-char cap
+    rejected every real logo the Settings page itself produced (a
+    downscaled logo data URL is ~10-30KB)."""
+    data_url = "data:image/png;base64," + "A" * 30000
+    response = client.put(
+        "/api/settings/logo_url",
+        json={"key": "logo_url", "value": data_url},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
+    response = client.get("/api/settings/logo_url", headers=auth_headers)
+    assert response.json()["value"] == data_url
+
+
+def test_logo_url_rejects_enormous_value(client, auth_headers):
+    """The cap is 200,000 chars (far above any downscaled logo, far
+    below the MEDIUMTEXT storage); anything larger is still rejected."""
+    response = client.put(
+        "/api/settings/logo_url",
+        json={"key": "logo_url", "value": "x" * 200001},
+        headers=auth_headers,
+    )
+    assert response.status_code == 400, response.text
+
+
+def test_system_setting_value_is_mediumtext_on_mysql():
+    """The mapped system_settings.value type must create a MEDIUMTEXT
+    column on MySQL (16MB), not plain TEXT (64KB): SQLAlchemy renders
+    Text(16777215) as TEXT(16777215), and MySQL creates such a column
+    as the smallest TEXT type large enough for that length — i.e.
+    MEDIUMTEXT (MySQL manual, String Data Type Syntax)."""
+    from sqlalchemy.dialects import mysql as mysql_dialect
+
+    from models import SystemSetting
+
+    ddl = str(
+        SystemSetting.__table__.c.value.type.compile(dialect=mysql_dialect.dialect())
+    )
+    assert ddl.upper() == "TEXT(16777215)", ddl

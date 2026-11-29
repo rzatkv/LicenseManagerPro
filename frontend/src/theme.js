@@ -1,6 +1,6 @@
 import React, {createContext, useContext, useState, useEffect, useCallback, useRef} from "react";
 import {get, put} from "./utils/api";
-import {getCurrentUser} from "./utils/auth";
+import {getCurrentUser, refreshCurrentUser} from "./utils/auth";
 
 const ThemeContext = createContext(null);
 const THEME_KEY = "lmp-theme"; // light | dark | auto (kept from v2.1)
@@ -329,7 +329,14 @@ export function ThemeProvider({children}) {
   const serverReadyRef = useRef(false);
 
   const syncFromServer = useCallback(async () => {
-    const user = getCurrentUser();
+    let user = getCurrentUser();
+    if (user && user.id == null) {
+      // Repair a cached user left without an id by a login whose
+      // /users/me call failed (see refreshCurrentUser): without an id
+      // the per-admin theme is never loaded or saved.
+      await refreshCurrentUser();
+      user = getCurrentUser();
+    }
     if (!user || user.id == null) {
       // Logged out: fall back to the neutral default so the login screen
       // never wears the previous user's theme.

@@ -15,6 +15,7 @@ import logging
 import re
 import subprocess
 import tarfile
+import threading
 from pathlib import Path
 
 import httpx
@@ -128,13 +129,116 @@ def fetch_modules_manifest(repo: str = GITHUB_REPO) -> dict:
         return {}
 
 
-def stage_update(repo: str = GITHUB_REPO) -> dict:
-    """Download the latest release tarball into ./updates/.
+GITHUB_TIMEOUT_SECONDS = 10.0
+DOWNLOAD_TIMEOUT_SECONDS = 60.0
 
-    Returns {staged, version, file, next_step, auto_applied}. Raises
-    ValueError with a human message when no update is available or the
-    download is not a valid tarball.
-    """
+# --- Background update job (v3.0.14) ---------------------------------------
+# The About page's update popup polls GET /system/update-status while
+# the job runs: the job reports its stage + progress (0-100) here, in
+# memory, under a lock. The service restart at the end kills this
+# process, so the status stays at "restarting" until the process dies;
+# the frontend treats that (and the status endpoint going away) as
+# "the service is coming back" and polls /system/ready instead.
+# Statuses: idle, checking, downloading, verifying, staging, applying,
+# restarting, done, failed. Only one job runs at a time: start_update
+# returns the live status when a job is already running instead of
+# starting a second one.
+_UPDATE_RUNNING = ("checking", "downloading", "verifying", "staging", "applying", "restarting")
+_UPDATE_STATE = {
+    "status": "idle",
+    "progress": 0,
+    "version": None,
+    "message": None,
+    "error": None,
+    "auto_applied": False,
+    "next_step": None,
+}
+_UPDATE_LOCK = threading.Lock()
+
+
+def get_update_status() -> dict:
+    """A copy of the background update job's current state."""
+    with _UPDATE_LOCK:
+        return dict(_UPDATE_STATE)
+
+
+def _set_update_state(**fields) -> None:
+    with _UPDATE_LOCK:
+        _UPDATE_STATE.update(fields)
+
+
+def start_update(apply: bool = False) -> dict:
+    """Start the background update job (or return the live state when
+    one is already running). `apply` is the admin's explicit click in
+    the update popup: it runs the apply script even when
+    LMP_ALLOW_SELF_UPDATE is off — the click itself is the opt-in.
+    Without it, the job stages the tarball only (the old behaviour)."""
+    with _UPDATE_LOCK:
+        if _UPDATE_STATE["status"] in _UPDATE_RUNNING:
+            return dict(_UPDATE_STATE)
+        _UPDATE_STATE.update(
+            {
+                "status": "checking",
+                "progress": 2,
+                "version": None,
+                "message": None,
+                "error": None,
+                "auto_applied": False,
+                "next_step": None,
+            }
+        )
+    thread = threading.Thread(target=_run_update, args=(apply,), daemon=True)
+    thread.start()
+    return get_update_status()
+
+
+def _run_update(apply: bool) -> None:
+    try:
+        latest, tarball_url = _resolve_release()
+        _set_update_state(status="downloading", progress=5, version=latest)
+
+        def on_progress(downloaded: int, total: int | None) -> None:
+            if total:
+                pct = 5 + int(60 * downloaded / total)
+            else:
+                # No Content-Length: grow 1% per MB, capped at 65.
+                pct = 5 + min(60, downloaded // (1024 * 1024))
+            _set_update_state(progress=min(65, pct))
+
+        target = _download_tarball(latest, tarball_url, on_progress=on_progress)
+        _set_update_state(status="verifying", progress=70)
+        _verify_tarball(target)
+        _set_update_state(status="staging", progress=80)
+        if apply or LMP_ALLOW_SELF_UPDATE:
+            if _apply_tarball(target):
+                _set_update_state(
+                    status="applying",
+                    progress=90,
+                    auto_applied=True,
+                    next_step="Update is being applied in the background; the service restarts itself.",
+                )
+                # The apply script restarts the service, which kills
+                # this process; "restarting" is the last state the
+                # frontend ever sees from this process.
+                _set_update_state(status="restarting", progress=95)
+                return
+        _set_update_state(
+            status="done",
+            progress=100,
+            auto_applied=False,
+            next_step=f"bash {UPDATE_SCRIPT} {target}",
+        )
+    except ValueError as exc:
+        _set_update_state(status="failed", error=str(exc))
+    except Exception as exc:
+        logger.warning("Background update failed: %s", exc)
+        _set_update_state(status="failed", error="Update failed")
+
+
+def _resolve_release(repo: str = GITHUB_REPO) -> tuple[str, str]:
+    """Fetch the latest release and validate it (version, tarball URL,
+    host). Returns (latest_version, tarball_url). Raises ValueError
+    with a human message on any problem."""
     release = fetch_latest_release(repo)
     if release.get("error") or not release.get("latest_version"):
         raise ValueError(release.get("error") or "No release found on GitHub")
@@ -160,7 +264,13 @@ def stage_update(repo: str = GITHUB_REPO) -> dict:
         raise ValueError(
             f"Refusing to download a tarball from an unexpected host: {tarball_host!r}"
         )
+    return latest, tarball_url
 
+
+def _download_tarball(latest: str, tarball_url: str, on_progress=None) -> Path:
+    """Stream the release tarball into ./updates/. on_progress, when
+    given, is called per chunk with (bytes_downloaded, total_or_None).
+    Returns the target path. Raises ValueError on download failure."""
     UPDATES_DIR.mkdir(parents=True, exist_ok=True)
     target = UPDATES_DIR / f"license-manager-pro-{latest}.tar.gz"
     try:
@@ -170,18 +280,28 @@ def stage_update(repo: str = GITHUB_REPO) -> dict:
                     raise ValueError(
                         f"Tarball download failed (HTTP {response.status_code})"
                     )
+                total = response.headers.get("content-length")
+                total = int(total) if total and total.isdigit() else None
+                downloaded = 0
                 with open(target, "wb") as fh:
                     for chunk in response.iter_bytes(chunk_size=65536):
                         fh.write(chunk)
+                        downloaded += len(chunk)
+                        if on_progress is not None:
+                            on_progress(downloaded, total)
     except ValueError:
         raise
     except Exception as exc:
         raise ValueError(f"Tarball download failed: {exc}") from exc
+    return target
 
-    # Verify it is really a gzip tarball before calling it "staged".
-    # (GitHub's auto-generated tarballs carry no published checksum, so
-    # there is no hash to compare against — gzip + tar validity over
-    # HTTPS from the releases API is the verification available here.)
+
+def _verify_tarball(target: Path) -> None:
+    """Verify the staged file is really a gzip tarball before calling
+    it \"staged\". (GitHub's auto-generated tarballs carry no published
+    checksum, so there is no hash to compare against — gzip + tar
+    validity over HTTPS from the releases API is the verification
+    available here.) Raises ValueError and deletes the file on failure."""
     try:
         with open(target, "rb") as fh:
             if fh.read(2) != b"\x1f\x8b":
@@ -198,20 +318,44 @@ def stage_update(repo: str = GITHUB_REPO) -> dict:
         target.unlink(missing_ok=True)
         raise
 
+
+def _apply_tarball(target: Path) -> bool:
+    """Launch scripts/update.sh on the staged tarball (detached, so the
+    service restart it triggers cannot kill the caller). Returns True
+    when the script was launched, False when it does not exist or the
+    launch failed (the caller then falls back to the manual step)."""
+    if not UPDATE_SCRIPT.exists():
+        return False
+    try:
+        subprocess.Popen(
+            ["bash", str(UPDATE_SCRIPT), str(target)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except Exception as exc:
+        logger.warning("Could not auto-apply update: %s", exc)
+        return False
+
+
+def stage_update(repo: str = GITHUB_REPO) -> dict:
+    """Download the latest release tarball into ./updates/.
+
+    Returns {staged, version, file, next_step, auto_applied}. Raises
+    ValueError with a human message when no update is available or the
+    download is not a valid tarball.
+    """
+    latest, tarball_url = _resolve_release(repo)
+    target = _download_tarball(latest, tarball_url)
+    _verify_tarball(target)
+
     next_step = f"bash {UPDATE_SCRIPT} {target}"
     auto_applied = False
     if LMP_ALLOW_SELF_UPDATE and UPDATE_SCRIPT.exists():
-        try:
-            subprocess.Popen(
-                ["bash", str(UPDATE_SCRIPT), str(target)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+        if _apply_tarball(target):
             auto_applied = True
             next_step = "Update is being applied in the background; the service restarts itself."
-        except Exception as exc:
-            logger.warning("Could not auto-apply update: %s", exc)
     elif not UPDATE_SCRIPT.exists():
         next_step = (
             f"Apply it with the update script once it exists: bash scripts/update.sh {target}"

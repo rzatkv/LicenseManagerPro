@@ -112,6 +112,13 @@ def set_sms_config(db: Session, payload: dict) -> dict:
         if not isinstance(fields, dict):
             raise ValueError(f"Provider {name!r} config must be an object")
         for field, value in fields.items():
+            # "configured" is a read-only computed flag the GET response
+            # adds (public_sms_config); the Settings UI used to echo the
+            # whole provider object back on save, so the flag arrived
+            # here and was rejected as unknown. Ignore it — every other
+            # unknown field is still rejected below.
+            if field == "configured":
+                continue
             if field not in PROVIDER_FIELDS[name]:
                 raise ValueError(f"Unknown field {field!r} for provider {name!r}")
             if value == "__CLEAR__":

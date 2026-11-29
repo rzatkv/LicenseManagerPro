@@ -69,6 +69,26 @@ function notifyAuthChange() {
  * @throws {Error} with `requires2fa` set when the second factor is
  *   pending (tempToken, twofaChannel, demoCode attached).
  */
+/** Re-fetch /users/me and re-store the cached user. Used when the
+ * cached user is missing its id: a login whose /users/me call failed
+ * (backend briefly down) stores id=null, and without an id the
+ * per-admin layout/theme keys collapse to the shared legacy key while
+ * the backend PUTs are gated off — so per-admin storage silently
+ * stops working. Returns the (possibly refreshed) cached user. */
+export async function refreshCurrentUser() {
+    if (DEMO_MODE) return getCurrentUser();
+    const token = localStorage.getItem("token");
+    if (!token) return getCurrentUser();
+    try {
+        const me = await fetch(`${API_BASE_URL}/users/me`, {
+            headers: {Authorization: `Bearer ${token}`},
+        });
+        if (!me.ok) return getCurrentUser();
+        storeUser(await me.json());
+    } catch (e) {}
+    return getCurrentUser();
+}
+
 export const login = async (email, password, captcha) => {
     if (DEMO_MODE) {
         // Demo: go through the mock login so the captcha is actually
@@ -86,7 +106,11 @@ export const login = async (email, password, captcha) => {
         }
         localStorage.setItem("token", data.access_token || "demo-token");
         const me = await (await loadMockRequest())("GET", "/users/me");
-        storeUser({id: me.id, email: me.email || email, role: me.role || "admin"});
+        // v3.0.13 fix: pass the whole profile (incl. avatar_url) to
+        // storeUser — the old literal kept only id/email/role, so a
+        // fresh login always dropped the avatar and the header fell
+        // back to initials.
+        storeUser({id: me.id, email: me.email || email, role: me.role || "admin", display_name: me.display_name || null, avatar_url: me.avatar_url || null});
         notifyAuthChange();
         return;
     }

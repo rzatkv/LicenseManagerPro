@@ -180,3 +180,58 @@
 .about-tab svg { flex-shrink: 0; }
 .about-tab-panel { max-width: 880px; margin: 0 auto; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; width: 100%; padding-bottom: 4px; }
 .about-tab-panel .about-card { margin: 0; }
+
+
+/* Self-update popup (v3.0.14): a live progress bar for the background
+   update job. The fill uses the accent gradient and animates its width
+   as the polled progress advances. */
+.update-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: min(420px, 80vw);
+}
+
+.update-stage {
+    margin: 0;
+    font-weight: 600;
+}
+
+.update-progress {
+    height: 12px;
+    border-radius: 999px;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    overflow: hidden;
+}
+
+.update-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent-gradient);
+    transition: width 0.4s ease;
+}
+
+.update-percent {
+    margin: 0;
+    font-weight: 700;
+    text-align: center;
+}
+
+.update-command {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    direction: ltr;
+    text-align: left;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 13px;
+}
+
+.update-error {
+    margin: 0;
+    color: var(--danger, #dc2626);
+}

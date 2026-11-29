@@ -1,9 +1,10 @@
-import React, {useState, useEffect} from "react";
+import React, {useState, useEffect, useRef} from "react";
 import {Link} from "react-router-dom";
-import {get} from "../utils/api";
+import {get, post} from "../utils/api";
 import {formatDateTime} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
+import Modal from "../components/Modal";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {Sparkles, Info, RefreshCw, Globe, Heart} from "lucide-react";
 import "../styles/About.css";
@@ -22,11 +23,25 @@ const WHATS_NEW_KEYS = [
 
 // About (v3.0): hero card on top + the five cards behind tabs — one card
 // at a time, so the page never scrolls at any width. The update check
-// only *checks* (GET /api/system/update-check); an available update
-// links to /settings, where the admin stages it (POST /api/system/update,
-// ConfirmModal + admin role). No update is ever triggered from this page.
-// "Last updated" shows the date AND time the last update was installed
-// (GET /api/system/info lastUpdated, formatDateTime for fa/en digits).
+// (GET /api/system/update-check) finds a newer release; the Update button
+// then opens a popup that runs the update itself (POST
+// /api/system/update/start, polled via GET /api/system/update-status)
+// with a live progress bar, and reloads the page once the restarted
+// service answers /system/ready. "Last updated" shows the date AND time
+// the last update was installed (GET /api/system/info lastUpdated,
+// formatDateTime for fa/en digits).
+const UPDATE_RUNNING = ["checking", "downloading", "verifying", "staging", "applying", "restarting"];
+const UPDATE_STAGE_KEY = {
+    checking: "updates.stageChecking",
+    downloading: "updates.stageDownloading",
+    verifying: "updates.stageVerifying",
+    staging: "updates.stageStaging",
+    applying: "updates.stageApplying",
+    restarting: "updates.stageRestarting",
+    done: "updates.stageDone",
+    failed: "updates.stageFailed",
+    idle: "updates.stageIdle",
+};
 const TABS = ["whatsNew", "systemInfo", "updateCheck", "links", "credits"];
 const TAB_TITLES = {
     whatsNew: "about.whatsNew",
@@ -70,6 +85,19 @@ function About() {
     const [check, setCheck] = useState(null);
     const [checking, setChecking] = useState(false);
     const [tab, setTab] = useState("whatsNew");
+    // Self-update popup (v3.0.14): the live job state, polled from
+    // GET /system/update-status while the job runs. Closing the popup
+    // never cancels the job — it keeps running on the server, and
+    // reopening it shows the live progress again.
+    const [updateOpen, setUpdateOpen] = useState(false);
+    const [updateStatus, setUpdateStatus] = useState(null);
+    const [updateStarting, setUpdateStarting] = useState(false);
+    const [updateCopied, setUpdateCopied] = useState(false);
+    const updatePollRef = useRef(null);
+    const updateReadyRef = useRef(null);
+    const updateReloadRef = useRef(null);
+    const updateStatusRef = useRef(null);
+    updateStatusRef.current = updateStatus;
 
     useEffect(() => {
         const fetchAppInfo = async () => {
@@ -97,6 +125,145 @@ function About() {
             setChecking(false);
         }
     };
+
+    const stopUpdatePolling = () => {
+        if (updatePollRef.current) {
+            clearInterval(updatePollRef.current);
+            updatePollRef.current = null;
+        }
+        if (updateReadyRef.current) {
+            clearInterval(updateReadyRef.current);
+            updateReadyRef.current = null;
+        }
+        if (updateReloadRef.current) {
+            clearTimeout(updateReloadRef.current);
+            updateReloadRef.current = null;
+        }
+    };
+
+    // The service restart at the end of an applied update kills the
+    // backend, so the status endpoint goes away with it. Poll
+    // /system/ready until the restarted service answers, then reload
+    // the page (the new version is live). If it never answers within
+    // ~90s, stop polling and leave the popup on the manual Reload
+    // button — the admin can reload by hand.
+    const pollUntilReady = () => {
+        let tries = 0;
+        updateReadyRef.current = setInterval(async () => {
+            tries += 1;
+            try {
+                await get("/system/ready");
+                stopUpdatePolling();
+                setUpdateStatus((prev) => ({
+                    ...(prev || {status: "done", progress: 100}),
+                    status: "done",
+                    progress: 100,
+                    auto_applied: true,
+                    restarted: true,
+                }));
+                updateReloadRef.current = setTimeout(() => {
+                    window.location.reload();
+                }, 2500);
+            } catch (e) {
+                if (tries >= 60) stopUpdatePolling();
+            }
+        }, 1500);
+    };
+
+    const pollUpdateStatus = () => {
+        if (updatePollRef.current) return;
+        updatePollRef.current = setInterval(async () => {
+            try {
+                const data = await get("/system/update-status");
+                setUpdateStatus(data);
+                if (data.status === "done" || data.status === "failed") {
+                    stopUpdatePolling();
+                } else if (data.status === "restarting") {
+                    clearInterval(updatePollRef.current);
+                    updatePollRef.current = null;
+                    pollUntilReady();
+                }
+            } catch (e) {
+                // The status endpoint itself went away: the backend is
+                // restarting (the update was applied). Anything else
+                // (a mid-download failure) is a real error.
+                const last = updateStatusRef.current;
+                if (last && (last.status === "applying" || last.status === "restarting")) {
+                    clearInterval(updatePollRef.current);
+                    updatePollRef.current = null;
+                    pollUntilReady();
+                } else {
+                    stopUpdatePolling();
+                    setUpdateStatus((prev) => ({
+                        ...(prev || {status: "failed", progress: 0}),
+                        status: "failed",
+                        error: e.message || t("updates.updateFailed"),
+                    }));
+                }
+            }
+        }, 1000);
+    };
+
+    // Open the popup and start the update (or, when a job is already
+    // running, just show its live progress — the backend never starts
+    // a second job).
+    const startUpdate = async () => {
+        const running = updateStatus && UPDATE_RUNNING.includes(updateStatus.status);
+        setUpdateOpen(true);
+        setUpdateCopied(false);
+        if (running) {
+            pollUpdateStatus();
+            return;
+        }
+        setUpdateStarting(true);
+        setUpdateStatus({
+            status: "checking",
+            progress: 2,
+            version: (check && check.latest_version) || null,
+            error: null,
+            auto_applied: false,
+            next_step: null,
+        });
+        try {
+            const data = await post("/system/update/start", {apply: true});
+            setUpdateStatus(data);
+            if (data.status === "done" || data.status === "failed") {
+                return;
+            }
+            if (data.status === "restarting") {
+                pollUntilReady();
+            } else {
+                pollUpdateStatus();
+            }
+        } catch (err) {
+            setUpdateStatus((prev) => ({
+                ...(prev || {status: "failed", progress: 0}),
+                status: "failed",
+                error: err.message || t("updates.updateFailed"),
+            }));
+        } finally {
+            setUpdateStarting(false);
+        }
+    };
+
+    const closeUpdatePopup = () => {
+        setUpdateOpen(false);
+        stopUpdatePolling();
+    };
+
+    const copyUpdateCommand = async () => {
+        const cmd = updateStatus && updateStatus.next_step;
+        if (!cmd) return;
+        try {
+            await navigator.clipboard.writeText(cmd);
+            setUpdateCopied(true);
+        } catch (e) {
+            toast.error(t("common.error"));
+        }
+    };
+
+    // Stop every update timer when the page unmounts.
+    useEffect(() => stopUpdatePolling, []);
 
     return (
         <div className="about-container page-enter">
@@ -219,7 +386,13 @@ function About() {
                                 {checking ? t("updates.checking") : t("updates.check")}
                             </button>
                             {check && check.update_available && (
-                                <Link className="btn-ghost" to="/settings">{t("nav.settings")}</Link>
+                                <button
+                                    type="button"
+                                    onClick={startUpdate}
+                                    disabled={updateStarting}
+                                >
+                                    {t("updates.update")}
+                                </button>
                             )}
                         </div>
                     </section>
@@ -246,6 +419,66 @@ function About() {
                     </section>
                 )}
             </div>
+
+            <Modal
+                open={updateOpen}
+                title={`${t("updates.update")}${updateStatus && updateStatus.version ? ` ${updateStatus.version}` : ""}`}
+                onClose={closeUpdatePopup}
+            >
+                <div className="update-modal-body">
+                    {updateStatus && (
+                        <>
+                            <p className="update-stage">
+                                {t(UPDATE_STAGE_KEY[updateStatus.status] || "updates.stageIdle")}
+                            </p>
+                            <div
+                                className="update-progress"
+                                role="progressbar"
+                                aria-valuenow={updateStatus.progress || 0}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                            >
+                                <div
+                                    className="update-progress-fill"
+                                    style={{width: `${Math.max(0, Math.min(100, updateStatus.progress || 0))}%`}}
+                                />
+                            </div>
+                            <p className="update-percent">{updateStatus.progress || 0}%</p>
+                            {updateStatus.status === "done" && updateStatus.auto_applied && (
+                                <p>
+                                    {updateStatus.restarted
+                                        ? t("updates.restartedReload")
+                                        : t("updates.restartingReload")}
+                                </p>
+                            )}
+                            {updateStatus.status === "done" && !updateStatus.auto_applied && updateStatus.next_step && (
+                                <>
+                                    <p>{t("updates.runManually")}</p>
+                                    <pre className="update-command">{updateStatus.next_step}</pre>
+                                </>
+                            )}
+                            {updateStatus.status === "failed" && updateStatus.error && (
+                                <p className="update-error">{updateStatus.error}</p>
+                            )}
+                        </>
+                    )}
+                    <div className="row-actions">
+                        {updateStatus && updateStatus.status === "done" && !updateStatus.auto_applied && updateStatus.next_step && (
+                            <button type="button" onClick={copyUpdateCommand}>
+                                {updateCopied ? t("updates.copied") : t("updates.copy")}
+                            </button>
+                        )}
+                        {updateStatus && updateStatus.status === "done" && updateStatus.auto_applied && (
+                            <button type="button" onClick={() => window.location.reload()}>
+                                {t("updates.reloadNow")}
+                            </button>
+                        )}
+                        <button type="button" onClick={closeUpdatePopup}>
+                            {t("updates.close")}
+                        </button>
+                    </div>
+                </div>
+            </Modal>
         </div>
     );
 }

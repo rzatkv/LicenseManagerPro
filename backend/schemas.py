@@ -612,6 +612,27 @@ class StageUpdateResponse(BaseModel):
     auto_applied: bool = False
 
 
+class UpdateStatusResponse(BaseModel):
+    """Live state of the background update job (v3.0.14): the About
+    page's update popup polls this while the job runs."""
+
+    status: str
+    progress: int = 0
+    version: str | None = None
+    message: str | None = None
+    error: str | None = None
+    auto_applied: bool = False
+    next_step: str | None = None
+
+
+class UpdateStartRequest(BaseModel):
+    """Start the background update job. `apply` is the admin's explicit
+    click in the update popup: it runs the apply script even when
+    LMP_ALLOW_SELF_UPDATE is off — the click itself is the opt-in."""
+
+    apply: bool = False
+
+
 class DownloadItemResponse(BaseModel):
     """One downloadable integration module (v2.3)."""
 
