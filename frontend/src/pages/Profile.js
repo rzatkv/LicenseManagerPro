@@ -1,5 +1,6 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import {get, post, put} from "../utils/api";
+import {updateCurrentUser} from "../utils/auth";
 import {formatDateTime} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
@@ -96,6 +97,10 @@ function Profile() {
             setDisplayName(data.display_name || "");
             setPhone(data.phone || "");
             setAvatarUrl(data.avatar_url || null);
+            // Sync the cached user (header avatar + name) with the
+            // fresh profile, so the header shows the photo even if the
+            // cached copy predates it.
+            updateCurrentUser({display_name: data.display_name || null, avatar_url: data.avatar_url || null});
         } catch (err) {
             toast.error(err.message || t("common.failedFetch"));
             setMe(null);
@@ -133,6 +138,10 @@ function Profile() {
             setDisplayName(updated.display_name || "");
             setPhone(updated.phone || "");
             setAvatarUrl(updated.avatar_url || null);
+            // Update the cached user so the header avatar changes
+            // immediately — without this the header kept showing the
+            // initials from login time.
+            updateCurrentUser({display_name: updated.display_name || null, avatar_url: updated.avatar_url || null});
             toast.success(t("profile.saved"));
         } catch (err) {
             toast.error(err.message || t("common.error"));
@@ -198,6 +207,7 @@ function Profile() {
             const updated = await put("/users/me", {avatar_url: ""});
             setMe(updated);
             setAvatarUrl(updated.avatar_url || null);
+            updateCurrentUser({avatar_url: null});
             toast.success(t("profile.saved"));
         } catch (err) {
             setAvatarUrl(me.avatar_url || null);

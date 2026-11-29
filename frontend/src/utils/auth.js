@@ -27,8 +27,29 @@ export function getCurrentRole() {
 
 function storeUser(user) {
     try {
-        localStorage.setItem(USER_KEY, JSON.stringify({id: user.id != null ? user.id : null, email: user.email || "", role: user.role || "viewer"}));
+        // v3.0.13 fix: the cached user used to keep only id/email/role,
+        // so the header avatar (ProfileMenu) could NEVER show a photo —
+        // user.avatar_url was always undefined and it always fell back
+        // to initials, even right after a fresh login. Keep the profile
+        // fields the header renders too.
+        localStorage.setItem(USER_KEY, JSON.stringify({
+            id: user.id != null ? user.id : null,
+            email: user.email || "",
+            role: user.role || "viewer",
+            display_name: user.display_name || null,
+            avatar_url: user.avatar_url || null,
+        }));
     } catch (e) {}
+}
+
+/** Merge new profile fields (display name, avatar, …) into the cached
+ * user after a profile save, so the header avatar updates without a
+ * re-login. Dispatches "lmp-user-change", which ProfileMenu listens
+ * for; other screens re-read the cached user on their next render. */
+export function updateCurrentUser(patch) {
+    const current = getCurrentUser() || {};
+    storeUser({...current, ...patch});
+    try { window.dispatchEvent(new Event("lmp-user-change")); } catch (e) {}
 }
 
 /** Tell the app (theme provider, …) the logged-in user changed, so
