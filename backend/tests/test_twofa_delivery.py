@@ -705,3 +705,31 @@ def test_sms_pattern_failure_no_fallback(client, auth_headers, monkeypatch):
         assert delivery.pending_code_for(user.id) is None
     finally:
         db.close()
+
+
+def test_sms_channel_regenerate_with_delivered_code(client, auth_headers, monkeypatch):
+    """v3.0.16: on the sms channel (no TOTP secret) a freshly
+    delivered code confirms regeneration; a backup code does not,
+    and the old codes are replaced by a fresh set of 8."""
+    uid, old_codes = _enable_via_sms(client, auth_headers, monkeypatch)
+    assert (
+        client.post(
+            "/api/auth/2fa/regenerate",
+            json={"code": old_codes[0]},
+            headers=auth_headers,
+        ).status_code
+        == 400
+    )
+    resend = client.post("/api/auth/2fa/resend", headers=auth_headers)
+    assert resend.status_code == 200, resend.text
+    code = delivery.pending_code_for(uid)
+    assert code and len(code) == 6
+    regen = client.post(
+        "/api/auth/2fa/regenerate", json={"code": code}, headers=auth_headers
+    )
+    assert regen.status_code == 200, regen.text
+    new_codes = regen.json()["backup_codes"]
+    assert len(new_codes) == 8
+    assert set(new_codes).isdisjoint(set(old_codes))
+    status = client.get("/api/auth/2fa/status", headers=auth_headers)
+    assert status.json()["backup_codes_remaining"] == 8

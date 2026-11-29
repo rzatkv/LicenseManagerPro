@@ -271,3 +271,112 @@ def test_verify_2fa_locks_account_after_five_wrong_codes(client, auth_headers):
         "/api/auth/verify-2fa", json={"temp_token": temp_token, "code": "000000"}
     )
     assert locked.status_code == 429, locked.text
+
+
+def test_regenerate_requires_auth(client):
+    """v3.0.16: /2fa/regenerate needs a logged-in user."""
+    assert (
+        client.post("/api/auth/2fa/regenerate", json={"code": "123456"}).status_code
+        == 401
+    )
+
+
+def test_regenerate_requires_enabled(client, auth_headers):
+    """v3.0.16: no 2FA enabled yet -> 400."""
+    assert (
+        client.post(
+            "/api/auth/2fa/regenerate",
+            json={"code": "123456"},
+            headers=auth_headers,
+        ).status_code
+        == 400
+    )
+
+
+def test_regenerate_rejects_wrong_code(client, auth_headers):
+    """v3.0.16: a wrong TOTP code changes nothing (8 codes remain)."""
+    _secret, _codes = _enable_2fa(client, auth_headers)
+    assert (
+        client.post(
+            "/api/auth/2fa/regenerate",
+            json={"code": "000000"},
+            headers=auth_headers,
+        ).status_code
+        == 400
+    )
+    status = client.get("/api/auth/2fa/status", headers=auth_headers)
+    assert status.json()["backup_codes_remaining"] == 8
+
+
+def test_regenerate_rejects_backup_code_as_confirmation(client, auth_headers):
+    """v3.0.16: a backup code must NOT confirm regeneration — one
+    stolen code must not mint ten more. The old codes stay valid."""
+    _secret, codes = _enable_2fa(client, auth_headers)
+    assert (
+        client.post(
+            "/api/auth/2fa/regenerate",
+            json={"code": codes[0]},
+            headers=auth_headers,
+        ).status_code
+        == 400
+    )
+    status = client.get("/api/auth/2fa/status", headers=auth_headers)
+    assert status.json()["backup_codes_remaining"] == 8
+
+
+def test_regenerate_rotates_codes(client, auth_headers):
+    """v3.0.16: a current TOTP code mints a fresh set of 8; the old
+    codes stop working at login and a new code logs in."""
+    secret, old_codes = _enable_2fa(client, auth_headers)
+    regen = client.post(
+        "/api/auth/2fa/regenerate",
+        json={"code": pyotp.TOTP(secret).now()},
+        headers=auth_headers,
+    )
+    assert regen.status_code == 200, regen.text
+    new_codes = regen.json()["backup_codes"]
+    assert len(new_codes) == 8
+    assert set(new_codes).isdisjoint(set(old_codes))
+    status = client.get("/api/auth/2fa/status", headers=auth_headers)
+    assert status.json()["backup_codes_remaining"] == 8
+
+    # An old code no longer unlocks a login.
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@example.com", "password": "adminpass123"},
+    )
+    assert login.status_code == 200, login.text
+    assert (
+        client.post(
+            "/api/auth/verify-2fa",
+            json={"temp_token": login.json()["temp_token"], "code": old_codes[0]},
+        ).status_code
+        == 401
+    )
+    # A new code does.
+    login2 = client.post(
+        "/api/auth/login",
+        json={"email": "admin@example.com", "password": "adminpass123"},
+    )
+    ok = client.post(
+        "/api/auth/verify-2fa",
+        json={"temp_token": login2.json()["temp_token"], "code": new_codes[0]},
+    )
+    assert ok.status_code == 200, ok.text
+
+
+def test_regenerate_rejects_replayed_totp_code(client, auth_headers):
+    """v3.0.16: the TOTP code that confirmed a regeneration cannot
+    confirm a second one inside its window (replay protection)."""
+    secret, _codes = _enable_2fa(client, auth_headers)
+    code = pyotp.TOTP(secret).now()
+    first = client.post(
+        "/api/auth/2fa/regenerate", json={"code": code}, headers=auth_headers
+    )
+    assert first.status_code == 200, first.text
+    assert (
+        client.post(
+            "/api/auth/2fa/regenerate", json={"code": code}, headers=auth_headers
+        ).status_code
+        == 400
+    )

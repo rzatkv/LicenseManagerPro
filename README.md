@@ -17,14 +17,17 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
-## What's new in v3.0.15
+## What's new in v3.0.16
 
-IPPanel balance and Telegram linking fixes, as the user asked from his phone:
+Google and GitHub settings get their own tabs, and backup codes get a second chance, as the user asked from his phone:
 
-- **IPPanel balance in Persian:** the credit now reads ۱٬۲۵۰٬۰۰۰ ریال in Persian (grouped digits + Rials in English), and package prices are formatted the same way.
-- **Telegram links at last:** the login widget never rendered — its sign-in handler is evaluated by Telegram's script, which the app's security policy blocks — so Telegram now signs in through its own button and auth popup instead of the widget, in Profile and on the login page.
-- **Brand buttons for social login:** Telegram, Google and GitHub each get their own brand color and mark on the login page and in Profile's Connected accounts.
-- **Version bump:** 3.0.15 everywhere, demo storage key `lmp-demo-db-v29`, `smoke_test_315.py`, all 10 module ZIPs rebuilt at 3.0.15 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+- **Separate Google and GitHub tabs:** the Google and GitHub OAuth cards no longer share the Telegram tab in Settings — each provider has its own tab with its own Save button, still main-admin-only, with the same client ID/secret keys and no backend change.
+- **Backup codes, regenerated:** Profile can now mint a fresh set of backup codes (POST /2fa/regenerate, confirmed with a current authenticator code — never a backup code), for anyone who enabled 2FA earlier and never saved the codes.
+- **Backup codes finally show:** enabling 2FA generated the codes but never displayed them — the box hid itself the moment 2FA switched on. The box now stays visible until dismissed with «I saved the codes», and the regenerated set shows the same way.
+- **Change & forgot password:** Profile has a change-password section (current + new + confirm, POST /auth/change-password), and the login page has a forgot-password flow (POST /auth/forgot-password sends a single-use reset link that expires after an hour; POST /auth/reset-password sets the new password). The backend never reveals whether the email exists, and 2FA — if enabled — is still required at login after a reset.
+- **Brute-force protection:** failed logins, 2FA verifications, password changes and bad reset tokens are counted per IP and per account; at the admin-set threshold (default 5 wrong passwords) the IP is banned and the account locked for the ban duration (default 15 minutes), returning 429 while banned. Both limits are main-admin-only settings in Settings → Security, which also lists the currently banned IPs with a manual unban button.
+- **No more password autofill in secret fields:** every non-login secret field (Settings captcha/SMTP/Telegram/Google/GitHub, IPPanel, new-user password) now carries `autoComplete="new-password"`, so the browser stops filling the saved admin password into them; the login page still autofills correctly (`username` / `current-password`).
+- **Version bump:** 3.0.16 everywhere, demo storage key `lmp-demo-db-v30`, `smoke_test_316.py`, all 10 module ZIPs rebuilt at 3.0.16 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's new in v3.0.14
 

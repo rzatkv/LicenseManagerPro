@@ -1,6 +1,6 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import {useSearchParams, Link} from "react-router-dom";
-import {get, put, post} from "../utils/api";
+import {get, put, post, del} from "../utils/api";
 import {useLanguage} from "../i18n";
 import {useTheme, THEME_PRESETS, DEFAULT_CUSTOM} from "../theme";
 import {useToast} from "../components/Toast";
@@ -9,7 +9,7 @@ import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE} from "../config";
 import {getCurrentRole} from "../utils/auth";
 import TabDropdown from "../components/TabDropdown";
-import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Image, Globe, Palette, MessageSquare, Mail, FileText, Send} from "lucide-react";
+import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
 import "../styles/Settings.css";
 
@@ -18,11 +18,15 @@ import "../styles/Settings.css";
 // "advanced" tab (generic key/value table + add-setting form + delete
 // buttons) is GONE: settings are predefined, never created or deleted,
 // and version / last-updated are not shown here at all (About only).
-const TABS = ["general", "language", "languages", "theme", "security", "sms", "email", "telegram"];
-const SECURITY_SUBTABS = ["license", "rate", "captcha", "maintenance", "twofa", "strip"];
+const TABS = ["general", "language", "languages", "theme", "security", "sms", "email", "telegram", "google", "github"];
+// v3.0.16: Google and GitHub OAuth each have their own settings tab now
+// (they used to live inside the Telegram tab). The OAuth tabs are
+// main-admin-only, like the cards were — non-main admins never see them.
+const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "strip"];
 const SECURITY_SUBTAB_ICONS = {
   license: <ShieldCheck size={16} />,
   rate: <Gauge size={16} />,
+  bruteforce: <Ban size={16} />,
   captcha: <Shield size={16} />,
   maintenance: <Wrench size={16} />,
   twofa: <KeyRound size={16} />,
@@ -191,6 +195,8 @@ function Settings() {
     // see the channel disabled with a note, and the save skips it —
     // the backend also rejects their PUT with 403.
     const isMainAdmin = getCurrentRole() === "admin";
+    // v3.0.16: the Google/GitHub OAuth tabs are main-admin-only.
+    const visibleTabs = isMainAdmin ? TABS : TABS.filter((id) => id !== "google" && id !== "github");
     const [tab, setTab] = useState(() => {
         const q = searchParams.get("tab");
         return TABS.includes(q) ? q : "general";
@@ -225,6 +231,12 @@ function Settings() {
     // (sms channel only; blank variable means "code").
     const [twofaSmsPattern, setTwofaSmsPattern] = useState("");
     const [twofaSmsPatternVar, setTwofaSmsPatternVar] = useState("");
+    // v3.0.16: brute-force protection — admin-set threshold + ban
+    // duration (main-admin-only, like the 2FA model) + the live list
+    // of banned IPs with a manual unban.
+    const [bruteforceMaxAttempts, setBruteforceMaxAttempts] = useState("5");
+    const [bruteforceBanMinutes, setBruteforceBanMinutes] = useState("15");
+    const [bannedIps, setBannedIps] = useState([]);
     const [strip4byte, setStrip4byte] = useState("on");
     // --- SMS / Email / Telegram forms ------------------------------------
     const [sms, setSms] = useState({active_provider: "", providers: {}});
@@ -277,6 +289,8 @@ function Settings() {
         setTwofaChannel(data.twofa_channel ?? "totp");
         setTwofaSmsPattern(data.twofa_sms_pattern ?? "");
         setTwofaSmsPatternVar(data.twofa_sms_pattern_var ?? "");
+        setBruteforceMaxAttempts(String(data.bruteforce_max_attempts ?? "5"));
+        setBruteforceBanMinutes(String(data.bruteforce_ban_minutes ?? "15"));
         setStrip4byte(data.strip_4byte ?? "on");
         setOauth({
             google_client_id: data.google_client_id ?? "",
@@ -328,6 +342,31 @@ function Settings() {
         })();
     }, [applySettingsMap]);
 
+    // v3.0.16: banned IPs — fetched when the brute-force subtab opens,
+    // and refreshed after an unban.
+    const fetchBannedIps = useCallback(async () => {
+        try {
+            const data = await get("/system/banned-ips");
+            setBannedIps(data.banned || []);
+        } catch (err) {
+            setBannedIps([]);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (tab === "security" && securityTab === "bruteforce") fetchBannedIps();
+    }, [tab, securityTab, fetchBannedIps]);
+
+    const handleUnbanIp = async (ip) => {
+        try {
+            await del(`/system/banned-ips/${encodeURIComponent(ip)}`);
+            await fetchBannedIps();
+            toast.success(t("settings.unbanned"));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        }
+    };
+
     const saveSetting = async (key, value) => {
         await put(`/settings/${key}`, {key, value});
     };
@@ -374,6 +413,16 @@ function Settings() {
             toast.error(t("settings.maintenanceMessageTooLong"));
             return;
         }
+        const attempts = Number(bruteforceMaxAttempts);
+        if (!Number.isInteger(attempts) || attempts < 1 || attempts > 100) {
+            toast.error(t("settings.bruteforceAttemptsInvalid"));
+            return;
+        }
+        const banMinutes = Number(bruteforceBanMinutes);
+        if (!Number.isInteger(banMinutes) || banMinutes < 1 || banMinutes > 1440) {
+            toast.error(t("settings.bruteforceBanMinutesInvalid"));
+            return;
+        }
         setSaving(true);
         try {
             await put("/settings/license-security", security);
@@ -390,6 +439,9 @@ function Settings() {
                 await saveSetting("twofa_channel", twofaChannel);
                 await saveSetting("twofa_sms_pattern", twofaSmsPattern);
                 await saveSetting("twofa_sms_pattern_var", twofaSmsPatternVar);
+                // v3.0.16: brute-force limits are main-admin-only too.
+                await saveSetting("bruteforce_max_attempts", String(attempts));
+                await saveSetting("bruteforce_ban_minutes", String(banMinutes));
             }
             await saveSetting("strip_4byte", strip4byte);
             setCaptcha((prev) => ({...prev, secret_key: "", secret_configured: prev.secret_configured || !!captcha.secret_key}));
@@ -468,6 +520,31 @@ function Settings() {
     // --- Telegram: one save button (token + chats + toggles) -------------
     // v3.0.14: also saves the Telegram bot username (login widget) and,
     // for the main admin only, the Google/GitHub OAuth keys.
+    // v3.0.16: the OAuth keys moved to their own tabs — the per-provider
+    // savers below are shared: the Telegram save still stores both
+    // providers (unchanged behaviour), each OAuth tab saves only its own.
+    const saveGoogleOauth = async () => {
+        await saveSetting("google_client_id", oauth.google_client_id.trim());
+        if (oauth.google_client_secret) await saveSetting("google_client_secret", oauth.google_client_secret);
+        setOauth((prev) => ({...prev, google_client_secret: ""}));
+    };
+    const saveGithubOauth = async () => {
+        await saveSetting("github_client_id", oauth.github_client_id.trim());
+        if (oauth.github_client_secret) await saveSetting("github_client_secret", oauth.github_client_secret);
+        setOauth((prev) => ({...prev, github_client_secret: ""}));
+    };
+    const handleSaveOauth = (provider) => async () => {
+        setSaving(true);
+        try {
+            if (provider === "google") await saveGoogleOauth();
+            else await saveGithubOauth();
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
     const handleSaveTelegram = async () => {
         setSaving(true);
         try {
@@ -477,11 +554,8 @@ function Settings() {
             await put("/settings/notification-channels", channels);
             await put("/settings/notification-texts", texts);
             if (isMainAdmin) {
-                await saveSetting("google_client_id", oauth.google_client_id.trim());
-                if (oauth.google_client_secret) await saveSetting("google_client_secret", oauth.google_client_secret);
-                await saveSetting("github_client_id", oauth.github_client_id.trim());
-                if (oauth.github_client_secret) await saveSetting("github_client_secret", oauth.github_client_secret);
-                setOauth((prev) => ({...prev, google_client_secret: "", github_client_secret: ""}));
+                await saveGoogleOauth();
+                await saveGithubOauth();
             }
             setTelegram((prev) => ({...prev, bot_token: "", token_configured: prev.token_configured || !!telegram.bot_token}));
             toast.success(t("settings.saved"));
@@ -756,7 +830,7 @@ function Settings() {
             <h1 className="gradient-text">{t("settings.title")}</h1>
 
             <div className="settings-tabs" role="tablist">
-                {TABS.map((id) => (
+                {visibleTabs.map((id) => (
                     <button
                         key={id}
                         type="button"
@@ -1031,6 +1105,53 @@ function Settings() {
                         </div>
                     )}
 
+                    {securityTab === "bruteforce" && (
+                        <div className="glass-card settings-section">
+                            <h3>{t("settings.bruteforceTitle")}</h3>
+                            <p className="hint">{t("settings.bruteforceHint")}</p>
+                            {!isMainAdmin && (
+                                <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                            )}
+                            <label className="settings-field">
+                                {t("settings.bruteforceMaxAttempts")}
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="100"
+                                    disabled={!isMainAdmin}
+                                    value={bruteforceMaxAttempts}
+                                    onChange={(e) => setBruteforceMaxAttempts(e.target.value)}
+                                />
+                            </label>
+                            <label className="settings-field">
+                                {t("settings.bruteforceBanMinutes")}
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="1440"
+                                    disabled={!isMainAdmin}
+                                    value={bruteforceBanMinutes}
+                                    onChange={(e) => setBruteforceBanMinutes(e.target.value)}
+                                />
+                            </label>
+                            <h3>{t("settings.bannedIpsTitle")}</h3>
+                            {bannedIps.length === 0 ? (
+                                <p className="hint">{t("settings.bannedIpsEmpty")}</p>
+                            ) : (
+                                bannedIps.map((entry) => (
+                                    <div key={entry.ip} className="settings-toggle-row">
+                                        <span>
+                                            {entry.ip} — {t("settings.bannedFor").replace("{minutes}", String(Math.max(1, Math.ceil(entry.seconds_remaining / 60))))}
+                                        </span>
+                                        <button type="button" className="btn-ghost" onClick={() => handleUnbanIp(entry.ip)}>
+                                            {t("settings.unban")}
+                                        </button>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    )}
+
                     {securityTab === "captcha" && (
                         <div className="glass-card settings-section">
                             <h3>{t("settings.captchaTitle")}</h3>
@@ -1064,6 +1185,7 @@ function Settings() {
                                         {t("settings.captchaSecretKey")}
                                         <input
                                             type="password"
+                                            autoComplete="new-password"
                                             placeholder={captcha.secret_configured ? "••••••••" : ""}
                                             value={captcha.secret_key}
                                             onChange={(e) => setCaptcha((prev) => ({...prev, secret_key: e.target.value}))}
@@ -1263,6 +1385,7 @@ function Settings() {
                             {t("settings.smtpPassword")}
                             <input
                                 type="password"
+                                autoComplete="new-password"
                                 placeholder={email.password_configured ? "••••••••" : ""}
                                 value={email.password}
                                 onChange={(e) => setEmail((prev) => ({...prev, password: e.target.value}))}
@@ -1354,6 +1477,7 @@ function Settings() {
                             {t("settings.telegramBotToken")}
                             <input
                                 type="password"
+                                autoComplete="new-password"
                                 placeholder={telegram.token_configured ? "••••••••" : ""}
                                 value={telegram.bot_token}
                                 onChange={(e) => setTelegram((prev) => ({...prev, bot_token: e.target.value}))}
@@ -1392,58 +1516,72 @@ function Settings() {
                     </div>
                     {channelToggles("telegram")}
                     {notifyTextEditor("telegram")}
-                    {isMainAdmin && (
-                        <>
-                            <div className="glass-card settings-section">
-                                <h3>{t("settings.googleTitle")}</h3>
-                                <p className="hint">{t("settings.googleHint")}</p>
-                                <label className="settings-field">
-                                    {t("settings.googleClientId")}
-                                    <input
-                                        type="text"
-                                        value={oauth.google_client_id}
-                                        onChange={(e) => setOauth((prev) => ({...prev, google_client_id: e.target.value}))}
-                                    />
-                                </label>
-                                <label className="settings-field">
-                                    {t("settings.googleClientSecret")}
-                                    <input
-                                        type="password"
-                                        placeholder="••••••••"
-                                        value={oauth.google_client_secret}
-                                        onChange={(e) => setOauth((prev) => ({...prev, google_client_secret: e.target.value}))}
-                                    />
-                                </label>
-                                <p className="hint">{t("settings.oauthRedirectUri")}: <code>{`${window.location.origin}/auth/callback`}</code></p>
-                                <p className="hint">{t("settings.oauthRedirectHint")}</p>
-                            </div>
-                            <div className="glass-card settings-section">
-                                <h3>{t("settings.githubTitle")}</h3>
-                                <p className="hint">{t("settings.githubHint")}</p>
-                                <label className="settings-field">
-                                    {t("settings.githubClientId")}
-                                    <input
-                                        type="text"
-                                        value={oauth.github_client_id}
-                                        onChange={(e) => setOauth((prev) => ({...prev, github_client_id: e.target.value}))}
-                                    />
-                                </label>
-                                <label className="settings-field">
-                                    {t("settings.githubClientSecret")}
-                                    <input
-                                        type="password"
-                                        placeholder="••••••••"
-                                        value={oauth.github_client_secret}
-                                        onChange={(e) => setOauth((prev) => ({...prev, github_client_secret: e.target.value}))}
-                                    />
-                                </label>
-                                <p className="hint">{t("settings.oauthRedirectUri")}: <code>{`${window.location.origin}/auth/callback`}</code></p>
-                                <p className="hint">{t("settings.oauthRedirectHint")}</p>
-                            </div>
-                        </>
-                    )}
                     <div className="settings-save-row">
                         <button type="button" onClick={handleSaveTelegram} disabled={saving || !loaded}>{t("common.save")}</button>
+                    </div>
+                </>
+            )}
+
+            {tab === "google" && isMainAdmin && (
+                <>
+                    <div className="glass-card settings-section">
+                        <h3>{t("settings.googleTitle")}</h3>
+                        <p className="hint">{t("settings.googleHint")}</p>
+                        <label className="settings-field">
+                            {t("settings.googleClientId")}
+                            <input
+                                type="text"
+                                value={oauth.google_client_id}
+                                onChange={(e) => setOauth((prev) => ({...prev, google_client_id: e.target.value}))}
+                            />
+                        </label>
+                        <label className="settings-field">
+                            {t("settings.googleClientSecret")}
+                            <input
+                                type="password"
+                                autoComplete="new-password"
+                                placeholder="••••••••"
+                                value={oauth.google_client_secret}
+                                onChange={(e) => setOauth((prev) => ({...prev, google_client_secret: e.target.value}))}
+                            />
+                        </label>
+                        <p className="hint">{t("settings.oauthRedirectUri")}: <code>{`${window.location.origin}/auth/callback`}</code></p>
+                        <p className="hint">{t("settings.oauthRedirectHint")}</p>
+                    </div>
+                    <div className="settings-save-row">
+                        <button type="button" onClick={handleSaveOauth("google")} disabled={saving || !loaded}>{t("common.save")}</button>
+                    </div>
+                </>
+            )}
+
+            {tab === "github" && isMainAdmin && (
+                <>
+                    <div className="glass-card settings-section">
+                        <h3>{t("settings.githubTitle")}</h3>
+                        <p className="hint">{t("settings.githubHint")}</p>
+                        <label className="settings-field">
+                            {t("settings.githubClientId")}
+                            <input
+                                type="text"
+                                value={oauth.github_client_id}
+                                onChange={(e) => setOauth((prev) => ({...prev, github_client_id: e.target.value}))}
+                            />
+                        </label>
+                        <label className="settings-field">
+                            {t("settings.githubClientSecret")}
+                            <input
+                                type="password"
+                                autoComplete="new-password"
+                                placeholder="••••••••"
+                                value={oauth.github_client_secret}
+                                onChange={(e) => setOauth((prev) => ({...prev, github_client_secret: e.target.value}))}
+                            />
+                        </label>
+                        <p className="hint">{t("settings.oauthRedirectUri")}: <code>{`${window.location.origin}/auth/callback`}</code></p>
+                        <p className="hint">{t("settings.oauthRedirectHint")}</p>
+                    </div>
+                    <div className="settings-save-row">
+                        <button type="button" onClick={handleSaveOauth("github")} disabled={saving || !loaded}>{t("common.save")}</button>
                     </div>
                 </>
             )}

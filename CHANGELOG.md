@@ -1,8 +1,17 @@
 # Changelog
 
-Release history for LicenseManagerPro. The current release (v3.0.15) lives in the [README](README.md#whats-new-in-v315) — this file holds everything before it.
+Release history for LicenseManagerPro. The current release (v3.0.16) lives in the [README](README.md#whats-new-in-v316) — this file holds everything before it.
 
 > **Note:** v2.3.4 was renamed to v3.0.0 before release and never shipped under that number; its scope (login-dropdown fix, no money anywhere) is the v3.0.0 entry below.
+
+## v3.0.15 — 2026-11-29
+
+IPPanel balance and Telegram linking fixes, as the user asked from his phone:
+
+- **IPPanel balance in Persian:** the credit now reads ۱٬۲۵۰٬۰۰۰ ریال in Persian (grouped digits + Rials in English), and package prices are formatted the same way.
+- **Telegram links at last:** the login widget never rendered — its sign-in handler is evaluated by Telegram's script, which the app's security policy blocks — so Telegram now signs in through its own button and auth popup instead of the widget, in Profile and on the login page.
+- **Brand buttons for social login:** Telegram, Google and GitHub each get their own brand color and mark on the login page and in Profile's Connected accounts.
+- **Version bump:** 3.0.15 everywhere, demo storage key `lmp-demo-db-v29`, `smoke_test_315.py`, all 10 module ZIPs rebuilt at 3.0.15 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## v3.0.14 — 2026-11-29
 

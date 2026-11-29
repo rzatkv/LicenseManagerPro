@@ -250,6 +250,7 @@ function UserManagement() {
                     />
                     <input
                         type="password"
+                        autoComplete="new-password"
                         placeholder={t("users.passwordPlaceholder")}
                         value={newUserPassword}
                         onChange={(e) => setNewUserPassword(e.target.value)}

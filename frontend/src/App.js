@@ -1,6 +1,7 @@
 import React from "react";
 import {BrowserRouter, HashRouter, Routes, Route, Navigate} from "react-router-dom";
 import Login from "./pages/Login";
+import ResetPassword from "./pages/ResetPassword";
 import SocialCallback from "./pages/SocialCallback";
 import Dashboard from "./pages/Dashboard";
 import Settings from "./pages/Settings";
@@ -45,6 +46,7 @@ function App() {
                 <Router>
                     <Routes>
                         <Route path="/" element={<Login/>}/>
+                        <Route path="/reset-password" element={<ResetPassword/>}/>
                         <Route path="/auth/callback" element={<SocialCallback/>}/>
                         <Route element={<ProtectedRoute><ErrorBoundary><Layout/></ErrorBoundary></ProtectedRoute>}>
                             <Route path="/dashboard" element={<Dashboard/>}/>

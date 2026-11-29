@@ -395,13 +395,13 @@ function SendSection() {
                         <textarea rows={2} value={viaUrl.message} onChange={(e) => setViaUrl((p) => ({...p, message: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.apikey")}>
-                        <input type="password" value={viaUrl.apikey} onChange={(e) => setViaUrl((p) => ({...p, apikey: e.target.value}))} />
+                        <input type="password" autoComplete="new-password" value={viaUrl.apikey} onChange={(e) => setViaUrl((p) => ({...p, apikey: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.username")}>
                         <input type="text" value={viaUrl.username} onChange={(e) => setViaUrl((p) => ({...p, username: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.password")}>
-                        <input type="password" value={viaUrl.password} onChange={(e) => setViaUrl((p) => ({...p, password: e.target.value}))} />
+                        <input type="password" autoComplete="new-password" value={viaUrl.password} onChange={(e) => setViaUrl((p) => ({...p, password: e.target.value}))} />
                     </Field>
                 </div>
                 <div className="row-actions">
@@ -1594,7 +1594,7 @@ function UsersSection() {
                         <input type="text" value={createForm.user_name} onChange={(e) => setCreateForm((p) => ({...p, user_name: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.password")}>
-                        <input type="password" value={createForm.password} onChange={(e) => setCreateForm((p) => ({...p, password: e.target.value}))} />
+                        <input type="password" autoComplete="new-password" value={createForm.password} onChange={(e) => setCreateForm((p) => ({...p, password: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.nationalCode")}>
                         <input type="text" value={createForm.national_code} onChange={(e) => setCreateForm((p) => ({...p, national_code: e.target.value}))} />
@@ -1785,7 +1785,7 @@ function AccountSection() {
                         <input type="text" value={loginForm.username} onChange={(e) => setLoginForm((p) => ({...p, username: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.password")}>
-                        <input type="password" value={loginForm.password} onChange={(e) => setLoginForm((p) => ({...p, password: e.target.value}))} />
+                        <input type="password" autoComplete="new-password" value={loginForm.password} onChange={(e) => setLoginForm((p) => ({...p, password: e.target.value}))} />
                     </Field>
                 </div>
                 <div className="row-actions">
@@ -1824,7 +1824,7 @@ function AccountSection() {
                         <input type="text" value={changeForm.otp} onChange={(e) => setChangeForm((p) => ({...p, otp: e.target.value}))} inputMode="numeric" />
                     </Field>
                     <Field label={t("ippanel.newPassword")}>
-                        <input type="password" value={changeForm.password} onChange={(e) => setChangeForm((p) => ({...p, password: e.target.value}))} />
+                        <input type="password" autoComplete="new-password" value={changeForm.password} onChange={(e) => setChangeForm((p) => ({...p, password: e.target.value}))} />
                     </Field>
                 </div>
                 <div className="row-actions">

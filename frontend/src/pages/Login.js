@@ -41,6 +41,14 @@ function Login() {
     // v3.0.14: resend the login code for the email/SMS channel.
     const [resendBusy, setResendBusy] = useState(false);
     const [resendSent, setResendSent] = useState(false);
+    // v3.0.16: forgot password — the backend always answers 200 (no
+    // enumeration); in demo mode the mock returns the reset token so
+    // the flow is testable without real email.
+    const [showForgot, setShowForgot] = useState(false);
+    const [forgotEmail, setForgotEmail] = useState("");
+    const [forgotSent, setForgotSent] = useState(false);
+    const [forgotDemoToken, setForgotDemoToken] = useState("");
+    const [forgotBusy, setForgotBusy] = useState(false);
     // v3.0 maintenance: public status; when on, visitors see the
     // maintenance page (custom message) and admins sign in via the form.
     const [maintenance, setMaintenance] = useState(null);
@@ -350,6 +358,22 @@ function Login() {
         }
     };
 
+    // Forgot password (v3.0.16): the backend always answers 200 so
+    // the response never reveals whether the email exists; in demo
+    // mode the mock returns the reset token for the test flow.
+    const handleForgotPassword = async () => {
+        setForgotBusy(true);
+        try {
+            const data = await post("/auth/forgot-password", {email: forgotEmail.trim()});
+            setForgotSent(true);
+            setForgotDemoToken((data && data.demo_token) || "");
+        } catch (err) {
+            setError(err.message || t("common.error"));
+        } finally {
+            setForgotBusy(false);
+        }
+    };
+
     const handleVerify2fa = async (e) => {
         e.preventDefault();
         setError("");
@@ -502,7 +526,7 @@ function Login() {
                     {!isPhoneIdentifier(identifier) && (
                     <div className="form-group">
                         <label>{t("login.password")}:</label>
-                        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                        <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
                     </div>
                     )}
                     {captchaConfig && captchaConfig.type === "custom" && (
@@ -552,6 +576,22 @@ function Login() {
                         </div>
                     )}
                     <button type="submit" disabled={phoneBusy}><LogIn size={18} />{isPhoneIdentifier(identifier) ? t("login.sendCode") : t("login.button")}</button>
+                    {!isPhoneIdentifier(identifier) && (
+                        <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={() => setShowForgot((v) => !v)}>{t("login.forgotPassword")}</button>
+                    )}
+                    {showForgot && !isPhoneIdentifier(identifier) && (
+                        <div className="form-group" style={{marginTop: 10}}>
+                            <label>{t("login.email")}:</label>
+                            <input type="email" autoComplete="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder={t("login.identifierPlaceholder")} />
+                            <button type="button" style={{marginTop: 10, width: "100%"}} onClick={handleForgotPassword} disabled={forgotBusy || !forgotEmail.trim()}>{t("login.sendResetLink")}</button>
+                            {forgotSent && <p className="login-subtitle">{t("login.resetLinkSent")}</p>}
+                            {forgotDemoToken && (
+                                <p className="login-subtitle">
+                                    {t("login.demoResetToken")}: <a href={`#/reset-password?token=${encodeURIComponent(forgotDemoToken)}`}>{forgotDemoToken}</a>
+                                </p>
+                            )}
+                        </div>
+                    )}
                     {maintenance && maintenance.enabled && (
                         <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={() => setShowMaintenanceLogin(false)}>{t("maintenance.back")}</button>
                     )}

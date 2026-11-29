@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v316-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.16 is out",
+        "fa": "نسخه ۳٫۰٫۱۶ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Google and GitHub login settings each get their own tab in Settings now — they used to share the Telegram tab — so each provider's client ID and secret live on its own page, still main-admin-only, with its own Save button. Backup codes can be regenerated from Profile now (confirmed with an authenticator code), and enabling 2FA finally shows the codes instead of hiding them — they stay visible until you confirm you saved them. Change your password from Profile, and reset a forgotten one from the login page with an emailed link (single-use, expires in an hour). Brute force is blocked now: after a few wrong passwords the IP is banned and the account locked, with the threshold and ban length set by the main admin in Settings → Security, and a banned-IP list with a manual unban. And the browser no longer auto-fills the saved admin password into the API-key and secret fields.",
+        "fa": "تنظیمات ورود با گوگل و گیت‌هاب حالا در تنظیمات هر کدام تب جداگانه خودشان را دارند — پیش از این هر دو توی تب تلگرام بودند — پس Client ID و Secret هر سرویس روی صفحه خودش است، هنوز فقط برای مدیر اصلی، و هر کدام دکمه ذخیره خودش را دارد. کدهای پشتیبان را حالا می‌توان از پروفایل دوباره ساخت (با تأیید کد برنامه احراز هویت)، و فعال‌کردن 2FA بالاخره کدها را نشان می‌دهد به‌جای پنهان‌کردنشان — تا وقتی تأیید کنید ذخیره‌شان کردید دیده می‌شوند. رمز عبور را می‌توان از پروفایل تغییر داد، و رمز فراموش‌شده را از صفحه ورود با لینک ایمیلی بازنشانی کرد (یک‌بارمصرف، یک ساعت اعتبار). بروت فورس هم حالا مسدود می‌شود: پس از چند رمز اشتباه، آی‌پی مسدود و حساب قفل می‌شود؛ آستانه و مدت مسدودی را مدیر اصلی در تنظیمات ← امنیت تعیین می‌کند و فهرست آی‌پی‌های مسدود با دکمه رفع مسدودی آنجاست. و مرورگر دیگر رمز ذخیره‌شده مدیر را به‌صورت خودکار در فیلدهای کلید API و رمزها نمی‌ریزد."
+      },
+      "date": "2026-11-29",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v315-release",
       "title": {
         "en": "LicenseManagerPro v3.0.15 is out",

@@ -65,6 +65,39 @@ class UserCreateRequest(BaseModel):
     role_id: int | None = None
 
 
+class ChangePasswordRequest(BaseModel):
+    """v3.0.16: change password — the current password must match and
+    the new one follows the same policy as registration (8+ chars,
+    at most 72 bytes)."""
+
+    current_password: str
+    new_password: str = Field(..., min_length=8, description="At least 8 characters")
+
+    @field_validator("new_password")
+    @classmethod
+    def _password_length(cls, value: str) -> str:
+        return _validate_password_length(value)
+
+
+class ForgotPasswordRequest(BaseModel):
+    """v3.0.16: request a reset link. The endpoint always answers 200
+    so it never reveals whether the email exists."""
+
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    """v3.0.16: reset with a single-use token from the emailed link."""
+
+    token: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, description="At least 8 characters")
+
+    @field_validator("new_password")
+    @classmethod
+    def _password_length(cls, value: str) -> str:
+        return _validate_password_length(value)
+
+
 class UserUpdateRequest(BaseModel):
     role: str | None = None
     role_id: int | None = None

@@ -96,6 +96,18 @@ function Profile() {
     const [showDisable, setShowDisable] = useState(false);
     const [disablePassword, setDisablePassword] = useState("");
     const [disableCode, setDisableCode] = useState("");
+    // v3.0.16: regenerate backup codes (confirm with a current TOTP
+    // code — never a backup code — then the fresh set shows in the
+    // same backup-codes box as the enable flow).
+    const [showRegenerate, setShowRegenerate] = useState(false);
+    const [regenCode, setRegenCode] = useState("");
+
+    // Change password (v3.0.16): current + new + confirm, posts
+    // /auth/change-password.
+    const [currentPassword, setCurrentPassword] = useState("");
+    const [newPassword, setNewPassword] = useState("");
+    const [confirmPassword, setConfirmPassword] = useState("");
+    const [busyPw, setBusyPw] = useState(false);
 
     // Connected accounts (v3.0.14): per-provider linked status + the
     // Telegram bot username (for the Login Widget) come from the API.
@@ -298,6 +310,27 @@ function Profile() {
         }
     };
 
+    const handleRegenerate2fa = async () => {
+        const code = regenCode.trim();
+        if (code.length < 6) {
+            toast.error(t("twofa.invalidCode"));
+            return;
+        }
+        setBusy2fa(true);
+        try {
+            const data = await post("/auth/2fa/regenerate", {code});
+            setBackupCodes(Array.isArray(data.backup_codes) ? data.backup_codes : []);
+            setShowRegenerate(false);
+            setRegenCode("");
+            await fetchTwofaStatus();
+            toast.success(t("profile.backupCodesRegenerated"));
+        } catch (err) {
+            toast.error(err.message || t("twofa.invalidCode"));
+        } finally {
+            setBusy2fa(false);
+        }
+    };
+
     const handleDisable2fa = async () => {
         const code = disableCode.trim();
         if (!disablePassword || code.length < 6) {
@@ -317,6 +350,32 @@ function Profile() {
             toast.error(err.message || t("twofa.invalidCode"));
         } finally {
             setBusy2fa(false);
+        }
+    };
+
+    // Change password (v3.0.16): the backend requires the current
+    // password and enforces the min-8 policy; the mismatch check
+    // runs client-side so the user gets it before the round trip.
+    const handleChangePassword = async () => {
+        if (newPassword.length < 8) {
+            toast.error(t("profile.passwordTooShort"));
+            return;
+        }
+        if (newPassword !== confirmPassword) {
+            toast.error(t("profile.passwordsMismatch"));
+            return;
+        }
+        setBusyPw(true);
+        try {
+            await post("/auth/change-password", {current_password: currentPassword, new_password: newPassword});
+            setCurrentPassword("");
+            setNewPassword("");
+            setConfirmPassword("");
+            toast.success(t("profile.passwordChanged"));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setBusyPw(false);
         }
     };
 
@@ -593,7 +652,13 @@ function Profile() {
                         )}
                         </Modal>
 
-                        {!twofaEnabled && backupCodes.length > 0 && (
+                        {/* v3.0.16: the box shows whenever codes exist —
+                            the old `{!twofaEnabled && ...}` condition hid
+                            it exactly when it mattered: handleVerify2fa
+                            sets the codes, then fetchTwofaStatus flips
+                            twofaEnabled on, so the box never rendered.
+                            The codes stay visible until dismissed. */}
+                        {backupCodes.length > 0 && (
                             <div className="backup-codes-box">
                                 <h3>{t("profile.backupCodes")} <CopyButton text={backupCodes.join("\n")} label={t("common.copy")} /></h3>
                                 <p className="hint">{t("profile.backupCodesHint")}</p>
@@ -604,6 +669,11 @@ function Profile() {
                                         </li>
                                     ))}
                                 </ul>
+                                <div className="form-row">
+                                    <button type="button" className="btn-ghost" onClick={() => setBackupCodes([])}>
+                                        {t("profile.backupCodesSaved")}
+                                    </button>
+                                </div>
                             </div>
                         )}
 
@@ -612,8 +682,57 @@ function Profile() {
                                 <p>
                                     {t("profile.backupCodes")}: {twofa.backup_codes_remaining ?? 0}
                                 </p>
+                                {/* v3.0.16: regenerate backup codes — a
+                                    current TOTP code (or the delivered
+                                    code on email/sms) confirms; the fresh
+                                    set shows in the backup-codes box. */}
+                                {!showRegenerate ? (
+                                    <div className="form-row">
+                                        <button type="button" className="btn-ghost" onClick={() => { setShowRegenerate(true); setShowDisable(false); }} disabled={busy2fa}>
+                                            {t("profile.regenerateBackupCodes")}
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <div className="twofa-regenerate">
+                                        <p className="hint">{t("profile.regenerateBackupCodesHint")}</p>
+                                        {(twofa.channel === "email" || twofa.channel === "sms") && (
+                                            <div className="form-row">
+                                                <button type="button" className="btn-ghost" onClick={handleResend2fa} disabled={busy2fa}>
+                                                    {t("twofa.sendCode")}
+                                                </button>
+                                            </div>
+                                        )}
+                                        <label className="field-label" htmlFor="regen-code">
+                                            {t("profile.twoFactor")}
+                                        </label>
+                                        <input
+                                            id="regen-code"
+                                            type="text"
+                                            inputMode="numeric"
+                                            autoComplete="one-time-code"
+                                            placeholder={t("profile.codePlaceholder")}
+                                            value={regenCode}
+                                            onChange={(e) => setRegenCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                        />
+                                        <div className="form-row">
+                                            <button type="button" onClick={handleRegenerate2fa} disabled={busy2fa}>
+                                                {t("profile.regenerateBackupCodes")}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn-ghost"
+                                                onClick={() => {
+                                                    setShowRegenerate(false);
+                                                    setRegenCode("");
+                                                }}
+                                            >
+                                                {t("common.cancel")}
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                                 {!showDisable ? (
-                                    <button type="button" className="btn-danger" onClick={() => setShowDisable(true)}>
+                                    <button type="button" className="btn-danger" onClick={() => { setShowDisable(true); setShowRegenerate(false); }}>
                                         {t("profile.disable2fa")}
                                     </button>
                                 ) : (
@@ -670,6 +789,45 @@ function Profile() {
                                 )}
                             </div>
                         )}
+                    </section>
+
+                    <section className="glass-card profile-card" aria-label={t("profile.changePassword")}>
+                        <h2>{t("profile.changePassword")}</h2>
+                        <label className="field-label" htmlFor="profile-current-password">
+                            {t("profile.currentPassword")}
+                        </label>
+                        <input
+                            id="profile-current-password"
+                            type="password"
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            autoComplete="current-password"
+                        />
+                        <label className="field-label" htmlFor="profile-new-password">
+                            {t("profile.newPassword")}
+                        </label>
+                        <input
+                            id="profile-new-password"
+                            type="password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            autoComplete="new-password"
+                        />
+                        <label className="field-label" htmlFor="profile-confirm-password">
+                            {t("profile.confirmNewPassword")}
+                        </label>
+                        <input
+                            id="profile-confirm-password"
+                            type="password"
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            autoComplete="new-password"
+                        />
+                        <div className="form-row">
+                            <button type="button" onClick={handleChangePassword} disabled={busyPw || !currentPassword || !newPassword || !confirmPassword}>
+                                {t("profile.changePassword")}
+                            </button>
+                        </div>
                     </section>
 
                     <section className="glass-card profile-card" aria-label={t("profile.connectedAccounts")}>

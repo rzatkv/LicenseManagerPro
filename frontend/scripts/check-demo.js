@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.15
+  // 1. Seed versions bumped to 3.0.16
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.15", settings.app_version === "3.0.15", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.15", settings.latest_version === "3.0.15", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.16", settings.app_version === "3.0.16", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.16", settings.latest_version === "3.0.16", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
 
   // 1b. v3.0.6: "/api/..." callers must hit the bare-path routes — the
@@ -210,13 +210,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.15", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.15/licensemanagerpro-whmcs-3.0.15.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.16", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.16/licensemanagerpro-whmcs-3.0.16.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.15", versions.whmcs && versions.whmcs.local === "3.0.15" && versions.odoo && versions.odoo.latest === "3.0.15", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.16", versions.whmcs && versions.whmcs.local === "3.0.16" && versions.odoo && versions.odoo.latest === "3.0.16", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.15", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.16", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -276,6 +276,16 @@ function check(name, cond, extra) {
   check("correct demo code enables 2FA with backup codes", Array.isArray(enabled.backup_codes) && enabled.backup_codes.length === 8, JSON.stringify(enabled.backup_codes && enabled.backup_codes.length));
   const status1 = await mockRequest("GET", "/auth/2fa/status");
   check("2FA status reports enabled", status1.enabled === true, JSON.stringify(status1));
+  // 28b. v3.0.16: regenerate backup codes (demo code confirms; a
+  // backup code must not — the old set is replaced by a fresh set).
+  let wrongRegenRejected = false;
+  try { await mockRequest("POST", "/auth/2fa/regenerate", {code: "000000"}); } catch (e) { wrongRegenRejected = e.status === 400; }
+  check("regenerate with a wrong code is rejected", wrongRegenRejected);
+  let backupRegenRejected = false;
+  try { await mockRequest("POST", "/auth/2fa/regenerate", {code: enabled.backup_codes[0]}); } catch (e) { backupRegenRejected = e.status === 400; }
+  check("regenerate with a backup code is rejected", backupRegenRejected);
+  const regen = await mockRequest("POST", "/auth/2fa/regenerate", {code: "123456"});
+  check("regenerate returns a fresh set of 8 codes", Array.isArray(regen.backup_codes) && regen.backup_codes.length === 8 && regen.backup_codes.every((c) => !enabled.backup_codes.includes(c)), JSON.stringify(regen.backup_codes));
   let wrongDisableRejected = false;
   try { await mockRequest("POST", "/auth/2fa/disable", {code: "000000"}); } catch (e) { wrongDisableRejected = e.status === 400; }
   check("disable with a wrong code is rejected", wrongDisableRejected);
@@ -329,10 +339,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.15: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.16: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 13 seeded items", Array.isArray(news.items) && news.items.length === 13, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.15 release note, both languages", news.items[0].id === "v315-release" && news.items[0].title.en.includes("3.0.15") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 14 seeded items", Array.isArray(news.items) && news.items.length === 14, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.16 release note, both languages", news.items[0].id === "v316-release" && news.items[0].title.en.includes("3.0.16") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -527,6 +537,47 @@ function check(name, cond, extra) {
   let removedProviderRejected = false;
   try { await mockRequest("PUT", "/settings/sms-config", {providers: {kavenegar: {api_key: "x"}}}); } catch (e) { removedProviderRejected = e.status === 400; }
   check("sms-config rejects a removed provider", removedProviderRejected);
+
+  // v3.0.16: change / forgot / reset password + brute-force settings.
+  let wrongCurrentRejected = false;
+  try { await mockRequest("POST", "/auth/change-password", {current_password: "not-the-password", new_password: "newpass1234"}); } catch (e) { wrongCurrentRejected = e.status === 401; }
+  check("change-password with a wrong current password is rejected", wrongCurrentRejected);
+  let shortNewRejected = false;
+  try { await mockRequest("POST", "/auth/change-password", {current_password: "demo1234", new_password: "short"}); } catch (e) { shortNewRejected = e.status === 400; }
+  check("change-password with a short new password is rejected", shortNewRejected);
+  const changed = await mockRequest("POST", "/auth/change-password", {current_password: "demo1234", new_password: "changed1234"});
+  check("change-password succeeds", changed && changed.message === "Password changed", JSON.stringify(changed));
+  let oldPwRejected = false;
+  try { await mockRequest("POST", "/auth/login", {email: "demo@demo.com", password: "demo1234"}); } catch (e) { oldPwRejected = e.status === 401; }
+  check("login with the old password fails after a change", oldPwRejected);
+  const loginNew = await mockRequest("POST", "/auth/login", {email: "demo@demo.com", password: "changed1234"});
+  check("login with the new password works after a change", loginNew && !!loginNew.access_token, JSON.stringify(loginNew && !!loginNew.access_token));
+  const forgotUnknown = await mockRequest("POST", "/auth/forgot-password", {email: "nobody@example.com"});
+  check("forgot-password for an unknown email answers 200 with no token", forgotUnknown && !forgotUnknown.demo_token, JSON.stringify(forgotUnknown));
+  const forgot = await mockRequest("POST", "/auth/forgot-password", {email: "demo@demo.com"});
+  check("forgot-password returns the demo token", forgot && forgot.demo_token === "DEMO-RESET-TOKEN", JSON.stringify(forgot && forgot.demo_token));
+  let badTokenRejected = false;
+  try { await mockRequest("POST", "/auth/reset-password", {token: "bogus", new_password: "reset12345"}); } catch (e) { badTokenRejected = e.status === 400; }
+  check("reset-password with a bad token is rejected", badTokenRejected);
+  const reset = await mockRequest("POST", "/auth/reset-password", {token: "DEMO-RESET-TOKEN", new_password: "reset12345"});
+  check("reset-password with the demo token works", reset && reset.message === "Password reset", JSON.stringify(reset));
+  let reuseRejected = false;
+  try { await mockRequest("POST", "/auth/reset-password", {token: "DEMO-RESET-TOKEN", new_password: "reset12345"}); } catch (e) { reuseRejected = e.status === 400; }
+  check("reset token is single-use", reuseRejected);
+  const loginReset = await mockRequest("POST", "/auth/login", {email: "demo@demo.com", password: "reset12345"});
+  check("login with the reset password works", loginReset && !!loginReset.access_token, JSON.stringify(loginReset && !!loginReset.access_token));
+  const bf0 = await mockRequest("GET", "/settings");
+  check("brute-force defaults are 5 attempts / 15 minutes", bf0.bruteforce_max_attempts === "5" && bf0.bruteforce_ban_minutes === "15", JSON.stringify([bf0.bruteforce_max_attempts, bf0.bruteforce_ban_minutes]));
+  let badAttemptsRejected = false;
+  try { await mockRequest("PUT", "/settings/bruteforce_max_attempts", {key: "bruteforce_max_attempts", value: "0"}); } catch (e) { badAttemptsRejected = e.status === 400; }
+  check("bruteforce_max_attempts outside 1-100 is rejected", badAttemptsRejected);
+  const bf1 = await mockRequest("PUT", "/settings/bruteforce_ban_minutes", {key: "bruteforce_ban_minutes", value: "30"});
+  check("bruteforce_ban_minutes saves", bf1 && bf1.value === "30", JSON.stringify(bf1));
+  const banned = await mockRequest("GET", "/system/banned-ips");
+  check("banned-ips list is empty in the demo", banned && Array.isArray(banned.banned) && banned.banned.length === 0, JSON.stringify(banned));
+  let unban404 = false;
+  try { await mockRequest("DELETE", "/system/banned-ips/1.2.3.4"); } catch (e) { unban404 = e.status === 404; }
+  check("unban of a non-banned IP 404s", unban404);
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

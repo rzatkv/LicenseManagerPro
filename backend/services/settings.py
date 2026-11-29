@@ -30,6 +30,11 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         "strip_4byte",
         # 2FA delivery channel (v3.0): totp | email | sms.
         "twofa_channel",
+        # Brute-force protection (v3.0.16): how many wrong passwords
+        # (per IP and per account) trigger a ban, and how long the ban
+        # lasts in minutes. Main-admin-only, like twofa_channel.
+        "bruteforce_max_attempts",
+        "bruteforce_ban_minutes",
         # 2FA SMS pattern (v3.0.14): IPPanel pattern code for the 2FA
         # SMS (empty = not set, free-text SMS) and the pattern
         # variable name carrying the code (default "code").
@@ -158,6 +163,23 @@ def validate_setting_value(key: str, value: str) -> None:
                 status_code=400,
                 detail="twofa_channel must be totp, email or sms",
             )
+    elif key in ("bruteforce_max_attempts", "bruteforce_ban_minutes"):
+        try:
+            n = int(str(value))
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400, detail=f"{key} must be a whole number"
+            ) from None
+        if key == "bruteforce_max_attempts" and not 1 <= n <= 100:
+            raise HTTPException(
+                status_code=400,
+                detail="bruteforce_max_attempts must be between 1 and 100",
+            )
+        if key == "bruteforce_ban_minutes" and not 1 <= n <= 1440:
+            raise HTTPException(
+                status_code=400,
+                detail="bruteforce_ban_minutes must be between 1 and 1440",
+            )
     elif key == "twofa_sms_pattern":
         # Light validation: a plain string (the IPPanel pattern code);
         # empty means "not set".
@@ -216,6 +238,21 @@ def get_setting_default(db: Session, key: str, default: str) -> str:
     """Return the value of one setting, or `default` when it is missing."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     return setting.value if setting else default
+
+
+def bruteforce_limits(db: Session) -> tuple[int, int]:
+    """(max wrong passwords, ban minutes) for brute-force protection,
+    from the admin settings — clamped to the validated ranges, with
+    the defaults 5 / 15 when unset or unparsable."""
+    try:
+        max_attempts = int(get_setting_default(db, "bruteforce_max_attempts", "5"))
+    except (TypeError, ValueError):
+        max_attempts = 5
+    try:
+        ban_minutes = int(get_setting_default(db, "bruteforce_ban_minutes", "15"))
+    except (TypeError, ValueError):
+        ban_minutes = 15
+    return (min(100, max(1, max_attempts)), min(1440, max(1, ban_minutes)))
 
 
 def notes_enabled(db: Session) -> bool:

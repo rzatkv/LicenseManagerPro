@@ -108,6 +108,28 @@ def disable_totp(user: User, password: str, code: str, db: Session) -> None:
     db.commit()
 
 
+def verify_totp_only(user: User, code: str, db: Session) -> bool:
+    """Check a TOTP code ONLY — backup codes never match here. Used by
+    POST /2fa/regenerate (v3.0.16): one stolen backup code must not be
+    able to mint ten more. Same replay protection as verify_code
+    (a code authenticates exactly once per window)."""
+    code = (code or "").strip()
+    if not (user.totp_enabled and user.totp_secret):
+        return False
+    if (
+        user.totp_last_code == code
+        and user.totp_last_used_at is not None
+        and (utcnow() - user.totp_last_used_at) < timedelta(seconds=90)
+    ):
+        return False
+    if pyotp.TOTP(user.totp_secret).verify(code, valid_window=1):
+        user.totp_last_code = code
+        user.totp_last_used_at = utcnow()
+        db.commit()
+        return True
+    return False
+
+
 def verify_code(user: User, code: str, db: Session) -> bool:
     """Check a TOTP code (or a one-time backup code, which is consumed).
     Returns True on success, False otherwise.

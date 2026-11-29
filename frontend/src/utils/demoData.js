@@ -14,7 +14,7 @@ import {APP_VERSION} from "../version";
 
 export {DEMO_MODE};
 
-const STORAGE_KEY = "lmp-demo-db-v29";
+const STORAGE_KEY = "lmp-demo-db-v30";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v316-release", title: {en: "LicenseManagerPro v3.0.16 is out", fa: "نسخه ۳٫۰٫۱۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Google and GitHub login settings each get their own tab in Settings now — they used to share the Telegram tab — so each provider's client ID and secret live on its own page, still main-admin-only, with its own Save button. Backup codes can be regenerated from Profile now (confirmed with an authenticator code), and enabling 2FA finally shows the codes instead of hiding them — they stay visible until you confirm you saved them. Change your password from Profile, and reset a forgotten one from the login page with an emailed link (single-use, expires in an hour). Brute force is blocked now: after a few wrong passwords the IP is banned and the account locked, with the threshold and ban length set by the main admin in Settings → Security, and a banned-IP list with a manual unban. And the browser no longer auto-fills the saved admin password into the API-key and secret fields.", fa: "تنظیمات ورود با گوگل و گیت‌هاب حالا در تنظیمات هر کدام تب جداگانه خودشان را دارند — پیش از این هر دو توی تب تلگرام بودند — پس Client ID و Secret هر سرویس روی صفحه خودش است، هنوز فقط برای مدیر اصلی، و هر کدام دکمه ذخیره خودش را دارد. کدهای پشتیبان را حالا می‌توان از پروفایل دوباره ساخت (با تأیید کد برنامه احراز هویت)، و فعال‌کردن 2FA بالاخره کدها را نشان می‌دهد به‌جای پنهان‌کردنشان — تا وقتی تأیید کنید ذخیره‌شان کردید دیده می‌شوند. رمز عبور را می‌توان از پروفایل تغییر داد، و رمز فراموش‌شده را از صفحه ورود با لینک ایمیلی بازنشانی کرد (یک‌بارمصرف، یک ساعت اعتبار). بروت فورس هم حالا مسدود می‌شود: پس از چند رمز اشتباه، آی‌پی مسدود و حساب قفل می‌شود؛ آستانه و مدت مسدودی را مدیر اصلی در تنظیمات ← امنیت تعیین می‌کند و فهرست آی‌پی‌های مسدود با دکمه رفع مسدودی آنجاست. و مرورگر دیگر رمز ذخیره‌شده مدیر را به‌صورت خودکار در فیلدهای کلید API و رمزها نمی‌ریزد."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v315-release", title: {en: "LicenseManagerPro v3.0.15 is out", fa: "نسخه ۳٫۰٫۱۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The IPPanel balance now reads in Persian — ۱٬۲۵۰٬۰۰۰ ریال — instead of Latin digits, package prices are formatted the same way, and Telegram finally links: the login widget never rendered because its eval was blocked by the security policy, so Telegram now signs in through its own button and auth popup, with a brand-colored button for Telegram, Google and GitHub on the login page and in Profile.", fa: "موجودی آی‌پی‌پنل حالا به فارسی خوانده می‌شود — ۱٬۲۵۰٬۰۰۰ ریال — به‌جای اعداد لاتین، قیمت بسته‌ها هم همین‌طور قالب‌بندی می‌شوند، و تلگرام بالاخره متصل می‌شود: ویجت ورود هیچ‌وقت رندر نمی‌شد چون eval آن توسط سیاست امنیتی مسدود بود، پس تلگرام حالا با دکمه خودش و پنجره احراز هویت وارد می‌شود، و دکمه‌های تلگرام، گوگل و گیت‌هاب در صفحه ورود و پروفایل هر کدام رنگ برند خودشان را دارند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v314-release", title: {en: "LicenseManagerPro v3.0.14 is out", fa: "نسخه ۳٫۰٫۱۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two-factor login now honours the email/SMS channel with a resend button, SMS codes can go out as an IPPanel pattern, and you can sign in with Telegram, Google or GitHub — linked per user from Profile — or with a passwordless SMS code on your phone. About → Update now installs backend dependencies and rebuilds the frontend before restarting, so one click really updates.", fa: "ورود دو مرحله‌ای حالا کانال ایمیل/پیامک را رعایت می‌کند و دکمه ارسال دوباره دارد، کدهای پیامکی می‌توانند با الگوی آی‌پی‌پنل ارسال شوند، و می‌توانید با تلگرام، گوگل یا گیت‌هاب — با اتصال جداگانه هر کاربر از پروفایل — یا با کد پیامکی بدون رمز روی گوشی وارد شوید. «درباره ما ← آپدیت» حالا پیش از ریستارت وابستگی‌های بک‌اند را نصب و فرانت‌اند را دوباره می‌سازد، پس یک کلیک واقعاً آپدیت می‌کند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v313-release", title: {en: "LicenseManagerPro v3.0.13 is out", fa: "نسخه ۳٫۰٫۱۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "The login page fits on phones without scrolling now — the hero and form compact on short screens so the login box sits higher, and the language menu hides the hero lines instead of pushing them down.", fa: "صفحه ورود حالا در گوشی بدون اسکرول جا می‌شود — هیرو و فرم در صفحه‌های کوتاه جمع‌وجورتر می‌شوند تا باکس ورود بالاتر بنشیند، و منوی زبان به‌جای هل‌دادن خط‌های هیرو، آن‌ها را پنهان می‌کند."}, date: "2026-11-28", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -156,6 +157,11 @@ function seed() {
             {id: 4, email: "viewer@demo.com", role: "viewer", role_id: 4, display_name: "Demo Viewer", avatar_url: null, phone: null, totp_enabled: false, last_login_at: null, is_active: true, created_at: isoDaysAgo(3)},
         ],
         currentUserId: 1,
+        // v3.0.16: demo passwords (change/forgot password rotate
+        // them). Only the admin has one stored (demo1234); other
+        // demo users accept any password, as before.
+        demoPasswords: {1: "demo1234"},
+        demoResetToken: null,
         // Built-in roles (v2.3): same permission sets as the backend seed.
         roles: [
             {id: 1, name: "Admin", slug: "admin", description: "Full access to everything.", permissions: ["*"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
@@ -226,6 +232,9 @@ function seed() {
             twofa_channel: "totp",
             twofa_sms_pattern: "",
             twofa_sms_pattern_var: "",
+            // v3.0.16: brute-force limits (main-admin-only).
+            bruteforce_max_attempts: "5",
+            bruteforce_ban_minutes: "15",
             system_encoding: "utf-8",
             product_notes_enabled: "on",
             // v3.0.14: Google/GitHub OAuth keys (plain settings; the
@@ -581,7 +590,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "logo_url", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "logo_url", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
@@ -612,6 +621,12 @@ function validateSettingValue(key, value) {
     } else if (key === "twofa_sms_pattern_var") {
         // Blank is allowed and means "code" (mirrors the backend).
         if (value && !/^[A-Za-z0-9_]{1,64}$/.test(String(value))) fail(400, "twofa_sms_pattern_var must be blank or 1-64 letters, digits or underscores");
+    } else if (key === "bruteforce_max_attempts") {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1 || n > 100) fail(400, "bruteforce_max_attempts must be between 1 and 100");
+    } else if (key === "bruteforce_ban_minutes") {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1 || n > 1440) fail(400, "bruteforce_ban_minutes must be between 1 and 1440");
     } else if (key === "system_encoding") {
         if (!["utf-8", "windows-1256", "iso-8859-1"].includes(String(value).toLowerCase())) fail(400, "system_encoding must be utf-8, windows-1256 or iso-8859-1");
     } else if (key === "google_client_id" || key === "github_client_id") {
@@ -1008,6 +1023,12 @@ export async function mockRequest(method, endpoint, body) {
         // v3.0 CAPTCHA: verified before the password is checked (when on).
         if (!verifyLoginCaptcha(body)) fail(400, "Captcha verification failed");
         const match = db.users.find((u) => u.email === (body && body.email));
+        // v3.0.16: the demo admin has a stored password (demo1234,
+        // rotated by change/forgot password); other demo users
+        // accept any password, as before. A login call that carries
+        // no password at all (internal user-switching) is not checked.
+        const demoPw = match && db.demoPasswords && db.demoPasswords[match.id];
+        if (match && demoPw && body.password !== undefined && body.password !== demoPw) fail(401, "Invalid email or password");
         db.currentUserId = match ? match.id : 1;
         // v3.0: 2FA channel — totp returns the usual temp token; email/sms
         // "send" a code (demo: the code IS the demo 2FA code, returned as
@@ -1025,6 +1046,47 @@ export async function mockRequest(method, endpoint, body) {
         }
         save();
         return {access_token: "demo-token", token_type: "bearer"};
+    }
+
+    // ---- Change / forgot / reset password (v3.0.16) -------------------
+    // Mirrors the backend: change requires the current password,
+    // forgot always answers 200 and (demo only) returns the reset
+    // token, reset consumes the single-use token once.
+    const DEMO_RESET_TOKEN = "DEMO-RESET-TOKEN";
+    const demoPasswordOf = (userId) => (db.demoPasswords && db.demoPasswords[userId]) || "demo1234";
+    if (method === "POST" && barePath === "/auth/change-password") {
+        const me = currentUser();
+        if (!body || !body.current_password || !body.new_password) fail(400, "current_password and new_password are required");
+        if (body.current_password !== demoPasswordOf(me.id)) fail(401, "Current password is incorrect");
+        if (body.new_password.length < 8) fail(400, "New password must be at least 8 characters");
+        if (body.new_password === body.current_password) fail(400, "New password must be different from the current password");
+        if (!db.demoPasswords) db.demoPasswords = {};
+        db.demoPasswords[me.id] = body.new_password;
+        logAudit("user.password_changed", "user", me.id, {});
+        save();
+        return {message: "Password changed"};
+    }
+    if (method === "POST" && barePath === "/auth/forgot-password") {
+        if (!body || !body.email) fail(400, "email is required");
+        const match = db.users.find((u) => u.email === body.email);
+        if (match) {
+            db.demoResetToken = {userId: match.id, token: DEMO_RESET_TOKEN};
+            logAudit("user.password_reset_requested", "user", match.id, {});
+            save();
+            return {message: "If that email exists, a reset link was sent.", demo_token: DEMO_RESET_TOKEN};
+        }
+        return {message: "If that email exists, a reset link was sent."};
+    }
+    if (method === "POST" && barePath === "/auth/reset-password") {
+        if (!body || !body.token || !body.new_password) fail(400, "token and new_password are required");
+        if (!db.demoResetToken || body.token !== db.demoResetToken.token) fail(400, "Invalid or expired reset token");
+        if (body.new_password.length < 8) fail(400, "New password must be at least 8 characters");
+        if (!db.demoPasswords) db.demoPasswords = {};
+        db.demoPasswords[db.demoResetToken.userId] = body.new_password;
+        logAudit("user.password_reset", "user", db.demoResetToken.userId, {});
+        db.demoResetToken = null;
+        save();
+        return {message: "Password reset"};
     }
 
     // ---- Social login + phone login (v3.0.14, mirrors the backend) -----
@@ -2078,6 +2140,15 @@ export async function mockRequest(method, endpoint, body) {
             save();
             return {message: "Two-factor authentication disabled"};
         }
+        // v3.0.16: regenerate backup codes — a fresh set, distinct
+        // from the enable set, confirmed by the demo TOTP code only.
+        if (method === "POST" && parts[2] === "regenerate") {
+            if (!me.totp_enabled) fail(400, "2FA is not enabled");
+            if (body && String(body.code).trim() !== DEMO_2FA_CODE) fail(400, "Invalid verification code");
+            logAudit("user.2fa_backup_codes_regenerated", "user", me.id, null);
+            save();
+            return {backup_codes: ["DEMO-BACKUP-R1", "DEMO-BACKUP-R2", "DEMO-BACKUP-R3", "DEMO-BACKUP-R4", "DEMO-BACKUP-R5", "DEMO-BACKUP-R6", "DEMO-BACKUP-R7", "DEMO-BACKUP-R8"]};
+        }
     }
     if (method === "POST" && barePath === "/auth/2fa/resend-login") {
         if (!body || body.temp_token !== "demo-temp-token") fail(401, "Invalid temporary token");
@@ -2162,7 +2233,8 @@ export async function mockRequest(method, endpoint, body) {
                 requireRole(ADMIN_MANAGER);
                 // v3.0.4: the 2FA MODEL is a global policy set ONLY by the
                 // main admin — a manager holds settings:write but gets 403.
-                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change the 2FA model");
+                // v3.0.16: the brute-force limits are main-admin-only too.
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");
@@ -2552,6 +2624,17 @@ export async function mockRequest(method, endpoint, body) {
         }[demoUpdateJob.status];
         if (next) demoUpdateJob = {...demoUpdateJob, ...next};
         return {...demoUpdateJob};
+    }
+    // ---- Brute-force bans (v3.0.16, mirrors the backend) ------------
+    // The demo never bans anyone, so the list is always empty and an
+    // unban 404s — the Settings UI still renders against these.
+    if (method === "GET" && barePath === "/system/banned-ips") {
+        requireRole(["admin"]);
+        return {banned: []};
+    }
+    if (method === "DELETE" && parts[0] === "system" && parts[1] === "banned-ips" && parts.length === 3) {
+        requireRole(["admin"]);
+        fail(404, "IP is not banned");
     }
     if (method === "POST" && barePath === "/system/check-expiring") {
         requireRole(ADMIN_MANAGER);

@@ -388,6 +388,13 @@ def update_system_setting(
             status_code=403,
             detail="Only the main admin can change the 2FA SMS pattern",
         )
+    # v3.0.16: the brute-force limits are a global security policy —
+    # main admin only, like twofa_channel.
+    if key in ("bruteforce_max_attempts", "bruteforce_ban_minutes") and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the brute-force limits",
+        )
     # v3.0.14: the social-login OAuth credentials are main-admin-only
     # too, like twofa_channel.
     if (

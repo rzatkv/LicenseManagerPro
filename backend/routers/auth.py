@@ -1,6 +1,6 @@
 """Authentication routes: login, first-admin bootstrap registration."""
 
-from fastapi import APIRouter, Depends, HTTPException, Security
+from fastapi import APIRouter, Depends, HTTPException, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -8,12 +8,15 @@ import config
 from database import get_db, utcnow
 from models import User
 from schemas import (
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
     LinkedResponse,
     LoginRequest,
     PhoneCodeResponse,
     PhoneRequestCodeRequest,
     PhoneVerifyRequest,
     RegisterRequest,
+    ResetPasswordRequest,
     SocialCodeRequest,
     SocialConfigResponse,
     SocialLinksResponse,
@@ -34,23 +37,40 @@ from services import twofa as twofa_service
 from services import users as user_service
 from services import captcha as captcha_service
 from services.audit import log_audit
+from services.settings import bruteforce_limits
 from utils.auth import (
     DUMMY_PASSWORD_HASH,
     create_access_token,
     get_current_user,
+    hash_password,
     verify_access_token,
     verify_password,
 )
 from utils.rate_limit import (
     _check,
+    client_ip,
+    is_ip_banned,
     is_login_locked,
     rate_limit_2fa,
     rate_limit_auth,
-    record_failed_login,
+    record_auth_failure,
 )
 
 router = APIRouter()
 optional_security = HTTPBearer(auto_error=False)
+
+
+def _record_failed_auth(request, db, identifier, max_attempts, ban_minutes):
+    """Record one failed auth attempt (IP + account, v3.0.16); when
+    this failure trips the IP ban, audit-log the ban. Returns True
+    when the IP was just banned."""
+    banned = record_auth_failure(request, identifier, max_attempts, ban_minutes)
+    if banned:
+        ip = client_ip(request)
+        log_audit(
+            db, identifier or "unknown", "user.ip_banned", "ip", ip, {"ip": ip}
+        )
+    return banned
 
 
 def _optional_user(
@@ -84,6 +104,7 @@ def _optional_user(
 @router.post("/login", response_model=TokenResponse)
 def login(
     request: LoginRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_auth),
 ):
@@ -96,8 +117,17 @@ def login(
     failures in 15 minutes lock the email for 15 minutes (429) —
     including for unknown emails, so the lockout reveals nothing either.
     Failures are audit-logged (admins can see them; the client cannot).
+    v3.0.16: the 5/15 limits are the admin-configurable brute-force
+    settings (bruteforce_max_attempts / bruteforce_ban_minutes), and
+    failures are also counted per IP — reaching the threshold bans
+    the IP for the ban duration (429 on every auth endpoint).
     """
-    if is_login_locked(request.email):
+    max_attempts, ban_minutes = bruteforce_limits(db)
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(
+            status_code=429, detail="Too many failed login attempts, try again later"
+        )
+    if is_login_locked(request.email, max_attempts, ban_minutes * 60.0):
         raise HTTPException(
             status_code=429, detail="Too many failed login attempts, try again later"
         )
@@ -106,7 +136,7 @@ def login(
     # counts as a failed login, so it feeds the same lockout above.
     captcha_ok, captcha_error = captcha_service.verify_login_captcha(db, request)
     if not captcha_ok:
-        record_failed_login(request.email)
+        _record_failed_auth(http_request, db, request.email, max_attempts, ban_minutes)
         log_audit(db, request.email, "user.login_failed", "user", None,
                   {"reason": "captcha_failed"})
         raise HTTPException(status_code=400, detail=captcha_error or "Captcha verification failed")
@@ -118,12 +148,12 @@ def login(
         user.hashed_password if user is not None else DUMMY_PASSWORD_HASH,
     )
     if user is None or not password_ok:
-        record_failed_login(request.email)
+        _record_failed_auth(http_request, db, request.email, max_attempts, ban_minutes)
         log_audit(db, request.email, "user.login_failed", "user", None,
                   {"reason": "invalid_credentials"})
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.is_active:
-        record_failed_login(request.email)
+        _record_failed_auth(http_request, db, request.email, max_attempts, ban_minutes)
         log_audit(db, request.email, "user.login_failed", "user", user.id,
                   {"reason": "inactive"})
         raise HTTPException(status_code=401, detail="Invalid email or password")
@@ -203,12 +233,133 @@ def register(
     return user
 
 
+# --- Password change / reset (v3.0.16) --------------------------------------
+
+
+def _reset_link(http_request: Request, db: Session, token: str) -> str:
+    """Absolute reset URL for the emailed link: the admin-configured
+    panel domain wins, else the request Origin, else a relative link."""
+    from services.settings import get_setting_default
+
+    domain = (get_setting_default(db, "panel_domain", "") or "").strip()
+    if domain:
+        return f"https://{domain}/#/reset-password?token={token}"
+    origin = (http_request.headers.get("origin") or "").rstrip("/")
+    if origin:
+        return f"{origin}/#/reset-password?token={token}"
+    return f"#/reset-password?token={token}"
+
+
+@router.post("/change-password")
+def change_password(
+    body: ChangePasswordRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Change the logged-in user's password. The current password must
+    match; the new one follows the registration policy (8+ chars, at
+    most 72 bytes). A wrong current password counts as a failed auth
+    attempt (IP + account brute-force tracking)."""
+    max_attempts, ban_minutes = bruteforce_limits(db)
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(
+            status_code=429, detail="Too many failed attempts, try again later"
+        )
+    if not verify_password(body.current_password, current_user.hashed_password):
+        _record_failed_auth(
+            http_request, db, current_user.email, max_attempts, ban_minutes
+        )
+        log_audit(
+            db, current_user.email, "user.password_change_failed", "user", current_user.id
+        )
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(
+            status_code=400,
+            detail="The new password must be different from the current password",
+        )
+    current_user.hashed_password = hash_password(body.new_password)
+    db.commit()
+    log_audit(db, current_user.email, "user.password_changed", "user", current_user.id)
+    return {"message": "Password changed successfully"}
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    body: ForgotPasswordRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
+    _rate_limited=Depends(rate_limit_auth),
+):
+    """Request a password-reset link. Always answers 200 — it never
+    reveals whether the email exists. When the account exists and is
+    active, a single-use token (60 min) is emailed with the reset
+    link; a banned IP gets 429 instead."""
+    max_attempts, ban_minutes = bruteforce_limits(db)
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(
+            status_code=429, detail="Too many failed attempts, try again later"
+        )
+    user = db.query(User).filter(User.email == body.email).first()
+    if user is not None and user.is_active:
+        from services import mail as mail_service
+        from services import password_reset as password_reset_service
+
+        token = password_reset_service.create_token(user.id)
+        link = _reset_link(http_request, db, token)
+        mail_service.send_mail(
+            db,
+            user.email,
+            "Reset your LicenseManagerPro password",
+            "Someone requested a password reset for your LicenseManagerPro account.\n\n"
+            f"Reset your password here (valid for 60 minutes, single use):\n{link}\n\n"
+            "If you did not request this, ignore this email.",
+        )
+        log_audit(
+            db, user.email, "user.password_reset_requested", "user", user.id
+        )
+    return {"message": "If an account exists for this email, a reset link has been sent"}
+
+
+@router.post("/reset-password")
+def reset_password(
+    body: ResetPasswordRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
+):
+    """Reset with a single-use token from the emailed link. An
+    unknown/expired/used token is a failed attempt (IP tracking); the
+    token never reveals which account it was for. After a reset, 2FA
+    still applies at login exactly as before (the login flow checks
+    totp_enabled)."""
+    from services import password_reset as password_reset_service
+
+    max_attempts, ban_minutes = bruteforce_limits(db)
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(
+            status_code=429, detail="Too many failed attempts, try again later"
+        )
+    user_id = password_reset_service.consume_token(body.token)
+    if user_id is None:
+        _record_failed_auth(http_request, db, None, max_attempts, ban_minutes)
+        raise HTTPException(status_code=400, detail="Invalid or expired reset link")
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset link")
+    user.hashed_password = hash_password(body.new_password)
+    db.commit()
+    log_audit(db, user.email, "user.password_reset", "user", user.id)
+    return {"message": "Password reset successfully"}
+
+
 # --- Two-factor authentication (v2.3) ---------------------------------------
 
 
 @router.post("/verify-2fa", response_model=TokenResponse)
 def verify_2fa_login(
     request: TwoFALoginRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_2fa),
 ):
@@ -216,6 +367,12 @@ def verify_2fa_login(
     access token. The code is a TOTP code (or a one-time backup code)
     when the channel is totp, or the delivered 6-digit code when the
     channel is email/sms (v3.0)."""
+    max_attempts, ban_minutes = bruteforce_limits(db)
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed attempts, please try again later",
+        )
     user = twofa_service.user_from_temp_token(request.temp_token, db)
     # v3.0.6 (security, M6): the TOTP path had no per-account attempt
     # cap — only the 5/min per-IP rate limit. A distributed attacker
@@ -223,7 +380,7 @@ def verify_2fa_login(
     # live codes). Failed 2FA attempts now feed the same 5-in-15-min
     # per-account lockout as failed logins, and a locked account gets
     # 429 here too (a fresh login is required after the lockout).
-    if is_login_locked(user.email):
+    if is_login_locked(user.email, max_attempts, ban_minutes * 60.0):
         raise HTTPException(
             status_code=429,
             detail="Too many failed attempts, please try again later",
@@ -244,7 +401,7 @@ def verify_2fa_login(
     else:
         code_ok = twofa_service.verify_code(user, request.code, db)
     if not code_ok:
-        record_failed_login(user.email)
+        _record_failed_auth(http_request, db, user.email, max_attempts, ban_minutes)
         log_audit(db, user.email, "user.login_2fa_failed", "user", user.id)
         raise HTTPException(status_code=401, detail="Invalid verification code")
     user.last_login_at = utcnow()
@@ -390,6 +547,39 @@ def twofa_disable(
     db.commit()
     log_audit(db, current_user.email, "user.2fa_disable", "user", current_user.id)
     return {"backup_codes": []}
+
+
+@router.post("/2fa/regenerate", response_model=TwoFABackupCodesResponse)
+def twofa_regenerate(
+    request: TwoFAVerifyRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Regenerate backup codes (v3.0.16): invalidates every existing
+    code and returns a fresh set, shown once. Confirmation is a
+    current TOTP code (or the delivered code for email/sms users) —
+    never a backup code, since one stolen code must not mint ten
+    more. Mirrors /2fa/disable's channel branching, minus its
+    backup-code fallback."""
+    import json
+
+    if not current_user.totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is not enabled")
+    if current_user.totp_secret:
+        code_ok = twofa_service.verify_totp_only(current_user, request.code, db)
+    else:
+        from services import twofa_delivery as twofa_delivery_service
+
+        code_ok = twofa_delivery_service.verify_code(db, current_user, request.code)
+    if not code_ok:
+        raise HTTPException(status_code=400, detail="Invalid verification code")
+    plain, hashed = twofa_service._new_backup_codes()
+    current_user.backup_codes = json.dumps(hashed)
+    db.commit()
+    log_audit(
+        db, current_user.email, "user.2fa_backup_codes_regenerated", "user", current_user.id
+    )
+    return {"backup_codes": plain}
 
 
 @router.post("/2fa/resend", response_model=TwoFAResendResponse)

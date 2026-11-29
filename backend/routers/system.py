@@ -36,6 +36,8 @@ from services import updates as update_service
 from services import webhooks as webhook_service
 from services import service_status as service_status_service
 from services.audit import log_audit
+from utils import rate_limit
+from utils.auth import get_current_user
 from services.settings import get_all_settings, get_setting_default, update_setting
 from utils.module_auth import require_actor
 from utils.permissions import require_permission
@@ -282,3 +284,42 @@ def check_expiring(
     delivery (and are counted). Intended to be called daily, e.g. by cron.
     """
     return webhook_service.check_expiring_licenses(db, days=days)
+
+
+# --- Brute-force IP bans (v3.0.16) -------------------------------------------
+# Main-admin-only: the brute-force limits themselves are main-admin-only
+# settings, and an unban releases an attacker — so a manager (who can
+# write other settings) must never list or lift bans.
+
+
+@router.get("/banned-ips")
+def list_banned_ips(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Currently banned IPs with their expiry (main admin only)."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403, detail="Only the main admin can view banned IPs"
+        )
+    return {"banned": rate_limit.list_banned_ips()}
+
+
+@router.delete("/banned-ips/{ip}")
+def unban_ip(
+    ip: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Lift an IP ban early (main admin only) — e.g. the admin's own
+    IP after a run of typos. Lifting also clears the failed-attempt
+    counters, so the account is usable again immediately. A non-banned
+    IP answers 404."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403, detail="Only the main admin can unban IPs"
+        )
+    if not rate_limit.lift_ban(ip):
+        raise HTTPException(status_code=404, detail="That IP is not banned")
+    log_audit(db, current_user.email, "user.ip_unbanned", "ip", ip, {"ip": ip})
+    return {"message": f"IP {ip} unbanned"}
