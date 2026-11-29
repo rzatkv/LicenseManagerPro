@@ -36,7 +36,7 @@ function Blacklist() {
     const [pendingDelete, setPendingDelete] = useState(null);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
-    const {loading, reload: fetchEntries, reloadQuiet: fetchEntriesQuiet, lastUpdated} = useListFetch(
+    const {loading, reloadQuiet: fetchEntriesQuiet, lastUpdated} = useListFetch(
         async () => {
             const q = typeFilter ? `?type=${typeFilter}` : "";
             return getList(`/blacklist${q}`, {skip: (page - 1) * pageSize, limit: pageSize});

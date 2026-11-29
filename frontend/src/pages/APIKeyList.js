@@ -82,7 +82,7 @@ function APIKeyList() {
     const [createdKey, setCreatedKey] = useState(null);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
-    const {loading, reload: fetchApiKeys, reloadQuiet: fetchApiKeysQuiet, lastUpdated} = useListFetch(
+    const {loading, reloadQuiet: fetchApiKeysQuiet, lastUpdated} = useListFetch(
         async () => getList("/api-keys", {skip: (page - 1) * pageSize, limit: pageSize}),
         [page, pageSize],
         {

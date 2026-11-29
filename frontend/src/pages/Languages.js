@@ -45,7 +45,7 @@ export function LanguagesPanel() {
 
   // v3.0.6: shared list fetch (toast on error; this page has no loading
   // state — the list simply renders when it arrives).
-  const {reload: fetchList, reloadQuiet: fetchListQuiet, lastUpdated} = useListFetch(
+  const {reloadQuiet: fetchListQuiet, lastUpdated} = useListFetch(
     async () => get("/languages"),
     [],
     {onData: (data) => setLanguages(Array.isArray(data) ? data : [])},

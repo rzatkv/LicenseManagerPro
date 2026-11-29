@@ -61,7 +61,7 @@ function AuditLogs() {
   // v3.0.6: shared list fetch. The 403 case keeps its exact UX
   // (errors.forbidden instead of the raw message), so it runs silent
   // with a reproducing onError.
-  const {loading, reload: fetchLogs, reloadQuiet: fetchLogsQuiet, lastUpdated} = useListFetch(
+  const {loading, reloadQuiet: fetchLogsQuiet, lastUpdated} = useListFetch(
     async () => {
       const params = new URLSearchParams();
       if (entity) params.set("entity", entity);

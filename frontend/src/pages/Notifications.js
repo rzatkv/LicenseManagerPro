@@ -25,7 +25,7 @@ function Notifications() {
     const [selected, setSelected] = useState(null);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
-    const {loading, reload: fetchNotifications, reloadQuiet: fetchNotificationsQuiet, lastUpdated} = useListFetch(
+    const {loading, reloadQuiet: fetchNotificationsQuiet, lastUpdated} = useListFetch(
         async () => get("/notifications?limit=50"),
         [],
         {

@@ -69,7 +69,7 @@ function Products() {
   const [notesEnabled, setNotesEnabled] = useState(true);
 
   // v3.0.6: shared list fetch (loading + toast + empty fallback).
-  const {loading, reload: fetchProducts, reloadQuiet: fetchProductsQuiet, lastUpdated} = useListFetch(
+  const {loading, reloadQuiet: fetchProductsQuiet, lastUpdated} = useListFetch(
     async () => {
       const base = groupFilter ? `/products?group_id=${groupFilter}` : "/products";
       return getList(base, {skip: (page - 1) * pageSize, limit: pageSize});
@@ -86,7 +86,7 @@ function Products() {
 
   // v3.0.6: auxiliary picker data — silent on failure (a failed group
   // picker must never spam the user), same policy as before.
-  const {reload: fetchGroups} = useListFetch(
+  useListFetch(
     async () => get("/product-groups"),
     [],
     {

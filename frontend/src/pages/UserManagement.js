@@ -53,7 +53,7 @@ function UserManagement() {
     const [selectedUser, setSelectedUser] = useState(null);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
-    const {loading, reload: fetchUsers, reloadQuiet: fetchUsersQuiet, lastUpdated} = useListFetch(
+    const {loading, reloadQuiet: fetchUsersQuiet, lastUpdated} = useListFetch(
         async () => getList("/users", {skip: (page - 1) * pageSize, limit: pageSize}),
         [page, pageSize],
         {

@@ -97,7 +97,7 @@ function LicenseList() {
     const [wNotes, setWNotes] = useState("");
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
-    const {loading, reload: fetchLicenses, reloadQuiet: fetchLicensesQuiet, lastUpdated} = useListFetch(
+    const {loading, reloadQuiet: fetchLicensesQuiet, lastUpdated} = useListFetch(
         async () => {
             const q = productFilter ? `?filter=${filter}&product=${productFilter}` : `?filter=${filter}`;
             return getList(`/licenses${q}`, {skip: (page - 1) * pageSize, limit: pageSize});
@@ -114,7 +114,7 @@ function LicenseList() {
 
     // v3.0.6: auxiliary picker data — silent on failure (a failed
     // product/group picker must never spam the user), same policy as before.
-    const {reload: fetchProducts} = useListFetch(
+    useListFetch(
         async () => get("/products"),
         [],
         {
@@ -123,7 +123,7 @@ function LicenseList() {
             onError: () => setProducts([]),
         },
     );
-    const {reload: fetchGroups} = useListFetch(
+    useListFetch(
         async () => get("/product-groups"),
         [],
         {

@@ -48,7 +48,7 @@ function Downloads() {
     const visibleModules = modules.slice((safePage - 1) * pageSize, safePage * pageSize);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
-    const {loading, reload: fetchAll, reloadQuiet: fetchAllQuiet, lastUpdated} = useListFetch(
+    const {loading, reloadQuiet: fetchAllQuiet, lastUpdated} = useListFetch(
         async () => Promise.all([
             get("/downloads"),
             get("/downloads/versions").catch(() => null),

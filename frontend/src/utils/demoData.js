@@ -640,7 +640,7 @@ function notificationTexts() {
 // %client% derives: explicit client_name, else the user_email
 // local-part, else «مشتری گرامی» — never empty.
 const NOTIFY_VAR_ALIASES = {client: "client_name", license: "license_key", product: "product_name", expiry: "expiry_date", days: "days_left", email: "user_email"};
-const NOTIFY_VAR_SAMPLES = {title: "License created", message: "License LIC-DEMO-1234-5678 for CloudPanel Pro was created.", client_name: "علی رضایی", license_key: "XXXX-XXXX-XXXX-XXXX", product_name: "محصول نمونه", expiry_date: "۱۴۰۵/۰۹/۰۶", days_left: "۷", user_email: "client@example.com", role: "مدیر", site_name: "License Manager Pro", code: "482917"};
+export const NOTIFY_VAR_SAMPLES = {title: "License created", message: "License LIC-DEMO-1234-5678 for CloudPanel Pro was created.", client_name: "علی رضایی", license_key: "XXXX-XXXX-XXXX-XXXX", product_name: "محصول نمونه", expiry_date: "۱۴۰۵/۰۹/۰۶", days_left: "۷", user_email: "client@example.com", role: "مدیر", site_name: "License Manager Pro", code: "482917"};
 
 function resolveClientName(context) {
     const ctx = context || {};
@@ -703,22 +703,6 @@ function buildPatternParams(title, message, context) {
         params[key] = text;
     }
     return params;
-}
-
-// Sample values for the demo test-send (same values as the backend).
-const SAMPLE_PATTERN_CONTEXT = {
-    license_created: {license_key: "LIC-DEMO-1234-5678", product_name: "CloudPanel Pro", expiry_date: "2026-12-31", user_email: "customer@example.com"},
-    license_reissued: {license_key: "LIC-DEMO-1234-5678", product_name: "CloudPanel Pro", expiry_date: "2026-12-31", user_email: "customer@example.com"},
-    license_expiring: {license_key: "LIC-DEMO-1234-5678", product_name: "CloudPanel Pro", expiry_date: "2026-12-31", days_left: "7", user_email: "customer@example.com"},
-    license_expired: {license_key: "LIC-DEMO-1234-5678", product_name: "CloudPanel Pro", expiry_date: "2026-12-31", user_email: "customer@example.com"},
-    webhook_failed: {},
-    webhook_blocked: {},
-    user_created: {user_email: "new@example.com", role: "support"},
-    api_key_expiring: {},
-};
-
-function samplePatternParams(event) {
-    return buildPatternParams("License created", "License LIC-DEMO-1234-5678 for CloudPanel Pro was created.", SAMPLE_PATTERN_CONTEXT[event] || {});
 }
 
 // Per-channel log (v3.0): records a send outcome in the audit trail so

@@ -162,7 +162,7 @@ function Settings() {
         if (TABS.includes(q)) setTab(q);
     }, [searchParams]);
     const [securityTab, setSecurityTab] = useState("license");
-    const [settings, setSettings] = useState({});
+    const [, setSettings] = useState({});
     const [loaded, setLoaded] = useState(false);
 
     // --- General form (local state; ONE save button persists all) -------

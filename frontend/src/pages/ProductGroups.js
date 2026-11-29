@@ -36,7 +36,7 @@ function ProductGroups() {
     const [pendingGroupDelete, setPendingGroupDelete] = useState(null);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
-    const {loading, reload: fetchAll, reloadQuiet: fetchAllQuiet, lastUpdated} = useListFetch(
+    const {loading, reloadQuiet: fetchAllQuiet, lastUpdated} = useListFetch(
         async () => Promise.all([
             get("/product-groups"),
             getList("/products", {skip: 0, limit: 100}),
