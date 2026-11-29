@@ -189,10 +189,10 @@ def set_notification_texts(db: Session, matrix: dict) -> dict:
 
 
 # ---- IPPanel pattern codes (v3.0.7) --------------------------------------
-# Per-event pattern code, ippanel only, stored as one JSON setting,
+# Per-event pattern code, IPPanel only, stored as one JSON setting,
 # `sms_ippanel_patterns`: {"license_created": "abc123", ...}. Empty (or
 # absent) means "no pattern for that event" — the editable SMS text goes
-# out via send_webservice instead. When ippanel is the active provider
+# out via send_webservice instead. When IPPanel is the active provider
 # AND a code is set for the event, the SMS goes out via send_pattern
 # (one call per admin phone — the Edge pattern send allows exactly one
 # recipient per call), with `params` built from the same template
@@ -410,7 +410,7 @@ def _send_email(db: Session, event: str, title: str, message: str, ctx: dict) ->
 def _send_sms(db: Session, event: str, title: str, message: str, ctx: dict) -> None:
     from services import sms as sms_service
 
-    # v3.0.7: ippanel pattern path — when ippanel is the active
+    # v3.0.7: IPPanel pattern path — when IPPanel is the active
     # provider AND a pattern code is set for this event, the SMS goes
     # out via send_pattern (one call per admin phone, which is exactly
     # the Edge pattern rule); otherwise the editable SMS text goes out

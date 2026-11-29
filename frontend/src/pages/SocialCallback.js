@@ -1,0 +1,124 @@
+import React, {useEffect, useState, useRef} from "react";
+import {useNavigate, Link} from "react-router-dom";
+import {get, post} from "../utils/api";
+import {getSocialRedirectUri} from "../utils/socialAuth";
+import {useLanguage} from "../i18n";
+import {useToast} from "../components/Toast";
+import "../styles/Login.css";
+import {LogIn} from "lucide-react";
+
+// OAuth callback (/auth/callback, v3.0.14): the provider redirects here
+// with ?code= and ?state=provider:intent:nonce. The nonce is verified
+// against the state stored in sessionStorage before the redirect; a
+// mismatch means the round-trip is not ours and the login is refused.
+// intent "login" exchanges the code for a JWT and enters the app;
+// intent "link" exchanges it with the current JWT and returns to
+// Profile. In demo mode the app uses a HashRouter, so the query may
+// also live after the "#" — both places are read.
+function parseCallbackQuery() {
+    const fromSearch = new URLSearchParams(window.location.search);
+    if (fromSearch.get("code") || fromSearch.get("state") || fromSearch.get("error")) {
+        return {
+            code: fromSearch.get("code"),
+            state: fromSearch.get("state"),
+            error: fromSearch.get("error"),
+            errorDescription: fromSearch.get("error_description"),
+        };
+    }
+    if (window.location.hash.includes("?")) {
+        const fromHash = new URLSearchParams(window.location.hash.split("?")[1]);
+        return {
+            code: fromHash.get("code"),
+            state: fromHash.get("state"),
+            error: fromHash.get("error"),
+            errorDescription: fromHash.get("error_description"),
+        };
+    }
+    return {code: null, state: null, error: null, errorDescription: null};
+}
+
+function SocialCallback() {
+    const {t} = useLanguage();
+    const {toast} = useToast();
+    const navigate = useNavigate();
+    const [error, setError] = useState("");
+    const started = useRef(false);
+
+    useEffect(() => {
+        if (started.current) return undefined;
+        started.current = true;
+        (async () => {
+            const {code, state, error: providerError, errorDescription} = parseCallbackQuery();
+            if (providerError) {
+                setError(errorDescription || providerError);
+                return;
+            }
+            if (!code || !state) {
+                setError(t("social.missingCode"));
+                return;
+            }
+            const [provider, intent] = String(state).split(":");
+            if (provider !== "google" && provider !== "github") {
+                setError(t("social.unknownProvider"));
+                return;
+            }
+            if (intent !== "login" && intent !== "link") {
+                setError(t("social.stateMismatch"));
+                return;
+            }
+            let stored = null;
+            try {
+                stored = sessionStorage.getItem("lmp-oauth-state");
+                sessionStorage.removeItem("lmp-oauth-state");
+            } catch (e) {}
+            if (!stored || stored !== state) {
+                setError(t("social.stateMismatch"));
+                return;
+            }
+            const redirectUri = getSocialRedirectUri();
+            try {
+                if (intent === "login") {
+                    const data = await post(`/auth/${provider}`, {code, redirect_uri: redirectUri});
+                    localStorage.setItem("token", data.access_token);
+                    try {
+                        const u = await get("/users/me");
+                        localStorage.setItem("lmp-user", JSON.stringify({id: u.id != null ? u.id : null, email: u.email || "", role: u.role || "viewer", display_name: u.display_name || null, avatar_url: u.avatar_url || null}));
+                    } catch (e) {
+                        localStorage.setItem("lmp-user", JSON.stringify({email: "", role: "viewer"}));
+                    }
+                    navigate("/dashboard");
+                } else {
+                    await post(`/auth/${provider}/link`, {code, redirect_uri: redirectUri});
+                    toast.success(t("social.linkedToast"));
+                    navigate("/profile");
+                }
+            } catch (err) {
+                if (err && err.status === 404) setError(t("social.noAccountLinked"));
+                else setError((err && err.message) || t("social.callbackError"));
+            }
+        })();
+        return undefined;
+    }, [navigate, t, toast]);
+
+    return (
+        <div className="login-container">
+            <div className="login-layout">
+                <div className="login-form login-anim">
+                    <h1>{t("social.callbackTitle")}</h1>
+                    {error ? (
+                        <>
+                            <div className="error-message">{error}</div>
+                            <p className="login-subtitle">
+                                <Link to="/"><LogIn size={16} /> {t("login.title")}</Link>
+                            </p>
+                        </>
+                    ) : (
+                        <p className="login-subtitle">{t("common.loading")}</p>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default SocialCallback;

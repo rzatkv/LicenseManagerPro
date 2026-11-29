@@ -1,11 +1,11 @@
 """IPPanel pattern sending (v3.0.7, added scope).
 
 `send_pattern()` exists in services/sms_ippanel.py but nothing called
-it. When ippanel is the active provider AND a pattern code is set for
+it. When IPPanel is the active provider AND a pattern code is set for
 the event, that event's SMS goes out via send_pattern (one call per
 admin phone) with params from the same template variables the editable
 texts receive; otherwise the editable SMS text goes out via
-send_webservice. The ippanel client is mocked — no live calls.
+send_webservice. The IPPanel client is mocked — no live calls.
 """
 import json
 
@@ -228,7 +228,7 @@ def test_no_pattern_code_sends_webservice_with_edited_text(client, auth_headers,
 
 
 def test_pattern_code_ignored_when_ippanel_not_active(client, auth_headers, monkeypatch):
-    """A stored code only applies when ippanel is the active provider:
+    """A stored code only applies when IPPanel is the active provider:
     with no provider active nothing is sent at all (and the pattern
     function is never reached)."""
     calls = []

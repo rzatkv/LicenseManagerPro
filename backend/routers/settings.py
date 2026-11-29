@@ -299,7 +299,7 @@ def get_notification_patterns(
     _current_user=Depends(require_permission("settings:write")),
 ):
     """The per-event IPPanel pattern codes (v3.0.7): one code per event,
-    ippanel only; empty means the event sends as free text."""
+    IPPanel only; empty means the event sends as free text."""
     return notify_channels_service.get_ippanel_patterns(db)
 
 
@@ -381,6 +381,29 @@ def update_system_setting(
             status_code=403,
             detail="Only the main admin can change the 2FA model",
         )
+    # v3.0.14: the 2FA SMS pattern is part of the same 2FA model —
+    # main admin only, like twofa_channel.
+    if key in ("twofa_sms_pattern", "twofa_sms_pattern_var") and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the 2FA SMS pattern",
+        )
+    # v3.0.14: the social-login OAuth credentials are main-admin-only
+    # too, like twofa_channel.
+    if (
+        key
+        in (
+            "google_client_id",
+            "google_client_secret",
+            "github_client_id",
+            "github_client_secret",
+        )
+        and current_user.role != "admin"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the social login settings",
+        )
     validate_setting_value(key, request.value)
     value = request.value
     if key == "system_encoding":
@@ -393,6 +416,7 @@ def update_system_setting(
         "setting.update",
         "setting",
         key,
-        {"value": value},
+        # Secrets are never written into the audit log in plain text.
+        {"value": "***" if "secret" in key else value},
     )
     return {"message": f"Setting '{key}' updated successfully"}

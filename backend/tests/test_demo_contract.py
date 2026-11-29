@@ -161,7 +161,7 @@ def test_settings_validation_keys_match_demo():
     demo_body = _function_body(demo, "function validateSettingValue(key, value) {")
     demo_keys = set(re.findall(r'key === "([^"]+)"', demo_body))
     assert backend_keys == demo_keys, f"backend={sorted(backend_keys)} demo={sorted(demo_keys)}"
-    assert len(backend_keys) == 11
+    assert len(backend_keys) == 17  # 13 + google_client_id/secret + github_client_id/secret (v3.0.14)
 
 
 def test_sms_providers_match():
@@ -290,7 +290,7 @@ def _js_object_map(text, anchor):
 
 
 def test_notification_texts_and_patterns_match_frontend():
-    """v3.0.7: the editable texts + ippanel pattern codes exist once per
+    """v3.0.7: the editable texts + IPPanel pattern codes exist once per
     side — same events, same per-event variables, same defaults, same
     pattern param keys and length caps. Edit one side without the other
     and this fails loudly instead of drifting silently."""

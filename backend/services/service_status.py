@@ -14,7 +14,7 @@ Check fidelity, stated honestly:
 - database: a real SELECT 1.
 - email: real SMTP connect + EHLO (+ login when credentials exist).
 - sms kavenegar: real API call (account/info.json — validates the key).
-- sms ippanel: real API call (GET /api/payment/credit/mine — validates
+- sms IPPanel: real API call (GET /api/payment/credit/mine — validates
   the key; the credit is fetched through the shared ~5-minute cache in
   services/sms_ippanel.py, so a status check right after the dashboard
   widget does not cost a second live call).

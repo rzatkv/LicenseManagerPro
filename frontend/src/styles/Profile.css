@@ -279,3 +279,8 @@
         font-size: 26px;
     }
 }
+
+/* v3.0.14: connected-accounts rows (one per social provider). */
+.social-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(128, 128, 128, 0.2); flex-wrap: wrap; }
+.social-row:last-child { border-bottom: none; }
+.social-provider { display: flex; align-items: center; gap: 10px; font-weight: 600; }

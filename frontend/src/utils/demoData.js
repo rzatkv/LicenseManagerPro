@@ -14,7 +14,7 @@ import {APP_VERSION} from "../version";
 
 export {DEMO_MODE};
 
-const STORAGE_KEY = "lmp-demo-db-v27";
+const STORAGE_KEY = "lmp-demo-db-v28";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
@@ -26,13 +26,14 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v314-release", title: {en: "LicenseManagerPro v3.0.14 is out", fa: "نسخه ۳٫۰٫۱۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two-factor login now honours the email/SMS channel with a resend button, SMS codes can go out as an IPPanel pattern, and you can sign in with Telegram, Google or GitHub — linked per user from Profile — or with a passwordless SMS code on your phone. About → Update now installs backend dependencies and rebuilds the frontend before restarting, so one click really updates.", fa: "ورود دو مرحله‌ای حالا کانال ایمیل/پیامک را رعایت می‌کند و دکمه ارسال دوباره دارد، کدهای پیامکی می‌توانند با الگوی آی‌پی‌پنل ارسال شوند، و می‌توانید با تلگرام، گوگل یا گیت‌هاب — با اتصال جداگانه هر کاربر از پروفایل — یا با کد پیامکی بدون رمز روی گوشی وارد شوید. «درباره ما ← آپدیت» حالا پیش از ریستارت وابستگی‌های بک‌اند را نصب و فرانت‌اند را دوباره می‌سازد، پس یک کلیک واقعاً آپدیت می‌کند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v313-release", title: {en: "LicenseManagerPro v3.0.13 is out", fa: "نسخه ۳٫۰٫۱۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "The login page fits on phones without scrolling now — the hero and form compact on short screens so the login box sits higher, and the language menu hides the hero lines instead of pushing them down.", fa: "صفحه ورود حالا در گوشی بدون اسکرول جا می‌شود — هیرو و فرم در صفحه‌های کوتاه جمع‌وجورتر می‌شوند تا باکس ورود بالاتر بنشیند، و منوی زبان به‌جای هل‌دادن خط‌های هیرو، آن‌ها را پنهان می‌کند."}, date: "2026-11-28", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v312-release", title: {en: "LicenseManagerPro v3.0.12 is out", fa: "نسخه ۳٫۰٫۱۲ لایسنس منیجر پرو منتشر شد"}, body: {en: "Widget titles wrap instead of clipping on phones, the topbar icons sit on one shared center line, and every widget control lives in its own raised card that closes with its widget — the customize bar too — while the four “view all” links are real buttons now.", fa: "عنوان ویجت‌ها به‌جای بریده‌شدن در گوشی می‌شکنند و می‌روند خط بعد، آیکون‌های هدر روی یک خط وسط مشترک نشستند، و همه کنترل‌های هر ویجت توی کارت برجسته‌ی خودشان‌اند که با بسته‌شدن ویجت بسته می‌شوند — نوار سایز و جابه‌جایی هم — و چهار لینک «مشاهده همه» حالا دکمه‌ی واقعی‌اند."}, date: "2026-11-28", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v311-release", title: {en: "LicenseManagerPro v3.0.11 is out", fa: "نسخه ۳٫۰٫۱۱ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every dashboard block except the summary is now a real widget — rich tables with copy buttons and colored chips, S/M/L sizes, four-direction moves and mouse drag-and-drop, and a per-widget refresh button, all in the same glass style.", fa: "همه بخش‌های داشبورد به‌جز خلاصه حالا ویجت واقعی‌اند — جدول‌های زیبا با دکمه کپی و برچسب‌های رنگی، اندازه S/M/L، جابه‌جایی چهارجهته و کشیدن با ماوس، و دکمه تازه‌سازی برای هر ویجت، همه با همان سبک شیشه‌ای."}, date: "2026-11-28", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v310-release", title: {en: "LicenseManagerPro v3.0.10 is out", fa: "نسخه ۳٫۰٫۱۰ لایسنس منیجر پرو منتشر شد"}, body: {en: "The summary section never collapses now, and every dashboard block's size control visibly works — webhook and service widgets scale with S/M/L at every width, and section density steps are clearly visible on all eight sections.", fa: "بخش خلاصه دیگر جمع نمی‌شود و کنترل اندازه همه بخش‌های داشبورد واقعاً کار می‌کند — ویجت‌های وب‌هوک و سرویس با S/M/L در همه عرض‌ها تغییر اندازه می‌دهند و پله‌های تراکم هر هشت بخش کاملاً محسوس‌اند."}, date: "2026-11-27", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v309-release", title: {en: "LicenseManagerPro v3.0.9 is out", fa: "نسخه ۳٫۰٫۹ لایسنس منیجر پرو منتشر شد"}, body: {en: "Full-width desktop dashboard with a real responsive widget grid — widgets sit side by side on wide screens, every block collapses, summary cards link to their pages, modals size per breakpoint, proper pagination with a live page-size selector, and the in-app API docs are synced with the backend.", fa: "داشبورد دسکتاپ تمام‌عرض با گرید واکنش‌گرای واقعی — ویجت‌ها در صفحه‌های عریض کنار هم می‌نشینند، هر بخش جمع می‌شود، کارت‌های خلاصه به صفحه‌هایشان لینک می‌دهند، مودال‌ها بر اساس اندازه صفحه بزرگ می‌شوند، صفحه‌بندی درست با انتخاب‌گر زنده اندازه صفحه، و مستندات API داخل برنامه با بک‌اند همگام شد."}, date: "2026-11-27", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v308-release", title: {en: "LicenseManagerPro v3.0.8 is out", fa: "نسخه ۳٫۰٫۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Notification template variables with sample values — %client% and %license% (plus %var% aliases for every variable) now work in email, SMS and Telegram, with a click-to-insert variable guide and a live preview rendered with sample values.", fa: "متغیرهای قالب اعلان با مقادیر نمونه — %client% و %license% (به‌علاوه نام مستعار %var% برای همه متغیرها) حالا در ایمیل، پیامک و تلگرام کار می‌کنند، با راهنمای متغیرها برای درج با یک کلیک و پیش‌نمایش زنده با مقادیر نمونه."}, date: "2026-11-27", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v307-release", title: {en: "LicenseManagerPro v3.0.7 is out", fa: "نسخه ۳٫۰٫۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Editable SMS and Telegram notification texts for every event, plus IPPanel pattern sending — set a pattern code per event and the SMS goes out as a pattern instead of free text.", fa: "متن‌های قابل ویرایش برای اعلان‌های پیامکی و تلگرامی هر رویداد، به‌علاوه ارسال الگویی آی‌پنل — برای هر رویداد یک کد الگو بگذارید تا پیامک به‌صورت الگویی ارسال شود نه متن آزاد."}, date: "2026-11-27", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
+    {id: "v307-release", title: {en: "LicenseManagerPro v3.0.7 is out", fa: "نسخه ۳٫۰٫۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Editable SMS and Telegram notification texts for every event, plus IPPanel pattern sending — set a pattern code per event and the SMS goes out as a pattern instead of free text.", fa: "متن‌های قابل ویرایش برای اعلان‌های پیامکی و تلگرامی هر رویداد، به‌علاوه ارسال الگویی آی‌پی‌پنل — برای هر رویداد یک کد الگو بگذارید تا پیامک به‌صورت الگویی ارسال شود نه متن آزاد."}, date: "2026-11-27", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v306-release", title: {en: "LicenseManagerPro v3.0.6 is out", fa: "نسخه ۳٫۰٫۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Collapsible dashboard widgets, fixed dropdowns, API docs code boxes that grow to fit their content, a rational menu grouping, a duplicates cleanup and a full security audit with patches.", fa: "ویجت‌های داشبورد که جمع و باز می‌شوند، رفع مشکل دراپ‌داون‌ها، باکس‌های کد مستندات API که به اندازه محتوایشان بلند می‌شوند، طبقه‌بندی عقلانی منوها، پاک‌سازی موارد تکراری و ممیزی امنیتی کامل با پچ‌ها."}, date: "2026-11-27", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v305-release", title: {en: "LicenseManagerPro v3.0.5 is out", fa: "نسخه ۳٫۰٫۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "Vazirmatn Persian font, grouped menus, a Telegram-style bottom nav, full glass design, a live News section, prettier gradient cards, 20 themes and bounded section sizes.", fa: "فونت فارسی وزیرمتن، منوهای طبقه‌بندی‌شده، منوی پایین به سبک تلگرام، طراحی کاملاً شیشه‌ای، بخش اخبار زنده، کارت‌های گرادیانی زیباتر، ۲۰ تم و اندازه‌های محدود برای بخش‌ها."}, date: "2026-11-27", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "news-howto", title: {en: "How news works in this panel", fa: "اخبار در این پنل چطور کار می‌کند؟"}, body: {en: "Edit this file (news.json) in the repository and the news appears on every panel dashboard automatically — no deploy needed for the demo, which reads the file straight from GitHub.", fa: "همین فایل (news.json) را در مخزن ویرایش کنید تا خبرها به‌صورت خودکار روی داشبورد همه پنل‌ها بیایند؛ نسخه دمو فایل را مستقیم از گیت‌هاب می‌خواند و نیازی به استقرار دوباره ندارد."}, date: "2026-11-27", link: null},
@@ -222,12 +223,20 @@ function seed() {
             date_calendar: "gregorian",
             strip_4byte: "on",
             twofa_channel: "totp",
+            twofa_sms_pattern: "",
+            twofa_sms_pattern_var: "",
             system_encoding: "utf-8",
             product_notes_enabled: "on",
+            // v3.0.14: Google/GitHub OAuth keys (plain settings; the
+            // secrets are stored here in the demo only, never in prod).
+            google_client_id: "",
+            google_client_secret: "",
+            github_client_id: "",
+            github_client_secret: "",
             // v3.0: JSON configs (mirrors the backend settings).
             sms_config: JSON.stringify({active_provider: "", providers: {ippanel: {}, kavenegar: {}, faraz: {}}}),
             email_config: JSON.stringify({}),
-            telegram_config: JSON.stringify({bot_token: "", chat_ids: []}),
+            telegram_config: JSON.stringify({bot_token: "", bot_username: "", chat_ids: []}),
             notification_channels: JSON.stringify({}),
             notification_texts: JSON.stringify({}),
             sms_ippanel_patterns: JSON.stringify({}),
@@ -273,6 +282,8 @@ function seed() {
         nextBlacklistId: 1,
         nextActivationId: 2,
         nextRoleId: 5,
+        // v3.0.14: per-user linked social accounts (demo: single user).
+        socialLinks: {telegram_linked: false, google_linked: false, github_linked: false},
     };
 }
 
@@ -324,6 +335,12 @@ function loadDb() {
                 }
                 if (!parsed.settings.site_name) parsed.settings.site_name = "License Manager Pro";
                 if (!parsed.settings.logo_url) parsed.settings.logo_url = "./logo.svg";
+                // v3.0.14: backfill the social-links state + OAuth keys
+                // when an older demo DB is loaded.
+                if (!parsed.socialLinks) parsed.socialLinks = {telegram_linked: false, google_linked: false, github_linked: false};
+                for (const key of ["google_client_id", "google_client_secret", "github_client_id", "github_client_secret"]) {
+                    if (parsed.settings[key] === undefined) parsed.settings[key] = "";
+                }
                 return parsed;
             }
         }
@@ -471,7 +488,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "logo_url", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "system_encoding", "product_notes_enabled"];
+const EDITABLE_SETTINGS = ["site_name", "logo_url", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
@@ -497,8 +514,17 @@ function validateSettingValue(key, value) {
         if (value !== "on" && value !== "off") fail(400, `${key} must be 'on' or 'off'`);
     } else if (key === "twofa_channel") {
         if (!["totp", "email", "sms"].includes(value)) fail(400, "twofa_channel must be totp, email or sms");
+    } else if (key === "twofa_sms_pattern") {
+        if (String(value).length > 100) fail(400, "twofa_sms_pattern must be at most 100 characters");
+    } else if (key === "twofa_sms_pattern_var") {
+        // Blank is allowed and means "code" (mirrors the backend).
+        if (value && !/^[A-Za-z0-9_]{1,64}$/.test(String(value))) fail(400, "twofa_sms_pattern_var must be blank or 1-64 letters, digits or underscores");
     } else if (key === "system_encoding") {
         if (!["utf-8", "windows-1256", "iso-8859-1"].includes(String(value).toLowerCase())) fail(400, "system_encoding must be utf-8, windows-1256 or iso-8859-1");
+    } else if (key === "google_client_id" || key === "github_client_id") {
+        if (String(value).length > 200) fail(400, `${key} must be at most 200 characters`);
+    } else if (key === "google_client_secret" || key === "github_client_secret") {
+        if (String(value).length > 500) fail(400, `${key} must be at most 500 characters`);
     }
 }
 
@@ -594,15 +620,15 @@ function emailSignature() {
 function telegramConfig() {
     try {
         const cfg = JSON.parse(db.settings.telegram_config || "{}");
-        return {bot_token: cfg.bot_token || "", chat_ids: cfg.chat_ids || []};
+        return {bot_token: cfg.bot_token || "", bot_username: cfg.bot_username || "", chat_ids: cfg.chat_ids || []};
     } catch {
-        return {bot_token: "", chat_ids: []};
+        return {bot_token: "", bot_username: "", chat_ids: []};
     }
 }
 
 function publicTelegramConfig() {
     const cfg = telegramConfig();
-    return {token_configured: Boolean(cfg.bot_token), chat_ids: [...cfg.chat_ids]};
+    return {token_configured: Boolean(cfg.bot_token), bot_username: cfg.bot_username, chat_ids: [...cfg.chat_ids]};
 }
 
 // ---- Notification channels (v3.0) ----------------------------------------
@@ -682,7 +708,7 @@ function renderNotificationText(template, title, message, context) {
 }
 
 // ---- IPPanel pattern codes (v3.0.7, added scope) ------------------------
-// Per-event pattern code, ippanel only; empty = free text via webservice.
+// Per-event pattern code, IPPanel only; empty = free text via webservice.
 const MAX_PATTERN_CODE_LENGTH = 200;
 const PATTERN_PARAM_KEYS = ["title", "message", "license_key", "product_name", "expiry_date", "days_left", "user_email", "role"];
 
@@ -735,7 +761,7 @@ function notifyEvent(event, title, message, type, link, context) {
     const ctx = {...(context || {}), site_name: "License Manager Pro"};
     if (channels[event].email) logChannelSend("email", event, true, "admin@demo");
     if (channels[event].sms) {
-        // v3.0.7: pattern path when ippanel is active and a code is set
+        // v3.0.7: pattern path when IPPanel is active and a code is set
         // for the event — the demo log records the mode + params, so the
         // Logs page shows what a real send would have done.
         const cfg = smsConfig();
@@ -906,6 +932,92 @@ export async function mockRequest(method, endpoint, body) {
         save();
         return {access_token: "demo-token", token_type: "bearer"};
     }
+
+    // ---- Social login + phone login (v3.0.14, mirrors the backend) -----
+    // Demo config is fixed (never real secrets): the Telegram widget
+    // uses demo_login_bot, Google/GitHub use demo client ids. Any OAuth
+    // code logs in as the demo admin; Telegram login 404s until the
+    // account is linked from Profile, exactly like the real backend.
+    const DEMO_SOCIAL_CONFIG = {telegram_bot_username: "demo_login_bot", google_client_id: "demo-google-client-id", github_client_id: "demo-github-client-id"};
+    const demoSocialLinks = () => {
+        if (!db.socialLinks) db.socialLinks = {telegram_linked: false, google_linked: false, github_linked: false};
+        return db.socialLinks;
+    };
+    if (method === "GET" && barePath === "/auth/social-config") {
+        return {...DEMO_SOCIAL_CONFIG};
+    }
+    if (method === "GET" && barePath === "/auth/social-links") {
+        return {...demoSocialLinks()};
+    }
+    if (method === "POST" && barePath === "/auth/telegram") {
+        if (!demoSocialLinks().telegram_linked) fail(404, "No Telegram account is linked to this user. Link it from your Profile first.");
+        db.currentUserId = 1;
+        save();
+        return {access_token: "demo-token", token_type: "bearer"};
+    }
+    if (method === "POST" && barePath === "/auth/telegram/link") {
+        demoSocialLinks().telegram_linked = true;
+        save();
+        return {linked: true};
+    }
+    if (method === "POST" && barePath === "/auth/telegram/unlink") {
+        demoSocialLinks().telegram_linked = false;
+        save();
+        return {linked: false};
+    }
+    for (const provider of ["google", "github"]) {
+        if (method === "POST" && barePath === `/auth/${provider}`) {
+            if (!body || !body.code) fail(400, "Authorization code is required");
+            db.currentUserId = 1;
+            save();
+            return {access_token: "demo-token", token_type: "bearer"};
+        }
+        if (method === "POST" && barePath === `/auth/${provider}/link`) {
+            if (!body || !body.code) fail(400, "Authorization code is required");
+            demoSocialLinks()[`${provider}_linked`] = true;
+            save();
+            return {linked: true};
+        }
+        if (method === "POST" && barePath === `/auth/${provider}/unlink`) {
+            demoSocialLinks()[`${provider}_linked`] = false;
+            save();
+            return {linked: false};
+        }
+    }
+    // Phone login: the demo number is 09123456789 (the demo admin's own
+    // +989000000000 works too). The code IS the demo 2FA code, returned
+    // as demo_code so the login page can show it — demo only, never in
+    // production. Unknown numbers 404, like the real backend.
+    const DEMO_PHONE = "+989123456789";
+    const normalizeDemoPhone = (value) => {
+        const cleaned = String(value || "").replace(/[\s-]/g, "");
+        if (/^0\d{10}$/.test(cleaned)) return `+98${cleaned.slice(1)}`;
+        return cleaned.startsWith("+") ? cleaned : `+${cleaned}`;
+    };
+    const demoPhoneKnown = (phone) => {
+        const admin = db.users.find((u) => u.id === 1);
+        const adminPhone = admin && admin.phone ? normalizeDemoPhone(admin.phone) : "";
+        return phone === DEMO_PHONE || phone === adminPhone;
+    };
+    const maskDemoPhone = (phone) => {
+        const digits = String(phone).replace(/\D/g, "");
+        return digits.length >= 7 ? `+${digits.slice(0, 2)} *** *** ${digits.slice(-3)}` : phone;
+    };
+    if (method === "POST" && barePath === "/auth/phone/request-code") {
+        const phone = normalizeDemoPhone(body && body.phone);
+        if (!demoPhoneKnown(phone)) fail(404, "No account with this phone number");
+        save();
+        return {sent: true, destination: maskDemoPhone(phone), demo_code: DEMO_2FA_CODE};
+    }
+    if (method === "POST" && barePath === "/auth/phone/verify") {
+        const phone = normalizeDemoPhone(body && body.phone);
+        if (!demoPhoneKnown(phone)) fail(404, "No account with this phone number");
+        if (!body || String(body.code).trim() !== DEMO_2FA_CODE) fail(401, "Invalid verification code");
+        db.currentUserId = 1;
+        save();
+        return {access_token: "demo-token", token_type: "bearer"};
+    }
+
     if (method === "GET" && barePath === "/users/me") {
         return {...currentUser()};
     }
@@ -1809,13 +1921,34 @@ export async function mockRequest(method, endpoint, body) {
     }
 
     // ---- Two-factor auth, demo mode (v2.3) ----------------------------------
+    // v3.0.14: the setup/resend shapes branch on the 2FA channel, like
+    // the backend — totp keeps the QR shape; email/sms return the
+    // code_sent shape with a masked destination, and resend 400s for totp.
+    const demoTwofaChannel = () => db.settings.twofa_channel || "totp";
+    const maskDemoDestination = (channel, user) => {
+        if (channel === "sms") {
+            const phone = String((user && user.phone) || "");
+            const digits = phone.replace(/\D/g, "");
+            return digits.length >= 4 ? `+${digits.slice(0, 2)} *** *** ${digits.slice(-2)}` : "+98 *** *** 00";
+        }
+        const email = String((user && user.email) || "");
+        const at = email.indexOf("@");
+        if (at <= 0) return "****@****";
+        return `${email[0]}***${email.slice(at)}`;
+    };
     if (parts[0] === "auth" && parts[1] === "2fa") {
         const me = currentUser();
         if (method === "GET" && parts[2] === "status") {
-            return {enabled: !!me.totp_enabled, backup_codes_remaining: me.totp_enabled ? 8 : 0};
+            return {enabled: !!me.totp_enabled, backup_codes_remaining: me.totp_enabled ? 8 : 0, channel: demoTwofaChannel()};
         }
         if (method === "POST" && parts[2] === "setup") {
             if (me.totp_enabled) fail(400, "2FA is already enabled");
+            const channel = demoTwofaChannel();
+            if (channel === "email" || channel === "sms") {
+                logAudit(`twofa.${channel}_sent`, "notification", null, {event: "twofa_code", channel, to: channel === "email" ? me.email : (me.phone || "")}, "system");
+                save();
+                return {channel, code_sent: true, destination: maskDemoDestination(channel, me), demo_code: DEMO_2FA_CODE};
+            }
             return {
                 secret: DEMO_2FA_SECRET,
                 otpauth_url: `otpauth://totp/LicenseManagerPro:${me.email}?secret=${DEMO_2FA_SECRET}&issuer=LicenseManagerPro`,
@@ -1826,6 +1959,13 @@ export async function mockRequest(method, endpoint, body) {
                 demo_secret: true,
                 demo_code: DEMO_2FA_CODE,
             };
+        }
+        if (method === "POST" && parts[2] === "resend") {
+            const channel = demoTwofaChannel();
+            if (channel === "totp") fail(400, "Resend is only available for the email/SMS channel");
+            logAudit(`twofa.${channel}_sent`, "notification", null, {event: "twofa_code", channel, to: channel === "email" ? me.email : (me.phone || "")}, "system");
+            save();
+            return {sent: true};
         }
         if (method === "POST" && parts[2] === "verify") {
             if (body && String(body.code).trim() === DEMO_2FA_CODE) {
@@ -1844,6 +1984,12 @@ export async function mockRequest(method, endpoint, body) {
             save();
             return {message: "Two-factor authentication disabled"};
         }
+    }
+    if (method === "POST" && barePath === "/auth/2fa/resend-login") {
+        if (!body || body.temp_token !== "demo-temp-token") fail(401, "Invalid temporary token");
+        const channel = demoTwofaChannel();
+        if (channel === "totp") fail(400, "Resend is only available for the email/SMS channel");
+        return {sent: true};
     }
     if (method === "POST" && barePath === "/auth/verify-2fa") {
         if (body && String(body.code).trim() === DEMO_2FA_CODE) {
@@ -1922,7 +2068,7 @@ export async function mockRequest(method, endpoint, body) {
                 requireRole(ADMIN_MANAGER);
                 // v3.0.4: the 2FA MODEL is a global policy set ONLY by the
                 // main admin — a manager holds settings:write but gets 403.
-                if (key === "twofa_channel" && currentUser().role !== "admin") fail(403, "Only the main admin can change the 2FA model");
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change the 2FA model");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");
@@ -2024,6 +2170,9 @@ export async function mockRequest(method, endpoint, body) {
             if (patch.bot_token != null) {
                 if (patch.bot_token === "__CLEAR__") cfg.bot_token = "";
                 else if (patch.bot_token !== "") cfg.bot_token = String(patch.bot_token);
+            }
+            if (patch.bot_username != null) {
+                cfg.bot_username = String(patch.bot_username).replace(/^@/, "").slice(0, 200);
             }
             if (patch.chat_ids != null) {
                 let ids = patch.chat_ids;
@@ -2169,7 +2318,7 @@ export async function mockRequest(method, endpoint, body) {
         ];
         return {services, checked_at: new Date().toISOString()};
     }
-    // v3.0: ippanel SMS balance + test-send (demo: clearly mocked — the
+    // v3.0: IPPanel SMS balance + test-send (demo: clearly mocked — the
     // balance is a fixed demo number, marked demo:true; no real SMS is
     // ever sent from the demo). Both the bare path and the /api-prefixed
     // path are accepted: Dashboard calls /sms/balance, Settings calls
@@ -2187,7 +2336,7 @@ export async function mockRequest(method, endpoint, body) {
         const cfg = smsConfig();
         const sent = Boolean(cfg.active_provider);
         // v3.0.7: an event exercises exactly what that event would send
-        // — the pattern path (with sample params) when ippanel is active
+        // — the pattern path (with sample params) when IPPanel is active
         // and a code is set, else the editable SMS text for the event.
         let mode = "webservice";
         let patternCode = "";

@@ -89,6 +89,18 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(Text(16777215), nullable=True)
     # Phone number (v3.0): used for SMS 2FA codes and SMS notifications.
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Social login links (v3.0.14): provider user IDs, linked explicitly
+    # by the user (Settings → Linked accounts). Login matches by
+    # provider ID ONLY — never by email. Nullable + unique + indexed.
+    telegram_id: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, nullable=True
+    )
+    google_id: Mapped[str | None] = mapped_column(
+        String(128), unique=True, index=True, nullable=True
+    )
+    github_id: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, nullable=True
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # TOTP two-factor authentication (v2.3): base32 secret (encrypted at
     # rest is out of scope for this release; it lives only in the DB),

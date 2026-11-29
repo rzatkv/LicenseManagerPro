@@ -30,10 +30,24 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         "strip_4byte",
         # 2FA delivery channel (v3.0): totp | email | sms.
         "twofa_channel",
+        # 2FA SMS pattern (v3.0.14): IPPanel pattern code for the 2FA
+        # SMS (empty = not set, free-text SMS) and the pattern
+        # variable name carrying the code (default "code").
+        "twofa_sms_pattern",
+        "twofa_sms_pattern_var",
         # System encoding (v3.0): utf-8 | windows-1256 | iso-8859-1.
         "system_encoding",
         # Product & license notes (v3.0): on | off (default on).
         "product_notes_enabled",
+        # Social login OAuth credentials (v3.0.14): Google / GitHub
+        # client IDs and secrets. Main-admin-only (like
+        # twofa_channel); the secrets are never returned by any
+        # public endpoint (only the client IDs are, via
+        # GET /api/auth/social-config).
+        "google_client_id",
+        "google_client_secret",
+        "github_client_id",
+        "github_client_secret",
     }
 )
 
@@ -50,7 +64,7 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         "email_config",
         "telegram_config",
         "notification_channels",
-        # v3.0.7: editable texts + ippanel pattern codes have their own
+        # v3.0.7: editable texts + IPPanel pattern codes have their own
         # typed endpoints too — never via the generic settings PUT.
         "notification_texts",
         "sms_ippanel_patterns",
@@ -144,6 +158,21 @@ def validate_setting_value(key: str, value: str) -> None:
                 status_code=400,
                 detail="twofa_channel must be totp, email or sms",
             )
+    elif key == "twofa_sms_pattern":
+        # Light validation: a plain string (the IPPanel pattern code);
+        # empty means "not set".
+        if len(str(value)) > 200:
+            raise HTTPException(
+                status_code=400,
+                detail="twofa_sms_pattern must be at most 200 characters",
+            )
+    elif key == "twofa_sms_pattern_var":
+        # Light validation: a plain string; blank means "code".
+        if len(str(value)) > 100:
+            raise HTTPException(
+                status_code=400,
+                detail="twofa_sms_pattern_var must be at most 100 characters",
+            )
     elif key == "system_encoding":
         # Whitelist only; anything else is rejected. The value is
         # normalized to lowercase before storage (the router passes
@@ -152,6 +181,26 @@ def validate_setting_value(key: str, value: str) -> None:
             raise HTTPException(
                 status_code=400,
                 detail="system_encoding must be utf-8, windows-1256 or iso-8859-1",
+            )
+    elif key == "google_client_id":
+        if len(str(value)) > 200:
+            raise HTTPException(
+                status_code=400, detail="google_client_id must be at most 200 characters"
+            )
+    elif key == "google_client_secret":
+        if len(str(value)) > 500:
+            raise HTTPException(
+                status_code=400, detail="google_client_secret must be at most 500 characters"
+            )
+    elif key == "github_client_id":
+        if len(str(value)) > 200:
+            raise HTTPException(
+                status_code=400, detail="github_client_id must be at most 200 characters"
+            )
+    elif key == "github_client_secret":
+        if len(str(value)) > 500:
+            raise HTTPException(
+                status_code=400, detail="github_client_secret must be at most 500 characters"
             )
 
 

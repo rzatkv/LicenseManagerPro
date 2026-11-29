@@ -73,13 +73,31 @@ def send_code(db: Session, user: User, channel: str) -> tuple[bool, str | None]:
         if not (user.phone or "").strip():
             return False, "No phone number on this account (set it in Profile)"
         from services import sms as sms_service
+        from services.settings import get_setting_default
 
-        ok = sms_service.send_sms(
-            db, user.phone, f"Your verification code is: {code}"
-        )
-        _log_2fa_send(db, "sms", ok, user.phone)
-        if not ok:
-            return False, "SMS is not configured (Settings → SMS)"
+        # v3.0.14: when an IPPanel pattern code is configured AND
+        # IPPanel is the active SMS provider, send the code as a
+        # pattern SMS (the code goes under the configured variable
+        # name, default "code"). A failed pattern attempt is an error
+        # — it never silently falls back to free text.
+        pattern = (get_setting_default(db, "twofa_sms_pattern", "") or "").strip()
+        if pattern and sms_service.active_provider(db) == "ippanel":
+            var_name = (
+                get_setting_default(db, "twofa_sms_pattern_var", "code") or ""
+            ).strip() or "code"
+            ok = sms_service.send_pattern_sms(
+                db, user.phone, pattern, {var_name: code}
+            )
+            _log_2fa_send(db, "sms", ok, user.phone)
+            if not ok:
+                return False, "SMS pattern send failed (Settings → SMS / 2FA pattern)"
+        else:
+            ok = sms_service.send_sms(
+                db, user.phone, f"Your verification code is: {code}"
+            )
+            _log_2fa_send(db, "sms", ok, user.phone)
+            if not ok:
+                return False, "SMS is not configured (Settings → SMS)"
     with _lock:
         _store[user.id] = {
             "code": code,

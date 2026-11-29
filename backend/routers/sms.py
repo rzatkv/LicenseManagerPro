@@ -1,9 +1,9 @@
 """SMS routes (v3.0). Mounted at /api/sms.
 
-- ``GET /api/sms/balance`` — admin-only: the ippanel credit balance
+- ``GET /api/sms/balance`` — admin-only: the IPPanel credit balance
   (Edge: ``GET /api/payment/credit/mine`` — see services/sms_ippanel.py
   for the verified reference). Result is cached ~5 minutes per API key;
-  ``?refresh=1`` forces a live call. When no ippanel key is configured
+  ``?refresh=1`` forces a live call. When no IPPanel key is configured
   the response says so (``configured: false``) instead of erroring.
   Failures degrade to ``available: false`` with an ``error`` code —
   the widget shows "unavailable", never a fake balance.
@@ -37,7 +37,7 @@ class SmsTestRequest(BaseModel):
     )
     # v3.0.7: optional event — the test then exercises exactly what that
     # event would send: the pattern path (with sample params) when
-    # ippanel is active and a pattern code is set for the event, else
+    # IPPanel is active and a pattern code is set for the event, else
     # the editable SMS text for that event with sample values.
     event: str | None = Field(default=None, max_length=64)
 
@@ -50,8 +50,8 @@ def get_sms_balance(
 ):
     """IPPanel credit balance (admin-only).
 
-    ``credit`` is the raw number from ippanel's ``data.credit``; the
-    Edge docs name no currency unit for it — ippanel accounts are
+    ``credit`` is the raw number from IPPanel's ``data.credit``; the
+    Edge docs name no currency unit for it — IPPanel accounts are
     Rial-denominated, so ``unit`` is reported as "rial" (convention,
     not a value from the API).
     """
@@ -101,7 +101,7 @@ def test_sms(
 
     400 when no provider is active. The result is honest: ``sent``
     is True only when the provider call succeeded. ``mode`` reports
-    which path the test took: "pattern" (ippanel pattern send with
+    which path the test took: "pattern" (IPPanel pattern send with
     sample params) or "webservice" (free text).
     """
     from services import notify_channels as notify_channels_service

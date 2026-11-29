@@ -245,3 +245,11 @@
 /* v3.0 maintenance page: the custom message + admin sign-in. */
 .maintenance-card { text-align: center; }
 .maintenance-card .login-subtitle { font-size: 16px; line-height: 1.6; }
+
+/* v3.0.14: social login row under the password form. */
+.social-login { margin-top: 16px; }
+.social-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.social-divider::before, .social-divider::after { content: ""; flex: 1; height: 1px; background: rgba(128, 128, 128, 0.3); }
+.social-row { display: flex; flex-direction: column; gap: 8px; }
+.social-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.telegram-widget-box { display: flex; justify-content: center; min-height: 40px; }

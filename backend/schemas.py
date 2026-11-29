@@ -719,9 +719,23 @@ class RoleResponse(BaseModel):
 # --- Two-factor authentication (v2.3) --------------------------------------
 
 class TwoFASetupResponse(BaseModel):
-    secret: str
-    otpauth_url: str
-    qr_data_url: str
+    # v3.0.14: totp setup returns secret/otpauth_url/qr_data_url;
+    # email/sms setup returns channel/code_sent/destination instead
+    # (no TOTP secret is created for those channels).
+    secret: str | None = None
+    otpauth_url: str | None = None
+    qr_data_url: str | None = None
+    channel: str = "totp"
+    code_sent: bool = False
+    destination: str | None = None
+
+
+class TwoFAResendResponse(BaseModel):
+    sent: bool = True
+
+
+class TwoFAResendLoginRequest(BaseModel):
+    temp_token: str
 
 
 class TwoFAVerifyRequest(BaseModel):
@@ -747,6 +761,60 @@ class TwoFALoginRequest(BaseModel):
 
 class TwoFABackupCodesResponse(BaseModel):
     backup_codes: list[str]
+
+
+# --- Social login + phone login (v3.0.14) -----------------------------------
+
+class TelegramLoginRequest(BaseModel):
+    """Telegram Login Widget payload (id is the Telegram user id)."""
+
+    id: int
+    first_name: str
+    last_name: str | None = None
+    username: str | None = None
+    photo_url: str | None = None
+    auth_date: int
+    hash: str
+
+
+class SocialCodeRequest(BaseModel):
+    """OAuth authorization-code exchange (Google / GitHub)."""
+
+    code: str
+    redirect_uri: str
+
+
+class SocialConfigResponse(BaseModel):
+    """Public social-login config: client IDs + bot username ONLY —
+    never secrets or tokens."""
+
+    telegram_bot_username: str | None = None
+    google_client_id: str | None = None
+    github_client_id: str | None = None
+
+
+class SocialLinksResponse(BaseModel):
+    telegram_linked: bool = False
+    google_linked: bool = False
+    github_linked: bool = False
+
+
+class LinkedResponse(BaseModel):
+    linked: bool
+
+
+class PhoneRequestCodeRequest(BaseModel):
+    phone: str
+
+
+class PhoneVerifyRequest(BaseModel):
+    phone: str
+    code: str = Field(..., min_length=6, max_length=8)
+
+
+class PhoneCodeResponse(BaseModel):
+    sent: bool = True
+    destination: str | None = None
 
 
 # --- License security (v2.3) ------------------------------------------------

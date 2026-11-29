@@ -24,7 +24,7 @@ Edge-Document (public, main, commit 14fd969) — read from the repo's
   (HTTP 401) → ``meta.status=false``, ``message_code "400-1"``.
   Invalid request (HTTP 422) → ``message_code "400-2"`` + ``errors``.
 
-This module REPLACES the old ippanel branch that lived in
+This module REPLACES the old IPPanel branch that lived in
 ``services/sms.py``: that branch used ``POST
 https://edge.ippanel.com/v1/api/sms/send`` with an ``AccessKey`` auth
 header and a ``{sending_number, recipients, message}`` body — path,
@@ -59,7 +59,7 @@ _balance_cache: dict = {"at": 0.0, "key": "", "result": None}
 
 
 class IppanelError(Exception):
-    """Any ippanel failure that is not an auth failure."""
+    """Any IPPanel failure that is not an auth failure."""
 
     def __init__(self, message: str, code: str = "", status_code: int = 0):
         super().__init__(message)

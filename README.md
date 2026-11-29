@@ -17,6 +17,16 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.14
+
+Login and update improvements, as the user asked:
+
+- **2FA honours the email/SMS channel:** setup sends a code instead of an authenticator QR when email/SMS is the 2FA channel, login resends the code, and SMS codes can use an IPPanel pattern.
+- **Telegram, Google and GitHub login:** social login with per-user linking from Profile.
+- **Passwordless phone login:** email or phone as the login identifier.
+- **About → Update installs and rebuilds first:** the in-app update now installs backend dependencies and rebuilds the frontend before restarting.
+- **Version bump:** 3.0.14 everywhere, demo storage key `lmp-demo-db-v28`, `smoke_test_314.py`, all 10 module ZIPs rebuilt at 3.0.14 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.13
 
 Login page fix, as the user asked from his phone — the login page needed scroll because the login box sat too low:
@@ -24,16 +34,6 @@ Login page fix, as the user asked from his phone — the login page needed scrol
 - **Login fits without scroll on phones:** on short screens the hero and the form compact — the hero sizes to its content instead of a fixed 288px, the logo and slides shrink, and the form padding and vertical rhythm tighten — so the whole login page fits the viewport from 360x600 up, in both languages and both themes, with the desktop side-by-side layout unchanged.
 - **Language menu no longer pushes the page:** on short screens the open language menu hides the hero lines instead of shifting them down 110px, so opening it never pushes the form below the fold.
 - **Version bump:** 3.0.13 everywhere, demo storage key `lmp-demo-db-v27`, `smoke_test_313.py`, all 10 module ZIPs rebuilt at 3.0.13 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
-
-## One-command installer
-
-Install LicenseManagerPro on a fresh server with a single command. The installer (`installation/install.sh`) fetches the code itself, installs MySQL 9, builds the backend and frontend, creates the first admin account, and serves the app on your domain over HTTPS (port 443, Nginx + Let's Encrypt). No domain? It uses your server IP with an `sslip.io` certificate instead. Run it from any directory:
-
-```bash
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/installation/install.sh)"
-```
-
-نصب‌کننده یک‌دستوری LicenseManagerPro: کد را خودش دانلود می‌کند، MySQL 9 نصب می‌کند، بک‌اند و فرانت‌اند را می‌سازد، اکانت ادمین را می‌سازد و برنامه را روی دامنه شما با HTTPS (پورت ۴۴۳) بالا می‌آورد. بدون دامنه هم با IP سرور و گواهی `sslip.io` کار می‌کند — دستور بالا را از هر پوشه‌ای اجرا کنید.
 
 ## Publishing news
 
@@ -85,7 +85,7 @@ LicenseManagerPro/
 │       ├── components/      # Layout (sidebar + topbar: GlobalSearch, ThemeToggle, ProfileMenu), Wizard, NotificationsBell, ChipSelect, ToggleSwitch, Modal, Toast, ConfirmModal
 │       ├── i18n/            # translations.js (en/fa, 877 keys) + LanguageContext
 │       ├── styles/
-│       └── utils/           # api.js (get/post/put/del), auth.js, demoData.js (in-browser mock, storage key lmp-demo-db-v14), format.js
+│       └── utils/           # api.js (get/post/put/del), auth.js, demoData.js (in-browser mock, storage key lmp-demo-db-v28), format.js
 ├── modules/                 # Downloadable integrations, one per platform, each with version.json == app version
 │   ├── whmcs/               # WHMCS server module (PHP, MVC) + version.json
 │   ├── woocommerce/         # WordPress/WooCommerce plugin (PHP, MVC) + version.json
@@ -122,7 +122,7 @@ Layers and patterns (v3.0.0), so a new developer can follow the structure:
 - **Frontend — presentational components + hooks/utils.** Pages own layout and data fetching; shared behavior lives in `components/` (ChipSelect, ToggleSwitch, Wizard, Modal) and `utils/` (api, auth, format, theme). State that must persist per user (theme, dashboard layout) goes through `PUT /users/me/preferences` with a localStorage fallback so demo mode works identically. No class components; no `var`; no `dangerouslySetInnerHTML` with user data anywhere. Zero scroll is structural: pages are flex columns that fill the content region, tall content scrolls inside its own block, and anything that does not fit is split (tabs, pagination, wizards, popups) — never squeezed.
 - **Modules — one shared spec, native MVC per platform.** Every module implements the same contract (API-key auth, billing-cycle sync, optional HMAC signing, fail-closed on 401/403, TLS verified) in the platform's own MVC shape: Model = API client + data layer, Controller = admin/front handlers & hooks, View = templates. Shared behavior is specified once (see `backend/services/api_keys.py` for the signing algorithm and `modules.json` for versions); no module invents its own auth.
 - **Clean-code rules enforced in review:** SOLID (single responsibility per file), DRY (shared helpers, no duplicated validation), no magic numbers/strings (constants in `config.py` / service modules), no dead code, no commented-out blocks, no TODOs in shipped code, full type hints on new Python, linted with ruff (`backend/pyproject.toml`; `ruff check` clean) and formatted with `ruff format` on all new files. The legacy backend was not reformatted wholesale (65 files predate the formatter) — new code follows the formatter; a full-repo format pass is a future cleanup, not a release blocker.
-- **Versioning:** one version constant per side — `APP_VERSION` in `backend/config.py`, `version` in `frontend/package.json`, `modules.json` + every `modules/<platform>/version.json`, and the demo storage key `lmp-demo-db-v14` in `frontend/src/utils/demoData.js` (increment the suffix each release).
+- **Versioning:** one version constant per side — `APP_VERSION` in `backend/config.py`, `version` in `frontend/package.json`, `modules.json` + every `modules/<platform>/version.json`, and the demo storage key `lmp-demo-db-v28` in `frontend/src/utils/demoData.js` (increment the suffix each release).
 
 ---
 
@@ -380,7 +380,7 @@ This project is licensed under the [MIT License](https://opensource.org/licenses
 - **مدیریت کلید API:** ساخت، فهرست، به‌روزرسانی و حذف کلیدهای API با حقوق دسترسی، انقضا، محدودیت IP/دامنه/دایرکتوری، کلید یک‌بارمصرف و محدودیت درخواست روزانه. کلیدهای ماژول (زمان‌دار، امضای HMAC اختیاری + فهرست مجاز IP) تنها راه اتصال ماژول‌ها هستند.
 - **مدیریت لایسنس:** ساخت و فیلتر لایسنس‌ها (همه/فعال/غیرفعال، امروز/این هفته/این ماه)، مشاهدهٔ جزئیات، ویرایش در پنجرهٔ بازشو، تمدید، صدور دوباره، اعتبارسنجی (اندپوینت عمومی) و ردیابی فعال‌سازی‌ها. یادداشت روی محصولات و لایسنس‌ها (قابل خاموش‌کردن).
 - **بررسی عمومی لایسنس:** `POST /api/licenses/validate` کلید نمی‌خواهد — بلاک‌لیست، محدودیت نرخ و قفل‌ها همچنان اعمال می‌شوند.
-- **پیامک واقعی (آی‌پنل):** ارسال وب‌سرویس + الگو و موجودی زنده، همراه کاوه‌نگار/فراز؛ ورود دومرحله‌ای با پیامک و اعلان پیامکی هر رویداد.
+- **پیامک واقعی (آی‌پی‌پنل):** ارسال وب‌سرویس + الگو و موجودی زنده، همراه کاوه‌نگار/فراز؛ ورود دومرحله‌ای با پیامک و اعلان پیامکی هر رویداد.
 - **مدیریت کاربر:** CRUD کاربران فقط برای مدیر با نقش‌ها (مدیر/مدیر میانی/پشتیبان/بیننده + نقش‌های سفارشی)؛ هیچ‌کس نمی‌تواند حساب خودش یا آخرین مدیر را حذف کند.
 - **نقش‌ها:** CRUD کامل نقش‌های سفارشی با فهرست دسترسی؛ نقش‌های داخلی محافظت‌شده‌اند.
 - **تنظیمات سیستم:** فقط تنظیمات از پیش تعریف‌شده (تب‌های عمومی، زبان، زبان‌ها، تم، امنیت، پیامک، ایمیل، تلگرام) — یک دکمهٔ ذخیره در هر فرم، تأیید با توست، بدون حذف.

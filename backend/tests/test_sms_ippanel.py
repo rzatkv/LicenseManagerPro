@@ -1,4 +1,4 @@
-"""Real ippanel Edge integration (v3.0): client, balance endpoint, test-send.
+"""Real IPPanel Edge integration (v3.0): client, balance endpoint, test-send.
 
 HTTP is MOCKED here (no real key, no real sends) — the client code
 itself makes real httpx calls in production. Endpoint/auth/body shapes
@@ -232,7 +232,7 @@ def test_send_sms_ippanel_auth_failure_is_false(client, auth_headers, monkeypatc
 def test_send_sms_ippanel_no_key_is_false(client, auth_headers, monkeypatch):
     fake = FakeClient({("POST", "/api/send"): _ok_send()})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    # Active ippanel but no api_key stored at all.
+    # Active IPPanel but no api_key stored at all.
     resp = client.put(
         "/api/settings/sms-config",
         json={"active_provider": "ippanel", "providers": {"ippanel": {"sender": SENDER}}},
@@ -347,7 +347,7 @@ def test_sms_test_send_no_provider(client, auth_headers):
     assert resp.status_code == 400
 
 
-# --- service-status ippanel check ------------------------------------------
+# --- service-status IPPanel check ------------------------------------------
 
 def test_service_status_ippanel_real_credit(monkeypatch):
     from services import service_status

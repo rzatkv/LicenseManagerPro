@@ -224,6 +224,10 @@ def seed_settings(db):
         "strip_4byte": "on",
         # 2FA delivery channel (v3.0): totp | email | sms.
         "twofa_channel": "totp",
+        # 2FA SMS pattern (v3.0.14): IPPanel pattern code (empty = not
+        # set, free-text SMS) + the variable name carrying the code.
+        "twofa_sms_pattern": "",
+        "twofa_sms_pattern_var": "code",
         # System encoding (v3.0): response charset; utf-8 default. This
         # NEVER changes the database charset or stored data.
         "system_encoding": "utf-8",

@@ -223,11 +223,18 @@ function Settings() {
     const [captcha, setCaptcha] = useState({type: "off", model: "math", site_key: "", secret_key: "", v3_threshold: 0.5, secret_configured: false});
     const [maintenance, setMaintenance] = useState({mode: "off", message: ""});
     const [twofaChannel, setTwofaChannel] = useState("totp");
+    // v3.0.14: IPPanel pattern code + variable name for 2FA SMS codes
+    // (sms channel only; blank variable means "code").
+    const [twofaSmsPattern, setTwofaSmsPattern] = useState("");
+    const [twofaSmsPatternVar, setTwofaSmsPatternVar] = useState("");
     const [strip4byte, setStrip4byte] = useState("on");
     // --- SMS / Email / Telegram forms ------------------------------------
     const [sms, setSms] = useState({active_provider: "", providers: {}});
     const [email, setEmail] = useState({smtp_host: "", smtp_port: 587, encryption: "tls", username: "", password: "", from_address: "", from_name: "", signature: "", templates: {}});
-    const [telegram, setTelegram] = useState({bot_token: "", chat_ids: "", token_configured: false});
+    const [telegram, setTelegram] = useState({bot_token: "", chat_ids: "", token_configured: false, bot_username: ""});
+    // v3.0.14: Google/GitHub OAuth (admin-only). Secrets are write-only:
+    // they are never loaded back, only sent when non-empty.
+    const [oauth, setOauth] = useState({google_client_id: "", google_client_secret: "", github_client_id: "", github_client_secret: ""});
     const [channels, setChannels] = useState({});
     // v3.0.7: editable SMS/Telegram texts, per event × channel. Global
     // settings (same as the channel matrix), not per-admin.
@@ -240,7 +247,7 @@ function Settings() {
     const emailFieldRefs = useRef({});
     const emailFocusRefs = useRef({});
     // v3.0.7 (added scope): per-event IPPanel pattern codes. Global
-    // setting, ippanel only; empty means the event sends as free text.
+    // setting, IPPanel only; empty means the event sends as free text.
     const [patterns, setPatterns] = useState({});
     // SMS test-send event (v3.0.7): the test exercises exactly what
     // this event would send — the pattern path when a code is set.
@@ -270,7 +277,15 @@ function Settings() {
         setRateLimit(String(data.daily_request_limit ?? "1000"));
         setMaintenance({mode: data.maintenance_mode ?? "off", message: data.maintenance_message ?? ""});
         setTwofaChannel(data.twofa_channel ?? "totp");
+        setTwofaSmsPattern(data.twofa_sms_pattern ?? "");
+        setTwofaSmsPatternVar(data.twofa_sms_pattern_var ?? "");
         setStrip4byte(data.strip_4byte ?? "on");
+        setOauth({
+            google_client_id: data.google_client_id ?? "",
+            google_client_secret: "",
+            github_client_id: data.github_client_id ?? "",
+            github_client_secret: "",
+        });
     }, []);
 
     useEffect(() => {
@@ -297,7 +312,7 @@ function Settings() {
             } catch (err) { /* email stays unconfigured */ }
             try {
                 const tg = await get("/settings/telegram-config");
-                setTelegram({bot_token: "", chat_ids: (tg.chat_ids || []).join(", "), token_configured: !!tg.token_configured});
+                setTelegram({bot_token: "", chat_ids: (tg.chat_ids || []).join(", "), token_configured: !!tg.token_configured, bot_username: tg.bot_username || ""});
             } catch (err) { /* telegram stays unconfigured */ }
             try {
                 const ch = await get("/settings/notification-channels");
@@ -373,7 +388,11 @@ function Settings() {
             // The 2FA model is main-admin-only (v3.0.4): never send it
             // from a non-admin save — the backend would 403 and the
             // whole security save would toast an error.
-            if (isMainAdmin) await saveSetting("twofa_channel", twofaChannel);
+            if (isMainAdmin) {
+                await saveSetting("twofa_channel", twofaChannel);
+                await saveSetting("twofa_sms_pattern", twofaSmsPattern);
+                await saveSetting("twofa_sms_pattern_var", twofaSmsPatternVar);
+            }
             await saveSetting("strip_4byte", strip4byte);
             setCaptcha((prev) => ({...prev, secret_key: "", secret_configured: prev.secret_configured || !!captcha.secret_key}));
             toast.success(t("settings.saved"));
@@ -447,14 +466,23 @@ function Settings() {
     };
 
     // --- Telegram: one save button (token + chats + toggles) -------------
+    // v3.0.14: also saves the Telegram bot username (login widget) and,
+    // for the main admin only, the Google/GitHub OAuth keys.
     const handleSaveTelegram = async () => {
         setSaving(true);
         try {
-            const payload = {chat_ids: telegram.chat_ids.split(",").map((s) => s.trim()).filter(Boolean)};
+            const payload = {chat_ids: telegram.chat_ids.split(",").map((s) => s.trim()).filter(Boolean), bot_username: telegram.bot_username.trim()};
             if (telegram.bot_token) payload.bot_token = telegram.bot_token;
             await put("/settings/telegram-config", payload);
             await put("/settings/notification-channels", channels);
             await put("/settings/notification-texts", texts);
+            if (isMainAdmin) {
+                await saveSetting("google_client_id", oauth.google_client_id.trim());
+                if (oauth.google_client_secret) await saveSetting("google_client_secret", oauth.google_client_secret);
+                await saveSetting("github_client_id", oauth.github_client_id.trim());
+                if (oauth.github_client_secret) await saveSetting("github_client_secret", oauth.github_client_secret);
+                setOauth((prev) => ({...prev, google_client_secret: "", github_client_secret: ""}));
+            }
             setTelegram((prev) => ({...prev, bot_token: "", token_configured: prev.token_configured || !!telegram.bot_token}));
             toast.success(t("settings.saved"));
         } catch (err) {
@@ -481,7 +509,7 @@ function Settings() {
     // POST /api/sms/test returns sent:false (never a fake "sent") when
     // no provider is active or the provider rejects the call. v3.0.7:
     // the chosen event is sent along, so the test exercises exactly
-    // what that event would send — the ippanel pattern path (with
+    // what that event would send — the IPPanel pattern path (with
     // sample params) when a pattern code is set for the event, else
     // the editable SMS text for that event.
     const handleSmsTest = async () => {
@@ -1092,6 +1120,31 @@ function Settings() {
                                     <option value="sms">{t("settings.twofaSms")}</option>
                                 </select>
                             </label>
+                            {twofaChannel === "sms" && (
+                                <>
+                                    <label className="settings-field">
+                                        {t("settings.twofaSmsPattern")}
+                                        <input
+                                            type="text"
+                                            disabled={!isMainAdmin}
+                                            value={twofaSmsPattern}
+                                            onChange={(e) => setTwofaSmsPattern(e.target.value)}
+                                        />
+                                    </label>
+                                    <p className="hint">{t("settings.twofaSmsPatternHint")}</p>
+                                    <label className="settings-field">
+                                        {t("settings.twofaSmsPatternVar")}
+                                        <input
+                                            type="text"
+                                            disabled={!isMainAdmin}
+                                            placeholder="code"
+                                            value={twofaSmsPatternVar}
+                                            onChange={(e) => setTwofaSmsPatternVar(e.target.value)}
+                                        />
+                                    </label>
+                                    <p className="hint">{t("settings.twofaSmsPatternVarHint")}</p>
+                                </>
+                            )}
                         </div>
                     )}
 
@@ -1318,6 +1371,16 @@ function Settings() {
                         </label>
                         <p className="hint">{t("settings.telegramTokenHint")}</p>
                         <label className="settings-field">
+                            {t("settings.telegramBotUsername")}
+                            <input
+                                type="text"
+                                placeholder="my_bot"
+                                value={telegram.bot_username}
+                                onChange={(e) => setTelegram((prev) => ({...prev, bot_username: e.target.value}))}
+                            />
+                        </label>
+                        <p className="hint">{t("settings.telegramBotUsernameHint")}</p>
+                        <label className="settings-field">
                             {t("settings.telegramChatIds")}
                             <input
                                 type="text"
@@ -1339,6 +1402,56 @@ function Settings() {
                     </div>
                     {channelToggles("telegram")}
                     {notifyTextEditor("telegram")}
+                    {isMainAdmin && (
+                        <>
+                            <div className="glass-card settings-section">
+                                <h3>{t("settings.googleTitle")}</h3>
+                                <p className="hint">{t("settings.googleHint")}</p>
+                                <label className="settings-field">
+                                    {t("settings.googleClientId")}
+                                    <input
+                                        type="text"
+                                        value={oauth.google_client_id}
+                                        onChange={(e) => setOauth((prev) => ({...prev, google_client_id: e.target.value}))}
+                                    />
+                                </label>
+                                <label className="settings-field">
+                                    {t("settings.googleClientSecret")}
+                                    <input
+                                        type="password"
+                                        placeholder="••••••••"
+                                        value={oauth.google_client_secret}
+                                        onChange={(e) => setOauth((prev) => ({...prev, google_client_secret: e.target.value}))}
+                                    />
+                                </label>
+                                <p className="hint">{t("settings.oauthRedirectUri")}: <code>{`${window.location.origin}/auth/callback`}</code></p>
+                                <p className="hint">{t("settings.oauthRedirectHint")}</p>
+                            </div>
+                            <div className="glass-card settings-section">
+                                <h3>{t("settings.githubTitle")}</h3>
+                                <p className="hint">{t("settings.githubHint")}</p>
+                                <label className="settings-field">
+                                    {t("settings.githubClientId")}
+                                    <input
+                                        type="text"
+                                        value={oauth.github_client_id}
+                                        onChange={(e) => setOauth((prev) => ({...prev, github_client_id: e.target.value}))}
+                                    />
+                                </label>
+                                <label className="settings-field">
+                                    {t("settings.githubClientSecret")}
+                                    <input
+                                        type="password"
+                                        placeholder="••••••••"
+                                        value={oauth.github_client_secret}
+                                        onChange={(e) => setOauth((prev) => ({...prev, github_client_secret: e.target.value}))}
+                                    />
+                                </label>
+                                <p className="hint">{t("settings.oauthRedirectUri")}: <code>{`${window.location.origin}/auth/callback`}</code></p>
+                                <p className="hint">{t("settings.oauthRedirectHint")}</p>
+                            </div>
+                        </>
+                    )}
                     <div className="settings-save-row">
                         <button type="button" onClick={handleSaveTelegram} disabled={saving || !loaded}>{t("common.save")}</button>
                     </div>

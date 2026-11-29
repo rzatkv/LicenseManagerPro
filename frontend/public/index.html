@@ -22,8 +22,10 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-    />
+      content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' http: https:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    /><!-- v3.0.14: telegram.org is allow-listed (script + images) and
+      oauth.telegram.org as a frame source so the Telegram Login Widget
+      can load; nothing else changed. -->
     <title>License Manager Pro</title>
   </head>
   <body>

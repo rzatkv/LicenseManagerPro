@@ -21,6 +21,20 @@ def _enable_2fa(client, auth_headers):
     return secret, codes
 
 
+def test_setup_response_carries_totp_channel(client, auth_headers):
+    """v3.0.14: the totp setup response still carries the secret/QR
+    and now also reports channel "totp" with code_sent False."""
+    setup = client.post("/api/auth/2fa/setup", headers=auth_headers)
+    assert setup.status_code == 200, setup.text
+    body = setup.json()
+    assert body["channel"] == "totp"
+    assert body["code_sent"] is False
+    assert body["destination"] is None
+    assert body["secret"]
+    assert body["otpauth_url"].startswith("otpauth://")
+    assert body["qr_data_url"].startswith("data:image/png;base64,")
+
+
 def test_setup_requires_verification_before_enabled(client, auth_headers):
     setup = client.post("/api/auth/2fa/setup", headers=auth_headers)
     assert setup.status_code == 200

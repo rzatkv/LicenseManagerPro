@@ -52,7 +52,7 @@ def test_only_one_provider_active(client, auth_headers):
     )
     assert resp.status_code == 200
     assert resp.json()["active_provider"] == "ippanel"
-    # ...then enable Kavenegar: ippanel is deactivated by construction.
+    # ...then enable Kavenegar: IPPanel is deactivated by construction.
     resp = client.put(
         "/api/settings/sms-config",
         json={

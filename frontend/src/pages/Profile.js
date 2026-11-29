@@ -4,6 +4,7 @@ import {updateCurrentUser} from "../utils/auth";
 import {formatDateTime} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
+import {loadTelegramWidget, startOAuthRedirect} from "../utils/socialAuth";
 import CopyButton from "../components/CopyButton";
 import Modal from "../components/Modal";
 import "../styles/Profile.css";
@@ -93,6 +94,29 @@ function Profile() {
     const [disablePassword, setDisablePassword] = useState("");
     const [disableCode, setDisableCode] = useState("");
 
+    // Connected accounts (v3.0.14): per-provider linked status + the
+    // Telegram bot username (for the Login Widget) come from the API.
+    const [socialLinks, setSocialLinks] = useState(null);
+    const [socialConfig, setSocialConfig] = useState(null);
+    const [socialBusy, setSocialBusy] = useState("");
+    const telegramBoxRef = useRef(null);
+
+    const fetchSocialLinks = useCallback(async () => {
+        try {
+            setSocialLinks(await get("/auth/social-links"));
+        } catch (err) {
+            setSocialLinks(null);
+        }
+    }, []);
+
+    const fetchSocialConfig = useCallback(async () => {
+        try {
+            setSocialConfig(await get("/auth/social-config"));
+        } catch (err) {
+            setSocialConfig(null);
+        }
+    }, []);
+
     const fetchMe = useCallback(async () => {
         setLoading(true);
         try {
@@ -127,7 +151,9 @@ function Profile() {
     useEffect(() => {
         fetchMe();
         fetchTwofaStatus();
-    }, [fetchMe, fetchTwofaStatus]);
+        fetchSocialLinks();
+        fetchSocialConfig();
+    }, [fetchMe, fetchTwofaStatus, fetchSocialLinks, fetchSocialConfig]);
 
     const handleSave = async (e) => {
         e.preventDefault();
@@ -234,6 +260,21 @@ function Profile() {
         }
     };
 
+    // v3.0.14: resend the setup/disable code for the email/SMS channel
+    // (POST /auth/2fa/resend). The backend 400s for totp, where there
+    // is no code to resend.
+    const handleResend2fa = async () => {
+        setBusy2fa(true);
+        try {
+            await post("/auth/2fa/resend", {});
+            toast.success(t("twofa.codeSent"));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setBusy2fa(false);
+        }
+    };
+
     const handleVerify2fa = async () => {
         const code = verifyCode.trim();
         if (code.length < 6) {
@@ -276,6 +317,60 @@ function Profile() {
             setBusy2fa(false);
         }
     };
+
+    // Connected accounts (v3.0.14): Google/GitHub link through the
+    // same OAuth redirect as login, with intent "link"; Telegram links
+    // through the Login Widget rendered below.
+    const handleLinkSocial = (provider) => {
+        const clientId = socialConfig && socialConfig[`${provider}_client_id`];
+        if (!clientId) {
+            toast.error(t("common.error"));
+            return;
+        }
+        startOAuthRedirect(provider, "link", clientId);
+    };
+
+    const handleUnlinkSocial = async (provider) => {
+        setSocialBusy(provider);
+        try {
+            await post(`/auth/${provider}/unlink`, {});
+            await fetchSocialLinks();
+            toast.success(t("social.unlinkedToast"));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setSocialBusy("");
+        }
+    };
+
+    const handleTelegramLink = async (auth) => {
+        setSocialBusy("telegram");
+        try {
+            await post("/auth/telegram/link", auth);
+            await fetchSocialLinks();
+            toast.success(t("social.linkedToast"));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setSocialBusy("");
+        }
+    };
+    const telegramLinkRef = useRef(null);
+    telegramLinkRef.current = handleTelegramLink;
+
+    // Render the Telegram Login Widget while Telegram is unlinked and
+    // the bot username is configured.
+    useEffect(() => {
+        if (!socialConfig || !socialConfig.telegram_bot_username) return undefined;
+        if (!socialLinks || socialLinks.telegram_linked) return undefined;
+        if (!telegramBoxRef.current) return undefined;
+        return loadTelegramWidget(
+            telegramBoxRef.current,
+            socialConfig.telegram_bot_username,
+            (auth) => { if (telegramLinkRef.current) telegramLinkRef.current(auth); },
+            () => toast.error(t("social.telegramWidgetFailed")),
+        );
+    }, [socialConfig, socialLinks, toast, t]);
 
     const name = displayName || (me && me.email) || "";
     const roleLabel = me && me.role ? t(`roles.${me.role}`) : "";
@@ -409,7 +504,41 @@ function Profile() {
                             Verify success clears `setup`, closing the
                             popup; Cancel does the same. */}
                         <Modal open={!twofaEnabled && !!setup} title={t("profile.twoFactorSetup")} onClose={() => { setSetup(null); setVerifyCode(""); }}>
-                        {!twofaEnabled && setup && (
+                        {!twofaEnabled && setup && setup.code_sent ? (
+                            <div className="twofa-setup">
+                                <p>{setup.destination ? t("twofa.codeSentTo").replace("{destination}", setup.destination) : t("twofa.codeSent")}</p>
+                                {setup.demo_code && (
+                                    <p className="hint-box">{t("profile.demo2faNote").replace("{code}", setup.demo_code || "")}</p>
+                                )}
+                                <p>{t("twofa.enterCode")}</p>
+                                <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    placeholder={t("profile.codePlaceholder")}
+                                    value={verifyCode}
+                                    onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                />
+                                <div className="form-row">
+                                    <button type="button" onClick={handleVerify2fa} disabled={busy2fa}>
+                                        {t("profile.verifyEnable")}
+                                    </button>
+                                    <button type="button" className="btn-ghost" onClick={handleResend2fa} disabled={busy2fa}>
+                                        {t("twofa.resend")}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-ghost"
+                                        onClick={() => {
+                                            setSetup(null);
+                                            setVerifyCode("");
+                                        }}
+                                    >
+                                        {t("common.cancel")}
+                                    </button>
+                                </div>
+                            </div>
+                        ) : !twofaEnabled && setup && (
                             <div className="twofa-setup">
                                 <p>{t("profile.scanQr")}</p>
                                 {setup.qr_data_url && (
@@ -498,6 +627,16 @@ function Profile() {
                                             value={disableCode}
                                             onChange={(e) => setDisableCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                                         />
+                                        {(twofa.channel === "email" || twofa.channel === "sms") && (
+                                            <>
+                                                <p className="hint">{t("twofa.disableViaCode")}</p>
+                                                <div className="form-row">
+                                                    <button type="button" className="btn-ghost" onClick={handleResend2fa} disabled={busy2fa}>
+                                                        {t("twofa.sendCode")}
+                                                    </button>
+                                                </div>
+                                            </>
+                                        )}
                                         <div className="form-row">
                                             <button type="button" className="btn-danger" onClick={handleDisable2fa} disabled={busy2fa}>
                                                 {t("profile.disable2fa")}
@@ -517,6 +656,43 @@ function Profile() {
                                     </div>
                                 )}
                             </div>
+                        )}
+                    </section>
+
+                    <section className="glass-card profile-card" aria-label={t("profile.connectedAccounts")}>
+                        <h2>{t("profile.connectedAccounts")}</h2>
+                        <p className="hint">{t("profile.connectedAccountsHint")}</p>
+                        {!socialLinks ? (
+                            <p className="profile-loading">{t("common.loading")}</p>
+                        ) : (
+                            ["google", "github", "telegram"].map((provider) => {
+                                const linked = !!socialLinks[`${provider}_linked`];
+                                return (
+                                    <div key={provider} className="social-row">
+                                        <span className="social-provider">
+                                            {t(`social.${provider}`)}
+                                            <span className={`twofa-badge ${linked ? "twofa-badge-on" : "twofa-badge-off"}`}>
+                                                {linked ? t("social.linked") : t("social.unlinked")}
+                                            </span>
+                                        </span>
+                                        {linked ? (
+                                            <button type="button" className="btn-ghost" onClick={() => handleUnlinkSocial(provider)} disabled={socialBusy === provider}>
+                                                {t("social.unlink")}
+                                            </button>
+                                        ) : provider === "telegram" ? (
+                                            socialConfig && socialConfig.telegram_bot_username ? (
+                                                <div className="telegram-widget-box" ref={telegramBoxRef} />
+                                            ) : (
+                                                <span className="hint">{t("social.telegramNotConfigured")}</span>
+                                            )
+                                        ) : (
+                                            <button type="button" className="btn-ghost" onClick={() => handleLinkSocial(provider)} disabled={socialBusy === provider || !socialConfig || !socialConfig[`${provider}_client_id`]}>
+                                                {t("social.link")}
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })
                         )}
                     </section>
                 </div>

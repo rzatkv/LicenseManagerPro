@@ -1,4 +1,4 @@
-"""SMS providers (v3.0) — ippanel, Kavenegar, Faraz SMS (Melipayamak).
+"""SMS providers (v3.0) — IPPanel, Kavenegar, Faraz SMS (Melipayamak).
 
 Config is one JSON setting, `sms_config`:
 
@@ -134,9 +134,9 @@ def active_provider(db: Session) -> str:
 
 
 def send_pattern_sms(db: Session, to: str, pattern_code: str, params: dict) -> bool:
-    """Send one ippanel PATTERN sms (v3.0.7).
+    """Send one IPPanel PATTERN sms (v3.0.7).
 
-    ippanel-only: returns False when ippanel is not the active
+    IPPanel-only: returns False when IPPanel is not the active
     provider or is not configured. The Edge pattern send allows
     exactly ONE recipient per call — callers loop per phone.
     Failures are logged, never raised.
@@ -153,17 +153,17 @@ def send_pattern_sms(db: Session, to: str, pattern_code: str, params: dict) -> b
                 fields["api_key"], fields.get("sender", ""), pattern_code, to, params
             )
         except ippanel.IppanelAuthError:
-            logger.warning("SMS pattern send via ippanel failed: API key rejected")
+            logger.warning("SMS pattern send via IPPanel failed: API key rejected")
             return False
         except ippanel.IppanelError as exc:
-            logger.warning("SMS pattern send via ippanel failed: %s", exc)
+            logger.warning("SMS pattern send via IPPanel failed: %s", exc)
             return False
         return True
     except KeyError:
-        logger.warning("SMS provider ippanel is active but missing credentials")
+        logger.warning("SMS provider IPPanel is active but missing credentials")
         return False
     except Exception as exc:  # noqa: BLE001 - provider failure must not break callers
-        logger.warning("SMS pattern send via ippanel failed: %s", exc)
+        logger.warning("SMS pattern send via IPPanel failed: %s", exc)
         return False
 
 
@@ -198,10 +198,10 @@ def send_sms(db: Session, to: str, text: str) -> bool:
                     fields["api_key"], fields.get("sender", ""), to, text
                 )
             except ippanel.IppanelAuthError:
-                logger.warning("SMS send via ippanel failed: API key rejected")
+                logger.warning("SMS send via IPPanel failed: API key rejected")
                 return False
             except ippanel.IppanelError as exc:
-                logger.warning("SMS send via ippanel failed: %s", exc)
+                logger.warning("SMS send via IPPanel failed: %s", exc)
                 return False
             return True
         if name == "faraz":

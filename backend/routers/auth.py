@@ -4,15 +4,26 @@ from fastapi import APIRouter, Depends, HTTPException, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+import config
 from database import get_db, utcnow
 from models import User
 from schemas import (
+    LinkedResponse,
     LoginRequest,
+    PhoneCodeResponse,
+    PhoneRequestCodeRequest,
+    PhoneVerifyRequest,
     RegisterRequest,
+    SocialCodeRequest,
+    SocialConfigResponse,
+    SocialLinksResponse,
+    TelegramLoginRequest,
     TokenResponse,
     TwoFABackupCodesResponse,
     TwoFADisableRequest,
     TwoFALoginRequest,
+    TwoFAResendLoginRequest,
+    TwoFAResendResponse,
     TwoFASetupResponse,
     TwoFAStatusResponse,
     TwoFAVerifyRequest,
@@ -31,6 +42,7 @@ from utils.auth import (
     verify_password,
 )
 from utils.rate_limit import (
+    _check,
     is_login_locked,
     rate_limit_2fa,
     rate_limit_auth,
@@ -225,6 +237,10 @@ def verify_2fa_login(
         from services import twofa_delivery as twofa_delivery_service
 
         code_ok = twofa_delivery_service.verify_code(db, user, request.code)
+        if not code_ok:
+            # A one-time backup code also unlocks a login on the
+            # email/sms channels (v3.0.14).
+            code_ok = twofa_service.verify_code(user, request.code, db)
     else:
         code_ok = twofa_service.verify_code(user, request.code, db)
     if not code_ok:
@@ -260,11 +276,53 @@ def twofa_setup(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Start 2FA setup: returns a fresh secret + QR code. 2FA stays OFF
-    until POST /2fa/verify confirms a code from the authenticator app."""
+    """Start 2FA setup. totp: a fresh secret + QR code (2FA stays OFF
+    until POST /2fa/verify confirms a code). email/sms (v3.0.14): a
+    6-digit code is sent to the user's email/phone instead — no TOTP
+    secret is created — and the masked destination is returned."""
     if current_user.totp_enabled:
         raise HTTPException(status_code=400, detail="2FA is already enabled")
-    return twofa_service.setup_totp(current_user, db)
+    from services.settings import get_setting_default
+
+    channel = get_setting_default(db, "twofa_channel", "totp")
+    if channel in ("email", "sms"):
+        from services import twofa_delivery as twofa_delivery_service
+
+        ok, error = twofa_delivery_service.send_code(db, current_user, channel)
+        if not ok:
+            raise HTTPException(
+                status_code=400,
+                detail=error or "Could not send the verification code",
+            )
+        destination = (
+            _mask_email(current_user.email)
+            if channel == "email"
+            else _mask_phone(current_user.phone or "")
+        )
+        return {
+            "channel": channel,
+            "code_sent": True,
+            "destination": destination,
+        }
+    result = twofa_service.setup_totp(current_user, db)
+    result["channel"] = "totp"
+    return result
+
+
+def _mask_email(email: str) -> str:
+    """Mask an email for display: first char + "***" + domain."""
+    local, _, domain = (email or "").partition("@")
+    if not domain:
+        return "***"
+    return (local[:1] + "***@" + domain) if local else "***@" + domain
+
+
+def _mask_phone(phone: str) -> str:
+    """Mask a phone for display: first 2 + "***" + last 2."""
+    value = (phone or "").strip()
+    if len(value) <= 4:
+        return "***"
+    return value[:2] + "***" + value[-2:]
 
 
 @router.post("/2fa/verify", response_model=TwoFABackupCodesResponse)
@@ -273,8 +331,29 @@ def twofa_verify(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Confirm the authenticator code to enable 2FA. Returns the one-time
-    backup codes — shown once, never stored in plain text."""
+    """Confirm the code to enable 2FA. Returns the one-time backup
+    codes — shown once, never stored in plain text. totp: the code
+    comes from the authenticator app; email/sms (v3.0.14): the
+    delivered 6-digit code (no TOTP secret is stored)."""
+    from services.settings import get_setting_default
+
+    channel = get_setting_default(db, "twofa_channel", "totp")
+    if channel in ("email", "sms"):
+        if current_user.totp_enabled:
+            raise HTTPException(status_code=400, detail="2FA is already enabled")
+        from services import twofa_delivery as twofa_delivery_service
+
+        if not twofa_delivery_service.verify_code(db, current_user, request.code):
+            raise HTTPException(status_code=400, detail="Invalid verification code")
+        plain, hashed = twofa_service._new_backup_codes()
+        current_user.totp_enabled = True
+        current_user.totp_secret = None
+        import json
+
+        current_user.backup_codes = json.dumps(hashed)
+        db.commit()
+        log_audit(db, current_user.email, "user.2fa_enable", "user", current_user.id)
+        return {"backup_codes": plain}
     codes = twofa_service.verify_and_enable(current_user, request.code, db)
     log_audit(db, current_user.email, "user.2fa_enable", "user", current_user.id)
     return {"backup_codes": codes}
@@ -286,7 +365,426 @@ def twofa_disable(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Disable 2FA (needs the account password + a current TOTP code)."""
-    twofa_service.disable_totp(current_user, request.password, request.code, db)
+    """Disable 2FA (needs the account password + a code). The code is
+    a TOTP code or a backup code for totp users; for email/sms users
+    (v3.0.14) it is the delivered 6-digit code or a backup code."""
+    if not current_user.totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is not enabled")
+    if not verify_password(request.password, current_user.hashed_password):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    if current_user.totp_secret:
+        code_ok = twofa_service.verify_code(current_user, request.code, db)
+    else:
+        from services import twofa_delivery as twofa_delivery_service
+
+        code_ok = twofa_delivery_service.verify_code(db, current_user, request.code)
+        if not code_ok:
+            # Backup-code fallback: with no TOTP secret only backup
+            # codes can match here.
+            code_ok = twofa_service.verify_code(current_user, request.code, db)
+    if not code_ok:
+        raise HTTPException(status_code=400, detail="Invalid verification code")
+    current_user.totp_enabled = False
+    current_user.totp_secret = None
+    current_user.backup_codes = "[]"
+    db.commit()
     log_audit(db, current_user.email, "user.2fa_disable", "user", current_user.id)
     return {"backup_codes": []}
+
+
+@router.post("/2fa/resend", response_model=TwoFAResendResponse)
+def twofa_resend(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    _rate_limited=Depends(rate_limit_2fa),
+):
+    """Resend the setup code (v3.0.14): a fresh 6-digit code via the
+    current email/sms channel. totp has nothing to resend — the code
+    lives in the authenticator app."""
+    from services.settings import get_setting_default
+
+    channel = get_setting_default(db, "twofa_channel", "totp")
+    if channel == "totp":
+        raise HTTPException(
+            status_code=400,
+            detail="There is no code to resend for the authenticator app — use your authenticator app",
+        )
+    from services import twofa_delivery as twofa_delivery_service
+
+    ok, error = twofa_delivery_service.send_code(db, current_user, channel)
+    if not ok:
+        raise HTTPException(
+            status_code=400, detail=error or "Could not send the verification code"
+        )
+    return {"sent": True}
+
+
+@router.post("/2fa/resend-login", response_model=TwoFAResendResponse)
+def twofa_resend_login(
+    request: TwoFAResendLoginRequest,
+    db: Session = Depends(get_db),
+    _rate_limited=Depends(rate_limit_2fa),
+):
+    """Resend the login code (v3.0.14): same as /2fa/resend, but
+    authenticated by the short-lived temp token from /login instead
+    of a JWT (the user has no access token yet at this point)."""
+    user = twofa_service.user_from_temp_token(request.temp_token, db)
+    from services.settings import get_setting_default
+
+    channel = get_setting_default(db, "twofa_channel", "totp")
+    if channel == "totp":
+        raise HTTPException(
+            status_code=400,
+            detail="There is no code to resend for the authenticator app — use your authenticator app",
+        )
+    from services import twofa_delivery as twofa_delivery_service
+
+    ok, error = twofa_delivery_service.send_code(db, user, channel)
+    if not ok:
+        raise HTTPException(
+            status_code=400, detail=error or "Could not send the verification code"
+        )
+    return {"sent": True}
+
+
+# --- Social login + phone login (v3.0.14) -----------------------------------
+# Login matches by provider ID ONLY — no email fallback anywhere
+# (explicit linking only). The GitHub primary verified email is
+# fetched but never used for matching.
+
+
+def _issue_jwt(db: Session, user: User, via: str) -> dict:
+    """A normal JWT for a user who just proved themselves via a
+    social provider or an SMS code (no password, no extra 2FA step
+    after the possession proof)."""
+    user.last_login_at = utcnow()
+    db.commit()
+    log_audit(db, user.email, "user.login", "user", user.id, {"via": via})
+    token = create_access_token(
+        {"sub": str(user.id), "email": user.email, "role": user.role}
+    )
+    return {"access_token": token, "token_type": "bearer"}
+
+
+def _require_active(user: User) -> None:
+    if not user.is_active:
+        raise HTTPException(status_code=401, detail="Account is disabled")
+
+
+def _check_link_conflict(
+    db: Session, column, value: str, current_user_id: int, provider: str
+) -> None:
+    """409 when this provider account is already linked to a
+    DIFFERENT user (re-linking to the same user is a no-op)."""
+    other = (
+        db.query(User)
+        .filter(column == value, User.id != current_user_id)
+        .first()
+    )
+    if other is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This {provider} account is already linked to another user",
+        )
+
+
+@router.get("/social-config", response_model=SocialConfigResponse)
+def social_config(db: Session = Depends(get_db)):
+    """Public social-login config (no auth): client IDs and the bot
+    username ONLY — never secrets or tokens; missing values are null."""
+    from services import telegram as telegram_service
+    from services.settings import get_setting_default
+
+    return {
+        "telegram_bot_username": telegram_service.get_telegram_config(db).get(
+            "bot_username"
+        )
+        or None,
+        "google_client_id": get_setting_default(db, "google_client_id", "") or None,
+        "github_client_id": get_setting_default(db, "github_client_id", "") or None,
+    }
+
+
+@router.get("/social-links", response_model=SocialLinksResponse)
+def social_links(current_user: User = Depends(get_current_user)):
+    """Which providers are linked to the current user."""
+    return {
+        "telegram_linked": bool(current_user.telegram_id),
+        "google_linked": bool(current_user.google_id),
+        "github_linked": bool(current_user.github_id),
+    }
+
+
+def _verify_telegram_payload(request: TelegramLoginRequest, db: Session) -> dict:
+    """Verify a Telegram Login Widget payload against the configured
+    bot token. 400 when Telegram login is not configured, 401 when
+    the data fails verification."""
+    from services import social_auth
+    from services import telegram as telegram_service
+
+    token = telegram_service.get_telegram_config(db).get("bot_token") or ""
+    if not token:
+        raise HTTPException(
+            status_code=400, detail="Telegram login is not configured"
+        )
+    try:
+        # exclude_none: the widget only sends fields that are present;
+        # a null optional field must not enter the data-check-string.
+        return social_auth.verify_telegram_auth(
+            request.model_dump(exclude_none=True), token
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@router.post("/telegram", response_model=TokenResponse)
+def telegram_login(
+    request: TelegramLoginRequest,
+    db: Session = Depends(get_db),
+    _rate_limited=Depends(rate_limit_auth),
+):
+    """Log in with a verified Telegram Login Widget payload. Finds
+    the user by telegram_id; 404 when no account is linked."""
+    fields = _verify_telegram_payload(request, db)
+    user = (
+        db.query(User)
+        .filter(User.telegram_id == str(fields["id"]))
+        .first()
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No account is linked to this Telegram account",
+        )
+    _require_active(user)
+    return _issue_jwt(db, user, "telegram")
+
+
+@router.post("/telegram/link", response_model=LinkedResponse)
+def telegram_link(
+    request: TelegramLoginRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Link the current user to a verified Telegram account. 409 when
+    that Telegram account is already linked to a different user."""
+    fields = _verify_telegram_payload(request, db)
+    telegram_id = str(fields["id"])
+    _check_link_conflict(db, User.telegram_id, telegram_id, current_user.id, "Telegram")
+    current_user.telegram_id = telegram_id
+    db.commit()
+    return {"linked": True}
+
+
+@router.post("/telegram/unlink", response_model=LinkedResponse)
+def telegram_unlink(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Unlink Telegram from the current user."""
+    current_user.telegram_id = None
+    db.commit()
+    return {"linked": False}
+
+
+def _oauth_credentials(db: Session, provider: str) -> tuple[str, str]:
+    """(client_id, client_secret) for a provider, or 400 when the
+    provider is not configured."""
+    from services.settings import get_setting_default
+
+    prefix = provider.lower()
+    client_id = get_setting_default(db, f"{prefix}_client_id", "") or ""
+    client_secret = get_setting_default(db, f"{prefix}_client_secret", "") or ""
+    if not client_id or not client_secret:
+        raise HTTPException(
+            status_code=400, detail=f"{provider} login is not configured"
+        )
+    return client_id, client_secret
+
+
+@router.post("/google", response_model=TokenResponse)
+def google_login(
+    request: SocialCodeRequest,
+    db: Session = Depends(get_db),
+    _rate_limited=Depends(rate_limit_auth),
+):
+    """Log in with a Google authorization code. Finds the user by the
+    google_id ("sub" claim); 404 when no account is linked."""
+    from services import social_auth
+
+    client_id, client_secret = _oauth_credentials(db, "Google")
+    try:
+        info = social_auth.exchange_google_code(
+            request.code, client_id, client_secret, request.redirect_uri
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    user = db.query(User).filter(User.google_id == str(info["sub"])).first()
+    if user is None:
+        raise HTTPException(
+            status_code=404, detail="No account is linked to this Google account"
+        )
+    _require_active(user)
+    return _issue_jwt(db, user, "google")
+
+
+@router.post("/google/link", response_model=LinkedResponse)
+def google_link(
+    request: SocialCodeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Link the current user to a Google account. 409 when that
+    Google account is already linked to a different user."""
+    from services import social_auth
+
+    client_id, client_secret = _oauth_credentials(db, "Google")
+    try:
+        info = social_auth.exchange_google_code(
+            request.code, client_id, client_secret, request.redirect_uri
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    google_id = str(info["sub"])
+    _check_link_conflict(db, User.google_id, google_id, current_user.id, "Google")
+    current_user.google_id = google_id
+    db.commit()
+    return {"linked": True}
+
+
+@router.post("/google/unlink", response_model=LinkedResponse)
+def google_unlink(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Unlink Google from the current user."""
+    current_user.google_id = None
+    db.commit()
+    return {"linked": False}
+
+
+@router.post("/github", response_model=TokenResponse)
+def github_login(
+    request: SocialCodeRequest,
+    db: Session = Depends(get_db),
+    _rate_limited=Depends(rate_limit_auth),
+):
+    """Log in with a GitHub authorization code. Finds the user by
+    github_id; 404 when no account is linked. The primary verified
+    email is fetched but NOT used for matching."""
+    from services import social_auth
+
+    client_id, client_secret = _oauth_credentials(db, "GitHub")
+    try:
+        user_info, _email = social_auth.exchange_github_code(
+            request.code, client_id, client_secret, request.redirect_uri
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    user = db.query(User).filter(User.github_id == str(user_info["id"])).first()
+    if user is None:
+        raise HTTPException(
+            status_code=404, detail="No account is linked to this GitHub account"
+        )
+    _require_active(user)
+    return _issue_jwt(db, user, "github")
+
+
+@router.post("/github/link", response_model=LinkedResponse)
+def github_link(
+    request: SocialCodeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Link the current user to a GitHub account. 409 when that
+    GitHub account is already linked to a different user."""
+    from services import social_auth
+
+    client_id, client_secret = _oauth_credentials(db, "GitHub")
+    try:
+        user_info, _email = social_auth.exchange_github_code(
+            request.code, client_id, client_secret, request.redirect_uri
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    github_id = str(user_info["id"])
+    _check_link_conflict(db, User.github_id, github_id, current_user.id, "GitHub")
+    current_user.github_id = github_id
+    db.commit()
+    return {"linked": True}
+
+
+@router.post("/github/unlink", response_model=LinkedResponse)
+def github_unlink(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Unlink GitHub from the current user."""
+    current_user.github_id = None
+    db.commit()
+    return {"linked": False}
+
+
+@router.post("/phone/request-code", response_model=PhoneCodeResponse)
+def phone_request_code(
+    request: PhoneRequestCodeRequest,
+    db: Session = Depends(get_db),
+    _rate_limited=Depends(rate_limit_auth),
+):
+    """Send an SMS login code to a phone number. Rate-limited per IP
+    (rate_limit_auth) and per phone; the code goes through
+    twofa_delivery.send_code("sms") so the IPPanel pattern setting
+    applies. 404 when no account has the number; 400 when two
+    accounts share it (never pick one silently)."""
+    from services import social_auth
+    from services import twofa_delivery as twofa_delivery_service
+
+    normalized = social_auth.normalize_phone(request.phone)
+    _check(f"phone:{normalized}", config.RATE_LIMIT_AUTH_PER_MINUTE)
+    users = social_auth.find_user_by_phone(db, normalized)
+    if not users:
+        raise HTTPException(
+            status_code=404, detail="No account with this number"
+        )
+    if len(users) > 1:
+        raise HTTPException(
+            status_code=400,
+            detail="This phone number is linked to more than one account — ask an admin to fix it",
+        )
+    user = users[0]
+    ok, error = twofa_delivery_service.send_code(db, user, "sms")
+    if not ok:
+        raise HTTPException(
+            status_code=400, detail=error or "Could not send the verification code"
+        )
+    return {"sent": True, "destination": _mask_phone(normalized)}
+
+
+@router.post("/phone/verify", response_model=TokenResponse)
+def phone_verify(
+    request: PhoneVerifyRequest,
+    db: Session = Depends(get_db),
+    _rate_limited=Depends(rate_limit_2fa),
+):
+    """Verify an SMS login code and return a JWT directly — the SMS
+    code is the possession proof, so there is no password and no
+    extra 2FA step after it. Wrong/expired/reused codes are 401."""
+    from services import social_auth
+    from services import twofa_delivery as twofa_delivery_service
+
+    normalized = social_auth.normalize_phone(request.phone)
+    users = social_auth.find_user_by_phone(db, normalized)
+    if not users:
+        raise HTTPException(
+            status_code=404, detail="No account with this number"
+        )
+    if len(users) > 1:
+        raise HTTPException(
+            status_code=400,
+            detail="This phone number is linked to more than one account — ask an admin to fix it",
+        )
+    user = users[0]
+    if not twofa_delivery_service.verify_code(db, user, request.code):
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+    _require_active(user)
+    return _issue_jwt(db, user, "phone")

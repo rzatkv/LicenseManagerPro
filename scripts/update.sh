@@ -8,7 +8,12 @@
 #   1. Extracts the release tarball over the install directory,
 #      EXCLUDING .env, *.db, license_manager.db and updates/ itself,
 #      so configuration and data survive the update.
-#   2. Restarts the service when a systemd unit named license-manager
+#   2. Installs backend dependencies into backend/venv (when a venv
+#      and requirements.txt exist) and rebuilds the frontend (when
+#      package.json exists and npm is available) — v3.0.14, so About →
+#      Update is genuinely one-click: the tarball carries no installed
+#      deps and no frontend/build.
+#   3. Restarts the service when a systemd unit named license-manager
 #      exists; otherwise it prints the manual restart command.
 #
 # The backend only runs this script automatically when
@@ -44,7 +49,11 @@ fi
 # shows hard links as "hrw-... link to ...", so the old class
 # [bcdlps] let hard links through. All links are refused outright,
 # so no link target can ever escape the extract directory.
-if tar -tvzf "$TARBALL" | grep -Eq '^[bcdlpsh]'; then
+# v3.0.14: 'd' (directories) is NOT in the class — GitHub release
+# tarballs always carry directory entries, and directories are
+# harmless here; only devices, links, pipes and sockets are refused.
+# (The old class included 'd', so every real tarball was refused.)
+if tar -tvzf "$TARBALL" | grep -Eq '^[bclpsh]'; then
     echo "Refusing to apply $TARBALL: archive contains non-regular members." >&2
     exit 1
 fi
@@ -79,6 +88,26 @@ fi
 find "$INSTALL_DIR" -perm /6000 -exec chmod a-s {} + 2>/dev/null || true
 
 echo "Files updated."
+
+# v3.0.14: install backend dependencies and rebuild the frontend
+# BEFORE the restart, so About → Update is genuinely one-click: the
+# release tarball carries no installed deps and no frontend/build, so
+# without these steps the panel would restart onto the old UI with
+# possibly missing new dependencies. Any failure here aborts the
+# script (set -e) and the running service is left untouched.
+if [ -d "$INSTALL_DIR/backend/venv" ] && [ -f "$INSTALL_DIR/backend/requirements.txt" ]; then
+    echo "Installing backend dependencies..."
+    "$INSTALL_DIR/backend/venv/bin/pip" install -r "$INSTALL_DIR/backend/requirements.txt"
+else
+    echo "Skipping backend dependency install (no venv or no requirements.txt)."
+fi
+
+if [ -f "$INSTALL_DIR/frontend/package.json" ] && command -v npm >/dev/null 2>&1; then
+    echo "Rebuilding the frontend..."
+    (cd "$INSTALL_DIR/frontend" && npm ci --no-audit --no-fund && npm run build)
+else
+    echo "Skipping frontend rebuild (no frontend/package.json or npm not available)."
+fi
 
 if systemctl is-active --quiet license-manager 2>/dev/null; then
     echo "Restarting the license-manager service..."

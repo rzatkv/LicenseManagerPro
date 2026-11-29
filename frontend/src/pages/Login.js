@@ -4,6 +4,7 @@ import {login as loginRequest} from "../utils/auth";
 import {get, post} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
+import {isPhoneIdentifier, loadTelegramWidget, startOAuthRedirect} from "../utils/socialAuth";
 import ThemeToggle from "../components/ThemeToggle";
 import LanguageMenu from "../components/LanguageMenu";
 import "../styles/Login.css";
@@ -11,9 +12,18 @@ import {LogIn, ShieldCheck} from "lucide-react";
 
 function Login() {
     const {t} = useLanguage();
-    const [email, setEmail] = useState(DEMO_MODE ? "demo@demo.com" : "");
+    const [identifier, setIdentifier] = useState(DEMO_MODE ? "demo@demo.com" : "");
     const [password, setPassword] = useState(DEMO_MODE ? "demo1234" : "");
     const [error, setError] = useState("");
+    // v3.0.14: social login config (public) + phone-login code step.
+    const [socialConfig, setSocialConfig] = useState(null);
+    const [telegramWidgetError, setTelegramWidgetError] = useState(false);
+    const telegramBoxRef = useRef(null);
+    const [phoneCode, setPhoneCode] = useState("");
+    const [phoneDestination, setPhoneDestination] = useState("");
+    const [phoneDemoCode, setPhoneDemoCode] = useState("");
+    const [phoneBusy, setPhoneBusy] = useState(false);
+    const [phoneResent, setPhoneResent] = useState(false);
     const [siteName, setSiteName] = useState("License Manager Pro");
     const [logoUrl, setLogoUrl] = useState("./logo.svg");
     // Second login step (TOTP 2FA): shown only when the backend answers
@@ -27,6 +37,9 @@ function Login() {
     // page already publishes it).
     const [twofaChannel, setTwofaChannel] = useState("totp");
     const [demoCode, setDemoCode] = useState("");
+    // v3.0.14: resend the login code for the email/SMS channel.
+    const [resendBusy, setResendBusy] = useState(false);
+    const [resendSent, setResendSent] = useState(false);
     // v3.0 maintenance: public status; when on, visitors see the
     // maintenance page (custom message) and admins sign in via the form.
     const [maintenance, setMaintenance] = useState(null);
@@ -66,6 +79,16 @@ function Login() {
                 if (data.site_name) setSiteName(data.site_name);
                 if (data.logo_url) setLogoUrl(data.logo_url);
             })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
+
+    // Social config (public, v3.0.14): which providers are configured.
+    // Fails quietly — no config means no social buttons.
+    useEffect(() => {
+        let cancelled = false;
+        get("/auth/social-config")
+            .then((data) => { if (!cancelled && data) setSocialConfig(data); })
             .catch(() => {});
         return () => { cancelled = true; };
     }, []);
@@ -141,11 +164,71 @@ function Login() {
         localStorage.setItem("token", token);
         try {
             const u = await get("/users/me");
-            localStorage.setItem("lmp-user", JSON.stringify({email: u.email || email, role: u.role || "viewer"}));
+            localStorage.setItem("lmp-user", JSON.stringify({id: u.id != null ? u.id : null, email: u.email || identifier, role: u.role || "viewer", display_name: u.display_name || null, avatar_url: u.avatar_url || null}));
         } catch (e) {
-            localStorage.setItem("lmp-user", JSON.stringify({email, role: "viewer"}));
+            localStorage.setItem("lmp-user", JSON.stringify({email: identifier, role: "viewer"}));
         }
         navigate("/dashboard");
+    };
+
+    // Telegram login (v3.0.14): the widget hands us the auth object;
+    // the backend verifies the hash and returns a JWT (or 404 when no
+    // account is linked yet — the user must link it from Profile first).
+    const handleTelegramAuth = async (auth) => {
+        setError("");
+        try {
+            const data = await post("/auth/telegram", auth);
+            await finishLogin(data.access_token);
+        } catch (err) {
+            if (err && err.status === 404) setError(t("social.noAccountLinked"));
+            else setError((err && err.message) || t("login.invalid"));
+        }
+    };
+    // The widget callback lives on window (data-onauth names a global),
+    // so the effect below reads the latest handler through this ref.
+    const telegramAuthRef = useRef(null);
+    telegramAuthRef.current = handleTelegramAuth;
+
+    // Render the Telegram Login Widget once the bot username is known.
+    useEffect(() => {
+        if (!socialConfig || !socialConfig.telegram_bot_username || !telegramBoxRef.current) return undefined;
+        return loadTelegramWidget(
+            telegramBoxRef.current,
+            socialConfig.telegram_bot_username,
+            (auth) => { if (telegramAuthRef.current) telegramAuthRef.current(auth); },
+            () => setTelegramWidgetError(true),
+        );
+    }, [socialConfig]);
+
+    // Phone login (v3.0.14): request a 6-digit SMS code, then verify it.
+    // The backend's error detail is shown as-is (SMS not configured,
+    // no account for this number, …) instead of a generic message.
+    const sendPhoneCode = async () => {
+        setError("");
+        setPhoneBusy(true);
+        try {
+            const data = await post("/auth/phone/request-code", {phone: identifier.trim()});
+            setPhoneDestination(data.destination || "");
+            setPhoneDemoCode(data.demo_code || "");
+            setPhoneCode("");
+            setPhoneResent(step === "phone");
+            setStep("phone");
+        } catch (err) {
+            setError((err && err.message) || t("login.invalid"));
+        } finally {
+            setPhoneBusy(false);
+        }
+    };
+
+    const handleVerifyPhoneCode = async (e) => {
+        e.preventDefault();
+        setError("");
+        try {
+            const data = await post("/auth/phone/verify", {phone: identifier.trim(), code: phoneCode.trim()});
+            await finishLogin(data.access_token);
+        } catch (err) {
+            setError((err && err.message) || t("twofa.invalidCode"));
+        }
     };
 
     // Captcha payload for the login request (v3.0): custom models send the
@@ -183,24 +266,54 @@ function Login() {
         setTwofaChannel(channel || "totp");
         setDemoCode(demo_code || "");
         setCode("");
+        setResendSent(false);
         setStep("2fa");
+    };
+
+    // v3.0.14: a login that fails because the 2FA code could not be
+    // sent (SMS/email not configured, or no phone number) must surface
+    // that detail instead of the generic "invalid credentials" message.
+    const isTwofaSendFailure = (message) =>
+        /(sms|email).*not configured|no phone number/i.test(message || "");
+    const loginErrorMessage = (err) => {
+        if (err && /captcha/i.test(err.message || "")) return t("captcha.failed");
+        if (err && isTwofaSendFailure(err.message)) return err.message;
+        return t("login.invalid");
+    };
+
+    const handleResendLogin2fa = async () => {
+        setResendBusy(true);
+        setError("");
+        try {
+            await post("/auth/2fa/resend-login", {temp_token: tempToken});
+            setResendSent(true);
+        } catch (err) {
+            setError(err.message || t("twofa.invalidCode"));
+        } finally {
+            setResendBusy(false);
+        }
     };
 
     const handleLogin = async (e) => {
         e.preventDefault();
         setError("");
+        // Phone identifier: no password — send an SMS code instead.
+        if (isPhoneIdentifier(identifier)) {
+            await sendPhoneCode();
+            return;
+        }
         const captcha = await captchaPayload();
         // Demo mode: the mock login verifies the captcha server-side.
         if (DEMO_MODE) {
             try {
-                await loginRequest(email, password, captcha);
+                await loginRequest(identifier, password, captcha);
                 navigate("/dashboard");
             } catch (err) {
                 if (err && err.requires2fa) {
                     enterTwofaStep(err.tempToken, err.twofaChannel, err.demoCode);
                     return;
                 }
-                setError(err && /captcha/i.test(err.message || "") ? t("captcha.failed") : t("login.invalid"));
+                setError(loginErrorMessage(err));
                 refreshChallengeAfterFailure();
             }
             return;
@@ -209,7 +322,7 @@ function Login() {
             const response = await fetch(`${API_BASE_URL}/auth/login`, {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({email, password, ...(captcha || {})}),
+                body: JSON.stringify({email: identifier, password, ...(captcha || {})}),
             });
             if (!response.ok) {
                 let detail = "";
@@ -225,7 +338,7 @@ function Login() {
             }
             await finishLogin(data.access_token);
         } catch (err) {
-            setError(err && /captcha/i.test(err.message || "") ? t("captcha.failed") : t("login.invalid"));
+            setError(loginErrorMessage(err));
             refreshChallengeAfterFailure();
         }
     };
@@ -246,6 +359,11 @@ function Login() {
         setTempToken("");
         setCode("");
         setError("");
+        setResendSent(false);
+        setPhoneCode("");
+        setPhoneDestination("");
+        setPhoneDemoCode("");
+        setPhoneResent(false);
     };
 
     const twofaHintKey = twofaChannel === "email" ? "twofa.emailHint" : twofaChannel === "sms" ? "twofa.smsHint" : "twofa.loginHint";
@@ -326,6 +444,37 @@ function Login() {
                         />
                     </div>
                     <button type="submit"><ShieldCheck size={18} />{t("twofa.verify")}</button>
+                    {(twofaChannel === "email" || twofaChannel === "sms") && (
+                        <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={handleResendLogin2fa} disabled={resendBusy}>{t("twofa.resend")}</button>
+                    )}
+                    {resendSent && <p className="login-subtitle">{t("twofa.codeSent")}</p>}
+                    <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={backToCredentials}>{t("common.back")}</button>
+                </form>
+            ) : step === "phone" ? (
+                <form className="login-form login-anim" onSubmit={handleVerifyPhoneCode}>
+                    <img src={logoUrl} alt={siteName} className="login-logo" />
+                    <h1>{t("login.phoneCodeTitle")}</h1>
+                    <p className="login-subtitle">{phoneDestination ? t("twofa.codeSentTo").replace("{destination}", phoneDestination) : t("login.phoneCodeHint")}</p>
+                    {phoneDemoCode && <p className="login-subtitle">{t("twofa.demoCode")}: {phoneDemoCode}</p>}
+                    <p className="login-subtitle">{t("login.codeExpires")}</p>
+                    {error && <div className="error-message">{error}</div>}
+                    <div className="form-group">
+                        <input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            pattern="[0-9]*"
+                            value={phoneCode}
+                            onChange={(e) => setPhoneCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
+                            aria-label={t("login.phoneCodeTitle")}
+                            autoFocus
+                            required
+                        />
+                    </div>
+                    <button type="submit" disabled={phoneBusy}><ShieldCheck size={18} />{t("login.verifyAndLogin")}</button>
+                    <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={sendPhoneCode} disabled={phoneBusy}>{t("login.resendCode")}</button>
+                    {phoneResent && <p className="login-subtitle">{t("twofa.codeSent")}</p>}
                     <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={backToCredentials}>{t("common.back")}</button>
                 </form>
             ) : (
@@ -340,13 +489,15 @@ function Login() {
                     )}
                     {error && <div className="error-message">{error}</div>}
                     <div className="form-group">
-                        <label>{t("login.email")}:</label>
-                        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                        <label>{t("login.emailOrPhone")}:</label>
+                        <input type="text" autoComplete="username" placeholder={t("login.identifierPlaceholder")} value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
                     </div>
+                    {!isPhoneIdentifier(identifier) && (
                     <div className="form-group">
                         <label>{t("login.password")}:</label>
                         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
                     </div>
+                    )}
                     {captchaConfig && captchaConfig.type === "custom" && (
                         <div className="form-group captcha-box">
                             <label>{t("captcha.title")}:</label>
@@ -393,9 +544,26 @@ function Login() {
                             )}
                         </div>
                     )}
-                    <button type="submit"><LogIn size={18} />{t("login.button")}</button>
+                    <button type="submit" disabled={phoneBusy}><LogIn size={18} />{isPhoneIdentifier(identifier) ? t("login.sendCode") : t("login.button")}</button>
                     {maintenance && maintenance.enabled && (
                         <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={() => setShowMaintenanceLogin(false)}>{t("maintenance.back")}</button>
+                    )}
+                    {socialConfig && (socialConfig.telegram_bot_username || socialConfig.google_client_id || socialConfig.github_client_id) && (
+                        <div className="social-login">
+                            <div className="social-divider"><span>{t("login.socialTitle")}</span></div>
+                            <div className="social-row">
+                                {socialConfig.google_client_id && (
+                                    <button type="button" className="social-btn" onClick={() => startOAuthRedirect("google", "login", socialConfig.google_client_id)}>{t("login.socialGoogle")}</button>
+                                )}
+                                {socialConfig.github_client_id && (
+                                    <button type="button" className="social-btn" onClick={() => startOAuthRedirect("github", "login", socialConfig.github_client_id)}>{t("login.socialGitHub")}</button>
+                                )}
+                                {socialConfig.telegram_bot_username && (
+                                    <div className="telegram-widget-box" ref={telegramBoxRef} />
+                                )}
+                                {telegramWidgetError && <p className="login-subtitle">{t("social.telegramWidgetFailed")}</p>}
+                            </div>
+                        </div>
                     )}
                 </form>
             )}

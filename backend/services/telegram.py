@@ -27,7 +27,13 @@ def get_telegram_config(db: Session) -> dict:
         cfg = json.loads(get_setting_default(db, "telegram_config", "{}") or "{}")
     except (ValueError, TypeError):
         cfg = {}
-    return {"bot_token": cfg.get("bot_token") or "", "chat_ids": cfg.get("chat_ids") or []}
+    return {
+        "bot_token": cfg.get("bot_token") or "",
+        "chat_ids": cfg.get("chat_ids") or [],
+        # v3.0.14: the bot's public @username (for Telegram Login);
+        # plain string, not a secret.
+        "bot_username": cfg.get("bot_username") or "",
+    }
 
 
 def public_telegram_config(db: Session) -> dict:
@@ -35,6 +41,7 @@ def public_telegram_config(db: Session) -> dict:
     return {
         "token_configured": bool(cfg.get("bot_token")),
         "chat_ids": list(cfg.get("chat_ids") or []),
+        "bot_username": cfg.get("bot_username") or "",
     }
 
 
@@ -44,9 +51,12 @@ def set_telegram_config(db: Session, payload: dict) -> dict:
     from services.settings import update_setting
 
     for key in payload:
-        if key not in ("bot_token", "chat_ids"):
+        if key not in ("bot_token", "chat_ids", "bot_username"):
             raise ValueError(f"Unknown telegram setting: {key!r}")
     cfg = get_telegram_config(db)
+    if payload.get("bot_username") is not None:
+        # Plain public username; a leading "@" is stripped.
+        cfg["bot_username"] = str(payload["bot_username"]).strip().lstrip("@")
     if payload.get("bot_token") is not None:
         if payload["bot_token"] == "__CLEAR__":
             cfg["bot_token"] = ""
