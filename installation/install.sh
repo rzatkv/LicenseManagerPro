@@ -557,9 +557,9 @@ has_project() {
 }
 
 PROJECT_DIR=""
-if [ -n "${LMP_INSTALL_DIR:-}" ] && has_project "$INSTALL_DIR"; then
+if has_project "$INSTALL_DIR"; then
     PROJECT_DIR="$INSTALL_DIR"
-    info "Project files found in \$LMP_INSTALL_DIR ($INSTALL_DIR)."
+    info "Project files found in the install directory ($INSTALL_DIR)."
 elif has_project "$SCRIPT_DIR"; then
     PROJECT_DIR="$SCRIPT_DIR"
     info "Project files found next to the script ($SCRIPT_DIR)."
