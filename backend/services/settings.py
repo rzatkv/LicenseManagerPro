@@ -20,6 +20,10 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
     {
         "site_name",
         "logo_url",
+        # Per-theme logos (v3.0.17): one logo per theme; the legacy
+        # logo_url above stays as the shared fallback.
+        "logo_url_light",
+        "logo_url_dark",
         "daily_request_limit",
         "panel_domain",
         "maintenance_mode",
@@ -146,10 +150,10 @@ def validate_setting_value(key: str, value: str) -> None:
             raise HTTPException(
                 status_code=400, detail="site_name must be 1-100 characters"
             )
-    elif key == "logo_url":
+    elif key in ("logo_url", "logo_url_light", "logo_url_dark"):
         if len(str(value)) > LOGO_URL_MAX_LENGTH:
             raise HTTPException(
-                status_code=400, detail=f"logo_url must be at most {LOGO_URL_MAX_LENGTH} characters"
+                status_code=400, detail=f"{key} must be at most {LOGO_URL_MAX_LENGTH} characters"
             )
     elif key == "date_calendar":
         if value not in ("gregorian", "jalali", "hijri"):

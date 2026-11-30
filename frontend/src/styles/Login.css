@@ -22,7 +22,18 @@
 }
 
 /* Side-by-side hero + form on desktop; stacked on phone. */
-.login-layout { position: relative; z-index: 1; display: flex; align-items: center; gap: 56px; padding: 24px; max-width: 980px; width: 100%; justify-content: center; }
+.login-layout { position: relative; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 56px; padding: 24px; max-width: 980px; width: 100%; justify-content: center; }
+/* v3.0.17: the login page carries a third column on wide screens —
+   the social-login panel beside the form — so the layout widens past
+   980px once there is room for hero + form + panel in one row. */
+@media (min-width: 1200px) {
+    .login-layout { max-width: 1180px; }
+}
+/* Below that width the hero keeps a 340px floor so it never crushes
+   to a sliver: instead the social panel wraps onto its own row. */
+@media (min-width: 769px) {
+    .login-hero { min-width: 340px; }
+}
 .login-hero { flex: 1 1 420px; max-width: 460px; color: #fff; text-align: start; }
 .login-hero-logo { width: 84px; height: 84px; border-radius: 22px; margin-bottom: 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); }
 /* The slides stack in one grid cell, so the container sizes to the
@@ -122,6 +133,25 @@
 .login-subtitle { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
 .demo-notice { color: var(--muted); font-size: 13px; }
 
+/* Forgot-password popup (v3.0.17): the reset form lives in the shared
+   Modal now, so the login page never grows for it. The body reuses
+   .form-group (same input styling as the login form); the submit
+   button mirrors the login button, and the sent/demo-token lines are
+   centred like the login subtitles. */
+.forgot-modal-body { display: flex; flex-direction: column; gap: 4px; }
+.forgot-modal-body .form-group { margin-bottom: 8px; }
+.forgot-modal-body button[type="submit"] {
+    width: 100%;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px;
+    font-size: 16px;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+.forgot-modal-body button[type="submit"]:hover { filter: brightness(1.08); }
+.forgot-modal-body button[type="submit"]:active { transform: scale(0.98); }
+.forgot-modal-body .login-subtitle { text-align: center; margin-bottom: 4px; }
+.forgot-modal-body .error-message { text-align: center; }
+
 @media (max-width: 768px) {
     .login-layout { flex-direction: column; gap: 16px; padding: 12px; }
     /* Zero-scroll (v3.0.0): stacked hero (420px flex-basis) + form
@@ -137,6 +167,9 @@
     .login-hero { flex: 0 0 288px; max-width: 340px; }
     .login-form:not(.maintenance-card) .login-logo { display: none; }
     .login-form { padding: 24px; }
+    /* v3.0.17: the social panel stacks below the form at the same
+       width, so the two cards read as one column. */
+    .social-panel { width: 340px; max-width: calc(100vw - 32px); }
     .login-form h1 { margin-bottom: 14px; }
     .login-form .login-subtitle { margin-bottom: 12px; }
     .login-form .form-group { margin-bottom: 12px; }
@@ -246,9 +279,27 @@
 .maintenance-card { text-align: center; }
 .maintenance-card .login-subtitle { font-size: 16px; line-height: 1.6; }
 
-/* v3.0.14: social login row under the password form. */
-.social-login { margin-top: 16px; }
+/* v3.0.14: social login. The divider + stacked buttons live in the
+   social panel beside the form on wide screens (see .social-panel),
+   so the form itself stays short and the page fits without scroll. */
 .social-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
 .social-divider::before, .social-divider::after { content: ""; flex: 1; height: 1px; background: rgba(128, 128, 128, 0.3); }
 .social-row { display: flex; flex-direction: column; gap: 8px; }
 .social-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+
+/* v3.0.17: the social-login panel — its own glass card beside the
+   login form on wide screens (hero | form | social), stacking below
+   the form on phones. The buttons keep their full labels and stack
+   vertically inside the narrow panel (base .social-row column). */
+.social-panel {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    padding: 24px 20px;
+    border-radius: 24px;
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    width: 230px;
+    flex: 0 0 auto;
+    text-align: center;
+}

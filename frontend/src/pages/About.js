@@ -3,6 +3,8 @@ import {Link} from "react-router-dom";
 import {get, post} from "../utils/api";
 import {formatDateTime} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useTheme} from "../theme";
+import {resolveLogoUrl} from "../utils/branding";
 import {useToast} from "../components/Toast";
 import Modal from "../components/Modal";
 import {API_BASE_URL, DEMO_MODE} from "../config";
@@ -78,7 +80,19 @@ function AboutCredit() {
 
 function About() {
     const {t, lang} = useLanguage();
+    const {resolved} = useTheme();
+    const isDark = resolved === "dark";
     const {toast} = useToast();
+    // The hero logo follows the active theme's logo (v3.0.17, dual
+    // logos) — read from the same public branding source as Login.
+    const [branding, setBranding] = useState({logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""});
+    useEffect(() => {
+        let cancelled = false;
+        get("/auth/branding")
+            .then((data) => { if (!cancelled && data) setBranding(data); })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
     const [version, setVersion] = useState("");
     const [lastUpdated, setLastUpdated] = useState("");
     const [systemInfo, setSystemInfo] = useState(null);
@@ -268,7 +282,7 @@ function About() {
     return (
         <div className="about-container page-enter">
             <section className="about-hero glass-card">
-                <img src="./logo.svg" alt={t("common.appName")} className="about-logo" />
+                <img src={resolveLogoUrl(branding, isDark)} alt={t("common.appName")} className="about-logo" />
                 <div className="about-hero-text">
                     <h1 className="gradient-text">{t("common.appName")}</h1>
                     <p className="about-version">

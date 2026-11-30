@@ -11,13 +11,13 @@ def test_news_returns_seeded_items(client):
     assert response.status_code == 200
     data = response.json()
     assert isinstance(data["items"], list)
-    assert len(data["items"]) == 14
+    assert len(data["items"]) == 15
     first = data["items"][0]
-    assert first["id"] == "v316-release"
-    assert "3.0.16" in first["title"]["en"]
+    assert first["id"] == "v317-release"
+    assert "3.0.17" in first["title"]["en"]
     assert first["title"]["fa"]
     assert first["body"]["en"] and first["body"]["fa"]
-    assert first["date"] == "2026-11-29"
+    assert first["date"] == "2026-11-30"
     assert first["link"].startswith("https://github.com/")
 
 

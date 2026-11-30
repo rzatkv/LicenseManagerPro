@@ -14,7 +14,7 @@ import {APP_VERSION} from "../version";
 
 export {DEMO_MODE};
 
-const STORAGE_KEY = "lmp-demo-db-v30";
+const STORAGE_KEY = "lmp-demo-db-v31";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v317-release", title: {en: "LicenseManagerPro v3.0.17 is out", fa: "نسخه ۳٫۰٫۱۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Forgot your password? The reset form is now a popup over the login page instead of a form that grows the page — the login page keeps its height, and the emailed reset link still works exactly as before. And every page now has a subtle animated backdrop: soft aurora blobs drifting behind the glass cards, switched off automatically when you prefer reduced motion.", fa: "رمز عبور را فراموش کرده‌اید؟ فرم بازنشانی حالا به‌جای فرمی که صفحه را بزرگ می‌کرد، یک پنجره بازشونده روی صفحه ورود است — صفحه ورود همان ارتفاع را حفظ می‌کند و لینک بازنشانی ایمیلی دقیقاً مثل قبل کار می‌کند. و حالا همه صفحه‌ها یک پس‌زمینه متحرک ملایم دارند: لکه‌های نرم شفق قطبی که پشت کارت‌های شیشه‌ای آرام حرکت می‌کنند، و اگر کاهش حرکت را ترجیح می‌دهید به‌صورت خودکار خاموش می‌شوند."}, date: "2026-11-30", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v316-release", title: {en: "LicenseManagerPro v3.0.16 is out", fa: "نسخه ۳٫۰٫۱۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Google and GitHub login settings each get their own tab in Settings now — they used to share the Telegram tab — so each provider's client ID and secret live on its own page, still main-admin-only, with its own Save button. Backup codes can be regenerated from Profile now (confirmed with an authenticator code), and enabling 2FA finally shows the codes instead of hiding them — they stay visible until you confirm you saved them. Change your password from Profile, and reset a forgotten one from the login page with an emailed link (single-use, expires in an hour). Brute force is blocked now: after a few wrong passwords the IP is banned and the account locked, with the threshold and ban length set by the main admin in Settings → Security, and a banned-IP list with a manual unban. And the browser no longer auto-fills the saved admin password into the API-key and secret fields.", fa: "تنظیمات ورود با گوگل و گیت‌هاب حالا در تنظیمات هر کدام تب جداگانه خودشان را دارند — پیش از این هر دو توی تب تلگرام بودند — پس Client ID و Secret هر سرویس روی صفحه خودش است، هنوز فقط برای مدیر اصلی، و هر کدام دکمه ذخیره خودش را دارد. کدهای پشتیبان را حالا می‌توان از پروفایل دوباره ساخت (با تأیید کد برنامه احراز هویت)، و فعال‌کردن 2FA بالاخره کدها را نشان می‌دهد به‌جای پنهان‌کردنشان — تا وقتی تأیید کنید ذخیره‌شان کردید دیده می‌شوند. رمز عبور را می‌توان از پروفایل تغییر داد، و رمز فراموش‌شده را از صفحه ورود با لینک ایمیلی بازنشانی کرد (یک‌بارمصرف، یک ساعت اعتبار). بروت فورس هم حالا مسدود می‌شود: پس از چند رمز اشتباه، آی‌پی مسدود و حساب قفل می‌شود؛ آستانه و مدت مسدودی را مدیر اصلی در تنظیمات ← امنیت تعیین می‌کند و فهرست آی‌پی‌های مسدود با دکمه رفع مسدودی آنجاست. و مرورگر دیگر رمز ذخیره‌شده مدیر را به‌صورت خودکار در فیلدهای کلید API و رمزها نمی‌ریزد."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v315-release", title: {en: "LicenseManagerPro v3.0.15 is out", fa: "نسخه ۳٫۰٫۱۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The IPPanel balance now reads in Persian — ۱٬۲۵۰٬۰۰۰ ریال — instead of Latin digits, package prices are formatted the same way, and Telegram finally links: the login widget never rendered because its eval was blocked by the security policy, so Telegram now signs in through its own button and auth popup, with a brand-colored button for Telegram, Google and GitHub on the login page and in Profile.", fa: "موجودی آی‌پی‌پنل حالا به فارسی خوانده می‌شود — ۱٬۲۵۰٬۰۰۰ ریال — به‌جای اعداد لاتین، قیمت بسته‌ها هم همین‌طور قالب‌بندی می‌شوند، و تلگرام بالاخره متصل می‌شود: ویجت ورود هیچ‌وقت رندر نمی‌شد چون eval آن توسط سیاست امنیتی مسدود بود، پس تلگرام حالا با دکمه خودش و پنجره احراز هویت وارد می‌شود، و دکمه‌های تلگرام، گوگل و گیت‌هاب در صفحه ورود و پروفایل هر کدام رنگ برند خودشان را دارند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v314-release", title: {en: "LicenseManagerPro v3.0.14 is out", fa: "نسخه ۳٫۰٫۱۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two-factor login now honours the email/SMS channel with a resend button, SMS codes can go out as an IPPanel pattern, and you can sign in with Telegram, Google or GitHub — linked per user from Profile — or with a passwordless SMS code on your phone. About → Update now installs backend dependencies and rebuilds the frontend before restarting, so one click really updates.", fa: "ورود دو مرحله‌ای حالا کانال ایمیل/پیامک را رعایت می‌کند و دکمه ارسال دوباره دارد، کدهای پیامکی می‌توانند با الگوی آی‌پی‌پنل ارسال شوند، و می‌توانید با تلگرام، گوگل یا گیت‌هاب — با اتصال جداگانه هر کاربر از پروفایل — یا با کد پیامکی بدون رمز روی گوشی وارد شوید. «درباره ما ← آپدیت» حالا پیش از ریستارت وابستگی‌های بک‌اند را نصب و فرانت‌اند را دوباره می‌سازد، پس یک کلیک واقعاً آپدیت می‌کند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -222,6 +223,9 @@ function seed() {
             daily_request_limit: "100",
             site_name: "License Manager Pro",
             logo_url: "./logo.svg",
+            // v3.0.17: per-theme logos — both default to the LMP logo.
+            logo_url_light: "",
+            logo_url_dark: "",
             // v3.0: panel domain ("" = request host), maintenance off.
             panel_domain: "",
             maintenance_mode: "off",
@@ -419,6 +423,8 @@ function loadDb() {
                 }
                 if (!parsed.settings.site_name) parsed.settings.site_name = "License Manager Pro";
                 if (!parsed.settings.logo_url) parsed.settings.logo_url = "./logo.svg";
+                if (parsed.settings.logo_url_light === undefined) parsed.settings.logo_url_light = "";
+                if (parsed.settings.logo_url_dark === undefined) parsed.settings.logo_url_dark = "";
                 // v3.0.14: backfill the social-links state + OAuth keys
                 // when an older demo DB is loaded.
                 if (!parsed.socialLinks) parsed.socialLinks = {telegram_linked: false, google_linked: false, github_linked: false};
@@ -590,7 +596,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "logo_url", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "logo_url", "logo_url_light", "logo_url_dark", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
@@ -605,11 +611,11 @@ function validateSettingValue(key, value) {
         if (String(value).length > 500) fail(400, "maintenance_message must be at most 500 characters");
     } else if (key === "site_name") {
         if (!String(value).trim() || String(value).length > 100) fail(400, "site_name must be 1-100 characters");
-    } else if (key === "logo_url") {
+    } else if (key === "logo_url" || key === "logo_url_light" || key === "logo_url_dark") {
         // A logo may be an uploaded image stored as a data URL (the
         // Settings page downscales it to ~10-30KB); the old 500-char cap
         // rejected every real logo the UI itself produced.
-        if (String(value).length > 200000) fail(400, "logo_url must be at most 200000 characters");
+        if (String(value).length > 200000) fail(400, `${key} must be at most 200000 characters`);
     } else if (key === "date_calendar") {
         if (!["gregorian", "jalali", "hijri"].includes(value)) fail(400, "date_calendar must be gregorian, jalali or hijri");
     } else if (key === "strip_4byte" || key === "product_notes_enabled") {
@@ -1101,6 +1107,16 @@ export async function mockRequest(method, endpoint, body) {
     };
     if (method === "GET" && barePath === "/auth/social-config") {
         return {...DEMO_SOCIAL_CONFIG};
+    }
+    // v3.0.17: public branding (mirrors GET /api/auth/branding) —
+    // the login page reads it without auth, like the real backend.
+    if (method === "GET" && barePath === "/auth/branding") {
+        return {
+            site_name: db.settings.site_name || "License Manager Pro",
+            logo_url: db.settings.logo_url || "./logo.svg",
+            logo_url_light: db.settings.logo_url_light || "",
+            logo_url_dark: db.settings.logo_url_dark || "",
+        };
     }
     if (method === "GET" && barePath === "/auth/social-links") {
         return {...demoSocialLinks()};

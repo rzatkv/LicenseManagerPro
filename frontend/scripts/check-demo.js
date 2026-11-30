@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.16
+  // 1. Seed versions bumped to 3.0.17
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.16", settings.app_version === "3.0.16", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.16", settings.latest_version === "3.0.16", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.17", settings.app_version === "3.0.17", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.17", settings.latest_version === "3.0.17", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
 
   // 1b. v3.0.6: "/api/..." callers must hit the bare-path routes — the
@@ -210,13 +210,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.16", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.16/licensemanagerpro-whmcs-3.0.16.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.17", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.17/licensemanagerpro-whmcs-3.0.17.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.16", versions.whmcs && versions.whmcs.local === "3.0.16" && versions.odoo && versions.odoo.latest === "3.0.16", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.17", versions.whmcs && versions.whmcs.local === "3.0.17" && versions.odoo && versions.odoo.latest === "3.0.17", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.16", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.17", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -339,10 +339,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.16: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.17: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 14 seeded items", Array.isArray(news.items) && news.items.length === 14, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.16 release note, both languages", news.items[0].id === "v316-release" && news.items[0].title.en.includes("3.0.16") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 15 seeded items", Array.isArray(news.items) && news.items.length === 15, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.17 release note, both languages", news.items[0].id === "v317-release" && news.items[0].title.en.includes("3.0.17") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -590,6 +590,111 @@ function check(name, cond, extra) {
   let unban404 = false;
   try { await mockRequest("DELETE", "/system/banned-ips/1.2.3.4"); } catch (e) { unban404 = e.status === 404; }
   check("unban of a non-banned IP 404s", unban404);
+
+  // v3.0.17: forgot password is a popup, not an inline form, and the
+  // animated backdrop is mounted app-wide. Static source checks — the
+  // modal behaviour itself is covered by the Playwright script
+  // (verify-v317.cjs), which drives the real demo build.
+  const loginSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Login.js"), "utf8");
+  check("Login renders the forgot form in the shared Modal", loginSrc.includes('from "../components/Modal"') && loginSrc.includes("<Modal open={showForgot}"));
+  check("Login has no inline forgot-password block", !loginSrc.includes("{showForgot &&"));
+  check("forgot popup closes and resets its form", loginSrc.includes("closeForgotModal") && loginSrc.includes("onClose={closeForgotModal}"));
+  const appSrc = fs.readFileSync(path.join(__dirname, "..", "src", "App.js"), "utf8");
+  check("App mounts the animated backdrop", appSrc.includes('from "./components/AppBackdrop"') && appSrc.includes("<AppBackdrop />"));
+  const backdropCss = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.css"), "utf8");
+  const keyframes = backdropCss.slice(backdropCss.indexOf("@keyframes app-backdrop-drift")).split("@media")[0];
+  check("backdrop keyframes animate transform only", keyframes.includes("transform:") && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(keyframes));
+  check("backdrop disables itself under prefers-reduced-motion", backdropCss.includes("@media (prefers-reduced-motion: reduce)") && backdropCss.includes("animation: none"));
+  const loginCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Login.css"), "utf8");
+  check("forgot popup has its own form styles", loginCss.includes(".forgot-modal-body"));
+
+  // v3.0.17 (follow-up #5): the social buttons live in their own panel
+  // beside the login form on wide screens — not stacked inside the form.
+  check("social buttons live in a .social-panel sibling of the form", loginSrc.includes('<div className="social-panel glass-card login-anim">') && !loginSrc.includes("social-login"));
+  check("social panel is a glass card beside the form on wide screens", loginCss.includes(".social-panel") && loginCss.includes("width: 230px") && loginCss.includes("@media (min-width: 1200px)") && loginCss.includes("max-width: 1180px"));
+  check("social panel stacks below the form on phones", loginCss.includes(".social-panel { width: 340px;"));
+
+  // v3.0.17 (follow-up #6): Connected accounts sits directly below
+  // 2FA on the Profile page, before Change password.
+  const profileSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Profile.js"), "utf8");
+  const twoFaAt = profileSrc.indexOf('aria-label={t("profile.twoFactor")}');
+  const connectedAt = profileSrc.indexOf('aria-label={t("profile.connectedAccounts")}');
+  const changePwAt = profileSrc.indexOf('aria-label={t("profile.changePassword")}');
+  check("Profile order is 2FA -> connected accounts -> change password", twoFaAt > 0 && connectedAt > twoFaAt && changePwAt > connectedAt);
+  const profileCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Profile.css"), "utf8");
+  check("Profile cards use the tighter 16px gap", profileCss.includes("gap: 16px"));
+
+  // v3.0.17 (site-name fix): the tab title follows site_name, and a
+  // Settings save broadcasts the new name immediately (no reload).
+  // The live behaviour is covered by verify-v317.cjs.
+  const brandingSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "branding.js"), "utf8");
+  check("branding util applies the site name to document.title", brandingSrc.includes("document.title") && brandingSrc.includes('DEFAULT_SITE_NAME = "License Manager Pro"'));
+  check("branding util broadcasts changes via a window event", brandingSrc.includes("BRANDING_CHANGED_EVENT") && brandingSrc.includes("CustomEvent") && brandingSrc.includes("notifyBrandingChanged"));
+  // v3.0.17 (logo fix): the favicon follows logo_url, and ONE shared
+  // public endpoint (GET /auth/branding) drives title + favicon +
+  // logos on both pages — the login page can no longer use the
+  // authed /settings for branding.
+  check("branding util applies the logo URL to the favicon link", brandingSrc.includes("applyLogoUrl") && brandingSrc.includes("link[rel~='icon']") && brandingSrc.includes('DEFAULT_LOGO_URL = "./logo.svg"'));
+  check("branding util falls back to the default favicon on a bad logo", brandingSrc.includes("brandingFallback") && brandingSrc.includes("link.href = DEFAULT_LOGO_URL"));
+  check("branding util applies title + favicon in one call", brandingSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark)"));
+  const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8");
+  check("Layout reads branding from the public endpoint", layoutSrc.includes('get("/auth/branding")'));
+  check("Layout keeps the tab title + favicon in sync with the branding", layoutSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark)") && layoutSrc.includes("BRANDING_CHANGED_EVENT"));
+  check("Layout updates the sidebar brand on a branding event", layoutSrc.includes("addEventListener(BRANDING_CHANGED_EVENT") && layoutSrc.includes("setSiteName(detail.siteName || \"\")") && layoutSrc.includes("setLogoUrl(detail.logoUrl || \"\")"));
+  check("Login reads branding from the public endpoint, not /settings", loginSrc.includes('get("/auth/branding")') && !loginSrc.includes('get("/settings")'));
+  check("Login keeps the tab title + favicon in sync with the branding", loginSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark)"));
+  const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
+  check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteName: general.site_name.trim()"));
+  check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: general.logo_url"));
+  const indexHtml = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
+  check("index.html still ships the default title for the first paint", indexHtml.includes("<title>License Manager Pro</title>"));
+  check("index.html still ships the default favicon for the first paint", indexHtml.includes('rel="icon"') && indexHtml.includes('href="./logo.svg"'));
+  const authRouterSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "routers", "auth.py"), "utf8");
+  check("backend exposes a public branding endpoint", authRouterSrc.includes('@router.get("/branding"') && authRouterSrc.includes("response_model=BrandingResponse") && authRouterSrc.includes("def branding(db: Session = Depends(get_db))"));
+  check("branding endpoint returns site_name + logo_url with defaults", authRouterSrc.includes('get_setting_default(db, "site_name", "License Manager Pro")') && authRouterSrc.includes('get_setting_default(db, "logo_url", "./logo.svg")'));
+  const brandingMock = await mockRequest("GET", "/auth/branding");
+  check("demo mock answers GET /auth/branding with the defaults", brandingMock && brandingMock.site_name === "License Manager Pro" && brandingMock.logo_url === "./logo.svg", JSON.stringify(brandingMock));
+  // v3.0.17 (dual logos): one logo per theme. The resolver chain is
+  // theme-specific -> other theme -> legacy logo_url -> default, and
+  // blank counts as unset — so the per-theme defaults must be EMPTY
+  // (seeding "./logo.svg" would make the shared logo unreachable).
+  check("branding util resolves the theme-matching logo with fallback", brandingSrc.includes("resolveLogoUrl") && brandingSrc.includes("specific || other || legacy || DEFAULT_LOGO_URL"));
+  const dbSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "database.py"), "utf8");
+  const schemasSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "schemas.py"), "utf8");
+  check("backend seeds the per-theme logos empty, not to the default logo", dbSrc.includes('"logo_url_light": ""') && dbSrc.includes('"logo_url_dark": ""'));
+  check("branding response defaults the per-theme logos to empty", schemasSrc.includes('logo_url_light: str = ""') && schemasSrc.includes('logo_url_dark: str = ""'));
+  check("branding endpoint defaults the per-theme logos to empty", authRouterSrc.includes('get_setting_default(db, "logo_url_light", "")') && authRouterSrc.includes('get_setting_default(db, "logo_url_dark", "")'));
+  check("demo mock branding defaults the per-theme logos to empty", brandingMock && brandingMock.logo_url_light === "" && brandingMock.logo_url_dark === "", JSON.stringify(brandingMock));
+  const themeSrc = fs.readFileSync(path.join(__dirname, "..", "src", "theme.js"), "utf8");
+  check("Layout + Login + About pick the logo matching the active theme", layoutSrc.includes("resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)") && loginSrc.includes("resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)") && fs.readFileSync(path.join(__dirname, "..", "src", "pages", "About.js"), "utf8").includes("resolveLogoUrl(branding, isDark)"));
+  check("Settings shows light + dark logo fields with the fallback hint", settingsSrc.includes("branding.logoUrlLight") && settingsSrc.includes("branding.logoUrlDark") && settingsSrc.includes("branding.logoFallbackHint"));
+  // v3.0.17 (theme persistence): every real-mode login path completes
+  // through Login.js finishLogin, which must broadcast the auth-change
+  // event like utils/auth login() does — without it the per-admin theme
+  // never loads after a real login and falls back to the default.
+  const authUtilSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "auth.js"), "utf8");
+  check("auth util exports notifyAuthChange for the login flow", authUtilSrc.includes("export function notifyAuthChange()"));
+  check("finishLogin broadcasts the auth-change event before navigating", loginSrc.includes("notifyAuthChange();") && loginSrc.includes("navigate(\"/dashboard\")"));
+  check("logout no longer forces the default theme (login page keeps the cached theme)", !themeSrc.includes('setModeState("auto")') && !themeSrc.includes('setPresetState("default")'));
+  check("theme provider still loads the per-admin theme from the backend", themeSrc.includes('get("/users/me/preferences")') && themeSrc.includes("sanitizeTheme"));
+  let brandingPutOk = false;
+  try {
+    await mockRequest("PUT", "/settings/site_name", {key: "site_name", value: "Acme Panel"});
+    await mockRequest("PUT", "/settings/logo_url", {key: "logo_url", value: "data:image/png;base64,AAAA"});
+    brandingPutOk = true;
+  } catch (e) { brandingPutOk = false; }
+  check("demo mock accepts PUT site_name + logo_url", brandingPutOk);
+  const brandingMockCustom = await mockRequest("GET", "/auth/branding");
+  check("demo mock branding follows saved site_name + logo_url", brandingMockCustom && brandingMockCustom.site_name === "Acme Panel" && brandingMockCustom.logo_url === "data:image/png;base64,AAAA", JSON.stringify(brandingMockCustom));
+  let dualLogoPutOk = false;
+  try {
+    await mockRequest("PUT", "/settings/logo_url_light", {key: "logo_url_light", value: "data:image/png;base64,BBBB"});
+    await mockRequest("PUT", "/settings/logo_url_dark", {key: "logo_url_dark", value: "data:image/png;base64,CCCC"});
+    dualLogoPutOk = true;
+  } catch (e) { dualLogoPutOk = false; }
+  check("demo mock accepts PUT logo_url_light + logo_url_dark", dualLogoPutOk);
+  const brandingMockDual = await mockRequest("GET", "/auth/branding");
+  check("demo mock branding returns both per-theme logos", brandingMockDual && brandingMockDual.logo_url_light === "data:image/png;base64,BBBB" && brandingMockDual.logo_url_dark === "data:image/png;base64,CCCC", JSON.stringify(brandingMockDual));
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

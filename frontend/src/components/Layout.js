@@ -1,12 +1,14 @@
 import React, {useState, useEffect, useRef, useLayoutEffect} from "react";
 import {NavLink, Outlet, useLocation} from "react-router-dom";
 import {useLanguage} from "../i18n";
+import {useTheme} from "../theme";
 import {getCurrentUser} from "../utils/auth";
 import {get} from "../utils/api";
 import NotificationsBell from "./NotificationsBell";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
+import {applyBranding, resolveLogoUrl, BRANDING_CHANGED_EVENT} from "../utils/branding";
 import LanguageMenu from "./LanguageMenu";
 import ProfileMenu from "./ProfileMenu";
 import {DEMO_MODE} from "../config";
@@ -49,30 +51,71 @@ const BOTTOM_NAV = [
 
 function Layout() {
   const {t, lang, fetchLanguages} = useLanguage();
+  const {resolved} = useTheme();
+  const isDark = resolved === "dark";
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [siteName, setSiteName] = useState("License Manager Pro");
   const [logoUrl, setLogoUrl] = useState("./logo.svg");
+  const [logoUrlLight, setLogoUrlLight] = useState("");
+  const [logoUrlDark, setLogoUrlDark] = useState("");
   const location = useLocation();
   const user = getCurrentUser();
   const role = user && user.role ? user.role : "viewer";
 
-  // Branding (site_name / logo_url) comes from the settings API; the
-  // defaults above render while it loads or when the fetch fails.
-  // The date-calendar choice (v3.0) is synced here too, so dates render
-  // in the admin's chosen calendar on every device.
+  // Branding (site_name / logo_url) comes from the public branding
+  // endpoint — ONE shared source for the login page and the sidebar
+  // (v3.0.17: GET /settings needs auth, so the login page could
+  // never see a custom name/logo). The defaults above render while
+  // it loads or when the fetch fails.
+  useEffect(() => {
+    let cancelled = false;
+    get("/auth/branding")
+      .then((data) => {
+        if (cancelled || !data) return;
+        if (data.site_name !== undefined) setSiteName(data.site_name || "");
+        if (data.logo_url !== undefined) setLogoUrl(data.logo_url || "");
+        if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
+        if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  // The date-calendar choice (v3.0) still comes from the authed
+  // settings API, so dates render in the admin's chosen calendar on
+  // every device.
   useEffect(() => {
     let cancelled = false;
     get("/settings")
       .then((data) => {
         if (cancelled || !data) return;
-        if (data.site_name) setSiteName(data.site_name);
-        if (data.logo_url) setLogoUrl(data.logo_url);
         if (data.date_calendar) {
           try { localStorage.setItem("lmp-calendar", data.date_calendar); } catch (e) {}
         }
       })
       .catch(() => {});
     return () => { cancelled = true; };
+  }, []);
+
+  // v3.0.17: the tab title + favicon follow the site name / logo
+  // (the defaults render until the branding fetch answers). The
+  // favicon follows the active theme's logo and switches with it.
+  useEffect(() => {
+    applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark);
+  }, [siteName, logoUrl, logoUrlLight, logoUrlDark, isDark]);
+
+  // A Settings save broadcasts the new branding immediately — update
+  // the sidebar brand, logo and tab title without a reload.
+  useEffect(() => {
+    const onBrandingChanged = (event) => {
+      const detail = (event && event.detail) || {};
+      if (detail.siteName !== undefined) setSiteName(detail.siteName || "");
+      if (detail.logoUrl !== undefined) setLogoUrl(detail.logoUrl || "");
+      if (detail.logoUrlLight !== undefined) setLogoUrlLight(detail.logoUrlLight || "");
+      if (detail.logoUrlDark !== undefined) setLogoUrlDark(detail.logoUrlDark || "");
+    };
+    window.addEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
+    return () => window.removeEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
   }, []);
 
   // Escape closes the mobile drawer (listener only while it is open).
@@ -200,7 +243,7 @@ function Layout() {
           ×
         </button>
         <div className="layout-brand">
-          <img src={logoUrl} alt="" />
+          <img src={resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)} alt="" />
           <span>{siteName}</span>
         </div>
         <nav>

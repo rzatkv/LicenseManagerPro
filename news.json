@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v317-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.17 is out",
+        "fa": "نسخه ۳٫۰٫۱۷ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Forgot your password? The reset form is now a popup over the login page instead of a form that grows the page — the login page keeps its height, and the emailed reset link still works exactly as before. And every page now has a subtle animated backdrop: soft aurora blobs drifting behind the glass cards, switched off automatically when you prefer reduced motion.",
+        "fa": "رمز عبور را فراموش کرده‌اید؟ فرم بازنشانی حالا به‌جای فرمی که صفحه را بزرگ می‌کرد، یک پنجره بازشونده روی صفحه ورود است — صفحه ورود همان ارتفاع را حفظ می‌کند و لینک بازنشانی ایمیلی دقیقاً مثل قبل کار می‌کند. و حالا همه صفحه‌ها یک پس‌زمینه متحرک ملایم دارند: لکه‌های نرم شفق قطبی که پشت کارت‌های شیشه‌ای آرام حرکت می‌کنند، و اگر کاهش حرکت را ترجیح می‌دهید به‌صورت خودکار خاموش می‌شوند."
+      },
+      "date": "2026-11-30",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v316-release",
       "title": {
         "en": "LicenseManagerPro v3.0.16 is out",

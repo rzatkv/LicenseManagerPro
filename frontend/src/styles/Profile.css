@@ -18,11 +18,13 @@
 
 /* Two cards side by side on wide screens, stacked on mobile.
    flex:1 + internal scroll: the cards region takes whatever height the
-   title leaves, instead of pushing the page past the viewport. */
+   title leaves, instead of pushing the page past the viewport.
+   v3.0.17: gap 20px -> 16px — the 2FA + Connected-accounts pair reads
+   as one coherent group, and the page scrolls a little less. */
 .profile-cards {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: 16px;
     max-width: 1080px;
     margin: 0 auto;
     align-items: start;

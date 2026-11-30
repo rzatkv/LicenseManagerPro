@@ -20,6 +20,7 @@ import Ippanel from "./pages/Ippanel";
 import Roles from "./pages/Roles";
 import Profile from "./pages/Profile";
 import Layout from "./components/Layout";
+import AppBackdrop from "./components/AppBackdrop";
 import ErrorBoundary from "./components/ErrorBoundary";
 import {ToastProvider} from "./components/Toast";
 import {LanguageProvider} from "./i18n";
@@ -41,6 +42,7 @@ const Router = DEMO_MODE ? HashRouter : BrowserRouter;
 function App() {
     return (
         <ThemeProvider>
+            <AppBackdrop />
             <LanguageProvider>
                 <ToastProvider>
                 <Router>

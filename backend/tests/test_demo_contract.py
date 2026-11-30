@@ -161,7 +161,7 @@ def test_settings_validation_keys_match_demo():
     demo_body = _function_body(demo, "function validateSettingValue(key, value) {")
     demo_keys = set(re.findall(r'key === "([^"]+)"', demo_body))
     assert backend_keys == demo_keys, f"backend={sorted(backend_keys)} demo={sorted(demo_keys)}"
-    assert len(backend_keys) == 19  # 13 + google_client_id/secret + github_client_id/secret (v3.0.14) + bruteforce_max_attempts/bruteforce_ban_minutes (v3.0.16)
+    assert len(backend_keys) == 21  # 13 + google_client_id/secret + github_client_id/secret (v3.0.14) + bruteforce_max_attempts/bruteforce_ban_minutes (v3.0.16) + logo_url_light/logo_url_dark (v3.0.17)
 
 
 def test_sms_providers_match():

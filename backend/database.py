@@ -203,6 +203,10 @@ def seed_settings(db):
         # on the login page; both are editable from Settings.
         "site_name": "License Manager Pro",
         "logo_url": "./logo.svg",
+        # Per-theme logos (v3.0.17): one logo per theme; unset falls
+        # back to logo_url above, then to the default logo.
+        "logo_url_light": "",
+        "logo_url_dark": "",
         # License security defaults (v2.3): strict validation, all locks
         # enforced, missing lock data denies. See services/license_security.
         "license_security": (

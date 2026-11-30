@@ -8,6 +8,7 @@ import ConfirmModal from "../components/ConfirmModal";
 import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE} from "../config";
 import {getCurrentRole} from "../utils/auth";
+import {notifyBrandingChanged, resolveLogoUrl} from "../utils/branding";
 import TabDropdown from "../components/TabDropdown";
 import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
@@ -187,7 +188,7 @@ function isValidHostname(v) {
 
 function Settings() {
     const {t, lang, setLang, available} = useLanguage();
-    const {mode, setMode, preset, setPreset, custom, setCustom} = useTheme();
+    const {mode, resolved, setMode, preset, setPreset, custom, setCustom} = useTheme();
     const {toast} = useToast();
     const [searchParams] = useSearchParams();
     // v3.0.4: the 2FA MODEL (which delivery channel is used) is a global
@@ -217,7 +218,7 @@ function Settings() {
 
     // --- General form (local state; ONE save button persists all) -------
     const [general, setGeneral] = useState({
-        site_name: "", logo_url: "", panel_domain: "",
+        site_name: "", logo_url: "", logo_url_light: "", logo_url_dark: "", panel_domain: "",
         date_calendar: "gregorian", system_encoding: "utf-8", product_notes_enabled: "on",
     });
     // --- Security form ---------------------------------------------------
@@ -282,6 +283,8 @@ function Settings() {
         setGeneral({
             site_name: data.site_name ?? "",
             logo_url: data.logo_url ?? "",
+            logo_url_light: data.logo_url_light ?? "",
+            logo_url_dark: data.logo_url_dark ?? "",
             panel_domain: data.panel_domain ?? "",
             date_calendar: data.date_calendar ?? "gregorian",
             system_encoding: data.system_encoding ?? "utf-8",
@@ -395,6 +398,10 @@ function Settings() {
             // this key on every call — no reload needed).
             try { localStorage.setItem("lmp-calendar", general.date_calendar); } catch (e) {}
             setSettings((prev) => ({...prev, ...general}));
+            // v3.0.17: the sidebar brand + tab title + favicon follow
+            // the new name/logos immediately — Layout listens for this
+            // event, no reload.
+            notifyBrandingChanged({siteName: general.site_name.trim(), logoUrl: general.logo_url, logoUrlLight: general.logo_url_light, logoUrlDark: general.logo_url_dark});
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -635,7 +642,9 @@ function Settings() {
         const reader = new FileReader();
         reader.onload = () => {
             const dataUrl = String(reader.result || "");
-            if (dataUrl) setGeneral((prev) => ({...prev, logo_url: dataUrl}));
+            // One upload sets the logo everywhere (legacy + both
+            // themes); the fields above can then diverge per theme.
+            if (dataUrl) setGeneral((prev) => ({...prev, logo_url: dataUrl, logo_url_light: dataUrl, logo_url_dark: dataUrl}));
             setLogoProcessing(false);
         };
         reader.onerror = () => {
@@ -857,7 +866,7 @@ function Settings() {
                     <div className="branding-card glass-card">
                         <h3><Image size={18} />{t("branding.title")}</h3>
                         <div className="branding-row">
-                            <img src={general.logo_url || "./logo.svg"} alt={t("branding.logo")} className="branding-logo-preview" />
+                            <img src={resolveLogoUrl(general, resolved === "dark")} alt={t("branding.logo")} className="branding-logo-preview" />
                             <div className="branding-fields">
                                 <label>{t("branding.siteName")}
                                     <input
@@ -873,6 +882,21 @@ function Settings() {
                                         onChange={(e) => setGeneral((prev) => ({...prev, logo_url: e.target.value}))}
                                     />
                                 </label>
+                                <label>{t("branding.logoUrlLight")}
+                                    <input
+                                        type="text"
+                                        value={general.logo_url_light}
+                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url_light: e.target.value}))}
+                                    />
+                                </label>
+                                <label>{t("branding.logoUrlDark")}
+                                    <input
+                                        type="text"
+                                        value={general.logo_url_dark}
+                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url_dark: e.target.value}))}
+                                    />
+                                </label>
+                                <p className="hint">{t("branding.logoFallbackHint")}</p>
                                 <p className="hint">{t("branding.logoHint")}</p>
                                 <p className="hint">{t("profile.avatarHint")}</p>
                             </div>
@@ -882,7 +906,7 @@ function Settings() {
                                 {t("branding.uploadLogo")}
                                 <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} hidden />
                             </label>
-                            <button className="btn-ghost" onClick={() => setGeneral((prev) => ({...prev, logo_url: "./logo.svg"}))}>
+                            <button className="btn-ghost" onClick={() => setGeneral((prev) => ({...prev, logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""}))}>
                                 {t("branding.resetLogo")}
                             </button>
                         </div>

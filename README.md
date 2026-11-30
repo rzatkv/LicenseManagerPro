@@ -17,6 +17,14 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.17
+
+The forgot-password form becomes a popup, and every page gets a living backdrop, as the user asked from his phone:
+
+- **Forgot password is a popup now:** the reset form no longer grows the login page — a "Forgot password?" link opens a popup over the login page (close it with the × button, Escape or a tap on the backdrop), so the login page keeps its height and never needs scrolling for it. Inside, the flow is unchanged: enter your email, get a single-use reset link that expires after an hour (POST /auth/forgot-password, POST /auth/reset-password), and in the demo the reset token is still shown so the flow can be tried without email. The reset page itself stays a separate page, and change password stays in Profile.
+- **Animated page backgrounds:** every page now has a subtle animated backdrop — soft aurora blobs in the brand palette drifting slowly behind the glass cards. It is pure CSS (transform and opacity only, no script, no canvas), the glass and text contrast are untouched, and it switches off entirely when the system prefers reduced motion. No page scrolls or shifts because of it.
+- **Version bump:** 3.0.17 everywhere, demo storage key `lmp-demo-db-v31`, `smoke_test_317.py`, all 10 module ZIPs rebuilt at 3.0.17 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.16
 
 Google and GitHub settings get their own tabs, and backup codes get a second chance, as the user asked from his phone:

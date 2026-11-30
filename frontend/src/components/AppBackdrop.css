@@ -1,0 +1,30 @@
+/* Animated page backdrop (v3.0.17): three soft aurora blobs in the
+   brand palette, drifting slowly behind every page. Fixed and
+   viewport-sized, pointer-events none, z-index 0 — it paints above
+   the plain body background and below all page content (it is the
+   first child in the app, so later siblings paint over it), and it
+   can never grow the page or shift layout. The blobs use the same
+   accent/pink/sky hues as the login orbs and the accent gradient,
+   at low opacity so the glass cards and text contrast are untouched.
+   Only transform is animated (opacity is set, never animated). */
+.app-backdrop { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.app-backdrop-blob { position: absolute; border-radius: 50%; filter: blur(90px); will-change: transform; }
+.app-backdrop-blob-1 { width: 480px; height: 480px; background: var(--accent); opacity: 0.16; top: -160px; inset-inline-start: -120px; animation: app-backdrop-drift 32s ease-in-out infinite alternate; }
+.app-backdrop-blob-2 { width: 420px; height: 420px; background: #E56B8F; opacity: 0.13; bottom: -180px; inset-inline-end: -100px; animation: app-backdrop-drift 38s ease-in-out infinite alternate-reverse; }
+.app-backdrop-blob-3 { width: 300px; height: 300px; background: #8ed8ff; opacity: 0.12; top: 45%; inset-inline-start: 60%; animation: app-backdrop-drift 26s ease-in-out infinite alternate; }
+@keyframes app-backdrop-drift {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(60px, -40px, 0) scale(1.15); }
+}
+/* Dark theme: the page background is near-black, so the blobs need a
+   touch more opacity to read at all — still subtle, still behind
+   the 0.72 glass. */
+[data-theme="dark"] .app-backdrop-blob-1 { opacity: 0.20; }
+[data-theme="dark"] .app-backdrop-blob-2 { opacity: 0.16; }
+[data-theme="dark"] .app-backdrop-blob-3 { opacity: 0.14; }
+/* Reduced motion: the backdrop is a still frame — no drift at all.
+   (The global reduced-motion rule in index.css would also freeze it
+   to 0.01ms, but this explicit rule states the intent here.) */
+@media (prefers-reduced-motion: reduce) {
+    .app-backdrop-blob { animation: none; }
+}

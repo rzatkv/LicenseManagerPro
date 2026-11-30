@@ -829,6 +829,19 @@ class SocialConfigResponse(BaseModel):
     github_client_id: str | None = None
 
 
+class BrandingResponse(BaseModel):
+    """Public branding: the panel's display name + logo URLs ONLY —
+    no secrets, no other settings. The login page reads this without
+    auth (v3.0.17: GET /settings needs auth, so the login page could
+    never show a custom name/logo in real mode). Two logos (v3.0.17):
+    one per theme; logo_url stays as the shared fallback."""
+
+    site_name: str = "License Manager Pro"
+    logo_url: str = "./logo.svg"
+    logo_url_light: str = ""
+    logo_url_dark: str = ""
+
+
 class SocialLinksResponse(BaseModel):
     telegram_linked: bool = False
     google_linked: bool = False

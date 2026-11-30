@@ -577,6 +577,48 @@ def test_social_config_telegram_bot_id_from_token(client, auth_headers):
     assert resp.json()["telegram_bot_id"] is None
 
 
+def test_branding_is_public_and_returns_defaults(client):
+    # v3.0.17: GET /auth/branding needs NO auth (the login page reads
+    # it before login); unset values fall back to the defaults. The
+    # per-theme logos default to EMPTY (unset) so the resolver falls
+    # back to the shared logo_url — seeding them to "./logo.svg"
+    # would make the shared logo unreachable.
+    resp = client.get("/api/auth/branding")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "site_name": "License Manager Pro",
+        "logo_url": "./logo.svg",
+        "logo_url_light": "",
+        "logo_url_dark": "",
+    }
+
+
+def test_branding_returns_configured_values(client, auth_headers):
+    # v3.0.17: values saved through the settings API show up here —
+    # including the per-theme logos (PUT proves the new keys are
+    # editable through the API, not system-managed).
+    for key, value in (
+        ("site_name", "Acme Panel"),
+        ("logo_url", "data:image/png;base64,AAAA"),
+        ("logo_url_light", "data:image/png;base64,BBBB"),
+        ("logo_url_dark", "data:image/png;base64,CCCC"),
+    ):
+        resp = client.put(
+            f"/api/settings/{key}",
+            json={"key": key, "value": value},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200, resp.text
+    resp = client.get("/api/auth/branding")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "site_name": "Acme Panel",
+        "logo_url": "data:image/png;base64,AAAA",
+        "logo_url_light": "data:image/png;base64,BBBB",
+        "logo_url_dark": "data:image/png;base64,CCCC",
+    }
+
+
 def test_social_links_reflects_linked_state(client, auth_headers, monkeypatch):
     _set_telegram_config(client, auth_headers)
     _set_oauth_settings(client, auth_headers)

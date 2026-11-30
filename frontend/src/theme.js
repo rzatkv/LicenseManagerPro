@@ -338,13 +338,13 @@ export function ThemeProvider({children}) {
       user = getCurrentUser();
     }
     if (!user || user.id == null) {
-      // Logged out: fall back to the neutral default so the login screen
-      // never wears the previous user's theme.
+      // Logged out: leave the theme state alone, so the login page
+      // shows the cached theme (localStorage first-paint cache)
+      // instead of forcing the default — v3.0.17. The refs still
+      // reset, so the next login loads that admin's own server theme
+      // and no backend PUT fires while logged out.
       userIdRef.current = null;
       serverReadyRef.current = false;
-      setModeState("auto");
-      setPresetState("default");
-      setCustomState(DEFAULT_CUSTOM);
       return;
     }
     if (userIdRef.current === user.id && serverReadyRef.current) return;

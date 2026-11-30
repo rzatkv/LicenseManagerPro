@@ -19,6 +19,7 @@ from schemas import (
     ResetPasswordRequest,
     SocialCodeRequest,
     SocialConfigResponse,
+    BrandingResponse,
     SocialLinksResponse,
     TelegramLoginRequest,
     TokenResponse,
@@ -701,6 +702,24 @@ def social_config(db: Session = Depends(get_db)):
         "telegram_bot_id": bot_id,
         "google_client_id": get_setting_default(db, "google_client_id", "") or None,
         "github_client_id": get_setting_default(db, "github_client_id", "") or None,
+    }
+
+
+@router.get("/branding", response_model=BrandingResponse)
+def branding(db: Session = Depends(get_db)):
+    """Public branding (no auth): site_name + logo URLs ONLY. One
+    shared source for the login page and the sidebar (v3.0.17): GET
+    /settings needs auth, so the login page could never show a custom
+    name/logo in real mode, and the tab title/favicon never followed
+    them anywhere. The frontend also listens for the branding-changed
+    event, so a Settings save applies immediately without a reload."""
+    from services.settings import get_setting_default
+
+    return {
+        "site_name": get_setting_default(db, "site_name", "License Manager Pro"),
+        "logo_url": get_setting_default(db, "logo_url", "./logo.svg"),
+        "logo_url_light": get_setting_default(db, "logo_url_light", ""),
+        "logo_url_dark": get_setting_default(db, "logo_url_dark", ""),
     }
 
 

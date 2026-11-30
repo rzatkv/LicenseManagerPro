@@ -1,19 +1,24 @@
 import React, {useState, useEffect, useRef, useCallback} from "react";
 import {useNavigate} from "react-router-dom";
-import {login as loginRequest} from "../utils/auth";
+import {login as loginRequest, notifyAuthChange} from "../utils/auth";
 import {get, post} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
+import {useTheme} from "../theme";
 import {isPhoneIdentifier, startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
 import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
 import "../styles/SocialButtons.css";
 import ThemeToggle from "../components/ThemeToggle";
 import LanguageMenu from "../components/LanguageMenu";
+import Modal from "../components/Modal";
+import {applyBranding, resolveLogoUrl} from "../utils/branding";
 import "../styles/Login.css";
 import {LogIn, ShieldCheck} from "lucide-react";
 
 function Login() {
     const {t} = useLanguage();
+    const {resolved} = useTheme();
+    const isDark = resolved === "dark";
     const [identifier, setIdentifier] = useState(DEMO_MODE ? "demo@demo.com" : "");
     const [password, setPassword] = useState(DEMO_MODE ? "demo1234" : "");
     const [error, setError] = useState("");
@@ -27,6 +32,10 @@ function Login() {
     const [phoneResent, setPhoneResent] = useState(false);
     const [siteName, setSiteName] = useState("License Manager Pro");
     const [logoUrl, setLogoUrl] = useState("./logo.svg");
+    const [logoUrlLight, setLogoUrlLight] = useState("");
+    const [logoUrlDark, setLogoUrlDark] = useState("");
+    // The logo shown follows the active theme (v3.0.17, dual logos).
+    const resolvedLogo = resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark);
     // Second login step (TOTP 2FA): shown only when the backend answers
     // the first step with {requires_2fa: true, temp_token}.
     const [step, setStep] = useState("credentials");
@@ -44,11 +53,14 @@ function Login() {
     // v3.0.16: forgot password — the backend always answers 200 (no
     // enumeration); in demo mode the mock returns the reset token so
     // the flow is testable without real email.
+    // v3.0.17: the form lives in a popup (Modal) over the login page,
+    // not inline — the inline form grew the page and needed scrolling.
     const [showForgot, setShowForgot] = useState(false);
     const [forgotEmail, setForgotEmail] = useState("");
     const [forgotSent, setForgotSent] = useState(false);
     const [forgotDemoToken, setForgotDemoToken] = useState("");
     const [forgotBusy, setForgotBusy] = useState(false);
+    const [forgotError, setForgotError] = useState("");
     // v3.0 maintenance: public status; when on, visitors see the
     // maintenance page (custom message) and admins sign in via the form.
     const [maintenance, setMaintenance] = useState(null);
@@ -77,20 +89,29 @@ function Login() {
         return () => clearInterval(id);
     }, [heroPaused, heroSlides.length]);
 
-    // Branding: best-effort only — the settings endpoint needs auth, so
-    // before login this fails quietly in real mode and the defaults render.
-    // (In demo mode the mock answers without auth.)
+    // Branding: the public endpoint (v3.0.17) — GET /settings needs
+    // auth, so before login it fails quietly and only the defaults
+    // render; the public branding endpoint answers without auth in
+    // real mode too (in demo mode the mock answers either way).
     useEffect(() => {
         let cancelled = false;
-        get("/settings")
+        get("/auth/branding")
             .then((data) => {
                 if (cancelled || !data) return;
-                if (data.site_name) setSiteName(data.site_name);
-                if (data.logo_url) setLogoUrl(data.logo_url);
+                if (data.site_name !== undefined) setSiteName(data.site_name || "");
+                if (data.logo_url !== undefined) setLogoUrl(data.logo_url || "");
+                if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
+                if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
             })
             .catch(() => {});
         return () => { cancelled = true; };
     }, []);
+
+    // v3.0.17: the login page has no Layout, so it keeps the tab
+    // title + favicon in sync with the branding itself.
+    useEffect(() => {
+        applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark);
+    }, [siteName, logoUrl, logoUrlLight, logoUrlDark, isDark]);
 
     // Social config (public, v3.0.14): which providers are configured.
     // Fails quietly — no config means no social buttons.
@@ -169,6 +190,11 @@ function Login() {
     // Store the JWT and the user's email/role exactly as utils/auth.js
     // login() does (same localStorage keys), then enter the app.
     // Uses get() so it works in demo mode too (mock /users/me).
+    // v3.0.17: dispatch the auth-change event like login() does — the
+    // per-admin theme (and dashboard layout) reload from the backend
+    // on this event, and every real-mode login path (password, phone,
+    // Telegram, 2FA) completes through finishLogin. Without it the
+    // theme never loaded after a real login and fell back to default.
     const finishLogin = async (token) => {
         localStorage.setItem("token", token);
         try {
@@ -177,6 +203,7 @@ function Login() {
         } catch (e) {
             localStorage.setItem("lmp-user", JSON.stringify({email: identifier, role: "viewer"}));
         }
+        notifyAuthChange();
         navigate("/dashboard");
     };
 
@@ -358,20 +385,33 @@ function Login() {
         }
     };
 
-    // Forgot password (v3.0.16): the backend always answers 200 so
-    // the response never reveals whether the email exists; in demo
-    // mode the mock returns the reset token for the test flow.
-    const handleForgotPassword = async () => {
+    // Forgot password (v3.0.16, popup in v3.0.17): the backend always
+    // answers 200 so the response never reveals whether the email
+    // exists; in demo mode the mock returns the reset token for the
+    // test flow. The error lives in the popup itself — the login form
+    // behind it cannot show it while the popup is open.
+    const handleForgotPassword = async (e) => {
+        if (e) e.preventDefault();
+        setForgotError("");
         setForgotBusy(true);
         try {
             const data = await post("/auth/forgot-password", {email: forgotEmail.trim()});
             setForgotSent(true);
             setForgotDemoToken((data && data.demo_token) || "");
         } catch (err) {
-            setError(err.message || t("common.error"));
+            setForgotError(err.message || t("common.error"));
         } finally {
             setForgotBusy(false);
         }
+    };
+
+    // Closing the popup resets the form, so every open starts fresh.
+    const closeForgotModal = () => {
+        setShowForgot(false);
+        setForgotEmail("");
+        setForgotSent(false);
+        setForgotDemoToken("");
+        setForgotError("");
     };
 
     const handleVerify2fa = async (e) => {
@@ -418,7 +458,7 @@ function Login() {
             {maintenance && maintenance.enabled && !showMaintenanceLogin ? (
                 <div className="login-layout">
                     <div className="login-form login-anim maintenance-card">
-                        <img src={logoUrl} alt={siteName} className="login-logo" />
+                        <img src={resolvedLogo} alt={siteName} className="login-logo" />
                         <h1>{t("maintenance.title")}</h1>
                         <p className="login-subtitle">{maintenance.message || t("maintenance.defaultMessage")}</p>
                         <button type="button" onClick={() => setShowMaintenanceLogin(true)}>{t("maintenance.adminLogin")}</button>
@@ -433,7 +473,7 @@ function Login() {
                     onFocus={() => setHeroPaused(true)}
                     onBlur={() => setHeroPaused(false)}
                 >
-                    <img src={logoUrl} alt="" className="login-hero-logo" />
+                    <img src={resolvedLogo} alt="" className="login-hero-logo" />
                     <div className="login-hero-slides" aria-live="polite">
                         {heroSlides.map((key, i) => (
                             <p key={key} className={i === slide ? "login-hero-slide active" : "login-hero-slide"}>
@@ -455,7 +495,7 @@ function Login() {
                 </div>
             {step === "2fa" ? (
                 <form className="login-form login-anim" onSubmit={handleVerify2fa}>
-                    <img src={logoUrl} alt={siteName} className="login-logo" />
+                    <img src={resolvedLogo} alt={siteName} className="login-logo" />
                     <h1>{t("login.twoFactorTitle")}</h1>
                     <p className="login-subtitle">{t(twofaHintKey)}</p>
                     {demoCode && <p className="login-subtitle">{t("twofa.demoCode")}: {demoCode}</p>}
@@ -483,7 +523,7 @@ function Login() {
                 </form>
             ) : step === "phone" ? (
                 <form className="login-form login-anim" onSubmit={handleVerifyPhoneCode}>
-                    <img src={logoUrl} alt={siteName} className="login-logo" />
+                    <img src={resolvedLogo} alt={siteName} className="login-logo" />
                     <h1>{t("login.phoneCodeTitle")}</h1>
                     <p className="login-subtitle">{phoneDestination ? t("twofa.codeSentTo").replace("{destination}", phoneDestination) : t("login.phoneCodeHint")}</p>
                     {phoneDemoCode && <p className="login-subtitle">{t("twofa.demoCode")}: {phoneDemoCode}</p>}
@@ -509,8 +549,9 @@ function Login() {
                     <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={backToCredentials}>{t("common.back")}</button>
                 </form>
             ) : (
+                <>
                 <form className="login-form login-anim" onSubmit={handleLogin}>
-                    <img src={logoUrl} alt={siteName} className="login-logo" />
+                    <img src={resolvedLogo} alt={siteName} className="login-logo" />
                     <h1>{siteName}</h1>
                     <p className="login-subtitle">{t("login.subtitle")}</p>
                     {DEMO_MODE && (
@@ -577,42 +618,57 @@ function Login() {
                     )}
                     <button type="submit" disabled={phoneBusy}><LogIn size={18} />{isPhoneIdentifier(identifier) ? t("login.sendCode") : t("login.button")}</button>
                     {!isPhoneIdentifier(identifier) && (
-                        <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={() => setShowForgot((v) => !v)}>{t("login.forgotPassword")}</button>
-                    )}
-                    {showForgot && !isPhoneIdentifier(identifier) && (
-                        <div className="form-group" style={{marginTop: 10}}>
-                            <label>{t("login.email")}:</label>
-                            <input type="email" autoComplete="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder={t("login.identifierPlaceholder")} />
-                            <button type="button" style={{marginTop: 10, width: "100%"}} onClick={handleForgotPassword} disabled={forgotBusy || !forgotEmail.trim()}>{t("login.sendResetLink")}</button>
-                            {forgotSent && <p className="login-subtitle">{t("login.resetLinkSent")}</p>}
-                            {forgotDemoToken && (
-                                <p className="login-subtitle">
-                                    {t("login.demoResetToken")}: <a href={`#/reset-password?token=${encodeURIComponent(forgotDemoToken)}`}>{forgotDemoToken}</a>
-                                </p>
-                            )}
-                        </div>
+                        <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={() => setShowForgot(true)}>{t("login.forgotPassword")}</button>
                     )}
                     {maintenance && maintenance.enabled && (
                         <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={() => setShowMaintenanceLogin(false)}>{t("maintenance.back")}</button>
                     )}
-                    {socialConfig && (socialConfig.telegram_bot_username || socialConfig.google_client_id || socialConfig.github_client_id) && (
-                        <div className="social-login">
-                            <div className="social-divider"><span>{t("login.socialTitle")}</span></div>
-                            <div className="social-row">
-                                {socialConfig.google_client_id && (
-                                    <button type="button" className="social-btn social-btn-google" onClick={() => startOAuthRedirect("google", "login", socialConfig.google_client_id)}><GoogleIcon /> {t("login.socialGoogle")}</button>
-                                )}
-                                {socialConfig.github_client_id && (
-                                    <button type="button" className="social-btn social-btn-github" onClick={() => startOAuthRedirect("github", "login", socialConfig.github_client_id)}><GitHubIcon /> {t("login.socialGitHub")}</button>
-                                )}
-                                {socialConfig.telegram_bot_username && (
-                                    <button type="button" className="social-btn social-btn-telegram" onClick={handleTelegramButton}><TelegramIcon /> {t("login.socialTelegram")}</button>
-                                )}
-                                {telegramWidgetError && <p className="login-subtitle">{t("social.telegramWidgetFailed")}</p>}
-                            </div>
-                        </div>
-                    )}
                 </form>
+                {/* Social login (v3.0.17): its own panel beside the login
+                    form on wide screens — the three stacked buttons used
+                    to live inside the form and pushed the page past the
+                    viewport. Same condition and buttons, only the
+                    placement changed; auth logic is untouched. On phones
+                    the panel stacks below the form (see Login.css). */}
+                {socialConfig && (socialConfig.telegram_bot_username || socialConfig.google_client_id || socialConfig.github_client_id) && (
+                    <div className="social-panel glass-card login-anim">
+                        <div className="social-divider"><span>{t("login.socialTitle")}</span></div>
+                        <div className="social-row">
+                            {socialConfig.google_client_id && (
+                                <button type="button" className="social-btn social-btn-google" onClick={() => startOAuthRedirect("google", "login", socialConfig.google_client_id)}><GoogleIcon /> {t("login.socialGoogle")}</button>
+                            )}
+                            {socialConfig.github_client_id && (
+                                <button type="button" className="social-btn social-btn-github" onClick={() => startOAuthRedirect("github", "login", socialConfig.github_client_id)}><GitHubIcon /> {t("login.socialGitHub")}</button>
+                            )}
+                            {socialConfig.telegram_bot_username && (
+                                <button type="button" className="social-btn social-btn-telegram" onClick={handleTelegramButton}><TelegramIcon /> {t("login.socialTelegram")}</button>
+                            )}
+                            {telegramWidgetError && <p className="login-subtitle">{t("social.telegramWidgetFailed")}</p>}
+                        </div>
+                    </div>
+                )}
+                {/* Forgot password (v3.0.17): a popup over the login
+                    page, portaled to document.body by the shared Modal
+                    — the login page never grows for it, and it closes
+                    with ×, Escape or a backdrop tap. The emailed-link
+                    reset page stays a separate page. */}
+                <Modal open={showForgot} title={t("login.forgotPassword")} onClose={closeForgotModal}>
+                    <form className="forgot-modal-body" onSubmit={handleForgotPassword}>
+                        <div className="form-group">
+                            <label>{t("login.email")}:</label>
+                            <input type="email" autoComplete="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder={t("login.identifierPlaceholder")} autoFocus required />
+                        </div>
+                        {forgotError && <div className="error-message">{forgotError}</div>}
+                        <button type="submit" disabled={forgotBusy || !forgotEmail.trim()}>{t("login.sendResetLink")}</button>
+                        {forgotSent && <p className="login-subtitle">{t("login.resetLinkSent")}</p>}
+                        {forgotDemoToken && (
+                            <p className="login-subtitle">
+                                {t("login.demoResetToken")}: <a href={`#/reset-password?token=${encodeURIComponent(forgotDemoToken)}`}>{forgotDemoToken}</a>
+                            </p>
+                        )}
+                    </form>
+                </Modal>
+                </>
             )}
             </div>
             )}

@@ -53,8 +53,12 @@ export function updateCurrentUser(patch) {
 }
 
 /** Tell the app (theme provider, …) the logged-in user changed, so
- * per-user state (theme) reloads from the backend for the new user. */
-function notifyAuthChange() {
+ * per-user state (theme) reloads from the backend for the new user.
+ * Exported for Login.js finishLogin: the real-mode login paths all
+ * complete through finishLogin (not through login()), so the event
+ * must fire there too — v3.0.17: without it the per-admin theme never
+ * loaded after a real login and the theme fell back to the default. */
+export function notifyAuthChange() {
     try { window.dispatchEvent(new Event("lmp-auth-change")); } catch (e) {}
 }
 

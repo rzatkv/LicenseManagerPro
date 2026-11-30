@@ -791,45 +791,6 @@ function Profile() {
                         )}
                     </section>
 
-                    <section className="glass-card profile-card" aria-label={t("profile.changePassword")}>
-                        <h2>{t("profile.changePassword")}</h2>
-                        <label className="field-label" htmlFor="profile-current-password">
-                            {t("profile.currentPassword")}
-                        </label>
-                        <input
-                            id="profile-current-password"
-                            type="password"
-                            value={currentPassword}
-                            onChange={(e) => setCurrentPassword(e.target.value)}
-                            autoComplete="current-password"
-                        />
-                        <label className="field-label" htmlFor="profile-new-password">
-                            {t("profile.newPassword")}
-                        </label>
-                        <input
-                            id="profile-new-password"
-                            type="password"
-                            value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            autoComplete="new-password"
-                        />
-                        <label className="field-label" htmlFor="profile-confirm-password">
-                            {t("profile.confirmNewPassword")}
-                        </label>
-                        <input
-                            id="profile-confirm-password"
-                            type="password"
-                            value={confirmPassword}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
-                            autoComplete="new-password"
-                        />
-                        <div className="form-row">
-                            <button type="button" onClick={handleChangePassword} disabled={busyPw || !currentPassword || !newPassword || !confirmPassword}>
-                                {t("profile.changePassword")}
-                            </button>
-                        </div>
-                    </section>
-
                     <section className="glass-card profile-card" aria-label={t("profile.connectedAccounts")}>
                         <h2>{t("profile.connectedAccounts")}</h2>
                         <p className="hint">{t("profile.connectedAccountsHint")}</p>
@@ -867,6 +828,45 @@ function Profile() {
                                 );
                             })
                         )}
+                    </section>
+
+                    <section className="glass-card profile-card" aria-label={t("profile.changePassword")}>
+                        <h2>{t("profile.changePassword")}</h2>
+                        <label className="field-label" htmlFor="profile-current-password">
+                            {t("profile.currentPassword")}
+                        </label>
+                        <input
+                            id="profile-current-password"
+                            type="password"
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            autoComplete="current-password"
+                        />
+                        <label className="field-label" htmlFor="profile-new-password">
+                            {t("profile.newPassword")}
+                        </label>
+                        <input
+                            id="profile-new-password"
+                            type="password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            autoComplete="new-password"
+                        />
+                        <label className="field-label" htmlFor="profile-confirm-password">
+                            {t("profile.confirmNewPassword")}
+                        </label>
+                        <input
+                            id="profile-confirm-password"
+                            type="password"
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            autoComplete="new-password"
+                        />
+                        <div className="form-row">
+                            <button type="button" onClick={handleChangePassword} disabled={busyPw || !currentPassword || !newPassword || !confirmPassword}>
+                                {t("profile.changePassword")}
+                            </button>
+                        </div>
                     </section>
                 </div>
             )}
