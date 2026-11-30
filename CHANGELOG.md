@@ -1,8 +1,16 @@
 # Changelog
 
-Release history for LicenseManagerPro. The current release (v3.0.17) lives in the [README](README.md#whats-new-in-v317) — this file holds everything before it.
+Release history for LicenseManagerPro. The current release (v3.0.18) lives in the [README](README.md#whats-new-in-v318) — this file holds everything before it.
 
 > **Note:** v2.3.4 was renamed to v3.0.0 before release and never shipped under that number; its scope (login-dropdown fix, no money anywhere) is the v3.0.0 entry below.
+
+## v3.0.17 — 2026-11-30
+
+The forgot-password form becomes a popup, and every page gets a living backdrop, as the user asked from his phone:
+
+- **Forgot password is a popup now:** the reset form no longer grows the login page — a "Forgot password?" link opens a popup over the login page (close it with the × button, Escape or a tap on the backdrop), so the login page keeps its height and never needs scrolling for it. Inside, the flow is unchanged: enter your email, get a single-use reset link that expires after an hour (POST /auth/forgot-password, POST /auth/reset-password), and in the demo the reset token is still shown so the flow can be tried without email. The reset page itself stays a separate page, and change password stays in Profile.
+- **Animated page backgrounds:** every page now has a subtle animated backdrop — soft aurora blobs in the brand palette drifting slowly behind the glass cards. It is pure CSS (transform and opacity only, no script, no canvas), the glass and text contrast are untouched, and it switches off entirely when the system prefers reduced motion. No page scrolls or shifts because of it.
+- **Version bump:** 3.0.17 everywhere, demo storage key `lmp-demo-db-v31`, `smoke_test_317.py`, all 10 module ZIPs rebuilt at 3.0.17 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## v3.0.16 — 2026-11-29
 

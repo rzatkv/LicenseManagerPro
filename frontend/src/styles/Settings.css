@@ -61,6 +61,14 @@ table td button {
 .branding-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .branding-fields input { width: 100%; }
 .branding-upload-label { display: inline-flex; align-items: center; padding: 10px 18px; border-radius: 16px; cursor: pointer; font-size: 14px; font-weight: 600; }
+/* v3.0.18: one upload button + preview thumb per logo field. The
+   thumb sits on a chip in the theme the logo is for, so a light
+   logo is previewed on light and a dark logo on dark. */
+.branding-logo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.branding-upload-small { padding: 7px 14px; border-radius: 12px; font-size: 13px; }
+.branding-logo-thumb { width: 44px; height: 44px; border-radius: 12px; object-fit: contain; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); }
+.branding-logo-thumb-light { background: #f4f4f5; border-color: #e4e4e7; }
+.branding-logo-thumb-dark { background: #18181b; border-color: #3f3f46; }
 
 /* Tabs (v2.3): one Settings page, eight tabs — split, not squeezed. */
 .settings-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; flex-shrink: 0; min-width: 0; }

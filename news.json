@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v318-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.18 is out",
+        "fa": "نسخه ۳٫۰٫۱۸ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Five fixes from your reports: on the Profile page, Connected accounts now sits directly under Two-factor authentication at every screen size — the two-column layout used to drop it under the profile card on desktop. The login page's social panel got a fresh look — a gradient heading and taller brand buttons with a hover lift. And the animated background is finally visible: the aurora blobs are brighter, bigger and twice as fast, and the login orbs drift visibly too. Settings now lets you upload a separate logo for the light theme and the dark theme \u2014 one upload used to set the same logo everywhere. The login page now follows branding changes live: rename the site or swap the logo in Settings and an already-open login page updates its name, logo, tab title and favicon without a reload — and a fresh login shows the new branding too. Reduced motion still freezes everything.",
+        "fa": "پنج اصلاح از گزارش‌های شما: در صفحه پروفایل، «حساب‌های متصل» حالا در همه اندازه‌های صفحه دقیقاً زیر «احراز هویت دو مرحله‌ای» است — چیدمان دو ستونه قبلاً آن را در دسکتاپ زیر کارت پروفایل می‌انداخت. باکس ورود با شبکه‌های اجتماعی هم ظاهر تازه‌ای گرفت — سربرگ گرادیانی و دکمه‌های برند بلندتر با افکت شناور شدن هنگام هاور. و انیمیشن پس‌زمینه بالاخره دیده می‌شود: لکه‌های شفق قطبی روشن‌تر، بزرگ‌تر و دو برابر سریع‌تر شده‌اند و گوی‌های صفحه ورود هم به‌وضوح حرکت می‌کنند. در تنظیمات حالا می‌توانید برای تم روشن و تم تیره لوگوی جداگانه آپلود کنید \u2014 قبلاً یک آپلود همان لوگو را همه‌جا می‌گذاشت. صفحه ورود حالا تغییرات هویت بصری را زنده دنبال می‌کند: نام سایت یا لوگو را در تنظیمات عوض کنید و صفحه ورودِ باز، نام، لوگو، عنوان تب و فاوآیکون را بدون ریلود به‌روز می‌کند — و ورود تازه هم هویت جدید را نشان می‌دهد. کاهش حرکت همچنان همه‌چیز را متوقف می‌کند."
+      },
+      "date": "2026-11-30",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v317-release",
       "title": {
         "en": "LicenseManagerPro v3.0.17 is out",

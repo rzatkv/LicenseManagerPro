@@ -611,8 +611,15 @@ function Settings() {
         }
     };
 
-    const handleLogoUpload = async (e) => {
+    // v3.0.18: one upload button per logo field — each upload writes
+    // ONLY to its own field (legacy / light / dark). The old handler
+    // wrote the same data URL into all three at once, so diverging
+    // the logos per theme needed hand-pasted URLs. Validation +
+    // downscale are unchanged (raster PNG/JPEG/WebP only, max 2 MB);
+    // the input value is cleared so the same file can be picked again.
+    const handleLogoUpload = (field) => async (e) => {
         const file = e.target.files && e.target.files[0];
+        e.target.value = "";
         if (!file) return;
         if (file.size > LOGO_MAX_BYTES) {
             toast.error(t("profile.avatarTooBig"));
@@ -642,9 +649,7 @@ function Settings() {
         const reader = new FileReader();
         reader.onload = () => {
             const dataUrl = String(reader.result || "");
-            // One upload sets the logo everywhere (legacy + both
-            // themes); the fields above can then diverge per theme.
-            if (dataUrl) setGeneral((prev) => ({...prev, logo_url: dataUrl, logo_url_light: dataUrl, logo_url_dark: dataUrl}));
+            if (dataUrl) setGeneral((prev) => ({...prev, [field]: dataUrl}));
             setLogoProcessing(false);
         };
         reader.onerror = () => {
@@ -882,6 +887,18 @@ function Settings() {
                                         onChange={(e) => setGeneral((prev) => ({...prev, logo_url: e.target.value}))}
                                     />
                                 </label>
+                                {/* v3.0.18: each logo field has its own
+                                    upload button — the upload writes only
+                                    to that field — plus a preview thumb. */}
+                                <div className="branding-logo-row">
+                                    <label className="btn-ghost branding-upload-label branding-upload-small">
+                                        {t("branding.uploadLogo")}
+                                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url")} hidden />
+                                    </label>
+                                    {general.logo_url && (
+                                        <img src={general.logo_url} alt="" className="branding-logo-thumb" />
+                                    )}
+                                </div>
                                 <label>{t("branding.logoUrlLight")}
                                     <input
                                         type="text"
@@ -889,6 +906,15 @@ function Settings() {
                                         onChange={(e) => setGeneral((prev) => ({...prev, logo_url_light: e.target.value}))}
                                     />
                                 </label>
+                                <div className="branding-logo-row">
+                                    <label className="btn-ghost branding-upload-label branding-upload-small">
+                                        {t("branding.uploadLogoLight")}
+                                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url_light")} hidden />
+                                    </label>
+                                    {general.logo_url_light && (
+                                        <img src={general.logo_url_light} alt="" className="branding-logo-thumb branding-logo-thumb-light" />
+                                    )}
+                                </div>
                                 <label>{t("branding.logoUrlDark")}
                                     <input
                                         type="text"
@@ -896,16 +922,24 @@ function Settings() {
                                         onChange={(e) => setGeneral((prev) => ({...prev, logo_url_dark: e.target.value}))}
                                     />
                                 </label>
+                                <div className="branding-logo-row">
+                                    <label className="btn-ghost branding-upload-label branding-upload-small">
+                                        {t("branding.uploadLogoDark")}
+                                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url_dark")} hidden />
+                                    </label>
+                                    {general.logo_url_dark && (
+                                        <img src={general.logo_url_dark} alt="" className="branding-logo-thumb branding-logo-thumb-dark" />
+                                    )}
+                                </div>
                                 <p className="hint">{t("branding.logoFallbackHint")}</p>
                                 <p className="hint">{t("branding.logoHint")}</p>
                                 <p className="hint">{t("profile.avatarHint")}</p>
                             </div>
                         </div>
                         <div className="row-actions">
-                            <label className="btn-ghost branding-upload-label">
-                                {t("branding.uploadLogo")}
-                                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} hidden />
-                            </label>
+                            {/* v3.0.18: uploads moved to one button per
+                                logo field above; reset still restores
+                                the default logo and clears light/dark. */}
                             <button className="btn-ghost" onClick={() => setGeneral((prev) => ({...prev, logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""}))}>
                                 {t("branding.resetLogo")}
                             </button>

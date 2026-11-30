@@ -10,15 +10,19 @@
     overflow: hidden;
 }
 
-/* Floating gradient orbs: slow GPU-friendly drift (transform only). */
+/* Floating gradient orbs: slow GPU-friendly drift (transform only).
+   v3.0.18: faster and wider than v3.0.17 (18/22/15s, 40px) — the
+   login page hides the app backdrop behind its opaque gradient, so
+   these orbs ARE the login animation, and at the old pace the user
+   could not see them move at all. */
 .login-orbs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .login-orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.55; will-change: transform; }
-.login-orb-1 { width: 420px; height: 420px; background: var(--accent); top: -120px; inset-inline-start: -80px; animation: login-orb-drift 18s ease-in-out infinite alternate; }
-.login-orb-2 { width: 360px; height: 360px; background: var(--accent-2); bottom: -140px; inset-inline-end: -60px; animation: login-orb-drift 22s ease-in-out infinite alternate-reverse; }
-.login-orb-3 { width: 220px; height: 220px; background: #8ed8ff; top: 55%; inset-inline-start: 55%; opacity: 0.35; animation: login-orb-drift 15s ease-in-out infinite alternate; }
+.login-orb-1 { width: 420px; height: 420px; background: var(--accent); top: -120px; inset-inline-start: -80px; animation: login-orb-drift 11s ease-in-out infinite alternate; }
+.login-orb-2 { width: 360px; height: 360px; background: var(--accent-2); bottom: -140px; inset-inline-end: -60px; animation: login-orb-drift 13s ease-in-out infinite alternate-reverse; }
+.login-orb-3 { width: 220px; height: 220px; background: #8ed8ff; top: 55%; inset-inline-start: 55%; opacity: 0.45; animation: login-orb-drift 9s ease-in-out infinite alternate; }
 @keyframes login-orb-drift {
     from { transform: translate3d(0, 0, 0) scale(1); }
-    to { transform: translate3d(40px, -30px, 0) scale(1.12); }
+    to { transform: translate3d(90px, -60px, 0) scale(1.2); }
 }
 
 /* Side-by-side hero + form on desktop; stacked on phone. */
@@ -128,8 +132,15 @@
 /* Same icon buttons as the app header (ThemeToggle + LanguageMenu).
    The old native <select> pills were ~170px wide together and overlapped
    the hero logo on short phone viewports (400x800, fa dark); the two
-   36–40px icon buttons leave the logo clear at every size. */
-.login-top-controls { position: absolute; top: 16px; inset-inline-end: 16px; display: flex; gap: 8px; z-index: 2; }
+   36–40px icon buttons leave the logo clear at every size.
+   v3.0.18: pinned to the PHYSICAL top-left corner (left: 16px) —
+   the old inset-inline-end flipped with the page direction, so the
+   buttons sat top-left in Persian and top-right in English; the user
+   corrected that they belong top-LEFT in both languages and must
+   never move when the language changes. (The decorative login orbs
+   keep their inset-inline-* mirroring — that is intentional, not a
+   bug.) */
+.login-top-controls { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; z-index: 2; }
 .login-subtitle { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
 .demo-notice { color: var(--muted); font-size: 13px; }
 
@@ -281,25 +292,48 @@
 
 /* v3.0.14: social login. The divider + stacked buttons live in the
    social panel beside the form on wide screens (see .social-panel),
-   so the form itself stays short and the page fits without scroll. */
-.social-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
-.social-divider::before, .social-divider::after { content: ""; flex: 1; height: 1px; background: rgba(128, 128, 128, 0.3); }
-.social-row { display: flex; flex-direction: column; gap: 8px; }
-.social-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+   so the form itself stays short and the page fits without scroll.
+   v3.0.18: the divider is the panel heading — gradient title text
+   between two hairlines — instead of a small muted label. */
+.social-divider { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 15px; font-weight: 800; margin-bottom: 18px; }
+.social-divider span { background: var(--accent-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; white-space: nowrap; }
+.social-divider::before, .social-divider::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--accent) 50%, transparent); opacity: 0.55; }
+.social-row { display: flex; flex-direction: column; gap: 12px; }
+/* v3.0.18: taller buttons with a real hover lift and a visible focus
+   ring — the panel should feel like a first-class card, not a stack
+   of plain buttons. Brand colours live in SocialButtons.css. */
+.social-btn { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; font-size: 14px; font-weight: 700; transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease, background-color 0.2s ease; }
+.social-btn svg { width: 20px; height: 20px; flex: 0 0 auto; }
+.social-btn:hover:not(:disabled) { transform: translateY(-2px); }
+.social-btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+.social-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* v3.0.17: the social-login panel — its own glass card beside the
    login form on wide screens (hero | form | social), stacking below
    the form on phones. The buttons keep their full labels and stack
-   vertically inside the narrow panel (base .social-row column). */
+   vertically inside the narrow panel (base .social-row column).
+   v3.0.18: prettier — a gradient accent bar across the top, a wider
+   card, roomier padding and a stronger shadow, so the panel reads as
+   a deliberate feature card instead of a plain box. */
 .social-panel {
     background: var(--glass);
     border: 1px solid var(--glass-border);
-    padding: 24px 20px;
-    border-radius: 24px;
-    box-shadow: var(--shadow-lg);
+    padding: 28px 22px 24px;
+    border-radius: 28px;
+    box-shadow: var(--shadow-lg), 0 18px 48px rgba(80, 40, 140, 0.18);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
-    width: 230px;
+    width: 250px;
     flex: 0 0 auto;
     text-align: center;
+    position: relative;
+    overflow: hidden;
+}
+.social-panel::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    height: 4px;
+    background: var(--accent-gradient);
 }

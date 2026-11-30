@@ -8,28 +8,34 @@
     background: #229ED9;
     border-color: #229ED9;
     color: #fff;
+    box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35);
 }
 .social-btn-telegram:hover:not(:disabled) {
     background: #1d8cc4;
     border-color: #1d8cc4;
+    box-shadow: 0 10px 24px rgba(34, 158, 217, 0.45);
 }
 
 .social-btn-google {
     background: #fff;
     border: 1px solid #dadce0;
     color: #1f1f1f;
+    box-shadow: 0 6px 18px rgba(60, 64, 67, 0.16);
 }
 .social-btn-google:hover:not(:disabled) {
     background: #f8f9fa;
+    box-shadow: 0 10px 24px rgba(60, 64, 67, 0.24);
 }
 
 .social-btn-github {
     background: #181717;
     border: 1px solid rgba(255, 255, 255, 0.18);
     color: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 .social-btn-github:hover:not(:disabled) {
     background: #000;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
 }
 
 /* Profile rows: the brand button sits at the row end, sized to content

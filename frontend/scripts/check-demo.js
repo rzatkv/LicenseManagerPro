@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.17
+  // 1. Seed versions bumped to 3.0.18
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.17", settings.app_version === "3.0.17", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.17", settings.latest_version === "3.0.17", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.18", settings.app_version === "3.0.18", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.18", settings.latest_version === "3.0.18", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
 
   // 1b. v3.0.6: "/api/..." callers must hit the bare-path routes — the
@@ -210,13 +210,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.17", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.17/licensemanagerpro-whmcs-3.0.17.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.18", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.18/licensemanagerpro-whmcs-3.0.18.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.17", versions.whmcs && versions.whmcs.local === "3.0.17" && versions.odoo && versions.odoo.latest === "3.0.17", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.18", versions.whmcs && versions.whmcs.local === "3.0.18" && versions.odoo && versions.odoo.latest === "3.0.18", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.17", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.18", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -339,10 +339,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.17: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.18: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 15 seeded items", Array.isArray(news.items) && news.items.length === 15, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.17 release note, both languages", news.items[0].id === "v317-release" && news.items[0].title.en.includes("3.0.17") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 16 seeded items", Array.isArray(news.items) && news.items.length === 16, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.18 release note, both languages", news.items[0].id === "v318-release" && news.items[0].title.en.includes("3.0.18") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -611,7 +611,7 @@ function check(name, cond, extra) {
   // v3.0.17 (follow-up #5): the social buttons live in their own panel
   // beside the login form on wide screens — not stacked inside the form.
   check("social buttons live in a .social-panel sibling of the form", loginSrc.includes('<div className="social-panel glass-card login-anim">') && !loginSrc.includes("social-login"));
-  check("social panel is a glass card beside the form on wide screens", loginCss.includes(".social-panel") && loginCss.includes("width: 230px") && loginCss.includes("@media (min-width: 1200px)") && loginCss.includes("max-width: 1180px"));
+  check("social panel is a glass card beside the form on wide screens", loginCss.includes(".social-panel") && loginCss.includes("width: 250px") && loginCss.includes("@media (min-width: 1200px)") && loginCss.includes("max-width: 1180px"));
   check("social panel stacks below the form on phones", loginCss.includes(".social-panel { width: 340px;"));
 
   // v3.0.17 (follow-up #6): Connected accounts sits directly below
@@ -623,6 +623,39 @@ function check(name, cond, extra) {
   check("Profile order is 2FA -> connected accounts -> change password", twoFaAt > 0 && connectedAt > twoFaAt && changePwAt > connectedAt);
   const profileCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Profile.css"), "utf8");
   check("Profile cards use the tighter 16px gap", profileCss.includes("gap: 16px"));
+
+  // v3.0.18 (defect #1): the two-column grid is GONE — a single column
+  // at every width is what makes Connected accounts visually sit under
+  // 2FA on desktop, not just in the DOM. The live behaviour (measured
+  // element positions at 1280 + 360) is covered by verify-v318.cjs.
+  check("Profile cards are a single column at every width (no 2-col grid)", !profileCss.includes("grid-template-columns: 1fr 1fr") && profileCss.includes("max-width: 780px"));
+
+  // v3.0.18 (defect #2): the social panel was restyled — gradient top
+  // bar + gradient heading, wider card, taller buttons with a hover
+  // lift and a visible focus ring, brand shadows per provider.
+  const socialCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "SocialButtons.css"), "utf8");
+  check("social panel has a gradient accent bar and gradient heading", loginCss.includes(".social-panel::before") && loginCss.includes("background: var(--accent-gradient)") && loginCss.includes("-webkit-background-clip: text"));
+  check("social buttons are taller with a hover lift + focus ring", loginCss.includes("min-height: 48px") && loginCss.includes("translateY(-2px)") && loginCss.includes("outline: 2px solid var(--accent)"));
+  check("brand buttons carry their own shadows", socialCss.includes("box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35)") && socialCss.includes("box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35)"));
+
+  // v3.0.18 (defect #3): the backdrop is unmistakable now — four blobs,
+  // roughly double the opacity, double the travel, half the cycle — and
+  // the login orbs drift visibly too (the login page hides the backdrop
+  // behind its opaque gradient, so the orbs are its animation). Motion
+  // proof (measured transform deltas) is covered by verify-v318.cjs.
+  const backdropJs = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
+  check("backdrop has four blobs", (backdropJs.match(/app-backdrop-blob-/g) || []).length === 4);
+  check("backdrop blobs are bright and fast (0.30 / 14s)", backdropCss.includes("opacity: 0.30") && backdropCss.includes("14s ease-in-out") && backdropCss.includes("translate3d(160px, -100px, 0)"));
+  check("login orbs drift visibly (90px, 9-13s)", loginCss.includes("translate3d(90px, -60px, 0)") && loginCss.includes("11s ease-in-out") && loginCss.includes("9s ease-in-out"));
+
+  // v3.0.18 (defect #2, follow-up): the login top controls (language +
+  // theme buttons) are pinned to the PHYSICAL top-left corner. The old
+  // inset-inline-end flipped with the page direction, so the buttons sat
+  // top-left in Persian and top-right in English; the user corrected
+  // that they belong top-left in both languages. The live positions
+  // (identical in fa and en, 1280 + 360) are covered by verify-v318.cjs.
+  const topControls = loginCss.match(/\.login-top-controls \{[^}]*\}/);
+  check("login top controls are pinned to physical top-left", !!topControls && topControls[0].includes("left: 16px") && !topControls[0].includes("inset-inline-end"), topControls ? topControls[0] : "rule not found");
 
   // v3.0.17 (site-name fix): the tab title follows site_name, and a
   // Settings save broadcasts the new name immediately (no reload).
@@ -643,9 +676,27 @@ function check(name, cond, extra) {
   check("Layout updates the sidebar brand on a branding event", layoutSrc.includes("addEventListener(BRANDING_CHANGED_EVENT") && layoutSrc.includes("setSiteName(detail.siteName || \"\")") && layoutSrc.includes("setLogoUrl(detail.logoUrl || \"\")"));
   check("Login reads branding from the public endpoint, not /settings", loginSrc.includes('get("/auth/branding")') && !loginSrc.includes('get("/settings")'));
   check("Login keeps the tab title + favicon in sync with the branding", loginSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark)"));
+  // v3.0.18 (login branding live): the login page subscribes to the
+  // branding event AND refetches on focus/visibilitychange, so a
+  // change made in Settings (same window) or in another tab reaches
+  // an already-open login page without a reload.
+  check("Login subscribes to lmp:branding-changed and updates its name + logos", loginSrc.includes("BRANDING_CHANGED_EVENT") && loginSrc.includes("addEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged)") && loginSrc.includes('if (detail.siteName !== undefined) setSiteName(detail.siteName || "")') && loginSrc.includes('if (detail.logoUrlDark !== undefined) setLogoUrlDark(detail.logoUrlDark || "")'));
+  check("Login refetches branding on focus + visibilitychange", loginSrc.includes('addEventListener("focus", refetch)') && loginSrc.includes('addEventListener("visibilitychange", onVisibility)') && loginSrc.includes('document.visibilityState === "visible"'));
+  check("Login branding fetch is shared between mount and refetch", loginSrc.includes("const fetchBranding = useCallback") && loginSrc.includes("useEffect(() => fetchBranding(), [fetchBranding])"));
   const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
   check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteName: general.site_name.trim()"));
   check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: general.logo_url"));
+  // v3.0.18 (per-theme logo upload): each logo field has its own
+  // upload button, and each upload writes ONLY to its own field —
+  // the old handler wrote the same data URL into all three.
+  check("Settings has one upload button per logo field", settingsSrc.includes('handleLogoUpload("logo_url")') && settingsSrc.includes('handleLogoUpload("logo_url_light")') && settingsSrc.includes('handleLogoUpload("logo_url_dark")'));
+  check("logo upload writes only to its own field", settingsSrc.includes("const handleLogoUpload = (field) => async (e) =>") && settingsSrc.includes("[field]: dataUrl") && !settingsSrc.includes("logo_url: dataUrl, logo_url_light: dataUrl, logo_url_dark: dataUrl"));
+  check("each logo field shows its own preview thumb", settingsSrc.includes("branding-logo-thumb-light") && settingsSrc.includes("branding-logo-thumb-dark") && settingsSrc.includes('className="branding-logo-thumb"'));
+  const settingsCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Settings.css"), "utf8");
+  check("light/dark preview thumbs sit on theme-colored chips", settingsCss.includes(".branding-logo-thumb-light") && settingsCss.includes("background: #f4f4f5") && settingsCss.includes(".branding-logo-thumb-dark") && settingsCss.includes("background: #18181b"));
+  const translationsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "i18n", "translations.js"), "utf8");
+  check("per-theme upload buttons have fa + en labels", translationsSrc.includes('"branding.uploadLogoLight": "Upload light logo"') && translationsSrc.includes('"branding.uploadLogoDark": "Upload dark logo"') && translationsSrc.includes('"branding.uploadLogoLight": "بارگذاری لوگوی روشن"') && translationsSrc.includes('"branding.uploadLogoDark": "بارگذاری لوگوی تیره"'));
+  check("Settings reset still restores the default logo and clears light/dark", settingsSrc.includes('logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""'));
   const indexHtml = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
   check("index.html still ships the default title for the first paint", indexHtml.includes("<title>License Manager Pro</title>"));
   check("index.html still ships the default favicon for the first paint", indexHtml.includes('rel="icon"') && indexHtml.includes('href="./logo.svg"'));
@@ -695,6 +746,11 @@ function check(name, cond, extra) {
   check("demo mock accepts PUT logo_url_light + logo_url_dark", dualLogoPutOk);
   const brandingMockDual = await mockRequest("GET", "/auth/branding");
   check("demo mock branding returns both per-theme logos", brandingMockDual && brandingMockDual.logo_url_light === "data:image/png;base64,BBBB" && brandingMockDual.logo_url_dark === "data:image/png;base64,CCCC", JSON.stringify(brandingMockDual));
+  // v3.0.18 (mock cross-tab sync): the mock keeps its DB in memory,
+  // so without a reload an already-open tab serves stale branding
+  // forever no matter how often it refetches. A storage event from
+  // another tab's save must reload the in-memory copy.
+  check("demo mock reloads its in-memory DB on a cross-tab storage event", src.includes('window.addEventListener("storage"') && src.includes("if (e.key === STORAGE_KEY) db = loadDb();"));
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

@@ -14,7 +14,7 @@ import {APP_VERSION} from "../version";
 
 export {DEMO_MODE};
 
-const STORAGE_KEY = "lmp-demo-db-v31";
+const STORAGE_KEY = "lmp-demo-db-v32";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v318-release", title: {en: "LicenseManagerPro v3.0.18 is out", fa: "نسخه ۳٫۰٫۱۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Five fixes from your reports: on the Profile page, Connected accounts now sits directly under Two-factor authentication at every screen size — the two-column layout used to drop it under the profile card on desktop. The login page's social panel got a fresh look — a gradient heading and taller brand buttons with a hover lift. And the animated background is finally visible: the aurora blobs are brighter, bigger and twice as fast, and the login orbs drift visibly too. Settings now lets you upload a separate logo for the light theme and the dark theme \u2014 one upload used to set the same logo everywhere. The login page now follows branding changes live: rename the site or swap the logo in Settings and an already-open login page updates its name, logo, tab title and favicon without a reload — and a fresh login shows the new branding too. Reduced motion still freezes everything.", fa: "پنج اصلاح از گزارش‌های شما: در صفحه پروفایل، «حساب‌های متصل» حالا در همه اندازه‌های صفحه دقیقاً زیر «احراز هویت دو مرحله‌ای» است — چیدمان دو ستونه قبلاً آن را در دسکتاپ زیر کارت پروفایل می‌انداخت. باکس ورود با شبکه‌های اجتماعی هم ظاهر تازه‌ای گرفت — سربرگ گرادیانی و دکمه‌های برند بلندتر با افکت شناور شدن هنگام هاور. و انیمیشن پس‌زمینه بالاخره دیده می‌شود: لکه‌های شفق قطبی روشن‌تر، بزرگ‌تر و دو برابر سریع‌تر شده‌اند و گوی‌های صفحه ورود هم به‌وضوح حرکت می‌کنند. در تنظیمات حالا می‌توانید برای تم روشن و تم تیره لوگوی جداگانه آپلود کنید \u2014 قبلاً یک آپلود همان لوگو را همه‌جا می‌گذاشت. صفحه ورود حالا تغییرات هویت بصری را زنده دنبال می‌کند: نام سایت یا لوگو را در تنظیمات عوض کنید و صفحه ورودِ باز، نام، لوگو، عنوان تب و فاوآیکون را بدون ریلود به‌روز می‌کند — و ورود تازه هم هویت جدید را نشان می‌دهد. کاهش حرکت همچنان همه‌چیز را متوقف می‌کند."}, date: "2026-11-30", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v317-release", title: {en: "LicenseManagerPro v3.0.17 is out", fa: "نسخه ۳٫۰٫۱۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Forgot your password? The reset form is now a popup over the login page instead of a form that grows the page — the login page keeps its height, and the emailed reset link still works exactly as before. And every page now has a subtle animated backdrop: soft aurora blobs drifting behind the glass cards, switched off automatically when you prefer reduced motion.", fa: "رمز عبور را فراموش کرده‌اید؟ فرم بازنشانی حالا به‌جای فرمی که صفحه را بزرگ می‌کرد، یک پنجره بازشونده روی صفحه ورود است — صفحه ورود همان ارتفاع را حفظ می‌کند و لینک بازنشانی ایمیلی دقیقاً مثل قبل کار می‌کند. و حالا همه صفحه‌ها یک پس‌زمینه متحرک ملایم دارند: لکه‌های نرم شفق قطبی که پشت کارت‌های شیشه‌ای آرام حرکت می‌کنند، و اگر کاهش حرکت را ترجیح می‌دهید به‌صورت خودکار خاموش می‌شوند."}, date: "2026-11-30", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v316-release", title: {en: "LicenseManagerPro v3.0.16 is out", fa: "نسخه ۳٫۰٫۱۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Google and GitHub login settings each get their own tab in Settings now — they used to share the Telegram tab — so each provider's client ID and secret live on its own page, still main-admin-only, with its own Save button. Backup codes can be regenerated from Profile now (confirmed with an authenticator code), and enabling 2FA finally shows the codes instead of hiding them — they stay visible until you confirm you saved them. Change your password from Profile, and reset a forgotten one from the login page with an emailed link (single-use, expires in an hour). Brute force is blocked now: after a few wrong passwords the IP is banned and the account locked, with the threshold and ban length set by the main admin in Settings → Security, and a banned-IP list with a manual unban. And the browser no longer auto-fills the saved admin password into the API-key and secret fields.", fa: "تنظیمات ورود با گوگل و گیت‌هاب حالا در تنظیمات هر کدام تب جداگانه خودشان را دارند — پیش از این هر دو توی تب تلگرام بودند — پس Client ID و Secret هر سرویس روی صفحه خودش است، هنوز فقط برای مدیر اصلی، و هر کدام دکمه ذخیره خودش را دارد. کدهای پشتیبان را حالا می‌توان از پروفایل دوباره ساخت (با تأیید کد برنامه احراز هویت)، و فعال‌کردن 2FA بالاخره کدها را نشان می‌دهد به‌جای پنهان‌کردنشان — تا وقتی تأیید کنید ذخیره‌شان کردید دیده می‌شوند. رمز عبور را می‌توان از پروفایل تغییر داد، و رمز فراموش‌شده را از صفحه ورود با لینک ایمیلی بازنشانی کرد (یک‌بارمصرف، یک ساعت اعتبار). بروت فورس هم حالا مسدود می‌شود: پس از چند رمز اشتباه، آی‌پی مسدود و حساب قفل می‌شود؛ آستانه و مدت مسدودی را مدیر اصلی در تنظیمات ← امنیت تعیین می‌کند و فهرست آی‌پی‌های مسدود با دکمه رفع مسدودی آنجاست. و مرورگر دیگر رمز ذخیره‌شده مدیر را به‌صورت خودکار در فیلدهای کلید API و رمزها نمی‌ریزد."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v315-release", title: {en: "LicenseManagerPro v3.0.15 is out", fa: "نسخه ۳٫۰٫۱۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The IPPanel balance now reads in Persian — ۱٬۲۵۰٬۰۰۰ ریال — instead of Latin digits, package prices are formatted the same way, and Telegram finally links: the login widget never rendered because its eval was blocked by the security policy, so Telegram now signs in through its own button and auth popup, with a brand-colored button for Telegram, Google and GitHub on the login page and in Profile.", fa: "موجودی آی‌پی‌پنل حالا به فارسی خوانده می‌شود — ۱٬۲۵۰٬۰۰۰ ریال — به‌جای اعداد لاتین، قیمت بسته‌ها هم همین‌طور قالب‌بندی می‌شوند، و تلگرام بالاخره متصل می‌شود: ویجت ورود هیچ‌وقت رندر نمی‌شد چون eval آن توسط سیاست امنیتی مسدود بود، پس تلگرام حالا با دکمه خودش و پنجره احراز هویت وارد می‌شود، و دکمه‌های تلگرام، گوگل و گیت‌هاب در صفحه ورود و پروفایل هر کدام رنگ برند خودشان را دارند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -461,6 +462,21 @@ function loadDb() {
 }
 
 let db = loadDb();
+
+// v3.0.18: cross-tab sync — the demo DB lives in localStorage, but
+// each tab keeps its own in-memory copy, loaded once at import. A
+// Settings save in another tab writes localStorage, so without this
+// an already-open tab (e.g. the login page) keeps serving stale
+// branding forever, no matter how often it refetches — the refetch
+// reads this stale copy. The storage event fires in every OTHER tab
+// when localStorage changes, so reload the copy here. (The tab that
+// made the change already has the fresh values in memory.) This is
+// demo-only: the real backend reads its database on every request.
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("storage", (e) => {
+        if (e.key === STORAGE_KEY) db = loadDb();
+    });
+}
 
 // Self-update job simulation (v3.0.14): the mock's in-memory job state
 // for POST /system/update/start + GET /system/update-status. It is

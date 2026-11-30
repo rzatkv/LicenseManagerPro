@@ -6,7 +6,7 @@
 // /auth/branding (the login page reads it without auth; GET
 // /settings needs auth) — and a Settings save broadcasts the new
 // values immediately (no reload) via a window CustomEvent that
-// Layout listens to. Two logos (v3.0.17): one per theme — the
+// Layout and the login page listen to. Two logos (v3.0.17): one per theme — the
 // active theme's logo is used, falling back as resolveLogoUrl
 // describes; the repo default stays the LicenseManagerPro logo.
 export const DEFAULT_SITE_NAME = "License Manager Pro";
@@ -73,7 +73,11 @@ export function applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark} = {
 
 // Broadcasts a branding change (site name and/or logos) to every
 // mounted page — Layout picks it up and updates the sidebar brand,
-// the logo and the tab title without a reload.
+// the logo and the tab title without a reload; the login page
+// (v3.0.18) picks it up too, so an already-open login page updates
+// live. (Changes made in ANOTHER tab cannot arrive this way —
+// window events do not cross tabs — so the login page also refetches
+// on focus / visibilitychange.)
 export function notifyBrandingChanged({siteName, logoUrl, logoUrlLight, logoUrlDark} = {}) {
     if (typeof window === "undefined" || typeof window.CustomEvent !== "function") return;
     window.dispatchEvent(new window.CustomEvent(BRANDING_CHANGED_EVENT, {detail: {siteName, logoUrl, logoUrlLight, logoUrlDark}}));

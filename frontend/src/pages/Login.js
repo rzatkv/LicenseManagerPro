@@ -11,7 +11,7 @@ import "../styles/SocialButtons.css";
 import ThemeToggle from "../components/ThemeToggle";
 import LanguageMenu from "../components/LanguageMenu";
 import Modal from "../components/Modal";
-import {applyBranding, resolveLogoUrl} from "../utils/branding";
+import {applyBranding, resolveLogoUrl, BRANDING_CHANGED_EVENT} from "../utils/branding";
 import "../styles/Login.css";
 import {LogIn, ShieldCheck} from "lucide-react";
 
@@ -93,7 +93,17 @@ function Login() {
     // auth, so before login it fails quietly and only the defaults
     // render; the public branding endpoint answers without auth in
     // real mode too (in demo mode the mock answers either way).
-    useEffect(() => {
+    // v3.0.18: the fetch is shared, because the page refetches when
+    // it regains focus or becomes visible again — a change made in
+    // another tab (Settings open elsewhere) cannot reach this page
+    // via the window event, which does not cross tabs. A Settings
+    // save in THIS window broadcasts lmp:branding-changed, and the
+    // login page now listens to it (Layout already did) and updates
+    // its name/logo — and therefore the tab title/favicon via the
+    // applyBranding effect below — immediately, no reload.
+    const lastBrandingFetch = useRef(0);
+    const fetchBranding = useCallback(() => {
+        lastBrandingFetch.current = Date.now();
         let cancelled = false;
         get("/auth/branding")
             .then((data) => {
@@ -106,6 +116,35 @@ function Login() {
             .catch(() => {});
         return () => { cancelled = true; };
     }, []);
+    useEffect(() => fetchBranding(), [fetchBranding]);
+    useEffect(() => {
+        const onBrandingChanged = (event) => {
+            const detail = (event && event.detail) || {};
+            if (detail.siteName !== undefined) setSiteName(detail.siteName || "");
+            if (detail.logoUrl !== undefined) setLogoUrl(detail.logoUrl || "");
+            if (detail.logoUrlLight !== undefined) setLogoUrlLight(detail.logoUrlLight || "");
+            if (detail.logoUrlDark !== undefined) setLogoUrlDark(detail.logoUrlDark || "");
+        };
+        window.addEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
+        return () => window.removeEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
+    }, []);
+    // Refetch when the tab comes back to the foreground. Throttled
+    // to one refetch per 3s so rapid focus/blur cycles do not spam
+    // the API (the mount fetch already ran, so an immediate focus
+    // after load is a no-op by design).
+    useEffect(() => {
+        const refetch = () => {
+            if (Date.now() - lastBrandingFetch.current < 3000) return;
+            fetchBranding();
+        };
+        const onVisibility = () => { if (document.visibilityState === "visible") refetch(); };
+        window.addEventListener("focus", refetch);
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => {
+            window.removeEventListener("focus", refetch);
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
+    }, [fetchBranding]);
 
     // v3.0.17: the login page has no Layout, so it keeps the tab
     // title + favicon in sync with the branding itself.
@@ -629,7 +668,10 @@ function Login() {
                     to live inside the form and pushed the page past the
                     viewport. Same condition and buttons, only the
                     placement changed; auth logic is untouched. On phones
-                    the panel stacks below the form (see Login.css). */}
+                    the panel stacks below the form (see Login.css).
+                    v3.0.18: the panel itself was restyled (gradient top
+                    bar, wider card, gradient heading, taller buttons
+                    with hover lift) — same JSX, prettier CSS. */}
                 {socialConfig && (socialConfig.telegram_bot_username || socialConfig.google_client_id || socialConfig.github_client_id) && (
                     <div className="social-panel glass-card login-anim">
                         <div className="social-divider"><span>{t("login.socialTitle")}</span></div>
