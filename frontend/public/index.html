@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
+    <!-- v3.0.19: pre-paint theme (theme-init.js) — synchronous, first in
+      <head>, so the saved theme applies before first paint. Must stay
+      the first child: classic scripts block parsing, so this runs
+      before the stylesheet link below is parsed. -->
+    <script src="./theme-init.js"></script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#111827" />

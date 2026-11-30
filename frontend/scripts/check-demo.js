@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.18
+  // 1. Seed versions bumped to 3.0.19
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.18", settings.app_version === "3.0.18", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.18", settings.latest_version === "3.0.18", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.19", settings.app_version === "3.0.19", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.19", settings.latest_version === "3.0.19", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
 
   // 1b. v3.0.6: "/api/..." callers must hit the bare-path routes — the
@@ -210,13 +210,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.18", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.18/licensemanagerpro-whmcs-3.0.18.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.19", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.19/licensemanagerpro-whmcs-3.0.19.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.18", versions.whmcs && versions.whmcs.local === "3.0.18" && versions.odoo && versions.odoo.latest === "3.0.18", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.19", versions.whmcs && versions.whmcs.local === "3.0.19" && versions.odoo && versions.odoo.latest === "3.0.19", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.18", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.19", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -339,10 +339,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.18: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.19: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 16 seeded items", Array.isArray(news.items) && news.items.length === 16, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.18 release note, both languages", news.items[0].id === "v318-release" && news.items[0].title.en.includes("3.0.18") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 17 seeded items", Array.isArray(news.items) && news.items.length === 17, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.19 release note, both languages", news.items[0].id === "v319-release" && news.items[0].title.en.includes("3.0.19") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -573,6 +573,26 @@ function check(name, cond, extra) {
   check("bruteforce_max_attempts outside 1-100 is rejected", badAttemptsRejected);
   const bf1 = await mockRequest("PUT", "/settings/bruteforce_ban_minutes", {key: "bruteforce_ban_minutes", value: "30"});
   check("bruteforce_ban_minutes saves", bf1 && bf1.value === "30", JSON.stringify(bf1));
+  // v3.0.19: widget list caps are admin settings (Settings -> Widget
+  // settings) — news 2 items, lists 5 rows by default; the Dashboard
+  // reads them on mount and caps the lists by measured row height.
+  // The live behaviour (set 3/4, reload, measure) is covered by
+  // verify-v319.cjs; these checks pin the API contract here.
+  const wg0 = await mockRequest("GET", "/settings");
+  check("widget list-cap defaults are 2 news items / 5 rows", wg0.widget_news_visible === "2" && wg0.widget_list_rows === "5", JSON.stringify([wg0.widget_news_visible, wg0.widget_list_rows]));
+  let badNewsRejected = false;
+  try { await mockRequest("PUT", "/settings/widget_news_visible", {key: "widget_news_visible", value: "0"}); } catch (e) { badNewsRejected = e.status === 400; }
+  check("widget_news_visible outside 1-10 is rejected", badNewsRejected);
+  let badRowsRejected = false;
+  try { await mockRequest("PUT", "/settings/widget_list_rows", {key: "widget_list_rows", value: "21"}); } catch (e) { badRowsRejected = e.status === 400; }
+  check("widget_list_rows outside 1-20 is rejected", badRowsRejected);
+  const wg1 = await mockRequest("PUT", "/settings/widget_news_visible", {key: "widget_news_visible", value: "3"});
+  const wg2 = await mockRequest("PUT", "/settings/widget_list_rows", {key: "widget_list_rows", value: "4"});
+  check("widget list caps save (3 news / 4 rows)", wg1 && wg1.value === "3" && wg2 && wg2.value === "4", JSON.stringify([wg1 && wg1.value, wg2 && wg2.value]));
+  await mockRequest("PUT", "/settings/widget_news_visible", {key: "widget_news_visible", value: "2"});
+  await mockRequest("PUT", "/settings/widget_list_rows", {key: "widget_list_rows", value: "5"});
+  const wg3 = await mockRequest("GET", "/settings");
+  check("widget list caps restore to the defaults", wg3.widget_news_visible === "2" && wg3.widget_list_rows === "5", JSON.stringify([wg3.widget_news_visible, wg3.widget_list_rows]));
   // v3.0.16: OAuth secret fields show dots only when a secret is stored.
   const oa0 = await mockRequest("GET", "/settings");
   check("oauth secret flags are false with nothing stored", oa0.google_client_secret_configured === false && oa0.github_client_secret_configured === false, JSON.stringify([oa0.google_client_secret_configured, oa0.github_client_secret_configured]));
@@ -605,6 +625,11 @@ function check(name, cond, extra) {
   const keyframes = backdropCss.slice(backdropCss.indexOf("@keyframes app-backdrop-drift")).split("@media")[0];
   check("backdrop keyframes animate transform only", keyframes.includes("transform:") && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(keyframes));
   check("backdrop disables itself under prefers-reduced-motion", backdropCss.includes("@media (prefers-reduced-motion: reduce)") && backdropCss.includes("animation: none"));
+  // v3.0.19: the dashboard slide carousel must also stop auto-advancing
+  // under reduced motion — its 5s JS rotation changed pixels even with
+  // the CSS animations frozen, which the pixel probe rightly fails.
+  const dashSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Dashboard.js"), "utf8");
+  check("dashboard carousel does not auto-advance under prefers-reduced-motion", dashSrc.includes('window.matchMedia("(prefers-reduced-motion: reduce)").matches') && dashSrc.includes("setSlide((s) => (s + 1) % slides.length)"));
   const loginCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Login.css"), "utf8");
   check("forgot popup has its own form styles", loginCss.includes(".forgot-modal-body"));
 
@@ -617,20 +642,68 @@ function check(name, cond, extra) {
   // v3.0.17 (follow-up #6): Connected accounts sits directly below
   // 2FA on the Profile page, before Change password.
   const profileSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Profile.js"), "utf8");
+  const profileCol1 = profileSrc.indexOf('<div className="profile-col">');
+  const profileCol2 = profileSrc.indexOf('<div className="profile-col">', profileCol1 + 1);
+  const profileAt = profileSrc.indexOf('aria-label={t("profile.title")}');
   const twoFaAt = profileSrc.indexOf('aria-label={t("profile.twoFactor")}');
   const connectedAt = profileSrc.indexOf('aria-label={t("profile.connectedAccounts")}');
   const changePwAt = profileSrc.indexOf('aria-label={t("profile.changePassword")}');
-  check("Profile order is 2FA -> connected accounts -> change password", twoFaAt > 0 && connectedAt > twoFaAt && changePwAt > connectedAt);
+  check("Profile has two independent column stacks", profileCol1 > 0 && profileCol2 > profileCol1);
+  check("Profile column 1 holds profile + change password", profileAt > profileCol1 && changePwAt > profileAt && changePwAt < profileCol2);
+  check("Profile column 2 holds 2FA over connected accounts", twoFaAt > profileCol2 && connectedAt > twoFaAt);
   const profileCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Profile.css"), "utf8");
   check("Profile cards use the tighter 16px gap", profileCss.includes("gap: 16px"));
 
-  // v3.0.18 (defect #1): the two-column grid is GONE — a single column
-  // at every width is what makes Connected accounts visually sit under
-  // 2FA on desktop, not just in the DOM. The live behaviour (measured
-  // element positions at 1280 + 360) is covered by verify-v318.cjs.
-  check("Profile cards are a single column at every width (no 2-col grid)", !profileCss.includes("grid-template-columns: 1fr 1fr") && profileCss.includes("max-width: 780px"));
+  // v3.0.19: the two columns are INDEPENDENT stacks (the first attempt
+  // used grid-template-areas, but grid rows share their height across
+  // columns — Connected started only after the TALL Profile card ended,
+  // a ~500px gap below 2FA instead of 16px). Each column is its own
+  // flex column with a 16px gap; on phones the wrappers vanish
+  // (display: contents) and the cards take explicit orders so the
+  // single column still reads profile, 2FA, Connected, password.
+  // The live behaviour (measured element positions at 1280 + 360) is
+  // covered by verify-v319.cjs.
+  check("Profile columns are independent flex stacks, not shared grid rows", profileCss.includes(".profile-col") && profileCss.includes("flex-direction: column") && !profileCss.includes("grid-template-areas:"));
+  check("Profile phone column restores profile -> 2FA -> connected -> password via order", profileCss.includes("display: contents") && profileCss.includes("order: 4") && profileCss.includes("order: 2") && profileCss.includes("order: 3"));
+  check("Profile two-column grid only at desktop widths (900px)", profileCss.includes("@media (min-width: 900px)") && profileCss.includes("max-width: 1080px"));
 
-  // v3.0.18 (defect #2): the social panel was restyled — gradient top
+  // v3.0.19 (follow-up 10): the change-password card is a gradient
+  // trigger, not an inline form — the form lives in a portaled modal.
+  // The trigger keeps the change-password grid cell (column 1, row 2)
+  // and the modal reuses the shared <Modal> (backdrop + Escape + ×).
+  check("Profile change-password cell is a gradient trigger button", profileSrc.includes('className="glass-card profile-card profile-password-trigger"') && profileSrc.includes("onClick={() => setPwOpen(true)}"));
+  check("Profile change-password trigger carries the site gradient accent", profileCss.includes(".profile-password-trigger::before") && profileCss.includes("background: var(--accent-gradient)"));
+  check("Profile change-password form opens in a portaled modal", profileSrc.includes("<Modal open={pwOpen} title={t(\"profile.changePassword\")} onClose={closePwModal}>"));
+  check("Profile change-password form is unchanged inside the modal (same fields + submit)", profileSrc.includes('id="profile-current-password"') && profileSrc.includes('id="profile-new-password"') && profileSrc.includes('id="profile-confirm-password"') && profileSrc.includes("onClick={handleChangePassword}"));
+
+  // v3.0.19: dashboard blocks must not stretch — the grid used to
+  // stretch every block in a row to the tallest one, so collapsed
+  // widgets stayed tall and the actions block kept empty space below
+  // its buttons. align-items: start ends each block after its own
+  // content; the live heights (1280 + 360) are covered by
+  // verify-v319.cjs.
+  const dashboardCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Dashboard.css"), "utf8");
+  check("dashboard grid does not stretch blocks (align-items: start)", dashboardCss.includes(".charts-row") && dashboardCss.includes("align-items: start"));
+  check("collapsed sections lose the header bottom margin", dashboardCss.includes(".dashboard-block.widget-collapsed .block-head") && dashboardCss.includes("margin-bottom: 0"));
+  // v3.0.19: news is read FRESH on every dashboard load — the GitHub
+  // API contents route first (the reliable fresh route on the user's
+  // network, where raw.githubusercontent.com is cached by path),
+  // cache: "no-store" so the browser never serves a stored copy, the
+  // raw route as fallback. The live behaviour (a stubbed fresh item
+  // shows without a hard refresh) is covered by verify-v319.cjs.
+  const dashboardSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Dashboard.js"), "utf8");
+  const apiAt = dashboardSrc.indexOf("api.github.com/repos/rzatkv/LicenseManagerPro/contents/news.json");
+  const rawAt = dashboardSrc.indexOf("raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json");
+  check("dashboard fetches news from the GitHub API route first, raw route as fallback", apiAt > 0 && rawAt > apiAt);
+  check("dashboard news fetch uses cache no-store", dashboardSrc.includes('cache: "no-store"'));
+  check("dashboard news fetch sends the raw Accept header to the API route", dashboardSrc.includes('Accept: "application/vnd.github.raw"'));
+  check("dashboard caps lists by measured rows (applyListCaps)", dashboardSrc.includes("applyListCaps") && dashboardSrc.includes("widgetNewsVisible") && dashboardSrc.includes("widgetListRows"));
+  check("dashboard no longer truncates the recent lists", !dashboardSrc.includes("recentCount") && !dashboardSrc.includes(".slice(0, recentCount)"));
+  check("news list and table wraps scroll once capped", dashboardCss.includes(".news-list") && dashboardCss.includes("overflow-y: auto") && dashboardCss.includes(".table-wrap"));
+  const settingsPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
+  check("Settings has a Widget settings tab", settingsPageSrc.includes('"widgets"') && settingsPageSrc.includes('tab === "widgets"') && settingsPageSrc.includes("handleSaveWidgets"));
+
+  // v3.0.19 (defect #2): the social panel was restyled — gradient top
   // bar + gradient heading, wider card, taller buttons with a hover
   // lift and a visible focus ring, brand shadows per provider.
   const socialCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "SocialButtons.css"), "utf8");
@@ -638,17 +711,20 @@ function check(name, cond, extra) {
   check("social buttons are taller with a hover lift + focus ring", loginCss.includes("min-height: 48px") && loginCss.includes("translateY(-2px)") && loginCss.includes("outline: 2px solid var(--accent)"));
   check("brand buttons carry their own shadows", socialCss.includes("box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35)") && socialCss.includes("box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35)"));
 
-  // v3.0.18 (defect #3): the backdrop is unmistakable now — four blobs,
-  // roughly double the opacity, double the travel, half the cycle — and
-  // the login orbs drift visibly too (the login page hides the backdrop
-  // behind its opaque gradient, so the orbs are its animation). Motion
-  // proof (measured transform deltas) is covered by verify-v318.cjs.
+  // v3.0.19: the backdrop motion is VISIBLE in pixels now — the v3.0.18
+  // parameters moved the computed transforms but the live demo's pixel
+  // probes showed frames 20s apart looking identical, so this round
+  // sharpens the blobs (blur 100px -> 55px), roughly doubles the
+  // opacity again (0.42–0.55), doubles the travel (320px) and halves
+  // the cycles again (7–10s); the login orbs get the same treatment
+  // (blur 70px -> 40px, 200px travel, 6–8s). Pixel proof (two
+  // screenshots seconds apart) is covered by verify-v319.cjs.
   const backdropJs = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
   check("backdrop has four blobs", (backdropJs.match(/app-backdrop-blob-/g) || []).length === 4);
-  check("backdrop blobs are bright and fast (0.30 / 14s)", backdropCss.includes("opacity: 0.30") && backdropCss.includes("14s ease-in-out") && backdropCss.includes("translate3d(160px, -100px, 0)"));
-  check("login orbs drift visibly (90px, 9-13s)", loginCss.includes("translate3d(90px, -60px, 0)") && loginCss.includes("11s ease-in-out") && loginCss.includes("9s ease-in-out"));
+  check("backdrop blobs are bright and fast (0.55 / 8s)", backdropCss.includes("opacity: 0.55") && backdropCss.includes("8s ease-in-out") && backdropCss.includes("translate3d(320px, -190px, 0)"));
+  check("login orbs drift visibly (200px, 6-8s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("7s ease-in-out") && loginCss.includes("6s ease-in-out"));
 
-  // v3.0.18 (defect #2, follow-up): the login top controls (language +
+  // v3.0.19 (defect #2, follow-up): the login top controls (language +
   // theme buttons) are pinned to the PHYSICAL top-left corner. The old
   // inset-inline-end flipped with the page direction, so the buttons sat
   // top-left in Persian and top-right in English; the user corrected
@@ -676,7 +752,7 @@ function check(name, cond, extra) {
   check("Layout updates the sidebar brand on a branding event", layoutSrc.includes("addEventListener(BRANDING_CHANGED_EVENT") && layoutSrc.includes("setSiteName(detail.siteName || \"\")") && layoutSrc.includes("setLogoUrl(detail.logoUrl || \"\")"));
   check("Login reads branding from the public endpoint, not /settings", loginSrc.includes('get("/auth/branding")') && !loginSrc.includes('get("/settings")'));
   check("Login keeps the tab title + favicon in sync with the branding", loginSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark)"));
-  // v3.0.18 (login branding live): the login page subscribes to the
+  // v3.0.19 (login branding live): the login page subscribes to the
   // branding event AND refetches on focus/visibilitychange, so a
   // change made in Settings (same window) or in another tab reaches
   // an already-open login page without a reload.
@@ -686,7 +762,7 @@ function check(name, cond, extra) {
   const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
   check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteName: general.site_name.trim()"));
   check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: general.logo_url"));
-  // v3.0.18 (per-theme logo upload): each logo field has its own
+  // v3.0.19 (per-theme logo upload): each logo field has its own
   // upload button, and each upload writes ONLY to its own field —
   // the old handler wrote the same data URL into all three.
   check("Settings has one upload button per logo field", settingsSrc.includes('handleLogoUpload("logo_url")') && settingsSrc.includes('handleLogoUpload("logo_url_light")') && settingsSrc.includes('handleLogoUpload("logo_url_dark")'));
@@ -700,6 +776,15 @@ function check(name, cond, extra) {
   const indexHtml = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
   check("index.html still ships the default title for the first paint", indexHtml.includes("<title>License Manager Pro</title>"));
   check("index.html still ships the default favicon for the first paint", indexHtml.includes('rel="icon"') && indexHtml.includes('href="./logo.svg"'));
+  // v3.0.19 (first-paint theme): the login page must show the saved theme
+  // from the first paint, not the default until the bundle loads. A tiny
+  // synchronous script runs first in <head> and applies the cached theme
+  // from the same localStorage keys theme.js uses.
+  const themeInitSrc = fs.readFileSync(path.join(__dirname, "..", "public", "theme-init.js"), "utf8");
+  check("pre-paint theme script loads first in <head>", indexHtml.includes('<script src="./theme-init.js"></script>') && indexHtml.indexOf('<script src="./theme-init.js"></script>') < indexHtml.indexOf("<meta charset"));
+  check("pre-paint theme script reads the saved mode + preset from localStorage", themeInitSrc.includes('localStorage.getItem("lmp-theme")') && themeInitSrc.includes('localStorage.getItem("lmp-theme-preset")'));
+  check("pre-paint theme script resolves auto via prefers-color-scheme", themeInitSrc.includes('matchMedia("(prefers-color-scheme: dark)")'));
+  check("pre-paint theme script sets dataset.theme + dataset.preset before paint", themeInitSrc.includes("document.documentElement.dataset.theme") && themeInitSrc.includes("document.documentElement.dataset.preset"));
   const authRouterSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "routers", "auth.py"), "utf8");
   check("backend exposes a public branding endpoint", authRouterSrc.includes('@router.get("/branding"') && authRouterSrc.includes("response_model=BrandingResponse") && authRouterSrc.includes("def branding(db: Session = Depends(get_db))"));
   check("branding endpoint returns site_name + logo_url with defaults", authRouterSrc.includes('get_setting_default(db, "site_name", "License Manager Pro")') && authRouterSrc.includes('get_setting_default(db, "logo_url", "./logo.svg")'));
@@ -746,11 +831,31 @@ function check(name, cond, extra) {
   check("demo mock accepts PUT logo_url_light + logo_url_dark", dualLogoPutOk);
   const brandingMockDual = await mockRequest("GET", "/auth/branding");
   check("demo mock branding returns both per-theme logos", brandingMockDual && brandingMockDual.logo_url_light === "data:image/png;base64,BBBB" && brandingMockDual.logo_url_dark === "data:image/png;base64,CCCC", JSON.stringify(brandingMockDual));
-  // v3.0.18 (mock cross-tab sync): the mock keeps its DB in memory,
+  // v3.0.19 (mock cross-tab sync): the mock keeps its DB in memory,
   // so without a reload an already-open tab serves stale branding
   // forever no matter how often it refetches. A storage event from
   // another tab's save must reload the in-memory copy.
   check("demo mock reloads its in-memory DB on a cross-tab storage event", src.includes('window.addEventListener("storage"') && src.includes("if (e.key === STORAGE_KEY) db = loadDb();"));
+  // v3.0.19 (header calendar popover, follow-ups 5-8): the button sits
+  // in the header right after the bell; the conversion lib is bundled
+  // and offline; the oracle proves the conversions against Intl.
+  const calendarLibSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "calendar.js"), "utf8");
+  const calendarOccSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "calendarOccasions.js"), "utf8");
+  const calendarCompSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "CalendarPopover.js"), "utf8");
+  const useDismissSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "useDismiss.js"), "utf8");
+  check("calendar button sits in the header right after the bell", layoutSrc.includes("<NotificationsBell />") && layoutSrc.includes("<CalendarPopover />") && layoutSrc.indexOf("<CalendarPopover />") > layoutSrc.indexOf("<NotificationsBell />"));
+  check("calendar popover is registered as a dropdown layer", useDismissSrc.includes(".calendar-panel"));
+  check("calendar lib has no fetch/XHR/HTTP (fully offline)", !calendarLibSrc.includes("fetch(") && !calendarLibSrc.includes("XMLHttpRequest") && !calendarOccSrc.includes("fetch(") && !calendarOccSrc.includes("XMLHttpRequest"));
+  check("calendar occasions cover Jalali + Hijri + Gregorian tables", calendarOccSrc.includes("JALALI_OCCASIONS") && calendarOccSrc.includes("HIJRI_OCCASIONS") && calendarOccSrc.includes("GREGORIAN_OCCASIONS"));
+  check("calendar popover has system switcher + converter + back-to-today", calendarCompSrc.includes("calendar.system.") && calendarCompSrc.includes("calendar.converter") && calendarCompSrc.includes("backToToday") && calendarCompSrc.includes("runConverter"));
+  check("calendar popover persists the system per admin via preferences", calendarCompSrc.includes('get("/users/me/preferences")') && calendarCompSrc.includes('put("/users/me/preferences", {key: "calendar"'));
+  check("calendar i18n keys exist (title, systems, months, converter, back-to-today)", translationsSrc.includes('"calendar.title": "Calendar"') && translationsSrc.includes('"calendar.title": "تقویم"') && translationsSrc.includes('"calendar.backToToday": "Back to today"') && translationsSrc.includes('"calendar.backToToday": "بازگشت به امروز"') && translationsSrc.includes('"calendar.month.jalali.9": "Azar"') && translationsSrc.includes('"calendar.month.jalali.9": "آذر"') && translationsSrc.includes('"calendar.occasion.ashura": "Ashura"') && translationsSrc.includes('"calendar.occasion.ashura": "عاشورا"'));
+  let calendarOracleOk = false;
+  try {
+    require("child_process").execSync("node check-calendar-offline.mjs", {cwd: path.join(__dirname), stdio: "pipe"});
+    calendarOracleOk = true;
+  } catch (e) { calendarOracleOk = false; }
+  check("calendar offline oracle passes (conversions vs Intl, 2016-2036)", calendarOracleOk);
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

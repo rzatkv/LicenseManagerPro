@@ -19,7 +19,7 @@ import "../styles/Settings.css";
 // "advanced" tab (generic key/value table + add-setting form + delete
 // buttons) is GONE: settings are predefined, never created or deleted,
 // and version / last-updated are not shown here at all (About only).
-const TABS = ["general", "language", "languages", "theme", "security", "sms", "email", "telegram", "google", "github"];
+const TABS = ["general", "language", "languages", "theme", "widgets", "security", "sms", "email", "telegram", "google", "github"];
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
@@ -221,6 +221,11 @@ function Settings() {
         site_name: "", logo_url: "", logo_url_light: "", logo_url_dark: "", panel_domain: "",
         date_calendar: "gregorian", system_encoding: "utf-8", product_notes_enabled: "on",
     });
+    // --- Widget settings (v3.0.19): how many news items / list rows a
+    // dashboard widget shows before it scrolls internally. Site-wide
+    // admin settings, defaults 2 / 5 (the Dashboard reads them on
+    // mount and applies the caps by measured row height).
+    const [widgets, setWidgets] = useState({news_visible: "2", list_rows: "5"});
     // --- Security form ---------------------------------------------------
     const [security, setSecurity] = useState(null);
     const [securityError, setSecurityError] = useState("");
@@ -297,6 +302,7 @@ function Settings() {
         setTwofaSmsPatternVar(data.twofa_sms_pattern_var ?? "");
         setBruteforceMaxAttempts(String(data.bruteforce_max_attempts ?? "5"));
         setBruteforceBanMinutes(String(data.bruteforce_ban_minutes ?? "15"));
+        setWidgets({news_visible: String(data.widget_news_visible ?? "2"), list_rows: String(data.widget_list_rows ?? "5")});
         setStrip4byte(data.strip_4byte ?? "on");
         setOauth({
             google_client_id: data.google_client_id ?? "",
@@ -402,6 +408,31 @@ function Settings() {
             // the new name/logos immediately — Layout listens for this
             // event, no reload.
             notifyBrandingChanged({siteName: general.site_name.trim(), logoUrl: general.logo_url, logoUrlLight: general.logo_url_light, logoUrlDark: general.logo_url_dark});
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    // --- Widget settings (v3.0.19): one save button, both counts ------
+    const handleSaveWidgets = async () => {
+        const news = Number(widgets.news_visible);
+        if (!Number.isInteger(news) || news < 1 || news > 10) {
+            toast.error(t("settings.widgetNewsInvalid"));
+            return;
+        }
+        const rows = Number(widgets.list_rows);
+        if (!Number.isInteger(rows) || rows < 1 || rows > 20) {
+            toast.error(t("settings.widgetRowsInvalid"));
+            return;
+        }
+        setSaving(true);
+        try {
+            await saveSetting("widget_news_visible", String(news));
+            await saveSetting("widget_list_rows", String(rows));
+            setSettings((prev) => ({...prev, widget_news_visible: String(news), widget_list_rows: String(rows)}));
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -1097,6 +1128,42 @@ function Settings() {
                         </div>
                     )}
                 </div>
+            )}
+
+            {tab === "widgets" && (
+                <>
+                    <div className="glass-card settings-section">
+                        <h3>{t("settings.widgetsTitle")}</h3>
+                        <p className="hint">{t("settings.widgetsHint")}</p>
+                        <label className="settings-field">
+                            {t("settings.widgetNewsVisible")}
+                            <input
+                                type="number"
+                                min={1}
+                                max={10}
+                                step={1}
+                                value={widgets.news_visible}
+                                onChange={(e) => setWidgets((prev) => ({...prev, news_visible: e.target.value}))}
+                            />
+                        </label>
+                        <p className="hint">{t("settings.widgetNewsVisibleHint")}</p>
+                        <label className="settings-field">
+                            {t("settings.widgetListRows")}
+                            <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                step={1}
+                                value={widgets.list_rows}
+                                onChange={(e) => setWidgets((prev) => ({...prev, list_rows: e.target.value}))}
+                            />
+                        </label>
+                        <p className="hint">{t("settings.widgetListRowsHint")}</p>
+                    </div>
+                    <div className="settings-save-row">
+                        <button type="button" onClick={handleSaveWidgets} disabled={saving || !loaded}>{t("common.save")}</button>
+                    </div>
+                </>
             )}
 
             {tab === "security" && (

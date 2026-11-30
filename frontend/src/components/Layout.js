@@ -5,6 +5,7 @@ import {useTheme} from "../theme";
 import {getCurrentUser} from "../utils/auth";
 import {get} from "../utils/api";
 import NotificationsBell from "./NotificationsBell";
+import CalendarPopover from "./CalendarPopover";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
@@ -285,6 +286,12 @@ function Layout() {
           <div className="layout-topbar-right">
             {DEMO_MODE && <span className="layout-demo-badge">{t("common.demo")}</span>}
             <NotificationsBell />
+            {/* v3.0.19: calendar popover sits right after the bell in the
+              DOM, so in RTL (fa) it is physically LEFT of the bell as
+              the user asked; in LTR (en) the same DOM order puts it
+              physically right of the bell — one DOM position cannot be
+              physically left in both directions. */}
+            <CalendarPopover />
             <ThemeToggle />
             <LanguageMenu />
             <ProfileMenu />

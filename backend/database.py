@@ -207,6 +207,11 @@ def seed_settings(db):
         # back to logo_url above, then to the default logo.
         "logo_url_light": "",
         "logo_url_dark": "",
+        # Dashboard widget list caps (v3.0.19): how many news items /
+        # list rows a widget shows before it scrolls internally.
+        # Site-wide; editable in Settings -> Widget settings.
+        "widget_news_visible": "2",
+        "widget_list_rows": "5",
         # License security defaults (v2.3): strict validation, all locks
         # enforced, missing lock data denies. See services/license_security.
         "license_security": (

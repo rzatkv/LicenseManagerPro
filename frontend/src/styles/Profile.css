@@ -16,29 +16,55 @@
     color: var(--muted);
 }
 
-/* v3.0.18: ONE column at every width — never two. The 2-column grid
-   (min-width: 900px) placed Connected accounts under the Profile card
-   (row 2, column 1) instead of under Two-factor authentication, so on
-   desktop the visual order contradicted the DOM order and the user
-   rightly reported that Connected never came under 2FA. A single
-   centered column reads top-to-bottom at every width — profile, 2FA,
-   Connected, Change password — on desktop and on the phone alike.
-   flex:1 + internal scroll: the cards region takes whatever height
-   the title leaves, instead of pushing the page past the viewport.
-   v3.0.17: gap 20px -> 16px — the 2FA + Connected-accounts pair reads
-   as one coherent group, and the page scrolls a little less. */
+/* v3.0.19 (corrected again): TWO columns on desktop again (the
+   v3.0.18 single column was a misreading — the user wants two columns
+   on larger screens, and only wanted Connected accounts to sit
+   visually under 2FA). The columns are INDEPENDENT stacks, not
+   shared grid rows: the first attempt used grid-template-areas
+   ("profile twofa" / "password connected"), but grid rows share
+   their height across columns — Connected started only after the
+   TALL Profile card ended, leaving a ~500px gap below 2FA instead
+   of the 16px the user asked for. Each column is now its own flex
+   column with a 16px gap, so Connected sits 16px below 2FA whatever
+   the other column's height. On phones the column wrappers vanish
+   (display: contents) and the cards take explicit orders, so the
+   single column still reads profile, 2FA, Connected, Change
+   password. (In RTL the two columns mirror, as grids do — the 2FA +
+   Connected column stays one column either way.) */
 .profile-cards {
-    display: grid;
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
     gap: 16px;
     max-width: 780px;
     margin: 0 auto;
-    align-items: start;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     width: 100%;
     padding-bottom: 4px;
+}
+
+.profile-col { display: contents; }
+/* Phone order (DOM order inside the columns is profile, password /
+   2FA, connected): profile first, then 2FA, Connected, password. */
+.profile-col:nth-child(1) > .profile-card:nth-child(2) { order: 4; } /* change password */
+.profile-col:nth-child(2) > .profile-card:nth-child(1) { order: 2; } /* two-factor auth */
+.profile-col:nth-child(2) > .profile-card:nth-child(2) { order: 3; } /* connected accounts */
+
+@media (min-width: 900px) {
+    .profile-cards {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        max-width: 1080px;
+        align-items: start;
+    }
+    .profile-col {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-width: 0;
+    }
 }
 
 .profile-card {
@@ -58,6 +84,100 @@
     font-weight: 700;
     color: var(--text);
     font-size: 14px;
+}
+
+/* v3.0.19 (follow-up 10): the change-password grid cell is a
+   gradient trigger card, not an inline form. It mirrors the site's
+   gradient accents (the login social panel's top bar, the summary
+   icon tiles): a 4px accent-gradient bar across the top, a gradient
+   icon tile, the change-password title + a hint, and a chevron. It
+   is a <button>, so it resets the native button chrome (font,
+   background) and keeps the glass-card look. */
+.profile-password-trigger {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+}
+.profile-password-trigger::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    height: 4px;
+    background: var(--accent-gradient);
+}
+.profile-password-trigger-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    border-radius: 16px;
+    background: var(--accent-gradient);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(109, 93, 246, 0.35);
+}
+.profile-password-trigger-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    text-align: start;
+}
+.profile-password-trigger-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--text);
+}
+.profile-password-trigger-hint {
+    font-size: 13px;
+    color: var(--muted);
+}
+.profile-password-trigger-arrow {
+    margin-inline-start: auto;
+    font-size: 24px;
+    line-height: 1;
+    color: var(--muted);
+    flex: 0 0 auto;
+}
+[dir="rtl"] .profile-password-trigger-arrow { transform: scaleX(-1); }
+.profile-password-trigger:hover {
+    box-shadow: var(--shadow);
+    transform: translateY(-1px);
+}
+.profile-password-trigger:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* The change-password form inside the popup: same field labels and
+   button row as the inline card had (.profile-card .field-label and
+   .profile-form .form-row are scoped to the card, so the modal form
+   carries its own copies). */
+.profile-password-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+.profile-password-form .field-label {
+    font-weight: 700;
+    color: var(--text);
+    font-size: 14px;
+}
+.profile-password-form .form-row {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+    flex-wrap: wrap;
 }
 
 .profile-card .hint {

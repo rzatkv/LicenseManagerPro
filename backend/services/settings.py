@@ -24,6 +24,11 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         # logo_url above stays as the shared fallback.
         "logo_url_light",
         "logo_url_dark",
+        # Dashboard widget list caps (v3.0.19): how many news items /
+        # list rows show before the widget scrolls internally.
+        # Site-wide admin settings (Settings -> Widget settings).
+        "widget_news_visible",
+        "widget_list_rows",
         "daily_request_limit",
         "panel_domain",
         "maintenance_mode",
@@ -188,6 +193,27 @@ def validate_setting_value(key: str, value: str) -> None:
             raise HTTPException(
                 status_code=400,
                 detail="bruteforce_ban_minutes must be between 1 and 1440",
+            )
+    elif key in ("widget_news_visible", "widget_list_rows"):
+        # Dashboard widget list caps (v3.0.19): whole numbers — the
+        # news widget shows widget_news_visible items, every other
+        # list widget shows widget_list_rows rows, the rest scrolling
+        # inside the widget. Stored as strings, like every setting.
+        try:
+            n = int(str(value))
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400, detail=f"{key} must be a whole number"
+            ) from None
+        if key == "widget_news_visible" and not 1 <= n <= 10:
+            raise HTTPException(
+                status_code=400,
+                detail="widget_news_visible must be between 1 and 10",
+            )
+        if key == "widget_list_rows" and not 1 <= n <= 20:
+            raise HTTPException(
+                status_code=400,
+                detail="widget_list_rows must be between 1 and 20",
             )
     elif key == "twofa_sms_pattern":
         # Light validation: a plain string (the IPPanel pattern code);

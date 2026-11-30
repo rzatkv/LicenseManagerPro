@@ -1,8 +1,20 @@
 # Changelog
 
-Release history for LicenseManagerPro. The current release (v3.0.18) lives in the [README](README.md#whats-new-in-v318) — this file holds everything before it.
+Release history for LicenseManagerPro. The current release (v3.0.19) lives in the [README](README.md#whats-new-in-v319) — this file holds everything before it.
 
 > **Note:** v2.3.4 was renamed to v3.0.0 before release and never shipped under that number; its scope (login-dropdown fix, no money anywhere) is the v3.0.0 entry below.
+
+## v3.0.18 — 2026-11-30
+
+
+Five fixes for things you reported from the live demo:
+
+- **Connected accounts really sits under 2FA now:** the Profile page used a two-column grid on desktop, which put Connected accounts under the profile card instead of under Two-factor authentication — even though the code order was right. The page is a single centered column at every width now, so the order reads profile, Two-factor authentication, Connected accounts, Change password, top to bottom, on desktop and on the phone.
+- **A prettier social login panel:** the "Continue with" box beside the login form has a gradient accent bar, a gradient heading, and taller brand buttons with a hover lift and a visible focus ring. Same buttons, same labels, no change to the sign-in itself.
+- **Background animation you can actually see:** the aurora blobs are brighter, bigger and roughly twice as fast, with a fourth violet blob — and the login page orbs drift visibly too (the login page hides the backdrop behind its opaque gradient, so the orbs are its animation). Still pure CSS transform-only, still frozen when the system prefers reduced motion.
+- **A separate logo upload per theme:** Settings now has one upload button per logo field — light, dark, and the general logo — each with its own preview on a chip in that theme's colors, so the light and dark logos can finally be different. One upload used to set the same logo everywhere. The reset button still restores the default logo and clears both theme logos.
+- **The login page follows branding changes live:** rename the site or swap the logo in Settings and an already-open login page updates its name, logo, tab title and favicon without a reload — it used to fetch the branding once on mount and never again. A fresh login shows the new branding too.
+- **Version bump:** 3.0.18 everywhere, demo storage key `lmp-demo-db-v32`, `smoke_test_318.py`, all 10 module ZIPs rebuilt at 3.0.18 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## v3.0.17 — 2026-11-30
 

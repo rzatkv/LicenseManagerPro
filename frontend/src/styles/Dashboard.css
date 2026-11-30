@@ -151,6 +151,16 @@
 /* Panel news (v3.0.5): glass items, title + date on one row, body
    below, optional link. */
 .news-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+/* v3.0.19: capped list heights — the cap itself is set by JS
+   (Dashboard applyListCaps measures exactly N items / M rows, because
+   row heights differ by language, density and size); the CSS only
+   makes the containers scrollable once capped. With no max-height
+   these rules do nothing, so a short list never shows a scrollbar.
+   overflow-x hidden on the news list so a long unbroken title cannot
+   push a horizontal bar; the table wrap keeps overflow-x auto so a
+   wide table scrolls sideways on narrow screens as before. */
+.news-list { overflow-y: auto; overflow-x: hidden; }
+.table-wrap { overflow-y: auto; }
 .news-item { padding: 14px 16px; border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-border); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 .news-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .news-item-title { font-weight: 700; color: var(--text); }
@@ -223,7 +233,15 @@
    per-size chart heights (below + the size prop in Dashboard.js) keep
    S/M/L visibly different at every width, including the single-column
    widths where every span is the full row. */
-.charts-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; }
+/* v3.0.19: align-items: start — without it the grid stretches every
+   block in a row to the tallest block, so a collapsed widget stayed
+   as tall as its tallest neighbour instead of shrinking to its slim
+   header, and the short actions (quick-access) block kept a big
+   empty space below its buttons. With start alignment each block
+   ends right after its own content; rows look stepped instead of
+   flush, which is the point — a folded widget takes one header row,
+   as the v3.0.6 comment always promised. */
+.charts-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; align-items: start; }
 .chart-card {
   background: var(--glass);
   border: 1px solid var(--glass-border);
@@ -554,6 +572,11 @@
    .chart-title-with-action (a bare `auto` centre sized to max-content
    and clipped long titles at the card edge in RTL). */
 .block-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(70px, 1fr); align-items: center; margin-bottom: 12px; }
+/* v3.0.19: a collapsed section keeps its .block-head (only the body
+   is hidden), but the head's 12px bottom margin would leave a dead
+   strip under it — zero the margin so a folded section is header
+   height only, like a folded chart widget's slim head. */
+.dashboard-block.widget-collapsed .block-head { margin-bottom: 0; }
 .block-head-title { grid-column: 2; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; color: var(--text); min-width: 0; max-width: 100%; text-align: center; }
 .block-head-actions { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 6px; }
 .count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 8px; border-radius: 999px; background: var(--accent-gradient); color: #fff; font-size: 12px; font-weight: 800; flex: 0 0 auto; }

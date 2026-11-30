@@ -1,4 +1,4 @@
-import React, {useEffect, useState, useCallback, useMemo, useRef} from "react";
+import React, {useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef} from "react";
 import {Link, useNavigate} from "react-router-dom";
 import {motion, useReducedMotion} from "framer-motion";
 import {
@@ -609,18 +609,12 @@ function Dashboard() {
     const [refreshing, setRefreshing] = useState({});
     const [refreshError, setRefreshError] = useState({});
     const refreshingRef = useRef({});
-    // Narrow viewports (<640px) show fewer rows in the dashboard's recent
-    // lists (responsive page size, same pattern as the list pages): the
-    // 5-row recent-licenses table is 466px tall at 360px in fa and pushes
-    // the Activity section 157px past the viewport.
-    const [isNarrow, setIsNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches);
-    useEffect(() => {
-        const mq = window.matchMedia("(max-width: 640px)");
-        const onChange = (e) => setIsNarrow(e.matches);
-        mq.addEventListener("change", onChange);
-        return () => mq.removeEventListener("change", onChange);
-    }, []);
-    const recentCount = isNarrow ? 3 : 5;
+    // v3.0.19: the old narrow-viewport row truncation is GONE — the
+    // 5-row table used to be 466px tall at 360px in fa and push the
+    // Activity section past the viewport, so narrow screens showed
+    // only 3 rows. The measured list caps below (news N items, lists
+    // M rows, the rest scrolling INSIDE the widget) bound the height
+    // at every width instead, so nothing is truncated anywhere.
     // Service status (v3.0): lazy, non-blocking — fetched once on mount,
     // never before the dashboard renders (v3.0.3: no tabs, so the fetch
     // is no longer tied to opening a Services tab).
@@ -799,8 +793,15 @@ function Dashboard() {
         {title: t("dashboard.slide3Title"), text: t("dashboard.slide3Text")},
     ], [t]);
 
+    // v3.0.19: no auto-advance under prefers-reduced-motion — the slide
+    // rotation is decorative motion, and a user who asked for reduced
+    // motion gets a static first slide (the dots still switch slides
+    // manually). Without this the dashboard keeps changing pixels
+    // every 5s even with motion frozen, which the reduced-motion
+    // pixel probe rightly fails.
     useEffect(() => {
         if (paused) return;
+        if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         const id = setInterval(() => setSlide((s) => (s + 1) % slides.length), 5000);
         return () => clearInterval(id);
     }, [paused, slides.length]);
@@ -851,18 +852,38 @@ function Dashboard() {
     // repo root. News must never break the dashboard.
     // v3.0.11: extracted to a callback so the per-widget refresh
     // button can re-fetch it.
+    // v3.0.19: the news MUST be read FRESH on every load — no caching.
+    // raw.githubusercontent.com is cached BY PATH on the user's network
+    // (query-string cache-busters do not work there — the installer hit
+    // the same wall), so the GitHub API contents route is tried FIRST:
+    // it is the reliable fresh route on that network (the same route
+    // the installer uses for a fresh install.sh), with cache:
+    // "no-store" so the browser never serves a stored copy either. The
+    // raw route is the fallback (stale-tolerant), then the mock seed.
+    // The API route needs no auth for a public repo (60 req/hour per
+    // IP); a 403/429 falls through to the raw route, never an error.
     const fetchNews = useCallback(async () => {
         if (DEMO_MODE) {
-            try {
-                const ctrl = new AbortController();
-                const timer = setTimeout(() => ctrl.abort(), 4000);
-                const res = await fetch("https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json", {signal: ctrl.signal});
-                clearTimeout(timer);
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data && Array.isArray(data.items)) { setNewsItems(data.items); return; }
-                }
-            } catch (e) { /* fall through to the mock */ }
+            const urls = [
+                "https://api.github.com/repos/rzatkv/LicenseManagerPro/contents/news.json",
+                "https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json",
+            ];
+            for (const url of urls) {
+                try {
+                    const ctrl = new AbortController();
+                    const timer = setTimeout(() => ctrl.abort(), 4000);
+                    const res = await fetch(url, {
+                        signal: ctrl.signal,
+                        cache: "no-store",
+                        headers: url.includes("api.github.com") ? {Accept: "application/vnd.github.raw"} : {},
+                    });
+                    clearTimeout(timer);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && Array.isArray(data.items)) { setNewsItems(data.items); return; }
+                    }
+                } catch (e) { /* next route, then the mock */ }
+            }
         }
         try {
             const data = await get("/news");
@@ -870,6 +891,27 @@ function Dashboard() {
         } catch (e) { /* news must never break the dashboard */ }
     }, []);
     useEffect(() => { fetchNews(); }, [fetchNews]);
+
+    // v3.0.19: widget list caps are admin settings (Settings ->
+    // Widget settings) — the news widget shows widgetNewsVisible
+    // items, every other list widget shows widgetListRows rows, the
+    // rest scrolling inside the widget. Site-wide, so every admin sees
+    // the same caps. Defaults 2 / 5 when the setting is missing (old
+    // installs, old demo data); out-of-range values are clamped.
+    const [widgetNewsVisible, setWidgetNewsVisible] = useState(2);
+    const [widgetListRows, setWidgetListRows] = useState(5);
+    useEffect(() => {
+        (async () => {
+            try {
+                const s = await get("/settings");
+                const n = parseInt(s?.widget_news_visible, 10);
+                if (Number.isFinite(n)) setWidgetNewsVisible(Math.min(10, Math.max(1, n)));
+                const m = parseInt(s?.widget_list_rows, 10);
+                if (Number.isFinite(m)) setWidgetListRows(Math.min(20, Math.max(1, m)));
+            } catch (e) { /* caps stay at the defaults */ }
+        })();
+    }, []);
+
 
     // v3.0.11: per-widget refresh — one block's icon spins while its
     // data reloads; only that block's icon, never the page skeleton.
@@ -974,6 +1016,55 @@ function Dashboard() {
             .sort((a, b) => b.value - a.value).slice(0, 6);
     }, [licenses, layout.ranges.byProduct]);
 
+    const expiringSoon = licenses
+        .filter((lic) => { const left = daysLeft(lic.expires_at); return lic.status === "active" && left !== null && left <= 30; })
+        .sort((a, b) => daysLeft(a.expires_at) - daysLeft(b.expires_at));
+    // v3.0.19: NO truncation slice any more — the recent lists render
+    // in full and the measured caps below (applyListCaps) bound their
+    // height instead, so every row stays reachable by scrolling inside
+    // the widget instead of being cut off at 5 (3 on narrow screens).
+    const recentLicenses = [...licenses].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const recentApiKeys = [...apiKeys].sort((a, b) => b.id - a.id);
+    const recentUsers = [...users].sort((a, b) => b.id - a.id);
+
+    // v3.0.19: cap the list heights by MEASURED rows. The cap is a
+    // COUNT (N news items / M table rows), and rows have different
+    // heights across languages, densities and sizes, so no fixed pixel
+    // cap can show exactly N — the cap is measured instead: the
+    // container's max-height is set to the exact distance from its top
+    // to the bottom of the Nth item/row (rects, so gaps, padding and
+    // borders are included for free; + scrollTop so a scrolled list
+    // still measures its content height). Fewer items than the cap: no
+    // cap at all, the widget ends after its content. Re-applied after
+    // every render that changes the lists, the caps, the layout
+    // (collapse/size/density/order), the language — and on resize.
+    const applyListCaps = useCallback(() => {
+        const capList = (container, items, count) => {
+            if (!container || !items || items.length === 0) return;
+            if (items.length > count) {
+                const top = container.getBoundingClientRect().top;
+                const bottom = items[Math.min(count, items.length) - 1].getBoundingClientRect().bottom;
+                container.style.maxHeight = `${Math.max(0, bottom - top + container.scrollTop)}px`;
+                container.style.overflowY = "auto";
+            } else {
+                container.style.maxHeight = "";
+                container.style.overflowY = "";
+            }
+        };
+        const newsList = document.querySelector('[data-block="news"] .news-list');
+        if (newsList) capList(newsList, newsList.querySelectorAll(":scope > .news-item"), widgetNewsVisible);
+        for (const id of ["expiring", "recentLicenses", "recentApiKeys", "recentUsers"]) {
+            const wrap = document.querySelector(`[data-block="${id}"] .table-wrap`);
+            if (!wrap) continue;
+            capList(wrap, wrap.querySelectorAll("table.rich-table tbody tr"), widgetListRows);
+        }
+    }, [widgetNewsVisible, widgetListRows]);
+    useLayoutEffect(() => { applyListCaps(); }, [applyListCaps, newsItems, expiringSoon, recentLicenses, recentApiKeys, recentUsers, layout, lang]);
+    useEffect(() => {
+        window.addEventListener("resize", applyListCaps);
+        return () => window.removeEventListener("resize", applyListCaps);
+    }, [applyListCaps]);
+
     if (error && !summary) {
         return (
             <div className="dashboard-container page-enter">
@@ -1001,12 +1092,7 @@ function Dashboard() {
         );
     }
 
-    const expiringSoon = licenses
-        .filter((lic) => { const left = daysLeft(lic.expires_at); return lic.status === "active" && left !== null && left <= 30; })
-        .sort((a, b) => daysLeft(a.expires_at) - daysLeft(b.expires_at));
-    const recentLicenses = [...licenses].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, recentCount);
-    const recentApiKeys = [...apiKeys].sort((a, b) => b.id - a.id).slice(0, recentCount);
-    const recentUsers = [...users].sort((a, b) => b.id - a.id).slice(0, recentCount);
+
 
     // Entrance animation (framer-motion, v3.0.4): cards fade/slide in
     // with a small stagger; disabled entirely when the user prefers

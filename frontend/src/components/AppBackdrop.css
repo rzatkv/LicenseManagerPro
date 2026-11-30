@@ -1,35 +1,34 @@
-/* Animated page backdrop (v3.0.17, made unmistakable in v3.0.18):
-   four soft aurora blobs in the brand palette, drifting visibly
-   behind every page. v3.0.17 shipped them too faint and too slow to
-   notice (0.12–0.16 opacity, 26–38s cycles, 60px of travel) — and on
-   the login page the opaque hero gradient covers them entirely, so
-   the user rightly asked where the animation was. v3.0.18 doubles
-   the opacity, more than doubles the travel, and halves the cycle,
-   so the drift is visible within a couple of seconds of looking.
-   Fixed and viewport-sized, pointer-events none, z-index 0 — it
-   paints above the plain body background and below all page content
-   (it is the first child in the app, so later siblings paint over
-   it), and it can never grow the page or shift layout. The blobs use
-   the same accent/pink/sky hues as the login orbs and the accent
-   gradient. Only transform is animated (opacity is set, never
-   animated). */
+/* Animated page backdrop (v3.0.17, made unmistakable in v3.0.18,
+   made VISIBLE in v3.0.19): four aurora blobs in the brand palette,
+   drifting behind every page. v3.0.18 doubled the opacity and travel
+   and halved the cycle, and the computed transforms moved — but the
+   live demo's pixel probes showed the effect was still nil (frames
+   20s apart looked identical, zero pixels changing by more than
+   10/255): blur(100px) on 400–620px blobs at ~0.25 opacity makes
+   edges so soft that drifting barely changes any pixel. v3.0.19
+   fixes the pixels, not the transforms: blur 100px -> 55px (sharper
+   edges, steeper gradients), opacity roughly doubled again
+   (0.42–0.55 light, up to 0.62 dark), travel doubled to 320px and
+   cycles halved again (7–10s) — verified by pixel sampling, not by
+   reading transforms. The blobs stay behind the 0.72 glass, so text
+   contrast is untouched. Only transform is animated (opacity is set,
+   never animated). */
 .app-backdrop { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-.app-backdrop-blob { position: absolute; border-radius: 50%; filter: blur(100px); will-change: transform; }
-.app-backdrop-blob-1 { width: 620px; height: 620px; background: var(--accent); opacity: 0.30; top: -180px; inset-inline-start: -140px; animation: app-backdrop-drift 14s ease-in-out infinite alternate; }
-.app-backdrop-blob-2 { width: 540px; height: 540px; background: #E56B8F; opacity: 0.26; bottom: -200px; inset-inline-end: -120px; animation: app-backdrop-drift 18s ease-in-out infinite alternate-reverse; }
-.app-backdrop-blob-3 { width: 400px; height: 400px; background: #8ed8ff; opacity: 0.24; top: 42%; inset-inline-start: 58%; animation: app-backdrop-drift 12s ease-in-out infinite alternate; }
-.app-backdrop-blob-4 { width: 460px; height: 460px; background: #B388FF; opacity: 0.22; bottom: -140px; inset-inline-start: 8%; animation: app-backdrop-drift 16s ease-in-out infinite alternate-reverse; }
+.app-backdrop-blob { position: absolute; border-radius: 50%; filter: blur(55px); will-change: transform; }
+.app-backdrop-blob-1 { width: 620px; height: 620px; background: var(--accent); opacity: 0.55; top: -180px; inset-inline-start: -140px; animation: app-backdrop-drift 8s ease-in-out infinite alternate; }
+.app-backdrop-blob-2 { width: 540px; height: 540px; background: #E56B8F; opacity: 0.48; bottom: -200px; inset-inline-end: -120px; animation: app-backdrop-drift 10s ease-in-out infinite alternate-reverse; }
+.app-backdrop-blob-3 { width: 400px; height: 400px; background: #8ed8ff; opacity: 0.45; top: 42%; inset-inline-start: 58%; animation: app-backdrop-drift 7s ease-in-out infinite alternate; }
+.app-backdrop-blob-4 { width: 460px; height: 460px; background: #B388FF; opacity: 0.42; bottom: -140px; inset-inline-start: 8%; animation: app-backdrop-drift 9s ease-in-out infinite alternate-reverse; }
 @keyframes app-backdrop-drift {
     from { transform: translate3d(0, 0, 0) scale(1); }
-    to { transform: translate3d(160px, -100px, 0) scale(1.28); }
+    to { transform: translate3d(320px, -190px, 0) scale(1.35); }
 }
 /* Dark theme: the page background is near-black, so the blobs need
-   a touch more opacity to read at all — still subtle, still behind
-   the 0.72 glass. */
-[data-theme="dark"] .app-backdrop-blob-1 { opacity: 0.36; }
-[data-theme="dark"] .app-backdrop-blob-2 { opacity: 0.32; }
-[data-theme="dark"] .app-backdrop-blob-3 { opacity: 0.30; }
-[data-theme="dark"] .app-backdrop-blob-4 { opacity: 0.28; }
+   more opacity to read at all — still behind the 0.72 glass. */
+[data-theme="dark"] .app-backdrop-blob-1 { opacity: 0.62; }
+[data-theme="dark"] .app-backdrop-blob-2 { opacity: 0.56; }
+[data-theme="dark"] .app-backdrop-blob-3 { opacity: 0.53; }
+[data-theme="dark"] .app-backdrop-blob-4 { opacity: 0.49; }
 /* Reduced motion: the backdrop is a still frame — no drift at all.
    (The global reduced-motion rule in index.css would also freeze it
    to 0.01ms, but this explicit rule states the intent here.) */
