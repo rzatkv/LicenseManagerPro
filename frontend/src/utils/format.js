@@ -17,8 +17,10 @@ export function calendarFor() {
         const stored = typeof localStorage !== "undefined" ? localStorage.getItem("lmp-calendar") : null;
         if (stored === "jalali") return "persian";
         if (stored === "hijri") return "islamic-umalqura";
-    } catch (e) { /* storage unavailable: Gregorian */ }
-    return "gregory";
+        if (stored === "gregorian") return "gregory";
+    } catch (e) { /* storage unavailable: Jalali default */ }
+    // v3.0.19 fix: no stored choice yet -> Jalali (Shamsi) default.
+    return "persian";
 }
 
 function calendarLocale(lang) {

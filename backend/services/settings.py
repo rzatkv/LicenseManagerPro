@@ -24,8 +24,9 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         # logo_url above stays as the shared fallback.
         "logo_url_light",
         "logo_url_dark",
-        # Dashboard widget list caps (v3.0.19): how many news items /
-        # list rows show before the widget scrolls internally.
+        # Dashboard widget list caps (v3.0.19): the news widget renders
+        # exactly widget_news_visible items; the other list widgets show
+        # widget_list_rows rows and scroll internally.
         # Site-wide admin settings (Settings -> Widget settings).
         "widget_news_visible",
         "widget_list_rows",

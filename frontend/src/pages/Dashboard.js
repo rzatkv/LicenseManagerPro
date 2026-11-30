@@ -893,10 +893,13 @@ function Dashboard() {
     useEffect(() => { fetchNews(); }, [fetchNews]);
 
     // v3.0.19: widget list caps are admin settings (Settings ->
-    // Widget settings) — the news widget shows widgetNewsVisible
-    // items, every other list widget shows widgetListRows rows, the
-    // rest scrolling inside the widget. Site-wide, so every admin sees
-    // the same caps. Defaults 2 / 5 when the setting is missing (old
+    // Widget settings) — the news widget renders EXACTLY
+    // widgetNewsVisible items (v3.0.19 fix: it used to render all
+    // items and only cap the height, so short items 3-4 peeked into
+    // view while scrolling); every other list widget renders in full
+    // and its height is capped by measured rows, the rest scrolling
+    // inside the widget. Site-wide, so every admin sees the same
+    // caps. Defaults 2 / 5 when the setting is missing (old
     // installs, old demo data); out-of-range values are clamped.
     const [widgetNewsVisible, setWidgetNewsVisible] = useState(2);
     const [widgetListRows, setWidgetListRows] = useState(5);
@@ -1027,17 +1030,20 @@ function Dashboard() {
     const recentApiKeys = [...apiKeys].sort((a, b) => b.id - a.id);
     const recentUsers = [...users].sort((a, b) => b.id - a.id);
 
-    // v3.0.19: cap the list heights by MEASURED rows. The cap is a
-    // COUNT (N news items / M table rows), and rows have different
-    // heights across languages, densities and sizes, so no fixed pixel
-    // cap can show exactly N — the cap is measured instead: the
-    // container's max-height is set to the exact distance from its top
-    // to the bottom of the Nth item/row (rects, so gaps, padding and
-    // borders are included for free; + scrollTop so a scrolled list
-    // still measures its content height). Fewer items than the cap: no
-    // cap at all, the widget ends after its content. Re-applied after
-    // every render that changes the lists, the caps, the layout
-    // (collapse/size/density/order), the language — and on resize.
+    // v3.0.19: cap the TABLE list heights by MEASURED rows. The cap
+    // is a COUNT (M table rows); rows have different heights across
+    // languages, densities and sizes, so no fixed pixel cap can show
+    // exactly M — the cap is measured instead: the container's
+    // max-height is set to the exact distance from its top to the
+    // bottom of the Mth row (rects, so gaps, padding and borders are
+    // included for free; + scrollTop so a scrolled list still measures
+    // its content height). Fewer rows than the cap: no cap at all, the
+    // widget ends after its content. The news widget is NOT capped
+    // here any more — it renders exactly widgetNewsVisible items
+    // (slice in the render below), so there is nothing to scroll.
+    // Re-applied after every render that changes the lists, the caps,
+    // the layout (collapse/size/density/order), the language — and on
+    // resize.
     const applyListCaps = useCallback(() => {
         const capList = (container, items, count) => {
             if (!container || !items || items.length === 0) return;
@@ -1051,14 +1057,12 @@ function Dashboard() {
                 container.style.overflowY = "";
             }
         };
-        const newsList = document.querySelector('[data-block="news"] .news-list');
-        if (newsList) capList(newsList, newsList.querySelectorAll(":scope > .news-item"), widgetNewsVisible);
         for (const id of ["expiring", "recentLicenses", "recentApiKeys", "recentUsers"]) {
             const wrap = document.querySelector(`[data-block="${id}"] .table-wrap`);
             if (!wrap) continue;
             capList(wrap, wrap.querySelectorAll("table.rich-table tbody tr"), widgetListRows);
         }
-    }, [widgetNewsVisible, widgetListRows]);
+    }, [widgetListRows]);
     useLayoutEffect(() => { applyListCaps(); }, [applyListCaps, newsItems, expiringSoon, recentLicenses, recentApiKeys, recentUsers, layout, lang]);
     useEffect(() => {
         window.addEventListener("resize", applyListCaps);
@@ -1680,7 +1684,7 @@ function Dashboard() {
                         <p className="dashboard-empty table-empty"><Newspaper size={28} />{t("news.empty")}</p>
                     ) : (
                         <ul className="news-list">
-                            {newsItems.map((item) => {
+                            {newsItems.slice(0, widgetNewsVisible).map((item) => {
                                 const title = (lang === "fa" ? item.title?.fa : item.title?.en) || item.title?.en || item.title?.fa || "";
                                 const body = (lang === "fa" ? item.body?.fa : item.body?.en) || item.body?.en || item.body?.fa || "";
                                 return (

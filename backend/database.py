@@ -227,7 +227,8 @@ def seed_settings(db):
         "maintenance_mode": "off",
         "maintenance_message": "",
         # Date calendar (v3.0): gregorian | jalali | hijri.
-        "date_calendar": "gregorian",
+        # v3.0.19 fix: default is jalali (Shamsi), not gregorian.
+        "date_calendar": "jalali",
         # Auto-strip 4-byte characters (v3.0): on by default — MySQL
         # utf8 cannot store emoji; off keeps input untouched.
         "strip_4byte": "on",

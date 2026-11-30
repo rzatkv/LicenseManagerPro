@@ -14,7 +14,7 @@ import {APP_VERSION} from "../version";
 
 export {DEMO_MODE};
 
-const STORAGE_KEY = "lmp-demo-db-v33";
+const STORAGE_KEY = "lmp-demo-db-v34";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
@@ -237,7 +237,8 @@ function seed() {
             maintenance_mode: "off",
             maintenance_message: "",
             // v3.0: date calendar, 4-byte strip, 2FA channel, encoding, notes.
-            date_calendar: "gregorian",
+            // v3.0.19 fix: default is jalali (Shamsi), not gregorian.
+            date_calendar: "jalali",
             strip_4byte: "on",
             twofa_channel: "totp",
             twofa_sms_pattern: "",

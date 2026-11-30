@@ -219,12 +219,12 @@ function Settings() {
     // --- General form (local state; ONE save button persists all) -------
     const [general, setGeneral] = useState({
         site_name: "", logo_url: "", logo_url_light: "", logo_url_dark: "", panel_domain: "",
-        date_calendar: "gregorian", system_encoding: "utf-8", product_notes_enabled: "on",
+        date_calendar: "jalali", system_encoding: "utf-8", product_notes_enabled: "on",
     });
-    // --- Widget settings (v3.0.19): how many news items / list rows a
-    // dashboard widget shows before it scrolls internally. Site-wide
-    // admin settings, defaults 2 / 5 (the Dashboard reads them on
-    // mount and applies the caps by measured row height).
+    // --- Widget settings (v3.0.19): the news widget renders exactly
+    // news_visible items; the other list widgets show list_rows rows
+    // and scroll internally. Site-wide admin settings, defaults 2 / 5
+    // (the Dashboard reads them on mount).
     const [widgets, setWidgets] = useState({news_visible: "2", list_rows: "5"});
     // --- Security form ---------------------------------------------------
     const [security, setSecurity] = useState(null);
@@ -291,7 +291,7 @@ function Settings() {
             logo_url_light: data.logo_url_light ?? "",
             logo_url_dark: data.logo_url_dark ?? "",
             panel_domain: data.panel_domain ?? "",
-            date_calendar: data.date_calendar ?? "gregorian",
+            date_calendar: data.date_calendar ?? "jalali",
             system_encoding: data.system_encoding ?? "utf-8",
             product_notes_enabled: data.product_notes_enabled ?? "on",
         });
