@@ -329,9 +329,17 @@ def get_all_system_settings(
 ):
     """Return all system settings as a {key: value} object. Secret-looking
     keys are withheld from users without settings:write; the captcha
-    config (which holds the reCAPTCHA secret) is never exposed here."""
+    config (which holds the reCAPTCHA secret) is never exposed here.
+    v3.0.16: the OAuth client secrets are never exposed either — the
+    response carries only boolean google/github_client_secret_configured
+    flags (derived from the stored values before they are dropped),
+    mirroring the captcha/email/telegram *_configured pattern."""
     settings = get_all_settings(db)
+    google_configured = bool(settings.get("google_client_secret"))
+    github_configured = bool(settings.get("github_client_secret"))
     settings = {k: v for k, v in settings.items() if k not in NEVER_EXPOSE_VIA_API}
+    settings["google_client_secret_configured"] = google_configured
+    settings["github_client_secret_configured"] = github_configured
     if user_has_permission(current_user, "settings:write"):
         return settings
     return {k: v for k, v in settings.items() if not _is_sensitive_key(k)}

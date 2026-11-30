@@ -2219,12 +2219,18 @@ export async function mockRequest(method, endpoint, body) {
     const CONFIG_ROUTES = ["sms-config", "email-config", "telegram-config", "notification-channels", "notification-texts", "notification-patterns"];
     if (parts[0] === "settings" && !CONFIG_ROUTES.includes(parts[1])) {
         if (method === "GET" && parts.length === 1) {
-            const {captcha_config: _hidden, sms_config: _sms, email_config: _email, telegram_config: _tg, ...rest} = db.settings;
-            return {...rest};
+            // v3.0.16: the raw OAuth secrets never leave the API (like
+            // the JSON configs above) — only the boolean *_configured
+            // flags, mirroring the backend list endpoint.
+            const {captcha_config: _hidden, sms_config: _sms, email_config: _email, telegram_config: _tg, google_client_secret: _gsec, github_client_secret: _ghsec, ...rest} = db.settings;
+            return {...rest, google_client_secret_configured: Boolean(_gsec), github_client_secret_configured: Boolean(_ghsec)};
         }
         if (parts.length === 2) {
             const key = decodeURIComponent(parts[1]);
             if (key === "captcha_config") fail(404, "Setting not found");
+            // v3.0.16: single-key GET of an OAuth secret 404s (like
+            // captcha_config); PUT still works — it is an editable key.
+            if (method === "GET" && (key === "google_client_secret" || key === "github_client_secret")) fail(404, "Setting not found");
             if (method === "GET") {
                 if (!(key in db.settings)) fail(404, "Setting not found");
                 return {key, value: db.settings[key]};

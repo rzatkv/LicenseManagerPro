@@ -668,3 +668,40 @@ def test_oauth_settings_main_admin_only_and_validated(client, auth_headers):
         client.get("/api/settings/google_client_id", headers=auth_headers).json()["value"]
         == "gid-1"
     )
+
+
+def test_oauth_secret_configured_flags(client, auth_headers):
+    """v3.0.16: GET /api/settings exposes only boolean *_configured
+    flags for the OAuth secrets — never the raw values. The single-key
+    GET 404s, like captcha_config."""
+    resp = client.get("/api/settings", headers=auth_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["google_client_secret_configured"] is False
+    assert data["github_client_secret_configured"] is False
+    assert "google_client_secret" not in data
+    assert "github_client_secret" not in data
+
+    _set_oauth_settings(client, auth_headers)
+    resp = client.get("/api/settings", headers=auth_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["google_client_secret_configured"] is True
+    assert data["github_client_secret_configured"] is True
+    # The client IDs are still returned; the secrets never are.
+    assert data["google_client_id"] == "google-client-id-123"
+    assert data["github_client_id"] == "github-client-id-456"
+    assert "google-secret-xyz" not in resp.text
+    assert "github-secret-xyz" not in resp.text
+    assert "google_client_secret" not in data
+    assert "github_client_secret" not in data
+
+    # Single-key reads 404, like captcha_config.
+    assert (
+        client.get("/api/settings/google_client_secret", headers=auth_headers).status_code
+        == 404
+    )
+    assert (
+        client.get("/api/settings/github_client_secret", headers=auth_headers).status_code
+        == 404
+    )

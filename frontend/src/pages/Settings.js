@@ -243,8 +243,11 @@ function Settings() {
     const [email, setEmail] = useState({smtp_host: "", smtp_port: 587, encryption: "tls", username: "", password: "", from_address: "", from_name: "", signature: "", templates: {}});
     const [telegram, setTelegram] = useState({bot_token: "", chat_ids: "", token_configured: false, bot_username: ""});
     // v3.0.14: Google/GitHub OAuth (admin-only). Secrets are write-only:
-    // they are never loaded back, only sent when non-empty.
-    const [oauth, setOauth] = useState({google_client_id: "", google_client_secret: "", github_client_id: "", github_client_secret: ""});
+    // they are never loaded back, only sent when non-empty. v3.0.16: the
+    // *_configured flags (from GET /settings) decide whether the secret
+    // fields show the "••••••••" placeholder — unconditional dots looked
+    // exactly like an autofilled password when nothing was stored.
+    const [oauth, setOauth] = useState({google_client_id: "", google_client_secret: "", google_client_secret_configured: false, github_client_id: "", github_client_secret: "", github_client_secret_configured: false});
     const [channels, setChannels] = useState({});
     // v3.0.7: editable SMS/Telegram texts, per event × channel. Global
     // settings (same as the channel matrix), not per-admin.
@@ -295,8 +298,10 @@ function Settings() {
         setOauth({
             google_client_id: data.google_client_id ?? "",
             google_client_secret: "",
+            google_client_secret_configured: !!data.google_client_secret_configured,
             github_client_id: data.github_client_id ?? "",
             github_client_secret: "",
+            github_client_secret_configured: !!data.github_client_secret_configured,
         });
     }, []);
 
@@ -526,12 +531,12 @@ function Settings() {
     const saveGoogleOauth = async () => {
         await saveSetting("google_client_id", oauth.google_client_id.trim());
         if (oauth.google_client_secret) await saveSetting("google_client_secret", oauth.google_client_secret);
-        setOauth((prev) => ({...prev, google_client_secret: ""}));
+        setOauth((prev) => ({...prev, google_client_secret: "", google_client_secret_configured: prev.google_client_secret_configured || !!oauth.google_client_secret}));
     };
     const saveGithubOauth = async () => {
         await saveSetting("github_client_id", oauth.github_client_id.trim());
         if (oauth.github_client_secret) await saveSetting("github_client_secret", oauth.github_client_secret);
-        setOauth((prev) => ({...prev, github_client_secret: ""}));
+        setOauth((prev) => ({...prev, github_client_secret: "", github_client_secret_configured: prev.github_client_secret_configured || !!oauth.github_client_secret}));
     };
     const handleSaveOauth = (provider) => async () => {
         setSaving(true);
@@ -1540,7 +1545,7 @@ function Settings() {
                             <input
                                 type="password"
                                 autoComplete="new-password"
-                                placeholder="••••••••"
+                                placeholder={oauth.google_client_secret_configured ? "••••••••" : ""}
                                 value={oauth.google_client_secret}
                                 onChange={(e) => setOauth((prev) => ({...prev, google_client_secret: e.target.value}))}
                             />
@@ -1572,7 +1577,7 @@ function Settings() {
                             <input
                                 type="password"
                                 autoComplete="new-password"
-                                placeholder="••••••••"
+                                placeholder={oauth.github_client_secret_configured ? "••••••••" : ""}
                                 value={oauth.github_client_secret}
                                 onChange={(e) => setOauth((prev) => ({...prev, github_client_secret: e.target.value}))}
                             />

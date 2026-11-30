@@ -78,8 +78,13 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
 
 # Keys that must never be returned by the generic settings API at all
 # (their contents include a secret; they have a dedicated endpoint).
+# v3.0.16: the OAuth client secrets are plain settings (edited via the
+# generic PUT), but the generic GET must never hand the raw secret back
+# — it returns only the boolean *_configured flags the list endpoint
+# adds (see routers/settings.py), like captcha_config below.
 NEVER_EXPOSE_VIA_API: frozenset[str] = frozenset(
-    {"captcha_config", "sms_config", "email_config", "telegram_config"}
+    {"captcha_config", "sms_config", "email_config", "telegram_config",
+     "google_client_secret", "github_client_secret"}
 )
 
 _HOSTNAME_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"

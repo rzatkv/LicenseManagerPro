@@ -573,6 +573,18 @@ function check(name, cond, extra) {
   check("bruteforce_max_attempts outside 1-100 is rejected", badAttemptsRejected);
   const bf1 = await mockRequest("PUT", "/settings/bruteforce_ban_minutes", {key: "bruteforce_ban_minutes", value: "30"});
   check("bruteforce_ban_minutes saves", bf1 && bf1.value === "30", JSON.stringify(bf1));
+  // v3.0.16: OAuth secret fields show dots only when a secret is stored.
+  const oa0 = await mockRequest("GET", "/settings");
+  check("oauth secret flags are false with nothing stored", oa0.google_client_secret_configured === false && oa0.github_client_secret_configured === false, JSON.stringify([oa0.google_client_secret_configured, oa0.github_client_secret_configured]));
+  check("oauth raw secrets are never in GET /settings", !("google_client_secret" in oa0) && !("github_client_secret" in oa0));
+  await mockRequest("PUT", "/settings/google_client_secret", {key: "google_client_secret", value: "demo-google-secret"});
+  await mockRequest("PUT", "/settings/github_client_secret", {key: "github_client_secret", value: "demo-github-secret"});
+  const oa1 = await mockRequest("GET", "/settings");
+  check("oauth secret flags are true after a secret is saved", oa1.google_client_secret_configured === true && oa1.github_client_secret_configured === true, JSON.stringify([oa1.google_client_secret_configured, oa1.github_client_secret_configured]));
+  check("saved oauth secrets are not returned by GET /settings", !JSON.stringify(oa1).includes("demo-google-secret") && !JSON.stringify(oa1).includes("demo-github-secret"));
+  let oaGet404 = false;
+  try { await mockRequest("GET", "/settings/google_client_secret"); } catch (e) { oaGet404 = e.status === 404; }
+  check("single-key GET of an oauth secret 404s", oaGet404);
   const banned = await mockRequest("GET", "/system/banned-ips");
   check("banned-ips list is empty in the demo", banned && Array.isArray(banned.banned) && banned.banned.length === 0, JSON.stringify(banned));
   let unban404 = false;
