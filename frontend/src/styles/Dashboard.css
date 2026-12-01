@@ -338,7 +338,14 @@
    spacing as the other body controls. */
 .widget-controls-card.widget-customize-card { margin-top: 0; }
 .widget-controls-card.section-density-card { margin-top: 12px; }
-.widget-drag-handle { cursor: grab; font-size: 16px; color: var(--muted); display: inline-flex; align-items: center; }
+.widget-drag-handle { cursor: grab; font-size: 16px; color: var(--muted); display: inline-flex; align-items: center; touch-action: none; user-select: none; -webkit-user-select: none; padding: 8px; margin: -8px; }
+.widget-drag-handle:active { cursor: grabbing; }
+/* Pointer drag (v3.0.20): the dragged card fades, and the drop
+   position is a 3px accent line above the block the dragged widget
+   will land before (below the last block when dropping at the end). */
+.widget-dragging { opacity: .45; }
+.widget-drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
+.widget-drop-after { box-shadow: 0 3px 0 0 var(--accent); }
 .widget-control-group { display: inline-flex; align-items: center; gap: 6px; }
 .widget-control-label { font-weight: 600; }
 .widget-size-btn { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; }

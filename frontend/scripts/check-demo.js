@@ -51,11 +51,17 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.19
+  // 1. Seed versions bumped to 3.0.20
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.19", settings.app_version === "3.0.19", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.19", settings.latest_version === "3.0.19", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.20", settings.app_version === "3.0.20", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.20", settings.latest_version === "3.0.20", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
+  // v3.0.20: the per-language names are NOT seeded (mirroring the
+  // backend) — the branding endpoint falls back to the custom legacy
+  // name, else the per-language defaults.
+  check("seed carries no per-language panel names (backend parity)", settings.site_name_fa === undefined && settings.site_name_en === undefined, JSON.stringify({fa: settings.site_name_fa, en: settings.site_name_en}));
+  const seedBranding = await mockRequest("GET", "/auth/branding");
+  check("public branding serves both per-language names", seedBranding.site_name_fa === "لایسنس منیجر پرو" && seedBranding.site_name_en === "LicenseManagerPro" && seedBranding.site_name === "License Manager Pro", JSON.stringify(seedBranding));
 
   // 1b. v3.0.6: "/api/..." callers must hit the bare-path routes — the
   // router used to compare the raw path, so GET /api/captcha/config
@@ -210,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.19", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.19/licensemanagerpro-whmcs-3.0.19.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.20", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.20/licensemanagerpro-whmcs-3.0.20.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.19", versions.whmcs && versions.whmcs.local === "3.0.19" && versions.odoo && versions.odoo.latest === "3.0.19", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.20", versions.whmcs && versions.whmcs.local === "3.0.20" && versions.odoo && versions.odoo.latest === "3.0.20", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.19", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.20", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -339,10 +345,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.19: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.20: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 17 seeded items", Array.isArray(news.items) && news.items.length === 17, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.19 release note, both languages", news.items[0].id === "v319-release" && news.items[0].title.en.includes("3.0.19") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 18 seeded items", Array.isArray(news.items) && news.items.length === 18, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.20 release note, both languages", news.items[0].id === "v320-release" && news.items[0].title.en.includes("3.0.20") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -736,8 +742,12 @@ function check(name, cond, extra) {
   // v3.0.17 (site-name fix): the tab title follows site_name, and a
   // Settings save broadcasts the new name immediately (no reload).
   // The live behaviour is covered by verify-v317.cjs.
+  // v3.0.20: the name is per-language — Persian only in fa, English
+  // in every other language (resolveSiteName); the live behaviour is
+  // covered by probe-panel-name.cjs.
   const brandingSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "branding.js"), "utf8");
   check("branding util applies the site name to document.title", brandingSrc.includes("document.title") && brandingSrc.includes('DEFAULT_SITE_NAME = "License Manager Pro"'));
+  check("branding util resolves the per-language name (fa only in fa)", brandingSrc.includes("resolveSiteName") && brandingSrc.includes('lang === "fa"') && brandingSrc.includes('DEFAULT_SITE_NAME_FA = "لایسنس منیجر پرو"') && brandingSrc.includes('DEFAULT_SITE_NAME_EN = "LicenseManagerPro"'));
   check("branding util broadcasts changes via a window event", brandingSrc.includes("BRANDING_CHANGED_EVENT") && brandingSrc.includes("CustomEvent") && brandingSrc.includes("notifyBrandingChanged"));
   // v3.0.17 (logo fix): the favicon follows logo_url, and ONE shared
   // public endpoint (GET /auth/branding) drives title + favicon +
@@ -745,13 +755,13 @@ function check(name, cond, extra) {
   // authed /settings for branding.
   check("branding util applies the logo URL to the favicon link", brandingSrc.includes("applyLogoUrl") && brandingSrc.includes("link[rel~='icon']") && brandingSrc.includes('DEFAULT_LOGO_URL = "./logo.svg"'));
   check("branding util falls back to the default favicon on a bad logo", brandingSrc.includes("brandingFallback") && brandingSrc.includes("link.href = DEFAULT_LOGO_URL"));
-  check("branding util applies title + favicon in one call", brandingSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark)"));
+  check("branding util applies title + favicon in one call", brandingSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark, lang)"));
   const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8");
   check("Layout reads branding from the public endpoint", layoutSrc.includes('get("/auth/branding")'));
-  check("Layout keeps the tab title + favicon in sync with the branding", layoutSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark)") && layoutSrc.includes("BRANDING_CHANGED_EVENT"));
+  check("Layout keeps the tab title + favicon in sync with the branding", layoutSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}, isDark, lang)") && layoutSrc.includes("BRANDING_CHANGED_EVENT"));
   check("Layout updates the sidebar brand on a branding event", layoutSrc.includes("addEventListener(BRANDING_CHANGED_EVENT") && layoutSrc.includes("setSiteName(detail.siteName || \"\")") && layoutSrc.includes("setLogoUrl(detail.logoUrl || \"\")"));
   check("Login reads branding from the public endpoint, not /settings", loginSrc.includes('get("/auth/branding")') && !loginSrc.includes('get("/settings")'));
-  check("Login keeps the tab title + favicon in sync with the branding", loginSrc.includes("applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark)"));
+  check("Login keeps the tab title + favicon in sync with the branding", loginSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}, isDark, lang)"));
   // v3.0.19 (login branding live): the login page subscribes to the
   // branding event AND refetches on focus/visibilitychange, so a
   // change made in Settings (same window) or in another tab reaches
@@ -760,13 +770,36 @@ function check(name, cond, extra) {
   check("Login refetches branding on focus + visibilitychange", loginSrc.includes('addEventListener("focus", refetch)') && loginSrc.includes('addEventListener("visibilitychange", onVisibility)') && loginSrc.includes('document.visibilityState === "visible"'));
   check("Login branding fetch is shared between mount and refetch", loginSrc.includes("const fetchBranding = useCallback") && loginSrc.includes("useEffect(() => fetchBranding(), [fetchBranding])"));
   const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
-  check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteName: general.site_name.trim()"));
-  check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: general.logo_url"));
+  check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteNameFa: nextGeneral.site_name_fa.trim(), siteNameEn: nextGeneral.site_name_en.trim()"));
+  check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: nextGeneral.logo_url"));
   // v3.0.19 (per-theme logo upload): each logo field has its own
   // upload button, and each upload writes ONLY to its own field —
   // the old handler wrote the same data URL into all three.
   check("Settings has one upload button per logo field", settingsSrc.includes('handleLogoUpload("logo_url")') && settingsSrc.includes('handleLogoUpload("logo_url_light")') && settingsSrc.includes('handleLogoUpload("logo_url_dark")'));
   check("logo upload writes only to its own field", settingsSrc.includes("const handleLogoUpload = (field) => async (e) =>") && settingsSrc.includes("[field]: dataUrl") && !settingsSrc.includes("logo_url: dataUrl, logo_url_light: dataUrl, logo_url_dark: dataUrl"));
+  // v3.0.20 (item 5, logo-as-file): logos are stored as FILES, never
+  // as base64 data URLs — a detailed logo used to exceed the 200000
+  // char cap and fail the General save. The upload endpoint stores
+  // the file (Pillow downscale, content-hash name) and only the short
+  // path is saved; the Settings save uploads pending logos and
+  // migrates stored data URLs BEFORE the settings PUTs, and aborts
+  // with a clear message on failure instead of the raw backend error.
+  // The client downscale must use window.Image: this module imports
+  // {Image} from lucide-react, which shadowed the DOM global, so
+  // `new Image()` threw and every upload silently fell back to the
+  // ORIGINAL file as a data URL — the actual root cause.
+  const settingsRouterSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "routers", "settings.py"), "utf8");
+  const logoServiceSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "services", "logo_upload.py"), "utf8");
+  check("backend has a logo file-upload endpoint (admin only)", settingsRouterSrc.includes('@router.post("/logo/{field}"') && settingsRouterSrc.includes('require_permission("settings:write")') && settingsRouterSrc.includes("logo_upload_service.store_logo"));
+  check("backend serves stored logos publicly (login page needs them)", settingsRouterSrc.includes('@router.get("/logo/file/{name}"') && settingsRouterSrc.includes("logo_upload_service.logo_file_path"));
+  check("logo service downscales with Pillow and hash-names files", logoServiceSrc.includes("LOGO_MAX_DIMENSION = 192") && logoServiceSrc.includes("hashlib.sha256") && logoServiceSrc.includes("LOGO_URL_PREFIX = \"/api/settings/logo/file/\""));
+  check("logo service rejects non-raster files and oversized uploads", logoServiceSrc.includes("LOGO_MAX_BYTES = 2 * 1024 * 1024") && logoServiceSrc.includes("Logo must be a PNG, JPEG or WebP image") && logoServiceSrc.includes("Logo is too large (max 2 MB)"));
+  check("logo file serving is traversal-safe", logoServiceSrc.includes("_NAME_RE = re.compile") && logoServiceSrc.includes("startswith(LOGO_DIR + os.sep)"));
+  check("logo downscale uses window.Image, not the shadowed lucide import", settingsSrc.includes("new window.Image()") && !settingsSrc.includes("const img = new Image();"));
+  check("Settings uploads pending logos as files before the settings PUTs", settingsSrc.includes("await uploadLogoFile(field, pending)") && settingsSrc.includes("postForm(`/settings/logo/${field}`") && settingsSrc.includes("pendingLogosRef.current[field] = resized"));
+  check("Settings migrates stored data URLs to files on save (atob, not fetch — CSP blocks fetch(data:))", settingsSrc.includes('startsWith("data:image/")') && settingsSrc.includes("dataUrlToBlob(nextGeneral[field])") && settingsSrc.includes("await uploadLogoFile(field, blob)"));
+  check("Settings skips a failed logo field and saves the rest with a clear message", settingsSrc.includes("failedLogoFields") && settingsSrc.includes('toast.error(t("settings.logoUploadFailed"))') && settingsSrc.includes("if (failedLogoFields.has(key)) continue"));
+  check("demo mode keeps data URLs (static hosting cannot serve uploads)", settingsSrc.includes("if (DEMO_MODE)") && settingsSrc.includes("reader.readAsDataURL(resized)"));
   check("each logo field shows its own preview thumb", settingsSrc.includes("branding-logo-thumb-light") && settingsSrc.includes("branding-logo-thumb-dark") && settingsSrc.includes('className="branding-logo-thumb"'));
   const settingsCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Settings.css"), "utf8");
   check("light/dark preview thumbs sit on theme-colored chips", settingsCss.includes(".branding-logo-thumb-light") && settingsCss.includes("background: #f4f4f5") && settingsCss.includes(".branding-logo-thumb-dark") && settingsCss.includes("background: #18181b"));
@@ -788,8 +821,13 @@ function check(name, cond, extra) {
   const authRouterSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "routers", "auth.py"), "utf8");
   check("backend exposes a public branding endpoint", authRouterSrc.includes('@router.get("/branding"') && authRouterSrc.includes("response_model=BrandingResponse") && authRouterSrc.includes("def branding(db: Session = Depends(get_db))"));
   check("branding endpoint returns site_name + logo_url with defaults", authRouterSrc.includes('get_setting_default(db, "site_name", "License Manager Pro")') && authRouterSrc.includes('get_setting_default(db, "logo_url", "./logo.svg")'));
+  // v3.0.20: the endpoint also returns the per-language names with
+  // the user's own defaults (fa «لایسنس منیجر پرو», en
+  // «LicenseManagerPro») and falls back to a custom legacy name.
+  check("branding endpoint returns per-language names with defaults", authRouterSrc.includes('site_name_fa') && authRouterSrc.includes('site_name_en') && authRouterSrc.includes('custom_legacy or "لایسنس منیجر پرو"') && authRouterSrc.includes('custom_legacy or "LicenseManagerPro"'));
   const brandingMock = await mockRequest("GET", "/auth/branding");
   check("demo mock answers GET /auth/branding with the defaults", brandingMock && brandingMock.site_name === "License Manager Pro" && brandingMock.logo_url === "./logo.svg", JSON.stringify(brandingMock));
+  check("demo mock branding serves the per-language defaults", brandingMock && brandingMock.site_name_fa === "لایسنس منیجر پرو" && brandingMock.site_name_en === "LicenseManagerPro", JSON.stringify(brandingMock));
   // v3.0.17 (dual logos): one logo per theme. The resolver chain is
   // theme-specific -> other theme -> legacy logo_url -> default, and
   // blank counts as unset — so the per-theme defaults must be EMPTY
@@ -822,6 +860,18 @@ function check(name, cond, extra) {
   check("demo mock accepts PUT site_name + logo_url", brandingPutOk);
   const brandingMockCustom = await mockRequest("GET", "/auth/branding");
   check("demo mock branding follows saved site_name + logo_url", brandingMockCustom && brandingMockCustom.site_name === "Acme Panel" && brandingMockCustom.logo_url === "data:image/png;base64,AAAA", JSON.stringify(brandingMockCustom));
+  // v3.0.20: a custom legacy name is the fallback for both languages
+  // until the per-language names are set.
+  check("demo mock branding falls back to the custom legacy name per language", brandingMockCustom && brandingMockCustom.site_name_fa === "Acme Panel" && brandingMockCustom.site_name_en === "Acme Panel", JSON.stringify(brandingMockCustom));
+  let panelNamePutOk = false;
+  try {
+    await mockRequest("PUT", "/settings/site_name_fa", {key: "site_name_fa", value: "پنل فارسی"});
+    await mockRequest("PUT", "/settings/site_name_en", {key: "site_name_en", value: "Persian Panel"});
+    panelNamePutOk = true;
+  } catch (e) { panelNamePutOk = false; }
+  check("demo mock accepts PUT site_name_fa + site_name_en", panelNamePutOk);
+  const brandingMockNames = await mockRequest("GET", "/auth/branding");
+  check("demo mock branding follows the saved per-language names", brandingMockNames && brandingMockNames.site_name_fa === "پنل فارسی" && brandingMockNames.site_name_en === "Persian Panel", JSON.stringify(brandingMockNames));
   let dualLogoPutOk = false;
   try {
     await mockRequest("PUT", "/settings/logo_url_light", {key: "logo_url_light", value: "data:image/png;base64,BBBB"});

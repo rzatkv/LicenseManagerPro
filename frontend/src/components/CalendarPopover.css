@@ -3,7 +3,12 @@
    inside the viewport by JS, 38px round trigger button on the shared
    topbar control line. The panel scrolls internally on short screens
    (max-height + overflow-y) so the converter stays reachable on a
-   phone; the month grid itself never scrolls. */
+   phone; the month grid itself never scrolls. v3.0.20: the JS clamp
+   uses the visual viewport (see CalendarPopover.js place()) because
+   100vh on a real phone is the large viewport — toolbar shown or
+   keyboard open, the panel would otherwise extend below what the user
+   sees with nothing to scroll. The CSS max-height below is the
+   fallback (100dvh tracks the dynamic viewport where supported). */
 .calendar-popover { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 38px; }
 .calendar-btn {
   position: relative;
@@ -24,7 +29,10 @@
   position: fixed;
   width: min(360px, calc(100vw - 24px));
   max-height: calc(100vh - 80px);
+  max-height: calc(100dvh - 80px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;

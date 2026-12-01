@@ -11,12 +11,12 @@ import "../styles/SocialButtons.css";
 import ThemeToggle from "../components/ThemeToggle";
 import LanguageMenu from "../components/LanguageMenu";
 import Modal from "../components/Modal";
-import {applyBranding, resolveLogoUrl, BRANDING_CHANGED_EVENT} from "../utils/branding";
+import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT} from "../utils/branding";
 import "../styles/Login.css";
 import {LogIn, ShieldCheck} from "lucide-react";
 
 function Login() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
     const {resolved} = useTheme();
     const isDark = resolved === "dark";
     const [identifier, setIdentifier] = useState(DEMO_MODE ? "demo@demo.com" : "");
@@ -31,6 +31,11 @@ function Login() {
     const [phoneBusy, setPhoneBusy] = useState(false);
     const [phoneResent, setPhoneResent] = useState(false);
     const [siteName, setSiteName] = useState("License Manager Pro");
+    const [siteNameFa, setSiteNameFa] = useState("");
+    const [siteNameEn, setSiteNameEn] = useState("");
+    // Per-language display name (v3.0.20): fa only in Persian, en in
+    // every other language (resolveSiteName).
+    const displayName = resolveSiteName({siteName, siteNameFa, siteNameEn}, lang);
     const [logoUrl, setLogoUrl] = useState("./logo.svg");
     const [logoUrlLight, setLogoUrlLight] = useState("");
     const [logoUrlDark, setLogoUrlDark] = useState("");
@@ -109,6 +114,8 @@ function Login() {
             .then((data) => {
                 if (cancelled || !data) return;
                 if (data.site_name !== undefined) setSiteName(data.site_name || "");
+                if (data.site_name_fa !== undefined) setSiteNameFa(data.site_name_fa || "");
+                if (data.site_name_en !== undefined) setSiteNameEn(data.site_name_en || "");
                 if (data.logo_url !== undefined) setLogoUrl(data.logo_url || "");
                 if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
                 if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
@@ -121,6 +128,8 @@ function Login() {
         const onBrandingChanged = (event) => {
             const detail = (event && event.detail) || {};
             if (detail.siteName !== undefined) setSiteName(detail.siteName || "");
+            if (detail.siteNameFa !== undefined) setSiteNameFa(detail.siteNameFa || "");
+            if (detail.siteNameEn !== undefined) setSiteNameEn(detail.siteNameEn || "");
             if (detail.logoUrl !== undefined) setLogoUrl(detail.logoUrl || "");
             if (detail.logoUrlLight !== undefined) setLogoUrlLight(detail.logoUrlLight || "");
             if (detail.logoUrlDark !== undefined) setLogoUrlDark(detail.logoUrlDark || "");
@@ -147,10 +156,12 @@ function Login() {
     }, [fetchBranding]);
 
     // v3.0.17: the login page has no Layout, so it keeps the tab
-    // title + favicon in sync with the branding itself.
+    // title + favicon in sync with the branding itself. The title
+    // follows the per-language display name (v3.0.20), so switching
+    // the UI language re-titles the tab too.
     useEffect(() => {
-        applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark);
-    }, [siteName, logoUrl, logoUrlLight, logoUrlDark, isDark]);
+        applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}, isDark, lang);
+    }, [siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, isDark, lang]);
 
     // Social config (public, v3.0.14): which providers are configured.
     // Fails quietly — no config means no social buttons.
@@ -497,7 +508,7 @@ function Login() {
             {maintenance && maintenance.enabled && !showMaintenanceLogin ? (
                 <div className="login-layout">
                     <div className="login-form login-anim maintenance-card">
-                        <img src={resolvedLogo} alt={siteName} className="login-logo" />
+                        <img src={resolvedLogo} alt={displayName} className="login-logo" />
                         <h1>{t("maintenance.title")}</h1>
                         <p className="login-subtitle">{maintenance.message || t("maintenance.defaultMessage")}</p>
                         <button type="button" onClick={() => setShowMaintenanceLogin(true)}>{t("maintenance.adminLogin")}</button>
@@ -534,7 +545,7 @@ function Login() {
                 </div>
             {step === "2fa" ? (
                 <form className="login-form login-anim" onSubmit={handleVerify2fa}>
-                    <img src={resolvedLogo} alt={siteName} className="login-logo" />
+                    <img src={resolvedLogo} alt={displayName} className="login-logo" />
                     <h1>{t("login.twoFactorTitle")}</h1>
                     <p className="login-subtitle">{t(twofaHintKey)}</p>
                     {demoCode && <p className="login-subtitle">{t("twofa.demoCode")}: {demoCode}</p>}
@@ -562,7 +573,7 @@ function Login() {
                 </form>
             ) : step === "phone" ? (
                 <form className="login-form login-anim" onSubmit={handleVerifyPhoneCode}>
-                    <img src={resolvedLogo} alt={siteName} className="login-logo" />
+                    <img src={resolvedLogo} alt={displayName} className="login-logo" />
                     <h1>{t("login.phoneCodeTitle")}</h1>
                     <p className="login-subtitle">{phoneDestination ? t("twofa.codeSentTo").replace("{destination}", phoneDestination) : t("login.phoneCodeHint")}</p>
                     {phoneDemoCode && <p className="login-subtitle">{t("twofa.demoCode")}: {phoneDemoCode}</p>}
@@ -590,8 +601,8 @@ function Login() {
             ) : (
                 <>
                 <form className="login-form login-anim" onSubmit={handleLogin}>
-                    <img src={resolvedLogo} alt={siteName} className="login-logo" />
-                    <h1>{siteName}</h1>
+                    <img src={resolvedLogo} alt={displayName} className="login-logo" />
+                    <h1>{displayName}</h1>
                     <p className="login-subtitle">{t("login.subtitle")}</p>
                     {DEMO_MODE && (
                         <div className="demo-notice" style={{marginBottom: 12}}>

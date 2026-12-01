@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v320-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.20 is out",
+        "fa": "نسخه ۳٫۰٫۲۰ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Five fixes for things you reported from your phone and the live server. The header calendar's date converter is reachable on phones now: the popover was sized against the full viewport, so with the keyboard open the converter sat behind it and the panel could not be scrolled — it now clamps to the visible viewport, scrolls with touch, and keeps the focused converter field in view. The panel name is yours to set: Settings → General has a Persian and an English name — the Persian name shows only in Persian UI, the English name in every other language — stored on the server for every admin, driving the header brand, login page, About page and browser title. Dashboard widgets finally drag where you want them: the old HTML5 drag never fired on a fast drag and could not scroll mid-drag, so stacking widgets in your order was impossible — dragging is now pointer-based for mouse, touch and pen, with auto-scroll while you drag, an insertion line showing exactly where the widget will land, and the arrangement saved per admin. The theme no longer changes on its own: a change made before the server's saved preferences finished loading was overwritten by the stale server theme, and a change saved while the server was unreachable was lost on the next load — your change now always wins over the server copy. And logos upload as files now: saving the dark/light logo failed with 'logo_url_light must be at most 200000 characters' because the logo was stored as a giant base64 string — logos are uploaded as files, downscaled to at most 192px, and only a short path is stored; a logo already stored as a data URL is converted to a file automatically the next time you save Settings.",
+        "fa": "پنج اصلاح برای مواردی که از تلفن و سرور زنده گزارش کردید. مبدل تاریخ تقویم هدر حالا در گوشی‌ها در دسترس است: پنجرهٔ تقویم به اندازهٔ کل ویوپورت ساخته شده بود، پس با بازشدن صفحه‌کلید مبدل پشت آن می‌ماند و پنجره قابل اسکرول نبود — حالا به اندازهٔ ویوپورت قابل‌مشاهده محدود می‌شود، با لمس اسکرول می‌شود و فیلد مبدل را در دید نگه می‌دارد. نام پنل را خودتان می‌توانید تنظیم کنید: تنظیمات ← عمومی حالا یک نام فارسی و یک نام انگلیسی دارد — نام فارسی فقط در رابط فارسی نشان داده می‌شود و نام انگلیسی در همهٔ زبان‌های دیگر — روی سرور ذخیره می‌شود، برای همهٔ مدیران اعمال می‌شود و نام هدر، صفحهٔ ورود، صفحهٔ درباره و عنوان مرورگر را تعیین می‌کند. ویجت‌های داشبورد بالاخره همان‌جایی می‌روند که می‌خواهید: کشیدن قدیمی HTML5 در کشیدن سریع اصلاً شروع نمی‌شد و وسط کشیدن صفحه را اسکرول نمی‌کرد، پس چیدن ویجت‌ها به ترتیب دلخواه ممکن نبود — کشیدن حالا مبتنی بر اشاره‌گر است (ماوس، لمس و قلم)، وسط کشیدن صفحه خودکار اسکرول می‌شود، یک خط نشان می‌دهد ویجت دقیقاً کجا می‌نشیند، و چیدمان برای هر مدیر ذخیره می‌شود. تم دیگر خودبه‌خود عوض نمی‌شود: تغییری که پیش از کامل‌شدن بارگذاری تنظیمات ذخیره‌شدهٔ سرور انجام می‌شد، با تم قدیمی سرور بازنویسی می‌شد، و تغییری که موقع در دسترس‌نبودن سرور ذخیره می‌شد در بارگذاری بعدی از دست می‌رفت — حالا تغییر شما همیشه بر نسخهٔ سرور پیروز می‌شود. و لوگوها حالا به‌صورت فایل بارگذاری می‌شوند: ذخیرهٔ لوگوی تیره/روشن با خطای «logo_url_light must be at most 200000 characters» ناموفق بود، چون لوگو به‌صورت یک رشتهٔ base64 غول‌پیکر ذخیره می‌شد — لوگوها حالا به‌صورت فایل بارگذاری می‌شوند، حداکثر تا ۱۹۲ پیکسل کوچک می‌شوند و فقط یک مسیر کوتاه ذخیره می‌شود؛ لوگوی از پیش ذخیره‌شده به‌صورت data URL هم در ذخیرهٔ بعدی تنظیمات خودکار به فایل تبدیل می‌شود."
+      },
+      "date": "2026-12-01",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v319-release",
       "title": {
         "en": "LicenseManagerPro v3.0.19 is out",

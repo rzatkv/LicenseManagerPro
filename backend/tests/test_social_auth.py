@@ -587,6 +587,10 @@ def test_branding_is_public_and_returns_defaults(client):
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
         "site_name": "License Manager Pro",
+        # v3.0.20: per-language names default to the user's own names
+        # (fa «لایسنس منیجر پرو», en «LicenseManagerPro»).
+        "site_name_fa": "لایسنس منیجر پرو",
+        "site_name_en": "LicenseManagerPro",
         "logo_url": "./logo.svg",
         "logo_url_light": "",
         "logo_url_dark": "",
@@ -613,6 +617,10 @@ def test_branding_returns_configured_values(client, auth_headers):
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
         "site_name": "Acme Panel",
+        # v3.0.20: a custom legacy name is the fallback for both
+        # languages until the per-language names are set explicitly.
+        "site_name_fa": "Acme Panel",
+        "site_name_en": "Acme Panel",
         "logo_url": "data:image/png;base64,AAAA",
         "logo_url_light": "data:image/png;base64,BBBB",
         "logo_url_dark": "data:image/png;base64,CCCC",

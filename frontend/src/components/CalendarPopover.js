@@ -81,6 +81,17 @@ function CalendarPopover() {
     const [convInput, setConvInput] = useState("");
     const [convResult, setConvResult] = useState(null);
     const [convError, setConvError] = useState(false);
+    const convResultRef = useRef(null);
+
+    // When a conversion result appears, scroll it into the panel's
+    // visible part: on a phone with the keyboard open the result lands
+    // below the input, past the panel's bottom edge, and nothing else
+    // would bring it up (v3.0.20 phone fix).
+    useEffect(() => {
+        if (convResult && convResultRef.current) {
+            convResultRef.current.scrollIntoView({block: "nearest"});
+        }
+    }, [convResult]);
 
     // The server preference wins over the local cache when it arrives
     // (per-admin persistence across browsers/devices on the real
@@ -107,6 +118,17 @@ function CalendarPopover() {
     // Clamp the open panel inside the viewport (same pattern as the
     // notifications bell: portaled fixed panel, right-aligned to the
     // button when there is room, otherwise pushed in from the edge).
+    // v3.0.20 phone fix: the clamp must use the VISUAL viewport, not
+    // 100vh. On a real phone 100vh is the *large* viewport (browser
+    // toolbar hidden, keyboard closed), so a panel sized against it can
+    // extend below what the user actually sees — e.g. when the virtual
+    // keyboard opens, the visual viewport shrinks but 100vh does not,
+    // the converter input ends up behind the keyboard, and the panel
+    // has no overflow to scroll (its content fits inside max-height),
+    // so nothing the user drags moves it. Clamping maxHeight to
+    // visualViewport.height - top - 8 makes the panel shrink with the
+    // keyboard and become internally scrollable; a focused input is
+    // scrolled into view below.
     useEffect(() => {
         if (!open) return;
         const place = () => {
@@ -115,11 +137,33 @@ function CalendarPopover() {
             const r = btn.getBoundingClientRect();
             const width = Math.min(360, window.innerWidth - 16);
             const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
-            setPanelStyle({left: `${left}px`, top: `${r.bottom + 8}px`, width: `${width}px`});
+            const vv = window.visualViewport;
+            const viewTop = vv ? vv.offsetTop : 0;
+            const viewH = vv ? vv.height : window.innerHeight;
+            const top = Math.max(r.bottom + 8, viewTop + 8);
+            const maxHeight = Math.max(160, viewH - (top - viewTop) - 8);
+            setPanelStyle({left: `${left}px`, top: `${top}px`, width: `${width}px`, maxHeight: `${maxHeight}px`});
+            // If the converter input is focused (keyboard open), keep
+            // it in view after the panel shrinks around the keyboard.
+            const active = document.activeElement;
+            if (active && active.classList && active.classList.contains("calendar-converter-input")) {
+                active.scrollIntoView({block: "nearest"});
+            }
         };
         place();
         window.addEventListener("resize", place);
-        return () => window.removeEventListener("resize", place);
+        const vv = window.visualViewport;
+        if (vv) {
+            vv.addEventListener("resize", place);
+            vv.addEventListener("scroll", place);
+        }
+        return () => {
+            window.removeEventListener("resize", place);
+            if (vv) {
+                vv.removeEventListener("resize", place);
+                vv.removeEventListener("scroll", place);
+            }
+        };
     }, [open]);
 
     useDismissOnOutsideOrEscape([wrapRef, panelElRef], () => setOpen(false), {enabled: open});
@@ -319,11 +363,17 @@ function CalendarPopover() {
                             aria-label={t("calendar.enterDate")}
                             value={convInput}
                             onChange={(e) => runConverter(convFrom, e.target.value)}
+                            // v3.0.20 phone fix: on a phone the converter
+                            // sits at the bottom of a tall panel — make
+                            // sure the focused input is scrolled into the
+                            // panel's visible part (the place() effect
+                            // re-does this when the keyboard resize lands).
+                            onFocus={(e) => e.currentTarget.scrollIntoView({block: "nearest"})}
                             inputMode="numeric"
                         />
                         {convError && <p className="calendar-converter-error" role="alert">{t("calendar.invalidDate")}</p>}
                         {convResult && (
-                            <div className="calendar-converter-result">
+                            <div className="calendar-converter-result" ref={convResultRef}>
                                 {convResult.map(({system: s, date}) => (
                                     <div key={s} className="calendar-selected-line">
                                         <span className="calendar-selected-system">{t(`calendar.system.${s}`)}</span>

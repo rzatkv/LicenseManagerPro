@@ -6,6 +6,12 @@ const ThemeContext = createContext(null);
 const THEME_KEY = "lmp-theme"; // light | dark | auto (kept from v2.1)
 const PRESET_KEY = "lmp-theme-preset"; // one of THEME_PRESET_IDS (below)
 const CUSTOM_KEY = "lmp-theme-custom"; // JSON {accent, accent2, bg, surface}
+// v3.0.20: "dirty" marker — the user id whose theme the server has
+// NOT confirmed yet ("anon" when the theme was changed while logged
+// out, e.g. on the login page). Set when a theme change is made while
+// no confirmed PUT is possible, or when a PUT fails; cleared when a
+// PUT succeeds. Lets a later sync tell "the server value is older
+// than what the admin chose" from "the server is the newest value".
 
 /** Valid theme values (v3.0, per-admin themes). Anything the server
  * returns outside these lists is ignored, never applied. */
@@ -292,6 +298,21 @@ function applyPresetVars(root, presetId, resolvedMode, customVals) {
 
 export const DEFAULT_CUSTOM = {accent: "#6D5DF6", accent2: "#5A48E8", bg: "#F6F6FB", surface: "#FFFFFF"};
 
+const DIRTY_KEY = "lmp-theme-dirty";
+
+function readDirty() {
+  try { return localStorage.getItem(DIRTY_KEY); } catch (e) { return null; }
+}
+function markThemeDirty() {
+  try {
+    const u = getCurrentUser();
+    localStorage.setItem(DIRTY_KEY, u && u.id != null ? String(u.id) : "anon");
+  } catch (e) {}
+}
+function clearThemeDirty() {
+  try { localStorage.removeItem(DIRTY_KEY); } catch (e) {}
+}
+
 function readJSON(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -327,6 +348,14 @@ export function ThemeProvider({children}) {
   // theme (localStorage is only a fast first-paint cache).
   const userIdRef = useRef(undefined);
   const serverReadyRef = useRef(false);
+  // v3.0.20: the admin changed the theme since this user's sync
+  // started (e.g. on the login page, or while the preferences GET
+  // was still in flight). The server value is older than that
+  // choice, so a late GET must not clobber it — see syncFromServer.
+  const themeChangedRef = useRef(false);
+  // Current theme values for the sync's push-back PUT (the callback
+  // below closes over the mount-time values, so it reads the ref).
+  const themeRef = useRef({mode: initialMode(), preset: initialPreset(), custom: readJSON(CUSTOM_KEY, DEFAULT_CUSTOM)});
 
   const syncFromServer = useCallback(async () => {
     let user = getCurrentUser();
@@ -348,12 +377,25 @@ export function ThemeProvider({children}) {
       return;
     }
     if (userIdRef.current === user.id && serverReadyRef.current) return;
+    const userChanged = userIdRef.current !== user.id;
     userIdRef.current = user.id;
     serverReadyRef.current = false;
+    // A new user starts clean: only changes made for THIS user count
+    // as "the admin changed it since the sync started".
+    if (userChanged) themeChangedRef.current = false;
+    // Did the admin choose a theme the server has not confirmed?
+    // (a) changed since this sync started — the in-flight GET holds
+    // the pre-change value; (b) the dirty flag — an earlier PUT never
+    // reached the server (offline / failed), so the stored server
+    // value is older than the local one. "anon" is a change made
+    // while logged out (login page); it belongs to whoever logs in
+    // next on this browser.
+    const dirty = readDirty();
+    const localWins = themeChangedRef.current || dirty === String(user.id) || dirty === "anon";
     try {
       const data = await get("/users/me/preferences");
       const saved = sanitizeTheme(data && data.preferences && data.preferences.theme);
-      if (saved) {
+      if (saved && !localWins) {
         if (saved.mode) setModeState(saved.mode);
         if (saved.preset) setPresetState(saved.preset);
         if (saved.custom) setCustomState((prev) => ({...prev, ...saved.custom}));
@@ -363,6 +405,15 @@ export function ThemeProvider({children}) {
       // still tries to persist (fire-and-forget below).
     }
     serverReadyRef.current = true;
+    // The local theme won: push it up now, so the server (and the
+    // next load, and the admin's other sessions) sees the admin's
+    // choice instead of the stale value it still holds.
+    if (localWins) {
+      const t = themeRef.current;
+      put("/users/me/preferences", {key: "theme", value: {mode: t.mode, preset: t.preset, custom: t.custom}})
+        .then(() => clearThemeDirty())
+        .catch(() => { markThemeDirty(); });
+    }
   }, []);
 
   // Load the logged-in user's theme on mount and whenever the auth
@@ -398,13 +449,19 @@ export function ThemeProvider({children}) {
       localStorage.setItem(PRESET_KEY, preset);
       localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom));
     } catch (e) {}
+    themeRef.current = {mode, preset, custom};
     // Persist per user on the backend (works in demo mode too — the mock
     // stores preferences per user in the demo DB). Only after the
     // server theme for THIS user has loaded, and only while logged in:
     // a mount-time PUT would otherwise overwrite the server theme with
-    // local defaults, and a logged-out PUT would 401.
+    // local defaults, and a logged-out PUT would 401. v3.0.20: the PUT
+    // outcome maintains the dirty flag — a failure marks the theme
+    // unconfirmed (the next sync lets the local choice win), a
+    // success clears it.
     if (serverReadyRef.current && getCurrentUser() && getCurrentUser().id != null) {
-      put("/users/me/preferences", {key: "theme", value: {mode, preset, custom}}).catch(() => {});
+      put("/users/me/preferences", {key: "theme", value: {mode, preset, custom}})
+        .then(() => clearThemeDirty())
+        .catch(() => { markThemeDirty(); });
     }
     return () => clearTimeout(timer);
   }, [mode, preset, custom]);
@@ -442,12 +499,18 @@ export function ThemeProvider({children}) {
     };
   }, [mode, preset, custom]);
 
-  const setMode = useCallback((m) => setModeState(m), []);
+  // v3.0.20: every user-made change marks the theme as changed since
+  // the sync started, and — while the server theme has not loaded
+  // yet — as dirty (no PUT can confirm it yet, so the next sync must
+  // not let the stale server value win).
+  const setMode = useCallback((m) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); setModeState(m); }, []);
   const cycle = useCallback(() => {
+    themeChangedRef.current = true;
+    if (!serverReadyRef.current) markThemeDirty();
     setModeState((prev) => (prev === "light" ? "dark" : prev === "dark" ? "auto" : "light"));
   }, []);
-  const setPreset = useCallback((p) => setPresetState(p), []);
-  const setCustom = useCallback((c) => setCustomState((prev) => ({...prev, ...c})), []);
+  const setPreset = useCallback((p) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); setPresetState(p); }, []);
+  const setCustom = useCallback((c) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); setCustomState((prev) => ({...prev, ...c})); }, []);
 
   return (
     <ThemeContext.Provider value={{mode, resolved, setMode, cycle, preset, setPreset, custom, setCustom}}>

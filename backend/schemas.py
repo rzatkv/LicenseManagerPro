@@ -834,9 +834,13 @@ class BrandingResponse(BaseModel):
     no secrets, no other settings. The login page reads this without
     auth (v3.0.17: GET /settings needs auth, so the login page could
     never show a custom name/logo in real mode). Two logos (v3.0.17):
-    one per theme; logo_url stays as the shared fallback."""
+    one per theme; logo_url stays as the shared fallback. Per-language
+    display names (v3.0.20): site_name_fa shows only when the UI
+    language is Persian, site_name_en in every other language."""
 
     site_name: str = "License Manager Pro"
+    site_name_fa: str = "لایسنس منیجر پرو"
+    site_name_en: str = "LicenseManagerPro"
     logo_url: str = "./logo.svg"
     logo_url_light: str = ""
     logo_url_dark: str = ""

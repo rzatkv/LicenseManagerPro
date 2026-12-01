@@ -15,3 +15,8 @@ dist/
 .DS_Store
 *.log
 .pytest_cache/
+
+# Uploaded files (v3.0.20): logos stored under backend/uploads/logos/
+# are user data, never committed — and the installer's --repair
+# (git reset --hard, no git clean) leaves untracked dirs alone.
+backend/uploads/

@@ -1,8 +1,21 @@
 # Changelog
 
-Release history for LicenseManagerPro. The current release (v3.0.19) lives in the [README](README.md#whats-new-in-v319) — this file holds everything before it.
+Release history for LicenseManagerPro. The current release (v3.0.20) lives in the [README](README.md#whats-new-in-v320) — this file holds everything before it.
 
 > **Note:** v2.3.4 was renamed to v3.0.0 before release and never shipped under that number; its scope (login-dropdown fix, no money anywhere) is the v3.0.0 entry below.
+
+## v3.0.19 — 2026-11-30
+
+One correction from your report about the Profile page:
+
+- **Two columns on desktop again:** the v3.0.18 single column was a misreading — you wanted two columns on larger screens, with Connected accounts sitting directly under Two-factor authentication. The columns are placed explicitly now: on desktop the first column holds the profile card above change password, and the second holds Two-factor authentication above Connected accounts. On phones everything still stacks in one column in the same order — profile, Two-factor authentication, Connected accounts, change password.
+- **Change password is a popup now:** the Profile page keeps a gradient Change password card in the same grid cell (first column, under the profile card), and tapping it opens the same form — current password, new password, confirmation, same validation and messages — in a modal over a dimmed backdrop. It closes on outside click, Escape or its × button, and focus stays inside while it is open.
+- **Dashboard lists stay the same height:** news shows the first 2 items and every other list shows 5 rows, the rest scrolling inside the widget — the widget never grows as items are added. The counts are admin settings now (Settings → Widget settings), and news is fetched fresh from the news file on every load, never from a cache.
+- **Collapsed widgets actually fold now:** the dashboard grid stretched every block in a row to the tallest one, so a collapsed widget stayed as tall as its neighbours and the quick-access block kept a big empty space below its buttons. Blocks now end right after their own content — a folded widget is header height only.
+- **Background animation you can actually see this time:** the v3.0.18 backdrop moved on paper but the live demo's pixel probes showed frames 20 seconds apart looking identical — the blobs were too blurred and too faint to change any pixel. The blobs are sharper now (less blur), roughly twice as bright again, travel twice as far and twice as fast, on the login page and every inner page; the motion is proven by comparing screenshots seconds apart, not by reading transforms. Still transform-only, still frozen when the system prefers reduced motion.
+- **Login page shows your saved theme from the first paint:** the theme used to live only in the React provider, so until the bundle loaded the login page showed the default theme — on a slow network that flash lasted seconds. A tiny script now runs before anything else paints and applies the saved theme (dark mode and preset) straight from the browser's cache, so the login page opens in your theme immediately.
+- **Header calendar popover:** a calendar button sits in the header next to the bell and opens a small dropdown (not a page) with the current month, prev/next navigation, selectable days, today and the selected day highlighted, and a Jalali / Gregorian / Hijri switcher (default Jalali, remembered per admin). Selecting a day shows its occasions below the grid — Iranian official holidays and occasions plus major international days, in Persian and English — and days with occasions get a dot. Inside the same popover there is a date converter (any system to any system; the grid jumps to the converted date) and a back-to-today button. Everything is bundled inside the app and fully offline: the conversions are algorithms, the occasions are fixed tables, so the calendar keeps working for at least ten years past and future even with no internet at all.
+- **Version bump:** 3.0.19 everywhere, demo storage key `lmp-demo-db-v33`, `smoke_test_319.py`, all 10 module ZIPs rebuilt at 3.0.19 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## v3.0.18 — 2026-11-30
 

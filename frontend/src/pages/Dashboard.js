@@ -601,6 +601,12 @@ function Dashboard() {
     // would clobber the server layout with local defaults.
     const layoutServerReadyRef = useRef(false);
     const [customizing, setCustomizing] = useState(false);
+    // v3.0.20 pointer drag state (hooks MUST live up here with the
+    // other state — the component early-returns while loading, so a
+    // hook declared below those returns would break hook order).
+    const pointerDragRef = useRef(null); // {id, pointerId, clientY, overId, raf}
+    const [draggingId, setDraggingId] = useState(null);
+    const [dragOverId, setDragOverId] = useState(null); // block to insert BEFORE; null = end
     const [gearOpen, setGearOpen] = useState(false);
     // v3.0.11: per-widget refresh — refreshing[id] spins ONLY that
     // block's refresh icon; refreshError[id] shows a brief error state
@@ -1259,39 +1265,136 @@ function Dashboard() {
         if (dir === "down") return pos + cols < ids.length;
         return false;
     };
-    // v3.0.11 scope addition #2 (user 2026-11-28 09:07): mouse
-    // drag-and-drop — ONLY the grip handle is a drag source (the
-    // wrapper is a drop target only). Dragging from anywhere else —
-    // text, buttons, charts — never starts a drag, so refresh,
-    // collapse, size and direction buttons keep working and text
-    // selection/scrolling are untouched. Drag exists only in
-    // customize mode (the handle renders only there).
-    const blockDragProps = (id) => ({
-        onDragOver: (e) => { if (customizing) e.preventDefault(); },
-        onDrop: (e) => {
-            e.preventDefault();
-            const dragged = e.dataTransfer.getData("text/plain");
-            if (!dragged || dragged === id || dragged === "summary") return;
-            setLayout((prev) => {
-                const order = prev.order.filter((x) => x !== dragged);
-                order.splice(order.indexOf(id), 0, dragged);
-                return {...prev, order};
-            });
-        },
-    });
+    // v3.0.20: pointer-based widget drag (user 2026-12-01 — the
+    // admin still could not arrange widgets with the mouse).
+    // Root causes, all probe-measured: (1) the old HTML5 drag-and-drop
+    // never fires dragstart on a fast drag on this heavy page (a slow
+    // human-like drag DID fire it, and the drop + persistence then
+    // worked — so the handlers were fine, initiation was not);
+    // (2) during an HTML5 drag the page (.layout-content, the nested
+    // scroller — the window never scrolls) does NOT auto-scroll, so a
+    // widget could never be dropped on a target below the fold on a
+    // 15-block dashboard; (3) HTML5 DnD does not exist for touch at
+    // all, so on the phone dragging did literally nothing. Pointer
+    // Events fix all three: one code path for mouse + touch + pen,
+    // the drag starts on pointerdown (no initiation threshold), and
+    // the drag itself scrolls .layout-content near the viewport
+    // edges. ONLY the grip handle is a drag source (the handle
+    // renders only in customize mode), so refresh/collapse/size/
+    // direction buttons keep working and text selection/scrolling
+    // are untouched. The drop commits through the same setLayout
+    // splice the move buttons use, so it persists per admin exactly
+    // like they do. Plain functions, not useCallback: the rAF loop
+    // keeps the closure from drag start, and it only touches the
+    // stable ref + stable setters, so a mid-drag re-render is safe.
+    // Insert target from the pointer's Y: the block UNDER the pointer
+    // (first visible block whose bottom edge is below the pointer) —
+    // dropping ON a block inserts before it, exactly like the old
+    // HTML5 drop did. The dragged block is excluded — as if it were
+    // not there — so hovering its old spot targets the next block
+    // (a no-op drop, and the line hides there). Pointer below every
+    // block means the end (overId null). Kept in the ref too,
+    // synchronously, because state may lag behind pointerup.
+    const updateOverId = (clientY) => {
+        const d = pointerDragRef.current;
+        if (!d) return;
+        const dragged = d.id;
+        let over = null;
+        for (const el of document.querySelectorAll(".charts-row [data-block]")) {
+            if (el.dataset.block === dragged) continue;
+            if (clientY < el.getBoundingClientRect().bottom) { over = el.dataset.block; break; }
+        }
+        if (d.overId !== over) {
+            d.overId = over;
+            setDragOverId(over);
+        }
+    };
+    // Edge auto-scroll while dragging: the pointer stays captured, so
+    // moves keep arriving; the rAF loop scrolls .layout-content (the
+    // real scroller — the window never scrolls in this shell) and
+    // re-computes the insert target as the rects move under it.
+    // Time-based, not per-frame: on a loaded machine rAF can run at
+    // ~10fps, and a fixed px/frame crawl would take ~45s to cross
+    // the 15-block dashboard (probe-measured). Speed also grows
+    // toward the edge (~400px/s at the zone boundary, ~1500px/s at
+    // the very edge), so a short nudge scrolls gently and a hard
+    // push flies to the end.
+    const autoScrollTick = () => {
+        const d = pointerDragRef.current;
+        if (!d) return;
+        const now = performance.now();
+        const dt = d.lastTick ? Math.min(100, now - d.lastTick) : 0;
+        d.lastTick = now;
+        const el = document.querySelector(".layout-content");
+        const y = d.clientY;
+        const vh = window.innerHeight;
+        let speed = 0;
+        if (d.moved && y < 96) speed = -(400 + (96 - y) * 12);
+        else if (d.moved && y > vh - 96) speed = 400 + (y - (vh - 96)) * 12;
+        if (speed && el) {
+            el.scrollTop += (speed * dt) / 1000;
+            updateOverId(y);
+        }
+        d.raf = requestAnimationFrame(autoScrollTick);
+    };
+    const endPointerDrag = (commit) => {
+        const d = pointerDragRef.current;
+        if (!d) return;
+        cancelAnimationFrame(d.raf);
+        pointerDragRef.current = null;
+        setDraggingId(null);
+        setDragOverId(null);
+        // A mere click/tap on the grip (no movement) is not a drag —
+        // committing it would silently move the widget to the end.
+        if (!commit || !d.moved) return;
+        const dragged = d.id;
+        const over = d.overId;
+        if (!dragged || dragged === over) return;
+        setLayout((prev) => {
+            const order = prev.order.filter((x) => x !== dragged);
+            const idx = over ? order.indexOf(over) : order.length;
+            if (idx < 0) return prev;
+            // Dropping on the block right after the dragged one lands
+            // exactly where it was — a no-op, skip the write.
+            if (idx === prev.order.indexOf(dragged)) return prev;
+            order.splice(idx, 0, dragged);
+            return {...prev, order};
+        });
+    };
     const dragHandleProps = (id) => ({
-        draggable: customizing,
-        onDragStart: (e) => {
-            e.dataTransfer.setData("text/plain", id);
-            e.dataTransfer.effectAllowed = "move";
-            // Drag the whole block card as the ghost image, not the
-            // tiny grip (guarded: setDragImage throws in some heads).
-            try {
-                const card = e.currentTarget.closest("[data-block]");
-                if (card) e.dataTransfer.setDragImage(card, 20, 20);
-            } catch (err) { /* default ghost image */ }
+        onPointerDown: (e) => {
+            if (!customizing) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            pointerDragRef.current = {id, pointerId: e.pointerId, clientY: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, overId: null, raf: 0, lastTick: 0};
+            setDraggingId(id);
+            setDragOverId(null);
+            pointerDragRef.current.raf = requestAnimationFrame(autoScrollTick);
         },
+        onPointerMove: (e) => {
+            const d = pointerDragRef.current;
+            if (!d || d.pointerId !== e.pointerId) return;
+            d.clientY = e.clientY;
+            if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 4) d.moved = true;
+            if (d.moved) updateOverId(e.clientY);
+        },
+        onPointerUp: (e) => {
+            const d = pointerDragRef.current;
+            if (!d || d.pointerId !== e.pointerId) return;
+            endPointerDrag(true);
+        },
+        onPointerCancel: () => endPointerDrag(false),
+        onLostPointerCapture: () => endPointerDrag(false),
     });
+    // Insertion-line honesty: the line shows only where a drop would
+    // actually move the block (not on the dragged block itself, not
+    // on the block right after it — that drop is a no-op — and the
+    // end-line only when the dragged block is not already last).
+    const dragNextId = draggingId ? (gridBlockIds()[gridBlockIds().indexOf(draggingId) + 1] || null) : null;
+    const dragLastId = draggingId ? gridBlockIds()[gridBlockIds().length - 1] : null;
+    const dropBeforeClass = (id) => (dragOverId === id && id !== draggingId && id !== dragNextId ? " widget-drop-before" : "");
+    const dropAfterClass = (id) => (draggingId && dragOverId === null && id === dragLastId && id !== draggingId ? " widget-drop-after" : "");
+    const draggingClass = (id) => (draggingId === id ? " widget-dragging" : "");
     // Customize-mode controls shared by every non-summary block: the
     // S/M/L size pills + the four move buttons (← → ↑ ↓) + the drag
     // grip. Density stays as the separate inner-spacing control
@@ -1396,9 +1499,8 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
+                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
                 data-block={id}
-                {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >
                 {refreshError[id] && <p className="block-refresh-error">{refreshError[id]}</p>}
@@ -1631,9 +1733,8 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
+                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
                 data-block={id}
-                {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >
                 <div className="block-head">

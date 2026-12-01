@@ -19,6 +19,14 @@ from models import SystemSetting
 EDITABLE_VIA_API: frozenset[str] = frozenset(
     {
         "site_name",
+        # Per-language display names (v3.0.20): the panel name the
+        # admin sets in Persian and in English — the fa name shows
+        # only when the UI language is Persian, the en name in every
+        # other language. The legacy site_name above stays as the
+        # notification sender name and the fallback for installs
+        # that never set the per-language names.
+        "site_name_fa",
+        "site_name_en",
         "logo_url",
         # Per-theme logos (v3.0.17): one logo per theme; the legacy
         # logo_url above stays as the shared fallback.
@@ -155,6 +163,11 @@ def validate_setting_value(key: str, value: str) -> None:
         if not str(value).strip() or len(str(value)) > 100:
             raise HTTPException(
                 status_code=400, detail="site_name must be 1-100 characters"
+            )
+    elif key in ("site_name_fa", "site_name_en"):
+        if not str(value).strip() or len(str(value)) > 100:
+            raise HTTPException(
+                status_code=400, detail=f"{key} must be 1-100 characters"
             )
     elif key in ("logo_url", "logo_url_light", "logo_url_dark"):
         if len(str(value)) > LOGO_URL_MAX_LENGTH:

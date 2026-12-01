@@ -8,7 +8,8 @@ captcha_config) are rejected with 400 — they are written by the system
 itself, never by a user. Values are validated (panel_domain must be a
 hostname, daily_request_limit a number, maintenance_mode on/off).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -23,6 +24,7 @@ from schemas import (
 )
 from services import captcha as captcha_service
 from services import license_security as security_service
+from services import logo_upload as logo_upload_service
 from services import mail as mail_service
 from services import notify_channels as notify_channels_service
 from services import sms as sms_service
@@ -343,6 +345,47 @@ def get_all_system_settings(
     if user_has_permission(current_user, "settings:write"):
         return settings
     return {k: v for k, v in settings.items() if not _is_sensitive_key(k)}
+
+
+# --- Logos as files (v3.0.20, item 5) -----------------------------------
+# The logos used to be base64 data URLs in the text settings, capped
+# at 200000 characters — a detailed logo exceeded the cap and the
+# General save failed with the raw backend error, and a stored giant
+# data URL broke EVERY later save. Logos are files now: the upload
+# stores the image under backend/uploads/logos/ (downscaled to 192px,
+# content-hash filename) and only the short /api/settings/logo/file/…
+# path is stored. The file route is PUBLIC (no auth): the login page
+# renders the logo before anyone logs in. The generic /{key} routes
+# below cannot shadow these (different segment counts), but the logo
+# routes are registered first anyway.
+@router.post("/logo/{field}", response_model=dict)
+async def upload_logo(
+    field: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("settings:write")),
+):
+    """Upload one logo (logo_url / logo_url_light / logo_url_dark) as
+    a file. Returns the short URL path now stored in the setting."""
+    if field not in logo_upload_service.LOGO_FIELDS:
+        raise HTTPException(status_code=404, detail=f"Setting '{field}' not found")
+    content = await file.read()
+    url = logo_upload_service.store_logo(db, field, content)
+    log_audit(db, current_user.email, "setting.logo_upload", "setting", field, {"url": url})
+    return {"field": field, "url": url}
+
+
+@router.get("/logo/file/{name}")
+def get_logo_file(name: str):
+    """Serve a stored logo file (public — the login page needs it
+    unauthenticated). The filename is allow-listed and resolved
+    inside the uploads dir; anything else 404s."""
+    path, media_type = logo_upload_service.logo_file_path(name)
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.get("/{key}", response_model=SystemSettingResponse)

@@ -1,6 +1,6 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import {useSearchParams, Link} from "react-router-dom";
-import {get, put, post, del} from "../utils/api";
+import {get, put, post, postForm, del} from "../utils/api";
 import {useLanguage} from "../i18n";
 import {useTheme, THEME_PRESETS, DEFAULT_CUSTOM} from "../theme";
 import {useToast} from "../components/Toast";
@@ -130,10 +130,34 @@ const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 // preserved (a PNG logo keeps its transparency — no white background).
 const LOGO_MAX_DIMENSION = 192;
 const LOGO_SMALL_BLOB_BYTES = 100 * 1024;
+// Decode a data:image/...;base64,... URL to a Blob WITHOUT fetch():
+// the app's CSP (connect-src) blocks fetch(data:...) — "Fetch API
+// cannot load data:..." — so the base64 is decoded directly with
+// atob. Returns null when the value is not a valid image data URL.
+// (Used to migrate a stored data URL to a file on save.)
+function dataUrlToBlob(value) {
+    const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(value || "").trim());
+    if (!match) return null;
+    try {
+        const bin = atob(match[2]);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], {type: match[1]});
+    } catch (e) {
+        return null;
+    }
+}
+
 function downscaleLogo(blob, mime) {
     return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(blob);
-        const img = new Image();
+        // v3.0.20 (item 5, root cause): this MUST be window.Image.
+        // This module imports {Image} from lucide-react (the icon
+        // used in the branding card heading), which shadows the DOM
+        // global — plain `new Image()` constructed the lucide icon
+        // and threw, so the catch in handleLogoUpload silently fell
+        // back to the ORIGINAL file as a data URL for every upload.
+        const img = new window.Image();
         img.onload = () => {
             URL.revokeObjectURL(url);
             if (
@@ -218,7 +242,7 @@ function Settings() {
 
     // --- General form (local state; ONE save button persists all) -------
     const [general, setGeneral] = useState({
-        site_name: "", logo_url: "", logo_url_light: "", logo_url_dark: "", panel_domain: "",
+        site_name_fa: "", site_name_en: "", logo_url: "", logo_url_light: "", logo_url_dark: "", panel_domain: "",
         date_calendar: "jalali", system_encoding: "utf-8", product_notes_enabled: "on",
     });
     // --- Widget settings (v3.0.19): the news widget renders exactly
@@ -281,12 +305,27 @@ function Settings() {
     // save button stays disabled until the new logo URL is set, so a
     // fast click cannot save the previous (stale) logo value.
     const [logoProcessing, setLogoProcessing] = useState(false);
+    // v3.0.20 (item 5): logos are FILES now. A picked logo is kept
+    // as a Blob here until the General save uploads it — the form
+    // state only ever holds the short stored path (or a legacy data
+    // URL being migrated), never a fresh data URL. logoPreviews holds
+    // object URLs so the picked logo shows in the preview/thumb
+    // before saving. Demo mode keeps data URLs (static hosting
+    // cannot serve uploaded files).
+    const pendingLogosRef = useRef({});
+    const [logoPreviews, setLogoPreviews] = useState({});
     const [confirmReset, setConfirmReset] = useState(false);
 
     const applySettingsMap = useCallback((data) => {
         setSettings(data);
+        // v3.0.20: the per-language names fall back to the custom
+        // legacy site_name (pre-v3.0.20 installs), else the
+        // per-language defaults — mirroring GET /auth/branding — so
+        // the fields are never empty on first load after the upgrade.
+        const legacyName = (data.site_name && data.site_name !== "License Manager Pro") ? data.site_name : "";
         setGeneral({
-            site_name: data.site_name ?? "",
+            site_name_fa: data.site_name_fa || legacyName || "لایسنس منیجر پرو",
+            site_name_en: data.site_name_en || legacyName || "LicenseManagerPro",
             logo_url: data.logo_url ?? "",
             logo_url_light: data.logo_url_light ?? "",
             logo_url_dark: data.logo_url_dark ?? "",
@@ -385,30 +424,113 @@ function Settings() {
         await put(`/settings/${key}`, {key, value});
     };
 
+    // v3.0.20 (item 5): logos are FILES now (POST /settings/logo/{field}),
+    // stored on the server — only the short file path is saved in the
+    // database. Uploading a pending logo (or migrating a stored data
+    // URL) returns that path. A failure throws, so the caller can
+    // abort the save with a clear message instead of the raw backend
+    // "at most 200000 characters" error.
+    const uploadLogoFile = async (field, blob) => {
+        const form = new FormData();
+        form.append("file", blob, "logo");
+        const res = await postForm(`/settings/logo/${field}`, form);
+        if (!res || !res.url) throw new Error("logo upload returned no url");
+        return res.url;
+    };
+
     // --- General: one save button, whole form, toast ---------------------
     const handleSaveGeneral = async () => {
         if (!isValidHostname(general.panel_domain.trim())) {
             toast.error(t("settings.panelDomainInvalid"));
             return;
         }
-        if (!general.site_name.trim() || general.site_name.trim().length > 100) {
+        // Per-language display names (v3.0.20): both are required,
+        // 1-100 characters each, like the old single site_name.
+        if (!general.site_name_fa.trim() || general.site_name_fa.trim().length > 100 || !general.site_name_en.trim() || general.site_name_en.trim().length > 100) {
             toast.error(t("settings.siteNameInvalid"));
             return;
         }
+        // v3.0.20 (item 5): migrate logos to files BEFORE the settings
+        // PUTs — a data URL is never PUT again, so the 200000-char cap
+        // can never fire from the UI. A picked logo uploads from its
+        // pending Blob; a stored data URL (legacy, or pasted into the
+        // text field) is decoded and uploaded the same way. A logo
+        // whose upload fails (e.g. a corrupt stored data URL that is
+        // not a real image) does NOT block the whole save: that field
+        // is skipped — the stored value stays as-is — the rest saves,
+        // and the admin gets a clear message instead of the raw
+        // backend error.
+        const nextGeneral = {...general};
+        const failedLogoFields = new Set();
+        if (!DEMO_MODE) {
+            for (const field of ["logo_url", "logo_url_light", "logo_url_dark"]) {
+                try {
+                    const pending = pendingLogosRef.current[field];
+                    if (pending) {
+                        nextGeneral[field] = await uploadLogoFile(field, pending);
+                    } else if (typeof nextGeneral[field] === "string" && nextGeneral[field].startsWith("data:image/")) {
+                        // Decoded with atob (dataUrlToBlob), NOT
+                        // fetch(): the app's CSP blocks fetch(data:...).
+                        const blob = dataUrlToBlob(nextGeneral[field]);
+                        if (!blob) throw new Error("bad data URL");
+                        nextGeneral[field] = await uploadLogoFile(field, blob);
+                    }
+                } catch (err) {
+                    failedLogoFields.add(field);
+                    delete pendingLogosRef.current[field];
+                    setLogoPreviews((prev) => {
+                        if (!prev[field]) return prev;
+                        try { URL.revokeObjectURL(prev[field]); } catch (e) {}
+                        const next = {...prev};
+                        delete next[field];
+                        return next;
+                    });
+                }
+                // A pasted URL that is still absurdly long is rejected
+                // here with a clear message, never the raw backend one.
+                // (Skipped for a field whose upload just failed — its
+                // stored value stays as-is and is not PUT at all, so
+                // the cap cannot fire for it; without this the guard
+                // would abort the whole save on a corrupt stored logo.)
+                if (!failedLogoFields.has(field) && nextGeneral[field] && nextGeneral[field].length > 200000) {
+                    toast.error(t("settings.logoUrlTooLong"));
+                    return;
+                }
+            }
+        }
         setSaving(true);
         try {
-            for (const [key, value] of Object.entries(general)) {
+            // A logo field whose upload failed is skipped here — its
+            // stored value stays untouched (nextGeneral is reset to
+            // the stored value so the form + broadcast stay truthful).
+            for (const field of failedLogoFields) nextGeneral[field] = general[field];
+            for (const [key, value] of Object.entries(nextGeneral)) {
+                if (failedLogoFields.has(key)) continue;
                 await saveSetting(key, key === "panel_domain" ? value.trim() : value);
             }
             // The date calendar takes effect immediately (format.js reads
             // this key on every call — no reload needed).
-            try { localStorage.setItem("lmp-calendar", general.date_calendar); } catch (e) {}
-            setSettings((prev) => ({...prev, ...general}));
+            try { localStorage.setItem("lmp-calendar", nextGeneral.date_calendar); } catch (e) {}
+            setGeneral(nextGeneral);
+            setSettings((prev) => ({...prev, ...nextGeneral}));
+            // The pending Blobs are stored now — drop them and their
+            // preview object URLs (the form shows the stored paths).
+            pendingLogosRef.current = {};
+            setLogoPreviews((prev) => {
+                Object.values(prev).forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
+                return {};
+            });
             // v3.0.17: the sidebar brand + tab title + favicon follow
             // the new name/logos immediately — Layout listens for this
-            // event, no reload.
-            notifyBrandingChanged({siteName: general.site_name.trim(), logoUrl: general.logo_url, logoUrlLight: general.logo_url_light, logoUrlDark: general.logo_url_dark});
-            toast.success(t("settings.saved"));
+            // event, no reload. v3.0.20: the per-language names travel
+            // in the event; the legacy site_name is NOT sent (the
+            // branding fetch still provides it as the fallback).
+            notifyBrandingChanged({siteNameFa: nextGeneral.site_name_fa.trim(), siteNameEn: nextGeneral.site_name_en.trim(), logoUrl: nextGeneral.logo_url, logoUrlLight: nextGeneral.logo_url_light, logoUrlDark: nextGeneral.logo_url_dark});
+            // The rest saved; a failed logo is reported clearly (its
+            // field was skipped, not half-saved) instead of a blanket
+            // success that would imply the logo saved too.
+            if (failedLogoFields.size > 0) toast.error(t("settings.logoUploadFailed"));
+            else toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
         } finally {
@@ -648,6 +770,14 @@ function Settings() {
     // the logos per theme needed hand-pasted URLs. Validation +
     // downscale are unchanged (raster PNG/JPEG/WebP only, max 2 MB);
     // the input value is cleared so the same file can be picked again.
+    // v3.0.20 (item 5): the picked file is NO LONGER turned into a
+    // data URL — it is kept as a pending Blob and uploaded as a FILE
+    // by the General save (the server downscales again with Pillow,
+    // so a browser-downscale failure here just uploads the original
+    // file instead of silently storing a giant data URL). The preview
+    // shows the picked image via an object URL until the save stores
+    // it. Demo mode keeps the old data-URL path: static hosting
+    // cannot serve uploaded files.
     const handleLogoUpload = (field) => async (e) => {
         const file = e.target.files && e.target.files[0];
         e.target.value = "";
@@ -675,19 +805,33 @@ function Settings() {
         try {
             resized = await downscaleLogo(original, file.type);
         } catch (err) {
+            // The server downscales authoritatively, so a failed
+            // client downscale is not fatal — upload the original
+            // file and let Pillow shrink it. (Before v3.0.20 this
+            // fallback silently stored the original as a data URL,
+            // which is what broke saves for detailed logos.)
             resized = original;
         }
-        const reader = new FileReader();
-        reader.onload = () => {
-            const dataUrl = String(reader.result || "");
-            if (dataUrl) setGeneral((prev) => ({...prev, [field]: dataUrl}));
-            setLogoProcessing(false);
-        };
-        reader.onerror = () => {
-            toast.error(t("common.error"));
-            setLogoProcessing(false);
-        };
-        reader.readAsDataURL(resized);
+        if (DEMO_MODE) {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const dataUrl = String(reader.result || "");
+                if (dataUrl) setGeneral((prev) => ({...prev, [field]: dataUrl}));
+                setLogoProcessing(false);
+            };
+            reader.onerror = () => {
+                toast.error(t("common.error"));
+                setLogoProcessing(false);
+            };
+            reader.readAsDataURL(resized);
+            return;
+        }
+        pendingLogosRef.current[field] = resized;
+        setLogoPreviews((prev) => {
+            if (prev[field]) { try { URL.revokeObjectURL(prev[field]); } catch (e) {} }
+            return {...prev, [field]: URL.createObjectURL(resized)};
+        });
+        setLogoProcessing(false);
     };
 
     // v3.0.6 (security, M7): the demo reset loads demoData lazily —
@@ -875,6 +1019,15 @@ function Settings() {
         </div>
     );
 
+    // v3.0.20 (item 5): the branding preview + thumbs show a picked
+    // (not yet saved) logo from its preview object URL, else the
+    // stored value — so the admin sees the new logo before saving.
+    const displayLogos = {
+        logo_url: logoPreviews.logo_url || general.logo_url,
+        logo_url_light: logoPreviews.logo_url_light || general.logo_url_light,
+        logo_url_dark: logoPreviews.logo_url_dark || general.logo_url_dark,
+    };
+
     return (
         <div className="settings-container page-enter">
             <h1 className="gradient-text">{t("settings.title")}</h1>
@@ -902,13 +1055,30 @@ function Settings() {
                     <div className="branding-card glass-card">
                         <h3><Image size={18} />{t("branding.title")}</h3>
                         <div className="branding-row">
-                            <img src={resolveLogoUrl(general, resolved === "dark")} alt={t("branding.logo")} className="branding-logo-preview" />
+                            <img src={resolveLogoUrl(displayLogos, resolved === "dark")} alt={t("branding.logo")} className="branding-logo-preview" />
                             <div className="branding-fields">
-                                <label>{t("branding.siteName")}
+                                {/* v3.0.20: the panel's display name
+                                    is set per language — the Persian
+                                    name shows only in the Persian UI,
+                                    the English name in every other
+                                    language. The legacy single
+                                    site_name is no longer edited here
+                                    (it stays the notification sender
+                                    name); the two fields below save
+                                    site_name_fa / site_name_en. */}
+                                <label>{t("branding.siteNameFa")}
                                     <input
                                         type="text"
-                                        value={general.site_name}
-                                        onChange={(e) => setGeneral((prev) => ({...prev, site_name: e.target.value}))}
+                                        value={general.site_name_fa}
+                                        onChange={(e) => setGeneral((prev) => ({...prev, site_name_fa: e.target.value}))}
+                                    />
+                                </label>
+                                <label>{t("branding.siteNameEn")}
+                                    <input
+                                        type="text"
+                                        value={general.site_name_en}
+                                        onChange={(e) => setGeneral((prev) => ({...prev, site_name_en: e.target.value}))}
+                                        dir="ltr"
                                     />
                                 </label>
                                 <label>{t("branding.logoUrl")}
@@ -926,8 +1096,8 @@ function Settings() {
                                         {t("branding.uploadLogo")}
                                         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url")} hidden />
                                     </label>
-                                    {general.logo_url && (
-                                        <img src={general.logo_url} alt="" className="branding-logo-thumb" />
+                                    {displayLogos.logo_url && (
+                                        <img src={displayLogos.logo_url} alt="" className="branding-logo-thumb" />
                                     )}
                                 </div>
                                 <label>{t("branding.logoUrlLight")}
@@ -942,8 +1112,8 @@ function Settings() {
                                         {t("branding.uploadLogoLight")}
                                         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url_light")} hidden />
                                     </label>
-                                    {general.logo_url_light && (
-                                        <img src={general.logo_url_light} alt="" className="branding-logo-thumb branding-logo-thumb-light" />
+                                    {displayLogos.logo_url_light && (
+                                        <img src={displayLogos.logo_url_light} alt="" className="branding-logo-thumb branding-logo-thumb-light" />
                                     )}
                                 </div>
                                 <label>{t("branding.logoUrlDark")}
@@ -958,8 +1128,8 @@ function Settings() {
                                         {t("branding.uploadLogoDark")}
                                         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url_dark")} hidden />
                                     </label>
-                                    {general.logo_url_dark && (
-                                        <img src={general.logo_url_dark} alt="" className="branding-logo-thumb branding-logo-thumb-dark" />
+                                    {displayLogos.logo_url_dark && (
+                                        <img src={displayLogos.logo_url_dark} alt="" className="branding-logo-thumb branding-logo-thumb-dark" />
                                     )}
                                 </div>
                                 <p className="hint">{t("branding.logoFallbackHint")}</p>

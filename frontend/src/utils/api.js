@@ -98,6 +98,32 @@ export const put = (endpoint, body) => request("PUT", endpoint, body);
 export const del = (endpoint) => request("DELETE", endpoint);
 
 /**
+ * Send a multipart/form-data POST (v3.0.20, logo upload): the file
+ * travels as a real file, never as a base64 string in JSON. The
+ * Content-Type is left to the browser (it sets the multipart
+ * boundary). Demo mode has no server to receive files — the demo
+ * keeps data URLs — so this throws there instead of silently
+ * pretending to upload.
+ * @param {string} endpoint
+ * @param {FormData} formData
+ * @returns {Promise<any>}
+ */
+export const postForm = async (endpoint, formData) => {
+    if (DEMO_MODE) throw new Error("File upload is not available in demo mode");
+    try {
+        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+            method: "POST",
+            headers: {...authHeaders()},
+            body: formData,
+        });
+        return await handleResponse(response, endpoint);
+    } catch (error) {
+        console.error(`POST ${endpoint} failed:`, error);
+        throw error;
+    }
+};
+
+/**
  * Paginated list fetch: GET path?skip=&limit= (+ any query already in path).
  * Returns {items, total}. In real mode the total comes from the
  * X-Total-Count response header and the body stays a JSON array; in demo

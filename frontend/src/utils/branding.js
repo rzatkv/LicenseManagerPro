@@ -10,8 +10,28 @@
 // active theme's logo is used, falling back as resolveLogoUrl
 // describes; the repo default stays the LicenseManagerPro logo.
 export const DEFAULT_SITE_NAME = "License Manager Pro";
+export const DEFAULT_SITE_NAME_FA = "لایسنس منیجر پرو";
+export const DEFAULT_SITE_NAME_EN = "LicenseManagerPro";
 export const DEFAULT_LOGO_URL = "./logo.svg";
 export const BRANDING_CHANGED_EVENT = "lmp:branding-changed";
+
+// Picks the panel's display name for the UI language (v3.0.20):
+// the Persian name shows ONLY when the language is Persian; the
+// English name shows in every other language (not just English).
+// A legacy custom site_name (pre-v3.0.20, when there was a single
+// name) is the fallback for both languages; the factory default
+// "License Manager Pro" does NOT count as a custom name, so a fresh
+// install shows the per-language defaults above. Accepts both
+// camelCase and snake_case keys, like resolveLogoUrl.
+export function resolveSiteName(branding = {}, lang) {
+    const clean = (v) => (v && String(v).trim() ? String(v).trim() : "");
+    const fa = clean(branding.siteNameFa ?? branding.site_name_fa);
+    const en = clean(branding.siteNameEn ?? branding.site_name_en);
+    const legacy = clean(branding.siteName ?? branding.site_name);
+    const customLegacy = legacy && legacy !== DEFAULT_SITE_NAME ? legacy : "";
+    if (lang === "fa") return fa || customLegacy || DEFAULT_SITE_NAME_FA;
+    return en || customLegacy || DEFAULT_SITE_NAME_EN;
+}
 
 // Sets the tab title to the given name (or the default when it is
 // blank) and returns the value actually applied.
@@ -66,9 +86,11 @@ export function resolveLogoUrl(branding = {}, isDark) {
 
 // Applies the full branding (tab title + favicon) in one call.
 // The favicon follows the theme-matching logo (falling back to the
-// light logo when no dark logo is set, via resolveLogoUrl).
-export function applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark) {
-    return {siteName: applySiteName(siteName), logoUrl: applyLogoUrl(resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark))};
+// light logo when no dark logo is set, via resolveLogoUrl). The tab
+// title follows the per-language display name: Persian only in fa,
+// English in every other language (resolveSiteName).
+export function applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark, lang) {
+    return {siteName: applySiteName(resolveSiteName({siteName, siteNameFa, siteNameEn}, lang)), logoUrl: applyLogoUrl(resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark))};
 }
 
 // Broadcasts a branding change (site name and/or logos) to every
@@ -78,7 +100,7 @@ export function applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark} = {
 // live. (Changes made in ANOTHER tab cannot arrive this way —
 // window events do not cross tabs — so the login page also refetches
 // on focus / visibilitychange.)
-export function notifyBrandingChanged({siteName, logoUrl, logoUrlLight, logoUrlDark} = {}) {
+export function notifyBrandingChanged({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark} = {}) {
     if (typeof window === "undefined" || typeof window.CustomEvent !== "function") return;
-    window.dispatchEvent(new window.CustomEvent(BRANDING_CHANGED_EVENT, {detail: {siteName, logoUrl, logoUrlLight, logoUrlDark}}));
+    window.dispatchEvent(new window.CustomEvent(BRANDING_CHANGED_EVENT, {detail: {siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}}));
 }

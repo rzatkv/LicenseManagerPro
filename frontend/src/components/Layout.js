@@ -9,7 +9,7 @@ import CalendarPopover from "./CalendarPopover";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
-import {applyBranding, resolveLogoUrl, BRANDING_CHANGED_EVENT} from "../utils/branding";
+import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT} from "../utils/branding";
 import LanguageMenu from "./LanguageMenu";
 import ProfileMenu from "./ProfileMenu";
 import {DEMO_MODE} from "../config";
@@ -55,7 +55,14 @@ function Layout() {
   const {resolved} = useTheme();
   const isDark = resolved === "dark";
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Per-language display names (v3.0.20): the fa name shows only in
+  // Persian, the en name in every other language (resolveSiteName).
+  // siteName is the legacy single name (fallback for installs that
+  // never set the per-language names).
   const [siteName, setSiteName] = useState("License Manager Pro");
+  const [siteNameFa, setSiteNameFa] = useState("");
+  const [siteNameEn, setSiteNameEn] = useState("");
+  const displayName = resolveSiteName({siteName, siteNameFa, siteNameEn}, lang);
   const [logoUrl, setLogoUrl] = useState("./logo.svg");
   const [logoUrlLight, setLogoUrlLight] = useState("");
   const [logoUrlDark, setLogoUrlDark] = useState("");
@@ -74,6 +81,8 @@ function Layout() {
       .then((data) => {
         if (cancelled || !data) return;
         if (data.site_name !== undefined) setSiteName(data.site_name || "");
+        if (data.site_name_fa !== undefined) setSiteNameFa(data.site_name_fa || "");
+        if (data.site_name_en !== undefined) setSiteNameEn(data.site_name_en || "");
         if (data.logo_url !== undefined) setLogoUrl(data.logo_url || "");
         if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
         if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
@@ -101,9 +110,11 @@ function Layout() {
   // v3.0.17: the tab title + favicon follow the site name / logo
   // (the defaults render until the branding fetch answers). The
   // favicon follows the active theme's logo and switches with it.
+  // The title follows the per-language display name (v3.0.20), so
+  // switching the UI language re-titles the tab too.
   useEffect(() => {
-    applyBranding({siteName, logoUrl, logoUrlLight, logoUrlDark}, isDark);
-  }, [siteName, logoUrl, logoUrlLight, logoUrlDark, isDark]);
+    applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}, isDark, lang);
+  }, [siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, isDark, lang]);
 
   // A Settings save broadcasts the new branding immediately — update
   // the sidebar brand, logo and tab title without a reload.
@@ -111,6 +122,8 @@ function Layout() {
     const onBrandingChanged = (event) => {
       const detail = (event && event.detail) || {};
       if (detail.siteName !== undefined) setSiteName(detail.siteName || "");
+      if (detail.siteNameFa !== undefined) setSiteNameFa(detail.siteNameFa || "");
+      if (detail.siteNameEn !== undefined) setSiteNameEn(detail.siteNameEn || "");
       if (detail.logoUrl !== undefined) setLogoUrl(detail.logoUrl || "");
       if (detail.logoUrlLight !== undefined) setLogoUrlLight(detail.logoUrlLight || "");
       if (detail.logoUrlDark !== undefined) setLogoUrlDark(detail.logoUrlDark || "");
@@ -245,7 +258,7 @@ function Layout() {
         </button>
         <div className="layout-brand">
           <img src={resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)} alt="" />
-          <span>{siteName}</span>
+          <span>{displayName}</span>
         </div>
         <nav>
           {GROUPS.map((group) => renderGroup(group.id, group.label, group.icon, group.items, groupActive(group)))}

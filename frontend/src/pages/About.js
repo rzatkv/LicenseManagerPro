@@ -4,7 +4,7 @@ import {get, post} from "../utils/api";
 import {formatDateTime} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
-import {resolveLogoUrl} from "../utils/branding";
+import {resolveLogoUrl, resolveSiteName} from "../utils/branding";
 import {useToast} from "../components/Toast";
 import Modal from "../components/Modal";
 import {API_BASE_URL, DEMO_MODE} from "../config";
@@ -85,7 +85,12 @@ function About() {
     const {toast} = useToast();
     // The hero logo follows the active theme's logo (v3.0.17, dual
     // logos) — read from the same public branding source as Login.
+    // The H1 shows the per-language display name (v3.0.20): fa only
+    // in Persian, en in every other language; before the branding
+    // fetch answers, resolveSiteName falls back to the per-language
+    // defaults (the user's own names).
     const [branding, setBranding] = useState({logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""});
+    const displayName = resolveSiteName(branding, lang);
     useEffect(() => {
         let cancelled = false;
         get("/auth/branding")
@@ -282,9 +287,9 @@ function About() {
     return (
         <div className="about-container page-enter">
             <section className="about-hero glass-card">
-                <img src={resolveLogoUrl(branding, isDark)} alt={t("common.appName")} className="about-logo" />
+                <img src={resolveLogoUrl(branding, isDark)} alt={displayName} className="about-logo" />
                 <div className="about-hero-text">
-                    <h1 className="gradient-text">{t("common.appName")}</h1>
+                    <h1 className="gradient-text">{displayName}</h1>
                     <p className="about-version">
                         {t("about.version")} {version || "-"}
                         {DEMO_MODE && <span className="badge badge-accent">{t("common.demo")}</span>}

@@ -712,11 +712,24 @@ def branding(db: Session = Depends(get_db)):
     /settings needs auth, so the login page could never show a custom
     name/logo in real mode, and the tab title/favicon never followed
     them anywhere. The frontend also listens for the branding-changed
-    event, so a Settings save applies immediately without a reload."""
+    event, so a Settings save applies immediately without a reload.
+    Per-language display names (v3.0.20): site_name_fa shows only
+    when the UI language is Persian, site_name_en in every other
+    language — the fa name is the user's own «لایسنس منیجر پرو», the
+    en name «LicenseManagerPro». An install that set a custom legacy
+    site_name but never set the per-language names keeps showing that
+    custom name in both languages; a fresh install shows the defaults."""
     from services.settings import get_setting_default
 
+    legacy = get_setting_default(db, "site_name", "License Manager Pro")
+    # A custom legacy name (anything but the factory default) is the
+    # pre-v3.0.20 custom name: keep showing it until the admin sets
+    # the per-language names explicitly.
+    custom_legacy = legacy if legacy != "License Manager Pro" else ""
     return {
-        "site_name": get_setting_default(db, "site_name", "License Manager Pro"),
+        "site_name": legacy,
+        "site_name_fa": get_setting_default(db, "site_name_fa", custom_legacy or "لایسنس منیجر پرو") or custom_legacy or "لایسنس منیجر پرو",
+        "site_name_en": get_setting_default(db, "site_name_en", custom_legacy or "LicenseManagerPro") or custom_legacy or "LicenseManagerPro",
         "logo_url": get_setting_default(db, "logo_url", "./logo.svg"),
         "logo_url_light": get_setting_default(db, "logo_url_light", ""),
         "logo_url_dark": get_setting_default(db, "logo_url_dark", ""),
