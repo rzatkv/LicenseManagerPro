@@ -390,19 +390,33 @@ export function ThemeProvider({children}) {
     // value is older than the local one. "anon" is a change made
     // while logged out (login page); it belongs to whoever logs in
     // next on this browser.
+    // v3.0.21: localWins is re-checked AFTER the GET resolves (below).
+    // It used to be computed once, before the await — so a change made
+    // while the GET was in flight (a fast click right after a page
+    // load, common on a slow server) was invisible to it: the stale
+    // server theme was applied over the admin's choice, and the apply
+    // effect then PUT the clobbered value back, erasing the choice
+    // server-side too. The theme then "did not survive" logout/login
+    // and the login page showed the default.
     const dirty = readDirty();
-    const localWins = themeChangedRef.current || dirty === String(user.id) || dirty === "anon";
+    let localWins = themeChangedRef.current || dirty === String(user.id) || dirty === "anon";
+    let saved = null;
     try {
       const data = await get("/users/me/preferences");
-      const saved = sanitizeTheme(data && data.preferences && data.preferences.theme);
-      if (saved && !localWins) {
-        if (saved.mode) setModeState(saved.mode);
-        if (saved.preset) setPresetState(saved.preset);
-        if (saved.custom) setCustomState((prev) => ({...prev, ...saved.custom}));
-      }
+      saved = sanitizeTheme(data && data.preferences && data.preferences.theme);
     } catch (e) {
       // Offline / backend down: keep the local cache; a later change
       // still tries to persist (fire-and-forget below).
+    }
+    // Re-check after the await (GET success AND failure): a change
+    // made while the GET was in flight is newer than the value it
+    // returns — or than nothing, if it failed.
+    const dirtyAfter = readDirty();
+    localWins = localWins || themeChangedRef.current || dirtyAfter === String(user.id) || dirtyAfter === "anon";
+    if (saved && !localWins) {
+      if (saved.mode) setModeState(saved.mode);
+      if (saved.preset) setPresetState(saved.preset);
+      if (saved.custom) setCustomState((prev) => ({...prev, ...saved.custom}));
     }
     serverReadyRef.current = true;
     // The local theme won: push it up now, so the server (and the

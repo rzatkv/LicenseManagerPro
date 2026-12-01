@@ -1,8 +1,19 @@
 # Changelog
 
-Release history for LicenseManagerPro. The current release (v3.0.20) lives in the [README](README.md#whats-new-in-v320) — this file holds everything before it.
+Release history for LicenseManagerPro. The current release (v3.0.21) lives in the [README](README.md#whats-new-in-v321) — this file holds everything before it.
 
 > **Note:** v2.3.4 was renamed to v3.0.0 before release and never shipped under that number; its scope (login-dropdown fix, no money anywhere) is the v3.0.0 entry below.
+
+## v3.0.20 — 2026-12-01
+
+Five things you reported from your phone and the live server:
+
+- **Calendar converter reachable on phones:** the date converter at the bottom of the header calendar popover was unreachable on phones — the popover was sized against the full viewport, so with the keyboard open the converter sat behind it and the panel could not be scrolled. The popover now clamps to the visible viewport (it shrinks when the keyboard opens), scrolls with touch, and keeps the focused converter field in view, so the conversion and the back-to-today button are reachable at 412px and 360px.
+- **Panel name is yours to set:** Settings → General now has a panel name in Persian and in English. The Persian name shows only when the UI is in Persian; the English name shows in every other language. It is stored on the server, applies to every admin, survives login, and drives the header and sidebar brand, the login page, the About page and the browser title. The defaults are the names you use: «لایسنس منیجر پرو» and "LicenseManagerPro".
+- **Dashboard widgets finally drag where you want them:** the old HTML5 drag never fired on a fast drag and could not scroll the page mid-drag, so widgets could not be stacked in your order. Dragging is now pointer-based (mouse, touch and pen, one code path): grab a widget's handle and drop it where you want it — the page auto-scrolls while you drag, an insertion line shows exactly where it will land, and the arrangement is saved per admin and survives reload.
+- **Theme no longer changes on its own:** a theme change made before the server's saved preferences finished loading was overwritten by the stale server theme when the load resolved — and a change saved while the server was unreachable was lost on the next load. A change you make now always wins over the server copy, and a failed save is retried from your local copy instead of being silently dropped.
+- **Logos upload as files now:** saving the dark/light logo failed with "logo_url_light must be at most 200000 characters" because the logo was stored as a giant base64 string. Logos are now uploaded as files (POST /api/settings/logo/{field}, downscaled to at most 192px, stored under backend/uploads/logos/ with a content-hash name) and only a short path is stored. A logo already stored as a data URL is converted to a file automatically the next time you save Settings, and a broken stored logo no longer blocks the whole save.
+- **Version bump:** 3.0.20 everywhere, demo storage key `lmp-demo-db-v35`, `smoke_test_320.py`, all 10 module ZIPs rebuilt at 3.0.20 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## v3.0.19 — 2026-11-30
 

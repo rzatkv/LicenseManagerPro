@@ -17,16 +17,12 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
-## What's new in v3.0.20
+## What's new in v3.0.21
 
-Five things you reported from your phone and the live server:
+One fix from your report:
 
-- **Calendar converter reachable on phones:** the date converter at the bottom of the header calendar popover was unreachable on phones — the popover was sized against the full viewport, so with the keyboard open the converter sat behind it and the panel could not be scrolled. The popover now clamps to the visible viewport (it shrinks when the keyboard opens), scrolls with touch, and keeps the focused converter field in view, so the conversion and the back-to-today button are reachable at 412px and 360px.
-- **Panel name is yours to set:** Settings → General now has a panel name in Persian and in English. The Persian name shows only when the UI is in Persian; the English name shows in every other language. It is stored on the server, applies to every admin, survives login, and drives the header and sidebar brand, the login page, the About page and the browser title. The defaults are the names you use: «لایسنس منیجر پرو» and "LicenseManagerPro".
-- **Dashboard widgets finally drag where you want them:** the old HTML5 drag never fired on a fast drag and could not scroll the page mid-drag, so widgets could not be stacked in your order. Dragging is now pointer-based (mouse, touch and pen, one code path): grab a widget's handle and drop it where you want it — the page auto-scrolls while you drag, an insertion line shows exactly where it will land, and the arrangement is saved per admin and survives reload.
-- **Theme no longer changes on its own:** a theme change made before the server's saved preferences finished loading was overwritten by the stale server theme when the load resolved — and a change saved while the server was unreachable was lost on the next load. A change you make now always wins over the server copy, and a failed save is retried from your local copy instead of being silently dropped.
-- **Logos upload as files now:** saving the dark/light logo failed with "logo_url_light must be at most 200000 characters" because the logo was stored as a giant base64 string. Logos are now uploaded as files (POST /api/settings/logo/{field}, downscaled to at most 192px, stored under backend/uploads/logos/ with a content-hash name) and only a short path is stored. A logo already stored as a data URL is converted to a file automatically the next time you save Settings, and a broken stored logo no longer blocks the whole save.
-- **Version bump:** 3.0.20 everywhere, demo storage key `lmp-demo-db-v35`, `smoke_test_320.py`, all 10 module ZIPs rebuilt at 3.0.20 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+- **Saved theme survives logout and login:** setting a theme right after a page loaded could still be overwritten by the saved preferences arriving a moment later — the change looked applied, then the page snapped back to the default, and the overwritten value was even saved back to the server, so the next login opened with the default theme too. A change made while the saved preferences are still loading now wins over the server copy, and it is pushed to the server as soon as the load finishes — so the theme you pick is the theme you get after logging in again, on the login page as well.
+- **Version bump:** 3.0.21 everywhere, demo storage key `lmp-demo-db-v35` (unchanged — the saved theme must survive the update, so the demo database is NOT reset), `smoke_test_321.py`, all 10 module ZIPs rebuilt at 3.0.21 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's new in v3.0.16
 

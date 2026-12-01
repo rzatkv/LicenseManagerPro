@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v321-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.21 is out",
+        "fa": "نسخه ۳٫۰٫۲۱ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "One fix from your report: the saved theme now survives logout and login. Setting a theme right after a page loaded could still be overwritten by the saved preferences arriving a moment later — the change looked applied, then the page snapped back to the default, and the overwritten value was even saved back to the server, so the next login opened with the default theme too. A change made while the saved preferences are still loading now wins over the server copy, and it is pushed to the server as soon as the load finishes — so the theme you pick is the theme you get after logging in again, on the login page as well.",
+        "fa": "یک اصلاح از گزارش شما: تم ذخیره‌شده حالا بعد از خروج و ورود دوباره می‌ماند. تنظیم تم درست بعد از بازشدن صفحه گاهی با رسیدن تنظیمات ذخیره‌شدهٔ سرور بازنویسی می‌شد — تغییر اعمال‌شده به نظر می‌رسید، بعد صفحه به تم پیش‌فرض برمی‌گشت و مقدار بازنویسی‌شده حتی دوباره روی سرور ذخیره می‌شد، پس ورود بعدی هم با تم پیش‌فرض باز می‌شد. حالا تغییری که موقع بارگذاری تنظیمات ذخیره‌شده انجام می‌شود بر نسخهٔ سرور پیروز می‌شود و به‌محض کامل‌شدن بارگذاری به سرور فرستاده می‌شود، پس تمی که انتخاب می‌کنید همان تمی است که بعد از ورود دوباره می‌بینید — در صفحهٔ ورود هم."
+      },
+      "date": "2026-12-01",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v320-release",
       "title": {
         "en": "LicenseManagerPro v3.0.20 is out",
