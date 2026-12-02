@@ -225,6 +225,20 @@
     color: var(--muted);
 }
 
+/* v3.0.22: an empty chart keeps its chart height — a centered empty
+   message inside the chart's own box, instead of collapsing to a
+   one-line dash. The collapse made an empty widget ~170px shorter
+   than its row-mates, so its row left a wide dead band below it that
+   no drag could ever fill (that space is inside the row track, not a
+   grid cell). Stable heights keep rows even. */
+.chart-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    text-align: center;
+}
+
 /* v2.0 charts + highlights slider.
    v3.0.9: a real responsive GRID, not a centered flex row of capped
    fractions. Base is one column (phones/tablets keep the v3.0.3–v3.0.8
@@ -241,7 +255,15 @@
    ends right after its own content; rows look stepped instead of
    flush, which is the point — a folded widget takes one header row,
    as the v3.0.6 comment always promised. */
-.charts-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; align-items: start; }
+/* v3.0.22: grid-auto-flow: dense — the row flow above is SPARSE: an M
+   widget (span 2 of 3 columns) leaves its row's third cell empty and
+   the next widget is placed in the following row, never backfilling
+   it (probe-measured: seven 525px-wide empty cells in the default
+   layout, the largest 525x720px, and no drag could ever fill one —
+   drops only reorder the 1-D list, they cannot target a cell). Dense
+   backfills every hole on render, so the grid never leaves a large
+   unfillable gap in the first place. */
+.charts-row { display: grid; grid-auto-flow: dense; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; align-items: start; }
 .chart-card {
   background: var(--glass);
   border: 1px solid var(--glass-border);
@@ -289,6 +311,11 @@
 @media (min-width: 1440px) {
   .charts-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* v3.0.22: a widget left alone in a holey row fills the row (see
+   computeFillRowIds in Dashboard.js) — the stored size is untouched,
+   only the rendered span widens. The extra class qualifier beats the
+   .widget-size-* span without !important. */
+.charts-row .widget-fill-row { grid-column: 1 / -1; }
 /* Per-size chart heights (v3.0.3, Recharts v3.0.4): the chart
    components render a ResponsiveContainer with an explicit pixel
    height per size (Trend/Sending 150/200/280, Bar 140/190/250, donut

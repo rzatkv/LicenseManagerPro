@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v322-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.22 is out",
+        "fa": "نسخه ۳٫۰٫۲۲ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "One fix from your report: the dashboard no longer leaves a wide empty gap you cannot fill. The widget grid placed widgets row by row and never backfilled the cell a wide widget left empty, so a medium widget left a whole column empty in its row — and dragging could only reorder the list, never drop a widget into that empty cell; dragging toward the gap moved the widget to the end instead. The grid now packs densely, so every empty cell is filled automatically, and an empty chart keeps its full height instead of collapsing to a dash, so rows stay even.",
+        "fa": "یک اصلاح از گزارش شما: داشبورد دیگر فاصلهٔ خالی بزرگی که نمی‌شود پرش کرد باقی نمی‌گذارد. گرید ویجت‌ها ویجت‌ها را ردیف‌به‌ردیف می‌چید و سلول خالیِ مانده از یک ویجت عریض را هرگز پر نمی‌کرد، پس یک ویجت متوسط یک ستون کامل را در ردیفش خالی می‌گذاشت — و کشیدن هم فقط ترتیب فهرست را عوض می‌کرد و هرگز نمی‌توانست ویجت را داخل آن سلول خالی بیندازد؛ کشیدن به سمت فاصلهٔ خالی ویجت را به انتها می‌برد. حالا گرید به‌صورت فشرده می‌چیند، پس هر سلول خالی خودکار پر می‌شود، و نمودار خالی هم به‌جای جمع‌شدن به یک خط تیره ارتفاع کاملش را حفظ می‌کند، پس ردیف‌ها یکدست می‌مانند."
+      },
+      "date": "2026-12-02",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v321-release",
       "title": {
         "en": "LicenseManagerPro v3.0.21 is out",

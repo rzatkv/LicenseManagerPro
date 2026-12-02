@@ -117,6 +117,16 @@ function ChartTitle({icon, title, action}) {
 }
 
 /** Donut / pie / bar breakdown of licenses by status (Recharts, v3.0.4). */
+// v3.0.22: an empty chart keeps its chart height — a centered empty
+// message inside the chart's own box (see .chart-empty), instead of
+// collapsing to a one-line dash. The collapse made an empty widget
+// ~170px shorter than its row-mates, so its row left a wide dead
+// band below it that no drag could ever fill (that space is inside
+// the row track, not a grid cell). Stable heights keep rows even.
+const emptyChart = (height, message) => (
+    <div className="chart-empty" style={{height}}><span>{message}</span></div>
+);
+
 function DonutChart({data, title, t, size = "M", type = "donut", icon, action}) {
     const total = Object.values(data).reduce((a, b) => a + b, 0);
     const entries = Object.entries(data).filter(([, v]) => v > 0).map(([key, value]) => ({key, value}));
@@ -124,7 +134,7 @@ function DonutChart({data, title, t, size = "M", type = "donut", icon, action}) 
     return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
-            {total === 0 ? <p className="dashboard-empty">—</p> : type === "bar" ? (
+            {total === 0 ? emptyChart(donutPx, "—") : type === "bar" ? (
                 <div className="chart-body">
                     <ResponsiveContainer width="100%" height={donutPx}>
                         <RBarChart data={entries} layout="vertical" margin={{top: 4, right: 12, bottom: 4, left: 4}}>
@@ -179,7 +189,7 @@ function BarChart({data, title, color, size = "M", type = "bar", icon, action}) 
     return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
-            {data.length === 0 ? <p className="dashboard-empty">—</p> : type === "pie" || type === "donut" ? (
+            {data.length === 0 ? emptyChart(height, "—") : type === "pie" || type === "donut" ? (
                 <div className="chart-body">
                     <div className="donut-wrap" style={{width: donutPx, height: donutPx}}>
                         <ResponsiveContainer width="100%" height="100%">
@@ -251,7 +261,7 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
     return (
         <div className="chart-card chart-card-wide">
             <ChartTitle icon={icon} title={title} action={action} />
-            {points.length === 0 ? <p className="dashboard-empty">—</p> : (
+            {points.length === 0 ? emptyChart(height, "—") : (
                 <ResponsiveContainer width="100%" height={height}>
                     {type === "bar" ? (
                         <RBarChart data={points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
@@ -303,7 +313,7 @@ function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, ac
     if (!stats) return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
-            <p className="dashboard-empty">—</p>
+            {emptyChart(height, "—")}
         </div>
     );
     const events = Object.entries(stats.by_event || {}).sort((a, b) => b[1].total - a[1].total);
@@ -363,7 +373,7 @@ function SendingChart({series, title, t, size = "M", type = "bar", icon, action}
     return (
         <div className="chart-card chart-card-wide">
             <ChartTitle icon={icon} title={title} action={action} />
-            {total === 0 ? <p className="dashboard-empty">{t("dashboard.sendingNoData")}</p> : (
+            {total === 0 ? emptyChart(height, t("dashboard.sendingNoData")) : (
                 <ResponsiveContainer width="100%" height={height}>
                     {type === "line" ? (
                         <RLineChart data={series} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
@@ -545,6 +555,50 @@ function readLayout(key) {
     }
 }
 
+// v3.0.22: lone-widget fill-row — dense packing still leaves a hole
+// whenever a widget is alone in a row and no later widget can
+// backfill it (the default layout has no S widgets at all, so every
+// M row kept a 525px empty cell, and no drag could fill one —
+// dragging only reorders the list). Simulate the dense placement
+// (row-major, earliest fitting cell); any widget left alone in a
+// row with empty cells renders full-width so the row is complete.
+// Stored sizes are untouched — only the rendered span widens, and
+// only when the widget would otherwise sit alone in a holey row.
+// Iterate to a fixpoint because widening one widget shifts the
+// rest; the loop is bounded and converges in practice in 1-2 passes.
+function computeFillRowIds(visibleIds, sizes, cols) {
+    const spanOf = (id, extra) => (extra.has(id) ? cols : sizes[id] === "L" ? cols : sizes[id] === "M" ? Math.min(2, cols) : 1);
+    let extra = new Set();
+    for (let iter = 0; iter < 5; iter++) {
+        const rows = [];
+        const pos = {};
+        for (const id of visibleIds) {
+            const span = spanOf(id, extra);
+            let placed = false;
+            for (let r = 0; !placed; r++) {
+                if (!rows[r]) rows[r] = Array(cols).fill(false);
+                for (let c = 0; c + span <= cols; c++) {
+                    if (rows[r].slice(c, c + span).every((v) => !v)) {
+                        for (let k = 0; k < span; k++) rows[r][c + k] = true;
+                        pos[id] = {row: r, span};
+                        placed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        const next = new Set(extra);
+        rows.forEach((cells, r) => {
+            if (!cells.some((v) => !v)) return; // row full, no hole
+            const inRow = Object.entries(pos).filter(([, p]) => p.row === r);
+            if (inRow.length === 1) next.add(inRow[0][0]);
+        });
+        if (next.size === extra.size) return extra;
+        extra = next;
+    }
+    return extra;
+}
+
 // v3.0.4: one lucide icon per dashboard element (the single icon
 // source on this page). Stroke-based, currentColor, 24px outline.
 const WIDGET_ICONS = {
@@ -601,6 +655,15 @@ function Dashboard() {
     // would clobber the server layout with local defaults.
     const layoutServerReadyRef = useRef(false);
     const [customizing, setCustomizing] = useState(false);
+    // v3.0.22: viewport column count, reactive (the lone-widget
+    // fill-row simulation needs the live column count, not the
+    // click-time value gridColumns() returns).
+    const [viewportCols, setViewportCols] = useState(() => (typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1));
+    useEffect(() => {
+        const onResize = () => setViewportCols(typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1);
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
     // v3.0.20 pointer drag state (hooks MUST live up here with the
     // other state — the component early-returns while loading, so a
     // hook declared below those returns would break hook order).
@@ -644,6 +707,9 @@ function Dashboard() {
     // block in layout.order (chart widgets AND sections). The summary
     // is pinned above the grid and never appears here.
     const gridBlocks = useMemo(() => layout.order.filter((id) => id !== "summary" && !layout.hidden[id]), [layout]);
+    // v3.0.22: widgets that would sit alone in a holey row render
+    // full-width (see computeFillRowIds) — stored sizes untouched.
+    const fillRowIds = useMemo(() => computeFillRowIds(gridBlocks, layout.sizes, viewportCols), [gridBlocks, layout.sizes, viewportCols]);
 
     // Load the logged-in admin's layout on mount and whenever the auth
     // state changes (login as another admin, logout): the local
@@ -1287,6 +1353,10 @@ function Dashboard() {
     // like they do. Plain functions, not useCallback: the rAF loop
     // keeps the closure from drag start, and it only touches the
     // stable ref + stable setters, so a mid-drag re-render is safe.
+    // v3.0.22: the scan runs in VISUAL order (top edge, then DOM
+    // order for ties) — with dense packing a widget can sit visually
+    // above an earlier DOM sibling (it backfilled a hole), and a
+    // DOM-order scan would then target a block far below the pointer.
     // Insert target from the pointer's Y: the block UNDER the pointer
     // (first visible block whose bottom edge is below the pointer) —
     // dropping ON a block inserts before it, exactly like the old
@@ -1300,8 +1370,10 @@ function Dashboard() {
         if (!d) return;
         const dragged = d.id;
         let over = null;
-        for (const el of document.querySelectorAll(".charts-row [data-block]")) {
-            if (el.dataset.block === dragged) continue;
+        const blocks = [...document.querySelectorAll(".charts-row [data-block]")]
+            .filter((el) => el.dataset.block !== dragged)
+            .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+        for (const el of blocks) {
             if (clientY < el.getBoundingClientRect().bottom) { over = el.dataset.block; break; }
         }
         if (d.overId !== over) {
@@ -1499,7 +1571,7 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
+                className={`dashboard-widget widget-size-${size.toLowerCase()}${fillRowIds.has(id) ? " widget-fill-row" : ""}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
                 data-block={id}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >
@@ -1733,7 +1805,7 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
+                className={`dashboard-block widget-size-${size.toLowerCase()}${fillRowIds.has(id) ? " widget-fill-row" : ""} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
                 data-block={id}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >

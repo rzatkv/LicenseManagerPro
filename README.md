@@ -17,6 +17,13 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.22
+
+One fix from your report:
+
+- **Dashboard gap you cannot fill is gone:** the widget grid placed widgets row by row and never backfilled the cell a wide widget left empty, so a medium widget left a whole column empty in its row — and dragging could only reorder the list, never drop a widget into that empty cell; dragging toward the gap moved the widget to the end instead. The grid now packs densely, so every empty cell is filled automatically. An empty chart also keeps its full height instead of collapsing to a dash, so a widget with no data no longer leaves a dead band below it in its row.
+- **Version bump:** 3.0.22 everywhere, demo storage key `lmp-demo-db-v35` (unchanged — the saved theme and layout must survive the update, so the demo database is NOT reset), `smoke_test_322.py`, all 10 module ZIPs rebuilt at 3.0.22 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.21
 
 One fix from your report:
