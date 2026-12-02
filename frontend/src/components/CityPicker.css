@@ -1,0 +1,8 @@
+/* City picker (v3.0.25): three cascading native <select> dropdowns —
+   Country -> Province/State -> City. No text input anywhere. The
+   selects use the app's native select styling (custom chevron 12px
+   from the edge, index.css); nothing here overrides it. */
+.city-picker { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.city-picker-field { display: flex; flex-direction: column; gap: 4px; }
+.city-picker-field select { width: 100%; }
+.city-picker-field select:disabled { opacity: 0.55; cursor: not-allowed; }

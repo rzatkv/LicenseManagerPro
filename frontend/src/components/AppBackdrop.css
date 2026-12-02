@@ -1,37 +1,241 @@
-/* Animated page backdrop (v3.0.17, made unmistakable in v3.0.18,
-   made VISIBLE in v3.0.19): four aurora blobs in the brand palette,
-   drifting behind every page. v3.0.18 doubled the opacity and travel
-   and halved the cycle, and the computed transforms moved — but the
-   live demo's pixel probes showed the effect was still nil (frames
-   20s apart looked identical, zero pixels changing by more than
-   10/255): blur(100px) on 400–620px blobs at ~0.25 opacity makes
-   edges so soft that drifting barely changes any pixel. v3.0.19
-   fixes the pixels, not the transforms: blur 100px -> 55px (sharper
-   edges, steeper gradients), opacity roughly doubled again
-   (0.42–0.55 light, up to 0.62 dark), travel doubled to 320px and
-   cycles halved again (7–10s) — verified by pixel sampling, not by
-   reading transforms. The blobs stay behind the 0.72 glass, so text
-   contrast is untouched. Only transform is animated (opacity is set,
-   never animated). */
+/* Seasonal / weather scene backdrop (v3.0.25 — REPLACES the v3.0.17–
+   v3.0.19 aurora blobs, which are gone).
+   LAYERING — read this before touching z-index: the old blobs painted
+   OVER buttons/cards/text because a positioned z-index:0 element paints
+   above all non-positioned content, and .layout/cards/buttons were all
+   non-positioned (audit agent cc7893ef). The fix is in Layout.css:
+   .layout is now position:relative + z-index:1 with a transparent
+   background (body already carries the same opaque --bg), so THIS
+   backdrop (fixed, z-index:0) sits genuinely BEHIND all content. The
+   old AppBackdrop.css comment claiming blobs stayed "behind the 0.72
+   glass" was WRONG — that is why it is deleted, not edited.
+   ANIMATION RULE: transform/opacity ONLY — never width/height/top/left/
+   margin/padding — so the scene can never shift layout or jank. All
+   particles are pointer-events:none and aria-hidden (see the JSX). */
 .app-backdrop { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-.app-backdrop-blob { position: absolute; border-radius: 50%; filter: blur(55px); will-change: transform; }
-.app-backdrop-blob-1 { width: 620px; height: 620px; background: var(--accent); opacity: 0.55; top: -180px; inset-inline-start: -140px; animation: app-backdrop-drift 8s ease-in-out infinite alternate; }
-.app-backdrop-blob-2 { width: 540px; height: 540px; background: #E56B8F; opacity: 0.48; bottom: -200px; inset-inline-end: -120px; animation: app-backdrop-drift 10s ease-in-out infinite alternate-reverse; }
-.app-backdrop-blob-3 { width: 400px; height: 400px; background: #8ed8ff; opacity: 0.45; top: 42%; inset-inline-start: 58%; animation: app-backdrop-drift 7s ease-in-out infinite alternate; }
-.app-backdrop-blob-4 { width: 460px; height: 460px; background: #B388FF; opacity: 0.42; bottom: -140px; inset-inline-start: 8%; animation: app-backdrop-drift 9s ease-in-out infinite alternate-reverse; }
-@keyframes app-backdrop-drift {
-    from { transform: translate3d(0, 0, 0) scale(1); }
-    to { transform: translate3d(320px, -190px, 0) scale(1.35); }
+.app-backdrop-scene {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    width: 100%; height: min(38vh, 300px);
+    opacity: 0.92;
 }
-/* Dark theme: the page background is near-black, so the blobs need
-   more opacity to read at all — still behind the 0.72 glass. */
-[data-theme="dark"] .app-backdrop-blob-1 { opacity: 0.62; }
-[data-theme="dark"] .app-backdrop-blob-2 { opacity: 0.56; }
-[data-theme="dark"] .app-backdrop-blob-3 { opacity: 0.53; }
-[data-theme="dark"] .app-backdrop-blob-4 { opacity: 0.49; }
-/* Reduced motion: the backdrop is a still frame — no drift at all.
-   (The global reduced-motion rule in index.css would also freeze it
-   to 0.01ms, but this explicit rule states the intent here.) */
+/* Gentle tree sway — transform-origin at the trunk base. The sway
+   lives on the INNER <g> (.scene-tree) because the outer <g> carries
+   the positioning transform attribute, and a CSS transform would
+   override that attribute. */
+.scene-tree { transform-box: fill-box; transform-origin: 50% 100%; animation: scene-sway 7s ease-in-out infinite alternate; }
+@keyframes scene-sway {
+    from { transform: rotate(-0.6deg); }
+    to { transform: rotate(0.6deg); }
+}
+
+/* ---- weather layers: each an absolute inset-0 sheet, pointer-events none ---- */
+.backdrop-sun, .backdrop-clouds, .backdrop-snow, .backdrop-rain, .backdrop-wind,
+.backdrop-leaves, .backdrop-petals {
+    position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+}
+
+/* Sunny: a real sun, not a flat disc — white-hot centre fading to
+   deep gold, a wide soft halo, and two ray layers turning slowly in
+   opposite directions with slightly different spacings, so the rays
+   never read as a regular fan. Tucked into the top corner so it reads
+   as ambience, not a poster. */
+.backdrop-sun { top: 2%; inset-inline-end: 3%; left: auto; bottom: auto; width: 120px; height: 120px; opacity: 0.85; }
+.backdrop-sun::before {
+    content: ""; position: absolute; inset: -6px; border-radius: 50%;
+    background: repeating-conic-gradient(from 12deg, rgba(255, 196, 66, 0.12) 0deg 5deg, transparent 5deg 31deg);
+    -webkit-mask: radial-gradient(circle, transparent 38%, #000 40%, transparent 72%);
+    mask: radial-gradient(circle, transparent 38%, #000 40%, transparent 72%);
+    filter: blur(1px);
+    animation: sun-spin 90s linear infinite reverse;
+}
+.backdrop-sun-core {
+    position: absolute; inset: 26px; border-radius: 50%;
+    background: radial-gradient(circle, #FFFBEA 0%, #FFEC9E 28%, #FFD34D 58%, #FFB52E 78%, rgba(255, 181, 46, 0) 100%);
+    box-shadow: 0 0 34px 14px rgba(255, 205, 80, 0.45), 0 0 90px 44px rgba(255, 205, 80, 0.16);
+    animation: sun-pulse 6s ease-in-out infinite alternate;
+}
+.backdrop-sun-rays {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: repeating-conic-gradient(from 0deg, rgba(255, 200, 60, 0.18) 0deg 8deg, transparent 8deg 24deg);
+    -webkit-mask: radial-gradient(circle, transparent 34%, #000 36%, transparent 70%);
+    mask: radial-gradient(circle, transparent 34%, #000 36%, transparent 70%);
+    animation: sun-spin 60s linear infinite;
+}
+@keyframes sun-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes sun-pulse { from { opacity: 0.85; transform: scale(1); } to { opacity: 1; transform: scale(1.06); } }
+
+/* Moon (realism addition): a clear night sky shows the moon, not
+   the sun. Pale disc with darker maria blotches and a soft glow, in
+   the same top corner as the sun; faint stars are a single layer of
+   tiny radial-gradient dots, no extra DOM, no animation. */
+.backdrop-moon { position: absolute; top: 2%; inset-inline-end: 3%; left: auto; bottom: auto; width: 120px; height: 120px; opacity: 0.95; pointer-events: none; }
+.backdrop-moon-core {
+    position: absolute; inset: 30px; border-radius: 50%;
+    background:
+        radial-gradient(circle at 62% 58%, rgba(148, 163, 184, 0.55) 0 9%, transparent 10%),
+        radial-gradient(circle at 38% 42%, rgba(148, 163, 184, 0.5) 0 7%, transparent 8%),
+        radial-gradient(circle at 52% 30%, rgba(148, 163, 184, 0.45) 0 5%, transparent 6%),
+        radial-gradient(circle at 30% 66%, rgba(148, 163, 184, 0.4) 0 6%, transparent 7%),
+        radial-gradient(circle at 68% 34%, rgba(100, 116, 139, 0.35) 0 4%, transparent 5%),
+        radial-gradient(circle at 42% 42%, #F8FAFC 0%, #E8EDF3 55%, #CBD5E1 100%);
+    box-shadow: 0 0 30px 10px rgba(226, 232, 240, 0.35), 0 0 80px 36px rgba(226, 232, 240, 0.12);
+}
+.backdrop-stars {
+    position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0.85;
+    background-image:
+        radial-gradient(2px 2px at 12% 8%, rgba(255, 255, 255, 0.9), transparent),
+        radial-gradient(1.5px 1.5px at 28% 18%, rgba(255, 255, 255, 0.7), transparent),
+        radial-gradient(2px 2px at 44% 6%, rgba(255, 255, 255, 0.85), transparent),
+        radial-gradient(1.5px 1.5px at 58% 14%, rgba(255, 255, 255, 0.6), transparent),
+        radial-gradient(2px 2px at 70% 7%, rgba(255, 255, 255, 0.9), transparent),
+        radial-gradient(1.5px 1.5px at 82% 20%, rgba(255, 255, 255, 0.65), transparent),
+        radial-gradient(2px 2px at 92% 9%, rgba(255, 255, 255, 0.8), transparent),
+        radial-gradient(1.5px 1.5px at 20% 30%, rgba(255, 255, 255, 0.55), transparent),
+        radial-gradient(2px 2px at 36% 26%, rgba(255, 255, 255, 0.75), transparent),
+        radial-gradient(1.5px 1.5px at 64% 28%, rgba(255, 255, 255, 0.6), transparent),
+        radial-gradient(1.5px 1.5px at 78% 32%, rgba(255, 255, 255, 0.5), transparent),
+        radial-gradient(2px 2px at 6% 22%, rgba(255, 255, 255, 0.7), transparent),
+        radial-gradient(1.5px 1.5px at 48% 36%, rgba(255, 255, 255, 0.55), transparent),
+        radial-gradient(1.5px 1.5px at 88% 38%, rgba(255, 255, 255, 0.6), transparent);
+}
+
+/* Clouds: volumetric white puffs drifting slowly across the sky —
+   bright sunlit tops, shaded grey-blue undersides, softened edges —
+   not flat white pills. Kept modest (150px) so they read as weather,
+   not a white band. */
+.backdrop-cloud {
+    position: absolute; top: var(--cloud-top, 10%); left: 12%;
+    width: 150px; height: 44px;
+    background:
+        radial-gradient(ellipse 90px 34px at 50% 28%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.55) 70%, rgba(226, 232, 240, 0.35) 100%);
+    border-radius: 999px;
+    box-shadow: inset 0 -10px 14px rgba(100, 116, 139, 0.22), inset 0 8px 12px rgba(255, 255, 255, 0.55);
+    filter: blur(0.6px);
+    transform: scale(var(--cloud-scale, 1));
+    animation: cloud-drift var(--cloud-dur, 70s) ease-in-out infinite alternate;
+    animation-delay: var(--cloud-delay, 0s);
+}
+.backdrop-cloud:nth-child(2) { left: 34%; }
+.backdrop-cloud:nth-child(3) { left: 58%; }
+.backdrop-cloud:nth-child(4) { left: 76%; }
+.backdrop-cloud::before, .backdrop-cloud::after {
+    content: ""; position: absolute; background: inherit; border-radius: 50%;
+}
+.backdrop-cloud::before { width: 58px; height: 58px; top: -26px; left: 24px; }
+.backdrop-cloud::after { width: 40px; height: 40px; top: -16px; right: 26px; }
+@keyframes cloud-drift {
+    from { transform: scale(var(--cloud-scale, 1)) translateX(calc(-1 * var(--cloud-drift, 80px))); }
+    to { transform: scale(var(--cloud-scale, 1)) translateX(var(--cloud-drift, 80px)); }
+}
+/* Storm clouds are dark and heavy — same volume, slate gradient. */
+.backdrop-clouds-storm .backdrop-cloud {
+    background: radial-gradient(ellipse 90px 34px at 50% 30%, rgba(100, 116, 139, 0.95), rgba(51, 65, 85, 0.9) 70%, rgba(30, 41, 59, 0.85) 100%);
+    box-shadow: inset 0 -10px 14px rgba(2, 6, 23, 0.5), inset 0 6px 10px rgba(148, 163, 184, 0.25);
+}
+.backdrop-clouds-storm .backdrop-cloud::before, .backdrop-clouds-storm .backdrop-cloud::after { background: inherit; }
+
+/* Snow: 48 flakes falling with the wind (horizontal drift comes from
+   --wind-drift, set on .app-backdrop from windDirectionDeg/speed) and a
+   gentle sideways sway on the inner dot. The fall keyframes are shared
+   with the falling leaves/petals below (particle-fall). */
+.snowflake {
+    position: absolute; left: var(--flake-x, 50%); top: 0;
+    animation: particle-fall var(--flake-dur, 12s) linear infinite;
+    animation-delay: var(--flake-delay, 0s);
+    opacity: var(--flake-opacity, 0.8);
+}
+.snowflake i {
+    display: block; width: var(--flake-size, 6px); height: var(--flake-size, 6px);
+    border-radius: 50%; background: #FFFFFF;
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+    animation: snow-sway var(--flake-sway-dur, 3s) ease-in-out infinite alternate;
+}
+@keyframes particle-fall {
+    from { transform: translate3d(0, -8vh, 0); }
+    to { transform: translate3d(var(--wind-drift, 0px), 108vh, 0); }
+}
+@keyframes snow-sway {
+    from { transform: translateX(calc(-1 * var(--flake-sway, 16px))); }
+    to { transform: translateX(var(--flake-sway, 16px)); }
+}
+
+/* Falling leaves (autumn) + petals (spring): 14 each, drifting down
+   with the wind like the snow, tumbling slowly as they fall (sway +
+   rotate on the inner shape). Leaf: a pointed oval; petal: a soft
+   ellipse. Same particle-fall keyframes as the snow. */
+.falling-leaf, .falling-petal {
+    position: absolute; left: var(--fall-x, 50%); top: 0;
+    animation: particle-fall var(--fall-dur, 12s) linear infinite;
+    animation-delay: var(--fall-delay, 0s);
+    opacity: var(--fall-opacity, 0.9);
+}
+.falling-leaf i {
+    display: block; width: var(--fall-size, 12px); height: calc(var(--fall-size, 12px) * 0.7);
+    background: var(--fall-color, #E8A13A);
+    border-radius: 50% 4px 50% 50%;
+    animation: leaf-tumble var(--fall-sway-dur, 3s) ease-in-out infinite alternate;
+}
+.falling-petal i {
+    display: block; width: var(--fall-size, 10px); height: calc(var(--fall-size, 10px) * 0.75);
+    background: var(--fall-color, #F7A8C4);
+    border-radius: 50%;
+    animation: leaf-tumble var(--fall-sway-dur, 3s) ease-in-out infinite alternate;
+}
+@keyframes leaf-tumble {
+    from { transform: translateX(calc(-1 * var(--fall-sway, 16px))) rotate(-50deg); }
+    to { transform: translateX(var(--fall-sway, 16px)) rotate(50deg); }
+}
+
+/* Rain: 28 streaks slanted by the wind (--rain-slant) and drifting
+   with it. Storm rain falls faster and reads denser. */
+.raindrop {
+    position: absolute; left: var(--drop-x, 50%); top: 0;
+    width: 2px; height: var(--drop-len, 18px);
+    background: linear-gradient(to bottom, rgba(174, 205, 255, 0), rgba(174, 205, 255, 0.85));
+    border-radius: 2px;
+    animation: rain-fall var(--drop-dur, 0.9s) linear infinite;
+    animation-delay: var(--drop-delay, 0s);
+    opacity: var(--drop-opacity, 0.6);
+}
+@keyframes rain-fall {
+    from { transform: translate3d(0, -10vh, 0) rotate(var(--rain-slant, 5deg)); }
+    to { transform: translate3d(var(--wind-drift, 0px), 108vh, 0) rotate(var(--rain-slant, 5deg)); }
+}
+.backdrop-rain-storm .raindrop { animation-duration: calc(var(--drop-dur, 0.9s) * 0.55); opacity: calc(var(--drop-opacity, 0.6) + 0.15); }
+
+/* Wind streaks: only above ~40 km/h — thin fast lines racing across. */
+.wind-streak {
+    position: absolute; top: var(--streak-top, 30%); left: 0;
+    width: var(--streak-len, 90px); height: 2px; border-radius: 2px;
+    background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0));
+    animation: wind-blow var(--streak-dur, 1.4s) linear infinite;
+    animation-delay: var(--streak-delay, 0s);
+    opacity: var(--streak-opacity, 0.25);
+}
+@keyframes wind-blow {
+    from { transform: translateX(-15vw); }
+    to { transform: translateX(115vw); }
+}
+
+/* ---- dark theme: dim the scene slightly, but snow/rain must still
+   read against the near-black page ---- */
+[data-theme="dark"] .app-backdrop-scene { opacity: 0.72; filter: saturate(0.8) brightness(0.85); }
+[data-theme="dark"] .snowflake i { box-shadow: 0 0 8px rgba(255, 255, 255, 1); }
+[data-theme="dark"] .raindrop { background: linear-gradient(to bottom, rgba(190, 215, 255, 0), rgba(190, 215, 255, 0.95)); }
+[data-theme="dark"] .backdrop-cloud {
+    background: radial-gradient(ellipse 90px 34px at 50% 28%, rgba(226, 232, 240, 0.75), rgba(203, 213, 225, 0.45) 70%, rgba(148, 163, 184, 0.3) 100%);
+    box-shadow: inset 0 -10px 14px rgba(15, 23, 42, 0.35), inset 0 8px 12px rgba(226, 232, 240, 0.3);
+}
+[data-theme="dark"] .backdrop-clouds-storm .backdrop-cloud {
+    background: radial-gradient(ellipse 90px 34px at 50% 30%, rgba(71, 85, 105, 0.95), rgba(30, 41, 59, 0.9) 70%, rgba(15, 23, 42, 0.9) 100%);
+}
+[data-theme="dark"] .backdrop-sun-core { opacity: 0.9; }
+
+/* ---- reduced motion: the scene is a still frame — no sway, no
+   falling/drifting/spinning particles (matches the old backdrop's
+   kill-switch, extended to every new animation) ---- */
 @media (prefers-reduced-motion: reduce) {
-    .app-backdrop-blob { animation: none; }
+    .scene-tree, .backdrop-sun-core, .backdrop-sun-rays, .backdrop-cloud,
+    .snowflake, .snowflake i, .falling-leaf, .falling-leaf i,
+    .falling-petal, .falling-petal i, .raindrop, .wind-streak { animation: none; }
 }

@@ -17,6 +17,18 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.25
+
+The panel background is now a living seasonal scene with live weather, from your reports:
+
+- **Seasonal scene:** snow-covered trees and snowmen in winter, yellow and red leaves in autumn, fruit-bearing trees in summer and blossoming trees in spring, with mountains in the background — the scene follows the season where you are, on the astronomical/Shamsi boundaries (winter starts ~Dec 22, not Dec 1), with gentle motion (trees swaying, clouds drifting, snow and leaves falling). Everything is drawn naturally, like a real landscape rather than flat cartoon shapes: shaded foliage with uneven edges, bark and twigs, hazy gradient ridgelines with soft snow caps, a hot glowing sun by day and a realistic moon with stars at night.
+- **Live weather, felt on the page:** snow falls when it snows, rain when it rains, clouds drift when it is cloudy and the sun shines when it is sunny, with wind blowing the particles along (visible streaks when it is windy). The weather never breaks the app: if the live fetch fails it falls back to season-only effects.
+- **Your city, your weather:** each admin picks their own city in Profile — three cascading dropdowns (country, then province, then city, no typing) plus a GPS button that detects the location and fills the dropdowns. If no city is set anywhere, the default is Tehran, Iran.
+- **Providers, your choice:** the main admin picks the weather provider in Settings — the free Open-Meteo service (no key) or OpenWeatherMap or WeatherAPI with their own key, stored securely and masked in the UI — and tests the connection from Settings with a clear success/failure result. Fallback chain: selected provider, then Open-Meteo, then season-only.
+- **Purely decorative, everywhere:** the scene and the seasonal accents sit behind the content and settle on widgets, cards, icons and buttons (never on text, which stays readable) on every page including the admin pages — buttons stay fully clickable, and everything switches off when you prefer reduced motion.
+- **Live demo:** https://rzatkv.github.io/LicenseManagerPro/
+- **Version bump:** 3.0.25 everywhere, demo storage key `lmp-demo-db-v35` (unchanged — the saved theme and layout must survive the update, so the demo database is NOT reset), `smoke_test_325.py`. The 3.0.24 module ZIPs are unchanged; the Downloads page now links to the v3.0.25 release assets. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.23
 
 Calendar fixes and your own calendar events, from your reports:

@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v325-release", title: {en: "LicenseManagerPro v3.0.25 is out", fa: "نسخه ۳٫۰٫۲۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The panel background is now a living seasonal scene: snow-covered trees and snowmen in winter, yellow and red leaves in autumn, fruit-bearing trees in summer and blossoming trees in spring, with mountains behind them \u2014 and the scene follows the season where you are. Live weather joins in too: snow falls when it snows, rain when it rains, clouds drift when it is cloudy and the sun shines when it is sunny, with the wind blowing the particles along. Each admin picks their own city in Profile \u2014 country, then province, then city, no typing \u2014 or lets the panel default set by the main admin in Settings decide; the main admin can also choose the weather provider, the free Open-Meteo service or OpenWeatherMap or WeatherAPI with their own key, and test the connection from Settings. The background stays purely decorative: it never covers buttons or text, and it switches off when you prefer reduced motion. Try it in the live demo: https://rzatkv.github.io/LicenseManagerPro/", fa: "پس‌زمینه پنل حالا یک صحنه زنده فصلی است: درختان پوشیده از برف و آدم‌برفی‌ها در زمستان، برگ‌های زرد و قرمز در پاییز، درختان میوه‌دار در تابستان و درختان شکوفه‌دار در بهار، با کوه‌هایی در پس‌زمینه — و صحنه فصلِ جایی را دنبال می‌کند که شما هستید. آب‌وهوای زنده هم همراه است: وقتی برف می‌بارد برف می‌بارد، وقتی باران می‌بارد باران می‌بارد، ابرها وقتی ابری است حرکت می‌کنند و وقتی آفتابی است خورشید می‌تابد، و باد ذره‌ها را با خودش می‌برد. هر مدیر شهر خودش را در پروفایل انتخاب می‌کند — اول کشور، بعد استان، بعد شهر، بدون تایپ — یا شهر پیش‌فرضی که مدیر اصلی در تنظیمات تعیین کرده اعمال می‌شود؛ مدیر اصلی می‌تواند سرویس آب‌وهوا را هم انتخاب کند، سرویس رایگان Open-Meteo یا OpenWeatherMap یا WeatherAPI با کلید خودشان، و اتصال را از تنظیمات تست کند. پس‌زمینه کاملاً تزئینی می‌ماند: هرگز دکمه‌ها یا متن را نمی‌پوشاند و اگر کاهش حرکت را ترجیح می‌دهید خاموش می‌شود. در دموی زنده امتحان کنید: https://rzatkv.github.io/LicenseManagerPro/"}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v324-release", title: {en: "LicenseManagerPro v3.0.24 is out", fa: "نسخه ۳٫۰٫۲۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix for the Calendar Events page: it showed a 'Not Found' error at the top on the real server. The page called the events API at /api/v1/calendar-events, but the server only serves /api/calendar-events \u2014 so every list, add, edit and delete call came back 404. The calls now use the correct path, so the page loads and your events save on the server too, not just in the demo.", fa: "یک اصلاح برای صفحه رویدادهای تقویم: روی سرور واقعی بالای صفحه خطای «یافت نشد» نشان می‌داد. صفحه رویدادها را از مسیر /api/v1/calendar-events صدا می‌زد، ولی سرور فقط /api/calendar-events را دارد \u2014 پس همه فراخوانی‌های فهرست، افزودن، ویرایش و حذف با خطای ۴۰۴ برمی‌گشتند. فراخوانی‌ها حالا مسیر درست را استفاده می‌کنند، پس صفحه بارگذاری می‌شود و رویدادهای شما روی سرور هم ذخیره می‌شوند، نه فقط در دمو."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v323-release", title: {en: "LicenseManagerPro v3.0.23 is out", fa: "نسخه ۳٫۰٫۲۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "The header calendar finally fits your phone: the popover is compact now, so the date converter sits within reach without scrolling \u2014 and the converter itself is three separate year, month and day fields with a Convert button, accepting Persian digits too. The month grid shows the previous and next months' days instead of blank cells, and tapping one jumps to that month. You can also add your own events to any day: they show as a dot on the day and in the day's occasions, and the new Calendar Events page under the Add-ons menu lists, edits and deletes them. IPPanel moved into the same Add-ons menu. Logos can be SVG files now, in all three logo uploads.", fa: "تقویم هدر بالاخره در گوشی جا می‌شود: پنجره جمع‌وجورتر شده، پس مبدل تاریخ بدون اسکرول در دسترس است \u2014 و خود مبدل هم سه فیلد جداگانهٔ سال، ماه و روز با دکمهٔ تبدیل شده که اعداد فارسی را هم می‌پذیرد. گرید ماه روزهای ماه قبل و بعد را به‌جای سلول‌های خالی نشان می‌دهد و با ضربه‌زدن به آن‌ها به همان ماه می‌روید. می‌توانید برای هر روز رویداد خودتان را هم اضافه کنید: به‌صورت نقطه روی آن روز و در مناسبت‌های روز نشان داده می‌شود، و صفحهٔ جدید «رویدادهای تقویم» در منوی افزونه آن‌ها را فهرست، ویرایش و حذف می‌کند. آی‌پی‌پنل هم به همان منوی افزونه منتقل شد. لوگوها حالا می‌توانند فایل SVG باشند، در هر سه آپلود لوگو."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v322-release", title: {en: "LicenseManagerPro v3.0.22 is out", fa: "نسخه ۳٫۰٫۲۲ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix from your report: the dashboard no longer leaves a wide empty gap you cannot fill. The widget grid placed widgets row by row and never backfilled the cell a wide widget left empty, so a medium widget left a whole column empty in its row \u2014 and dragging could only reorder the list, never drop a widget into that empty cell; dragging toward the gap moved the widget to the end instead. The grid now packs densely, so every empty cell is filled automatically, and an empty chart keeps its full height instead of collapsing to a dash, so rows stay even.", fa: "یک اصلاح از گزارش شما: داشبورد دیگر فاصلهٔ خالی بزرگی که نمی‌شود پرش کرد باقی نمی‌گذارد. گرید ویجت‌ها ویجت‌ها را ردیف‌به‌ردیف می‌چید و سلول خالیِ مانده از یک ویجت عریض را هرگز پر نمی‌کرد، پس یک ویجت متوسط یک ستون کامل را در ردیفش خالی می‌گذاشت \u2014 و کشیدن هم فقط ترتیب فهرست را عوض می‌کرد و هرگز نمی‌توانست ویجت را داخل آن سلول خالی بیندازد؛ کشیدن به سمت فاصلهٔ خالی ویجت را به انتها می‌برد. حالا گرید به‌صورت فشرده می‌چیند، پس هر سلول خالی خودکار پر می‌شود، و نمودار خالی هم به‌جای جمع‌شدن به یک خط تیره ارتفاع کاملش را حفظ می‌کند، پس ردیف‌ها یکدست می‌مانند."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -181,6 +182,10 @@ function seed() {
         preferences: {},
         // Global license-security config (v2.3): the strict default.
         licenseSecurity: {strictness: "strict", enforce_domain_lock: true, enforce_ip_lock: true, enforce_install_path_lock: true, enforce_activation_limit: true, missing_lock_behavior: "deny"},
+        // Weather config (v3.0.25, seasonal background): default city
+        // Tehran, free provider, no keys stored (keys are booleans
+        // only — the values are never kept in the demo DB).
+        weatherConfig: defaultWeatherConfig(),
         products,
         licenses: [
             lic(1, 1, "CloudPanel Pro", "acme@example.com", "active", isoDaysFromNow(200), isoDaysAgo(30), {billing_cycle: "annual", allowed_domains: ["acme.example.com"], activations: 3, max_activations: 10, notes: "Enterprise customer — renew early."}),
@@ -433,6 +438,9 @@ function loadDb() {
                 if (!parsed.roles) { parsed.roles = fresh.roles; parsed.nextRoleId = fresh.nextRoleId; }
                 if (!parsed.preferences) parsed.preferences = {};
                 if (!parsed.licenseSecurity) parsed.licenseSecurity = fresh.licenseSecurity;
+                // v3.0.25: backfill the weather config for demo DBs
+                // saved before v3.0.25.
+                if (!parsed.weatherConfig) parsed.weatherConfig = fresh.weatherConfig;
                 if (parsed.users.length && !parsed.users[0].role_id) {
                     parsed.users.forEach((u, i) => {
                         u.role_id = i + 1;
@@ -647,7 +655,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "weather_provider", "weather_default_city"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -716,6 +724,31 @@ function strip4byteDeep(value) {
         return out;
     }
     return value;
+}
+
+// ---- Weather config (v3.0.25, seasonal background) --------------------
+// Default (shared contract): Tehran, free provider, no keys. Keys are
+// stored as booleans only, never values.
+function defaultWeatherConfig() {
+    return {
+        provider: "open-meteo",
+        default_city: {name: "Tehran", country: "Iran", countryCode: "IR", latitude: 35.6892, longitude: 51.3890},
+        keysConfigured: {openweathermap: false, weatherapi: false},
+    };
+}
+
+// WMO weather code -> the condition word the test/current endpoints
+// return. Mirrors backend/services/weather.py exactly (same sets, same
+// vocabulary 'sunny' | 'cloudy' | 'rain' | 'snow' | 'storm'; unknown
+// codes return null, never an invented condition).
+function openMeteoCondition(code) {
+    const c = Number(code);
+    if (c === 0) return "sunny";
+    if (c === 1 || c === 2 || c === 3 || c === 45 || c === 48) return "cloudy";
+    if (c === 51 || c === 53 || c === 55 || c === 56 || c === 57 || c === 61 || c === 63 || c === 65 || c === 66 || c === 67 || c === 80 || c === 81 || c === 82) return "rain";
+    if (c === 71 || c === 73 || c === 75 || c === 77 || c === 85 || c === 86) return "snow";
+    if (c === 95 || c === 96 || c === 99) return "storm";
+    return null;
 }
 
 // ---- SMS / Email / Telegram configs (v3.0, mirrors the backend) ---------
@@ -2298,7 +2331,7 @@ export async function mockRequest(method, endpoint, body) {
     // Specific config routes (sms/email/telegram/notification-channels,
     // handled below) must not be swallowed by this generic single-setting
     // block — it runs first in the file.
-    const CONFIG_ROUTES = ["sms-config", "email-config", "telegram-config", "notification-channels", "notification-texts", "notification-patterns"];
+    const CONFIG_ROUTES = ["sms-config", "email-config", "telegram-config", "notification-channels", "notification-texts", "notification-patterns", "weather-config", "weather-current"];
     if (parts[0] === "settings" && !CONFIG_ROUTES.includes(parts[1])) {
         if (method === "GET" && parts.length === 1) {
             // v3.0.16: the raw OAuth secrets never leave the API (like
@@ -2514,6 +2547,107 @@ export async function mockRequest(method, endpoint, body) {
             logAudit("setting.update", "setting", "sms_ippanel_patterns", {});
             save();
             return ippanelPatterns();
+        }
+    }
+
+    // ---- Weather config + current weather (v3.0.25) ---------------------
+    // Mirrors the real backend contract exactly:
+    // GET /settings/weather-config -> {provider, default_city, keysConfigured:{openweathermap, weatherapi}}
+    // PUT /settings/weather-config {provider?, default_city?, api_key_openweathermap?, api_key_weatherapi?}
+    //   (empty-string key = keep existing; a non-empty key only flips
+    //   keysConfigured true — the value itself is NEVER stored)
+    // POST /settings/weather-config/test {} -> {ok, provider, condition, temperatureC, windSpeedKmh, windDirectionDeg}
+    //   or {ok:false, provider, error:'invalid_key'|'unreachable'|'no_key'|'unknown'}
+    // GET /settings/weather-current -> live Open-Meteo read for the
+    //   effective city (query latitude/longitude win, else the default
+    //   city, else Tehran); on ANY failure the canned snow data with
+    //   source 'live', so the demo is deterministic offline. The mock
+    //   does NOT import weather.js (check-demo.js loads this file via
+    //   `new Function` and only stubs the config/version imports) —
+    //   the tiny fetch below is inline.
+    const WEATHER_CANNED = {ok: true, condition: "snow", temperatureC: -2, windSpeedKmh: 12, windDirectionDeg: 290};
+    const weatherCfg = () => {
+        if (!db.weatherConfig) db.weatherConfig = defaultWeatherConfig();
+        return db.weatherConfig;
+    };
+    const publicWeatherConfig = () => {
+        const cfg = weatherCfg();
+        return {
+            provider: cfg.provider || "open-meteo",
+            default_city: cfg.default_city ? {...cfg.default_city} : null,
+            keysConfigured: {...(cfg.keysConfigured || {openweathermap: false, weatherapi: false})},
+        };
+    };
+    if (parts[0] === "settings" && parts[1] === "weather-config") {
+        if (method === "GET" && parts.length === 2) {
+            return publicWeatherConfig();
+        }
+        if (method === "PUT" && parts.length === 2) {
+            requireRole(ADMIN_MANAGER);
+            const patch = body || {};
+            const cfg = weatherCfg();
+            if (patch.provider != null) {
+                if (!["open-meteo", "openweathermap", "weatherapi"].includes(patch.provider)) fail(400, "provider must be open-meteo, openweathermap or weatherapi");
+                cfg.provider = patch.provider;
+            }
+            if (patch.default_city !== undefined) {
+                if (patch.default_city !== null) {
+                    const c = patch.default_city;
+                    if (!c || !c.name || typeof c.latitude !== "number" || typeof c.longitude !== "number") fail(400, "default_city must be a location {name, country, countryCode, latitude, longitude} or null");
+                }
+                cfg.default_city = patch.default_city ? {...patch.default_city} : null;
+            }
+            // Keys are write-only booleans: a non-empty value marks the
+            // provider configured; the value itself is never stored.
+            if (typeof patch.api_key_openweathermap === "string" && patch.api_key_openweathermap !== "") cfg.keysConfigured.openweathermap = true;
+            if (typeof patch.api_key_weatherapi === "string" && patch.api_key_weatherapi !== "") cfg.keysConfigured.weatherapi = true;
+            logAudit("setting.update", "setting", "weather_config", {provider: cfg.provider});
+            save();
+            return publicWeatherConfig();
+        }
+        if (method === "POST" && parts.length === 3 && parts[2] === "test") {
+            requireRole(ADMIN_MANAGER);
+            const cfg = weatherCfg();
+            const provider = cfg.provider || "open-meteo";
+            if (provider === "open-meteo") return {...WEATHER_CANNED, provider};
+            if (!cfg.keysConfigured[provider]) return {ok: false, provider, error: "no_key"};
+            return {...WEATHER_CANNED, provider};
+        }
+    }
+    if (method === "GET" && parts[0] === "settings" && parts[1] === "weather-current") {
+        const cfg = weatherCfg();
+        const city = cfg.default_city || defaultWeatherConfig().default_city;
+        const latitude = Number(query.get("latitude") || city.latitude);
+        const longitude = Number(query.get("longitude") || city.longitude);
+        const canned = {...WEATHER_CANNED, source: "live"};
+        try {
+            if (typeof fetch !== "function") return canned;
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 5000);
+            let res;
+            try {
+                res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m`, {signal: controller.signal});
+            } finally {
+                clearTimeout(timer);
+            }
+            if (!res || !res.ok) return canned;
+            const data = await res.json();
+            const cur = data && data.current;
+            if (!cur || typeof cur.temperature_2m !== "number") return canned;
+            // An unmapped WMO code means "no condition", not an invented
+            // one (backend parity) — fall back to the canned data.
+            const condition = openMeteoCondition(cur.weather_code);
+            if (!condition) return canned;
+            return {
+                ok: true,
+                condition,
+                temperatureC: cur.temperature_2m,
+                windSpeedKmh: cur.wind_speed_10m ?? null,
+                windDirectionDeg: cur.wind_direction_10m ?? null,
+                source: "live",
+            };
+        } catch (e) {
+            return canned;
         }
     }
 

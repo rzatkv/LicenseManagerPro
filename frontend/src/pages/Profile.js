@@ -10,6 +10,8 @@ import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIco
 import "../styles/SocialButtons.css";
 import CopyButton from "../components/CopyButton";
 import Modal from "../components/Modal";
+import CityPicker, {TEHRAN_LOCATION} from "../components/CityPicker";
+import {reverseGeocode, matchDetectedLocation, formatLocationLocalized} from "../utils/locations";
 import "../styles/Profile.css";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -146,6 +148,17 @@ function Profile() {
     const [socialConfig, setSocialConfig] = useState(null);
     const [socialBusy, setSocialBusy] = useState("");
 
+    // Weather location (v3.0.25, seasonal background): the admin's own
+    // city, stored as the "weather_location" preference (null = use the
+    // Settings default). weatherDefault is the panel default from
+    // GET /settings/weather-config — read-only here, only shown so the
+    // hint can say which city is effectively in use.
+    const [weatherLocation, setWeatherLocation] = useState(null);
+    const [weatherDefault, setWeatherDefault] = useState(null);
+    const [weatherLoaded, setWeatherLoaded] = useState(false);
+    const [savingWeather, setSavingWeather] = useState(false);
+    const [detectingWeather, setDetectingWeather] = useState(false);
+
     const fetchSocialLinks = useCallback(async () => {
         try {
             setSocialLinks(await get("/auth/social-links"));
@@ -193,12 +206,100 @@ function Profile() {
         }
     }, []);
 
+    const fetchWeatherLocation = useCallback(async () => {
+        try {
+            const data = await get("/users/me/preferences");
+            const loc = data && data.preferences && data.preferences.weather_location;
+            setWeatherLocation(loc || null);
+        } catch (err) {
+            setWeatherLocation(null);
+        } finally {
+            setWeatherLoaded(true);
+        }
+        // The panel default is only a hint here — a non-admin may not
+        // be able to read the weather config, so a failure just means
+        // the hint falls back to Tehran.
+        try {
+            const cfg = await get("/settings/weather-config");
+            setWeatherDefault(cfg && cfg.default_city ? cfg.default_city : null);
+        } catch (err) {
+            setWeatherDefault(null);
+        }
+    }, []);
+
     useEffect(() => {
         fetchMe();
         fetchTwofaStatus();
         fetchSocialLinks();
         fetchSocialConfig();
-    }, [fetchMe, fetchTwofaStatus, fetchSocialLinks, fetchSocialConfig]);
+        fetchWeatherLocation();
+    }, [fetchMe, fetchTwofaStatus, fetchSocialLinks, fetchSocialConfig, fetchWeatherLocation]);
+
+    // Weather location save (v3.0.25): the picker value goes to the
+    // per-admin preference; clearing it (null) means "use the Settings
+    // default", so the save sends null, never a city. `loc` lets the
+    // GPS detect flow save the detected location in the same call
+    // (state updates are async, so the detect handler passes it in).
+    const handleSaveWeather = async (loc) => {
+        const value = loc === undefined ? weatherLocation : loc;
+        setSavingWeather(true);
+        try {
+            await put("/users/me/preferences", {key: "weather_location", value});
+            toast.success(t("profile.saved"));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setSavingWeather(false);
+        }
+    };
+
+    // GPS auto-detect (v3.0.25, Profile only): ON TAP ONLY, never on
+    // page load. Browser geolocation (permission via the browser
+    // prompt) -> Nominatim reverse-geocode (free, no key) -> match
+    // against the bundled dataset -> fill the dropdowns, save via the
+    // same preference PUT, and show the result. On ANY failure a
+    // distinct message says what failed, nothing is saved, and the
+    // dropdowns stay for manual selection. The `typeof navigator`
+    // guard keeps this node-safe (check-demo imports no browser APIs).
+    const handleDetectWeatherLocation = () => {
+        if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+            toast.error(t("profile.weather.detectUnsupported"));
+            return;
+        }
+        setDetectingWeather(true);
+        navigator.geolocation.getCurrentPosition(
+            async (pos) => {
+                try {
+                    const lat = pos && pos.coords ? pos.coords.latitude : NaN;
+                    const lon = pos && pos.coords ? pos.coords.longitude : NaN;
+                    const detected = await reverseGeocode(lat, lon);
+                    const loc = detected ? matchDetectedLocation(detected, lat, lon) : null;
+                    if (!loc) {
+                        toast.error(t("profile.weather.detectLookupFailed"));
+                        return;
+                    }
+                    setWeatherLocation(loc);
+                    await handleSaveWeather(loc);
+                    toast.success(t("profile.weather.detected").replace("{city}", formatLocationLocalized(loc, lang)));
+                } catch (err) {
+                    toast.error(t("profile.weather.detectLookupFailed"));
+                } finally {
+                    setDetectingWeather(false);
+                }
+            },
+            (err) => {
+                setDetectingWeather(false);
+                if (err && err.code === 1) {
+                    toast.error(t("profile.weather.detectPermissionDenied"));
+                } else if (err && err.code === 3) {
+                    toast.error(t("profile.weather.detectTimeout"));
+                } else {
+                    toast.error(t("profile.weather.detectUnavailable"));
+                }
+            },
+            {timeout: 15000, maximumAge: 60000}
+        );
+    };
 
     const handleSave = async (e) => {
         e.preventDefault();
@@ -481,6 +582,14 @@ function Profile() {
     const name = displayName || (me && me.email) || "";
     const roleLabel = me && me.role ? t(`roles.${me.role}`) : "";
     const twofaEnabled = !!(twofa && twofa.enabled);
+    // Which city the seasonal background effectively uses (v3.0.25):
+    // the admin's own city wins, else the panel default, else Tehran.
+    const effectiveWeatherCity = weatherLocation || weatherDefault || TEHRAN_LOCATION;
+    const effectiveWeatherText = weatherLocation
+        ? t("profile.weather.effectiveMine").replace("{city}", formatLocationLocalized(effectiveWeatherCity, lang))
+        : weatherDefault
+            ? t("profile.weather.effectiveDefault").replace("{city}", formatLocationLocalized(effectiveWeatherCity, lang))
+            : t("profile.weather.effectiveTehran");
 
     return (
         <div className="profile-container page-enter">
@@ -885,6 +994,28 @@ function Profile() {
                                     );
                                 })
                             )}
+                        </section>
+                        {/* Weather location (v3.0.25): the admin's own
+                            city for the seasonal background. Saving
+                            null clears it back to the panel default. */}
+                        <section className="glass-card profile-card" aria-label={t("profile.weather.title")}>
+                            <h2>{t("profile.weather.title")}</h2>
+                            <p className="hint">{t("profile.weather.desc")}</p>
+                            <CityPicker value={weatherLocation} onChange={setWeatherLocation} lang={lang} inputId="profile-weather-city" />
+                            <p className="hint">{effectiveWeatherText}</p>
+                            <div className="form-row">
+                                <button type="button" onClick={() => handleSaveWeather()} disabled={savingWeather || !weatherLoaded}>
+                                    {t("common.save")}
+                                </button>
+                                <button type="button" className="btn-ghost" onClick={handleDetectWeatherLocation} disabled={detectingWeather || savingWeather || !weatherLoaded}>
+                                    {detectingWeather ? t("profile.weather.detecting") : t("profile.weather.detect")}
+                                </button>
+                                {weatherLocation && (
+                                    <button type="button" className="btn-ghost" onClick={() => setWeatherLocation(null)} disabled={savingWeather}>
+                                        {t("profile.weather.clear")}
+                                    </button>
+                                )}
+                            </div>
                         </section>
                     </div>
                 </div>

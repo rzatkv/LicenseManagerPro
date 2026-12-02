@@ -13,10 +13,13 @@ python-dotenv==1.2.2
 email-validator==2.2.0
 # IPPanel Edge API (v3.0.14): multipart file uploads (UploadFile/Form).
 python-multipart==0.0.34
+# HTTP client (v3.0.25): runtime dependency — services/webhooks.py,
+# services/telegram.py, services/sms_ippanel.py, services/service_status.py
+# and services/weather.py all import httpx at runtime.
+httpx==0.28.1
 
 # Tests
 pytest==9.0.3
-httpx==0.28.1
 
 # Two-factor authentication (v2.3): TOTP secrets + QR codes for setup.
 pyotp==2.9.0

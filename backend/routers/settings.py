@@ -8,7 +8,7 @@ captcha_config) are rejected with 400 — they are written by the system
 itself, never by a user. Values are validated (panel_domain must be a
 hostname, daily_request_limit a number, maintenance_mode on/off).
 """
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ from services import mail as mail_service
 from services import notify_channels as notify_channels_service
 from services import sms as sms_service
 from services import telegram as telegram_service
+from services import weather as weather_service
 from services.audit import log_audit
 from services.settings import (
     EDITABLE_VIA_API,
@@ -235,6 +236,75 @@ def test_telegram_config(
         {"event": "telegram_test", "channel": "telegram", "to": ""},
     )
     return {"sent": sent}
+
+
+@router.get("/weather-config")
+def get_weather_config(
+    db: Session = Depends(get_db),
+    _current_user=Depends(require_permission("settings:write")),
+):
+    """Admin view of the weather config (v3.0.25): provider + default
+    city + per-provider `keysConfigured` flags. Key VALUES are never
+    returned."""
+    return weather_service.get_weather_config(db)
+
+
+@router.put("/weather-config")
+def update_weather_config(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("settings:write")),
+):
+    """Update the weather config (v3.0.25). Main-admin-only (role
+    admin), like twofa_channel / the brute-force limits: a manager
+    holds settings:write but must never change the provider or the
+    stored API keys — 403, never UI-hiding alone. An empty key keeps
+    the stored one; a non-empty key replaces it. Unknown providers
+    and out-of-range coordinates are rejected with 400."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the weather settings",
+        )
+    try:
+        cfg = weather_service.set_weather_config(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    log_audit(db, current_user.email, "setting.update", "setting", "weather_config",
+              {"provider": cfg.get("provider")})
+    return cfg
+
+
+@router.post("/weather-config/test")
+def test_weather_config(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("settings:write")),
+):
+    """Test the saved weather config (v3.0.25) against the default city.
+    Returns {ok, provider, condition, temperatureC, windSpeedKmh,
+    windDirectionDeg} or {ok: False, error} where error is
+    'invalid_key' | 'unreachable' | 'no_key' | 'unknown'. Main-admin-
+    only, like the PUT. Keys are never logged or returned."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can test the weather settings",
+        )
+    return weather_service.test_weather_config(db)
+
+
+@router.get("/weather-current")
+def get_weather_current(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    db: Session = Depends(get_db),
+    _current_user=Depends(get_current_user),
+):
+    """Live weather for one coordinate (v3.0.25): the backend proxy —
+    configured provider + saved key, falling back to Open-Meteo and
+    then to season-only ({condition: None, source: 'season-only'}).
+    Any authenticated user; never raises for a provider failure."""
+    return weather_service.get_current_weather(db, latitude, longitude)
 
 
 @router.get("/notification-channels")

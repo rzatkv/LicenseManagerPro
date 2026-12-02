@@ -1,0 +1,140 @@
+/* SeasonAccent (v3.0.25, CORRECTION 2): seasonal accents settle on ALL
+   UI elements — widgets, cards, icons, buttons, links — EXCEPT the
+   text/writings, which stay clear and readable. This REPLACES the
+   first version's hand-applied <SeasonAccent/> component on a handful
+   of buttons (deleted): the treatment is now a GLOBAL CSS layer.
+   How it works: AppBackdrop sets `data-season` on <html> from
+   useSeasonWeather (astronomical boundaries — Dec 2 is autumn), and
+   each rule below paints one small seasonal SVG (snow cap / blossom /
+   fruit / leaf) via a ::before pseudo-element on the top edge/corner
+   of the common surface classes. The marks are small (11–22px), sit
+   half-hanging off the top edge so they read as settled ON the
+   surface, are pointer-events:none (never block clicks), and are
+   positioned at the inline-end corner — away from centred/leading
+   text — so they never cover a label. No animation (static marks);
+   the reduced-motion kill-switch lives in AppBackdrop.css.
+   Exclusions (deliberate): .social-panel and .profile-password-
+   trigger already use ::before for their gradient top bar — the
+   accent must not fight it; .slider-dot is a 10px dot, an accent
+   would swallow it; inputs/selects/textareas carry text and are
+   never accented. .summary-box is EXCLUDED: its label text starts
+   right at the top edge, so a mark there covers the label (caught
+   by the Playwright text-overlap audit) — its .summary-icon child
+   still carries the accent, so the widget is not bare. .notif-bell-
+   btn is EXCLUDED: its unread-count badge sits in the top corner
+   the mark would occupy, so the mark would cover the number.
+   .layout-sidebar-close and .modal-close are EXCLUDED: they are
+   tiny × buttons whose glyph fills the corner the mark would sit
+   on (caught by the Playwright text-overlap audit). */
+
+/* The seasonal mark, one per season, as a CSS variable on <html> so
+   every rule below shares it. */
+html[data-season="winter"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 15 Q3 8 12 8 Q21 8 21 15 Q21 17 19 17 L5 17 Q3 17 3 15 Z' fill='%23FFFFFF' stroke='%23BFE3F5' stroke-width='1.2'/%3E%3Ccircle cx='7' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='12' cy='20' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='17' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3C/svg%3E"); }
+html[data-season="spring"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23F7A8C4' stroke='%23E87AA5' stroke-width='0.8'%3E%3Cellipse cx='12' cy='5.5' rx='3' ry='4.4'/%3E%3Cellipse cx='18.5' cy='10.5' rx='3' ry='4.4' transform='rotate(72 18.5 10.5)'/%3E%3Cellipse cx='16' cy='18' rx='3' ry='4.4' transform='rotate(144 16 18)'/%3E%3Cellipse cx='8' cy='18' rx='3' ry='4.4' transform='rotate(216 8 18)'/%3E%3Cellipse cx='5.5' cy='10.5' rx='3' ry='4.4' transform='rotate(288 5.5 10.5)'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='2.6' fill='%23FFD94D'/%3E%3C/svg%3E"); }
+html[data-season="summer"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13 3 Q16 5 15.5 8' fill='none' stroke='%237A4A21' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M14 5 Q19 3 20 7 Q16 9 14 5 Z' fill='%2358B368'/%3E%3Ccircle cx='11' cy='14' r='7.5' fill='%23E5484D' stroke='%23C93338' stroke-width='1'/%3E%3Cellipse cx='8.5' cy='11.5' rx='2.2' ry='1.4' fill='%23FF8A8A' transform='rotate(-25 8.5 11.5)'/%3E%3C/svg%3E"); }
+html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 Q20 7 19 14 Q18 20 12 21 Q6 20 5 14 Q4 7 12 3 Z' fill='%23E8912D' stroke='%23C96F14' stroke-width='1'/%3E%3Cpath d='M12 5 L12 20' stroke='%23C96F14' stroke-width='1.2'/%3E%3Cpath d='M12 10 L16 7 M12 13 L8 10 M12 16 L16.5 13' stroke='%23C96F14' stroke-width='1' fill='none'/%3E%3Cpath d='M12 21 Q13 23 15 23' fill='none' stroke='%237A4A21' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+
+/* Hosts become positioning contexts. position:relative alone changes
+   nothing visually (no z-index, no offset) — it only anchors the
+   ::before corner mark. */
+.glass-card:not(.social-panel):not(.summary-box),
+.dashboard-block,
+.login-form,
+.modal-card,
+button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close),
+.action-btn,
+.layout-nav-link,
+.layout-bottomnav-link,
+.summary-icon,
+.chart-title-icon,
+.layout-nav-icon { position: relative; }
+
+/* The mark itself, shared by every host. */
+.glass-card:not(.social-panel):not(.summary-box)::before,
+.dashboard-block::before,
+.login-form::before,
+.modal-card::before,
+button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+.action-btn::before,
+.layout-nav-link::before,
+.layout-bottomnav-link::before,
+.summary-icon::before,
+.chart-title-icon::before,
+.layout-nav-icon::before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: 2;
+    background-image: var(--season-accent-image);
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+}
+
+/* Tier 1 — surfaces (cards, widgets, login form, modals): 22px on the
+   top inline-end corner, half hanging off the edge. */
+.glass-card:not(.social-panel):not(.summary-box)::before,
+.dashboard-block::before,
+.login-form::before,
+.modal-card::before {
+    width: 22px; height: 22px;
+    top: -8px; inset-inline-end: 10px;
+}
+/* .summary-box carries NO mark (see the exclusions above — its label
+   starts at the top edge). Its .summary-icon child is accented
+   instead (Tier 3 below). */
+/* Tier 2 — buttons and button-like links: 15px on the top corner. */
+button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+.action-btn::before,
+.layout-nav-link::before {
+    width: 15px; height: 15px;
+    top: -7px; inset-inline-end: -3px;
+}
+/* Tier 2 small — tiny controls get an 11px mark so it never swallows
+   the control. These selectors repeat the exclusion chain AND the
+   class, so their specificity (0,4,2)+ beats Tier 2's (0,3,2) — a
+   bare `button.btn-icon::before` (0,1,2) would LOSE to it and the
+   11px size would never apply (the 15px Tier 2 size would win). */
+button.btn-icon:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+button.chart-range-btn:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+button.widget-switch:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+.pagination button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+.layout-bottomnav-link::before {
+    width: 11px; height: 11px;
+    top: -5px; inset-inline-end: -2px;
+}
+
+/* .social-panel and .profile-password-trigger already spend ::before
+   on their gradient top bar (Login.css / Profile.css) — the seasonal
+   mark goes on ::after instead, so they are accented like everything
+   else. (This also covers the wide full-width change-password button
+   explicitly: it must carry its mark like any other button.) Both
+   hosts have overflow:hidden, so the mark sits fully inside the top
+   edge (top:0), like .summary-box. Both are already position:relative. */
+.social-panel::after,
+.profile-password-trigger::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: 2;
+    background-image: var(--season-accent-image);
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+    width: 22px; height: 22px;
+    top: 0; inset-inline-end: 10px;
+}
+.profile-password-trigger::after { width: 15px; height: 15px; }
+
+/* Tier 3 — icon containers: 12px on the top corner. The mark sits at
+   the icon's inline-end edge, and the label that follows starts after
+   the flex gap, so it never reaches the text. */
+.summary-icon::before,
+.chart-title-icon::before,
+.layout-nav-icon::before {
+    width: 12px; height: 12px;
+    top: -5px; inset-inline-end: -3px;
+}

@@ -2,7 +2,19 @@
    fixed; the page content is the ONLY scroll region (body/html stay
    unscrollable inside the shell). Tables scroll inside their own card
    via .table-wrap in index.css. */
-.layout { display: flex; height: 100dvh; overflow: hidden; background: var(--bg); color: var(--text); }
+.layout { display: flex; height: 100dvh; overflow: hidden; background: transparent; color: var(--text); position: relative; z-index: 1; }
+/* v3.0.25 LAYERING FIX (audit agent cc7893ef): the old aurora blobs
+   painted OVER buttons/cards/text because a positioned z-index:0
+   backdrop paints above all non-positioned content. .layout is now
+   the positioned z-index:1 layer, so the AppBackdrop (fixed, z-0)
+   sits genuinely BEHIND every page element. background is transparent
+   (was var(--bg)) — body already carries the same opaque --bg, so the
+   page colour is unchanged; the scene now shows through only in the
+   gaps between cards and faintly through the near-opaque glass sidebar
+   / topbar / bottom nav (intended). Everything inside .layout —
+   sticky topbar (z-50), sidebar, mobile drawer (z-210), bottom nav
+   (z-60), modals/toasts (z-900) — is unaffected: their stacking is
+   relative to .layout, which is itself above the backdrop. */
 .layout-sidebar {
   width: 280px; flex-shrink: 0;
   background: var(--glass-menu);

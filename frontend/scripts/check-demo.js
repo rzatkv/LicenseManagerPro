@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.24
+  // 1. Seed versions bumped to 3.0.25
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.24", settings.app_version === "3.0.24", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.24", settings.latest_version === "3.0.24", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.25", settings.app_version === "3.0.25", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.25", settings.latest_version === "3.0.25", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.24", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.24/licensemanagerpro-whmcs-3.0.24.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.25", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.25/licensemanagerpro-whmcs-3.0.25.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.24", versions.whmcs && versions.whmcs.local === "3.0.24" && versions.odoo && versions.odoo.latest === "3.0.24", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.25", versions.whmcs && versions.whmcs.local === "3.0.25" && versions.odoo && versions.odoo.latest === "3.0.25", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.24", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.25", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -347,8 +347,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 22 seeded items", Array.isArray(news.items) && news.items.length === 22, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.24 release note, both languages", news.items[0].id === "v324-release" && news.items[0].title.en.includes("3.0.24") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 23 seeded items", Array.isArray(news.items) && news.items.length === 23, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.25 release note, both languages", news.items[0].id === "v325-release" && news.items[0].title.en.includes("3.0.25") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -628,8 +628,27 @@ function check(name, cond, extra) {
   const appSrc = fs.readFileSync(path.join(__dirname, "..", "src", "App.js"), "utf8");
   check("App mounts the animated backdrop", appSrc.includes('from "./components/AppBackdrop"') && appSrc.includes("<AppBackdrop />"));
   const backdropCss = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.css"), "utf8");
-  const keyframes = backdropCss.slice(backdropCss.indexOf("@keyframes app-backdrop-drift")).split("@media")[0];
-  check("backdrop keyframes animate transform only", keyframes.includes("transform:") && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(keyframes));
+  // v3.0.25: every backdrop keyframe must animate transform/opacity
+  // only. Keyframe blocks are extracted by brace counting — a range
+  // slice would also catch the element rules between keyframes, which
+  // legitimately set top/left/width/height for positioning.
+  const keyframeBlock = (css, name) => {
+    const start = css.indexOf(`@keyframes ${name}`);
+    if (start === -1) return null;
+    const open = css.indexOf("{", start);
+    let depth = 0;
+    for (let i = open; i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      else if (css[i] === "}") { depth--; if (depth === 0) return css.slice(start, i + 1); }
+    }
+    return null;
+  };
+  const backdropKeyframes = ["scene-sway", "sun-spin", "sun-pulse", "cloud-drift", "particle-fall", "snow-sway", "leaf-tumble", "rain-fall", "wind-blow"];
+  const keyframesTransformOnly = backdropKeyframes.every((name) => {
+    const block = keyframeBlock(backdropCss, name);
+    return !!block && block.includes("transform:") && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(block);
+  });
+  check("backdrop keyframes animate transform only", keyframesTransformOnly);
   check("backdrop disables itself under prefers-reduced-motion", backdropCss.includes("@media (prefers-reduced-motion: reduce)") && backdropCss.includes("animation: none"));
   // v3.0.19: the dashboard slide carousel must also stop auto-advancing
   // under reduced motion — its 5s JS rotation changed pixels even with
@@ -717,17 +736,16 @@ function check(name, cond, extra) {
   check("social buttons are taller with a hover lift + focus ring", loginCss.includes("min-height: 48px") && loginCss.includes("translateY(-2px)") && loginCss.includes("outline: 2px solid var(--accent)"));
   check("brand buttons carry their own shadows", socialCss.includes("box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35)") && socialCss.includes("box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35)"));
 
-  // v3.0.19: the backdrop motion is VISIBLE in pixels now — the v3.0.18
-  // parameters moved the computed transforms but the live demo's pixel
-  // probes showed frames 20s apart looking identical, so this round
-  // sharpens the blobs (blur 100px -> 55px), roughly doubles the
-  // opacity again (0.42–0.55), doubles the travel (320px) and halves
-  // the cycles again (7–10s); the login orbs get the same treatment
-  // (blur 70px -> 40px, 200px travel, 6–8s). Pixel proof (two
-  // screenshots seconds apart) is covered by verify-v319.cjs.
+  // v3.0.25: the aurora blobs are GONE — replaced by the seasonal scene
+  // (mountains + natural trees + weather particles). The old "four
+  // blobs" / "bright and fast" assertions tested the removed
+  // implementation, so they are replaced by the scene contract below.
+  // Pixel proof (two screenshots seconds apart) is covered by the
+  // Playwright season probe (probe-season-scene.cjs).
   const backdropJs = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
-  check("backdrop has four blobs", (backdropJs.match(/app-backdrop-blob-/g) || []).length === 4);
-  check("backdrop blobs are bright and fast (0.55 / 8s)", backdropCss.includes("opacity: 0.55") && backdropCss.includes("8s ease-in-out") && backdropCss.includes("translate3d(320px, -190px, 0)"));
+  check("backdrop renders the seasonal scene (no aurora blobs)", !backdropJs.includes("app-backdrop-blob") && backdropJs.includes("SeasonScene") && backdropJs.includes("useSeasonWeather"));
+  check("backdrop has visible weather particles (48 snow / 36 rain)", backdropJs.includes("length: 48") && backdropJs.includes("length: 36") && backdropCss.includes("@keyframes particle-fall"));
+  check("backdrop scene has mountains + natural trees + snowmen", backdropJs.includes("mountains") && backdropJs.includes("TREE_SHAPES") && backdropJs.includes("Snowman"));
   check("login orbs drift visibly (200px, 6-8s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("7s ease-in-out") && loginCss.includes("6s ease-in-out"));
 
   // v3.0.19 (defect #2, follow-up): the login top controls (language +
@@ -940,7 +958,75 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.24 everywhere it is asserted", APP_VERSION_VALUE === "3.0.24");
+  check("frontend version is 3.0.25 everywhere it is asserted", APP_VERSION_VALUE === "3.0.25");
+
+  // 36. v3.0.25: seasonal/weather background — weather-config mock,
+  // test-connection canned results, weather-current, and the
+  // per-admin weather_location preference round-trip.
+  const seedWeather = await mockRequest("GET", "/settings/weather-config");
+  check("weather-config seeds Tehran + open-meteo + no keys", seedWeather && seedWeather.provider === "open-meteo" && seedWeather.default_city && seedWeather.default_city.name === "Tehran" && seedWeather.default_city.latitude === 35.6892 && seedWeather.default_city.longitude === 51.3890 && seedWeather.keysConfigured && seedWeather.keysConfigured.openweathermap === false && seedWeather.keysConfigured.weatherapi === false, JSON.stringify(seedWeather));
+  const london = {name: "London", country: "United Kingdom", countryCode: "GB", latitude: 51.5074, longitude: -0.1278};
+  const weatherPut = await mockRequest("PUT", "/settings/weather-config", {provider: "weatherapi", default_city: london});
+  check("weather-config PUT updates provider + default city", weatherPut && weatherPut.provider === "weatherapi" && weatherPut.default_city && weatherPut.default_city.name === "London" && weatherPut.default_city.latitude === 51.5074, JSON.stringify(weatherPut));
+  let badProvider = false;
+  try { await mockRequest("PUT", "/settings/weather-config", {provider: "bogus"}); } catch (e) { badProvider = e.status === 400; }
+  check("weather-config PUT rejects an unknown provider", badProvider);
+  const weatherKeyPut = await mockRequest("PUT", "/settings/weather-config", {api_key_weatherapi: "secret-key-123"});
+  check("weather-config PUT with a key marks it configured", weatherKeyPut && weatherKeyPut.keysConfigured && weatherKeyPut.keysConfigured.weatherapi === true, JSON.stringify(weatherKeyPut && weatherKeyPut.keysConfigured));
+  const weatherAfterKey = await mockRequest("GET", "/settings/weather-config");
+  check("weather-config never stores the key value itself", weatherAfterKey && !JSON.stringify(weatherAfterKey).includes("secret-key-123"), JSON.stringify(weatherAfterKey));
+  const weatherKeyKept = await mockRequest("PUT", "/settings/weather-config", {api_key_weatherapi: ""});
+  check("weather-config PUT with an empty key keeps the configured flag", weatherKeyKept && weatherKeyKept.keysConfigured && weatherKeyKept.keysConfigured.weatherapi === true, JSON.stringify(weatherKeyKept && weatherKeyKept.keysConfigured));
+  const weatherTestKeyed = await mockRequest("POST", "/settings/weather-config/test", {});
+  check("weather test with a configured key returns the canned snow result", weatherTestKeyed && weatherTestKeyed.ok === true && weatherTestKeyed.condition === "snow" && weatherTestKeyed.temperatureC === -2 && weatherTestKeyed.windSpeedKmh === 12 && weatherTestKeyed.windDirectionDeg === 290, JSON.stringify(weatherTestKeyed));
+  await mockRequest("PUT", "/settings/weather-config", {provider: "openweathermap"});
+  const weatherTestNoKey = await mockRequest("POST", "/settings/weather-config/test", {});
+  check("weather test for a keyed provider without a key returns no_key", weatherTestNoKey && weatherTestNoKey.ok === false && weatherTestNoKey.error === "no_key", JSON.stringify(weatherTestNoKey));
+  await mockRequest("PUT", "/settings/weather-config", {provider: "open-meteo"});
+  const weatherTestFree = await mockRequest("POST", "/settings/weather-config/test", {});
+  check("weather test for open-meteo returns the canned snow result", weatherTestFree && weatherTestFree.ok === true && weatherTestFree.condition === "snow" && weatherTestFree.temperatureC === -2, JSON.stringify(weatherTestFree));
+  const weatherCurrent = await mockRequest("GET", "/settings/weather-current");
+  check("weather-current returns the canned snow shape with source live", weatherCurrent && weatherCurrent.ok === true && typeof weatherCurrent.condition === "string" && weatherCurrent.condition.length > 0 && typeof weatherCurrent.temperatureC === "number" && typeof weatherCurrent.windSpeedKmh === "number" && typeof weatherCurrent.windDirectionDeg === "number" && weatherCurrent.source === "live", JSON.stringify(weatherCurrent));
+  const weatherPrefSaved = await mockRequest("PUT", "/users/me/preferences", {key: "weather_location", value: london});
+  check("preferences weather_location saves", weatherPrefSaved && weatherPrefSaved.preferences && weatherPrefSaved.preferences.weather_location && weatherPrefSaved.preferences.weather_location.name === "London", JSON.stringify(weatherPrefSaved && weatherPrefSaved.preferences));
+  const weatherPrefRead = await mockRequest("GET", "/users/me/preferences");
+  check("preferences weather_location round-trips on GET", weatherPrefRead && weatherPrefRead.preferences && weatherPrefRead.preferences.weather_location && weatherPrefRead.preferences.weather_location.latitude === 51.5074, JSON.stringify(weatherPrefRead && weatherPrefRead.preferences));
+  const weatherPrefCleared = await mockRequest("PUT", "/users/me/preferences", {key: "weather_location", value: null});
+  check("preferences weather_location clears back to null", weatherPrefCleared && weatherPrefCleared.preferences && weatherPrefCleared.preferences.weather_location === null, JSON.stringify(weatherPrefCleared && weatherPrefCleared.preferences));
+  // Restore the seeded weather config (the key flag stays set — the
+  // API has no key-clear path, same as the real backend).
+  await mockRequest("PUT", "/settings/weather-config", {provider: "open-meteo", default_city: {name: "Tehran", country: "Iran", countryCode: "IR", latitude: 35.6892, longitude: 51.3890}});
+  check("Settings has a main-admin-only weather tab wired to the typed endpoint", settingsPageSrc.includes('"weather"') && settingsPageSrc.includes('tab === "weather"') && settingsPageSrc.includes('get("/settings/weather-config")') && settingsPageSrc.includes('put("/settings/weather-config"') && settingsPageSrc.includes('post("/settings/weather-config/test"') && settingsPageSrc.includes("CityPicker"));
+  check("Profile has a weather location section on the preference key", profileSrc.includes('put("/users/me/preferences", {key: "weather_location"') && profileSrc.includes("CityPicker") && profileSrc.includes("profile.weather.effectiveMine"));
+  check("demo mock does not import weather.js (check-demo stub scope)", !src.includes("utils/weather"));
+  check("v3.0.25 weather i18n keys exist in en + fa", translationsSrc.includes('"settings.tabs.weather": "Weather"') && translationsSrc.includes('"settings.tabs.weather": "آب‌وهوا"') && translationsSrc.includes('"settings.weather.testSuccess": "Connection works: {condition}, {temperature}°C in {city}."') && translationsSrc.includes('"profile.weather.title": "Weather location"') && translationsSrc.includes('"profile.weather.title": "موقعیت آب‌وهوا"') && translationsSrc.includes('"profile.weather.effectiveTehran": "Using Tehran (no city set anywhere)"') && translationsSrc.includes('"profile.weather.effectiveTehran": "تهران استفاده می‌شود (هیچ شهری تنظیم نشده است)"'));
+  // 36b. v3.0.25 cascade redesign: three dropdowns, no free text.
+  const pickerSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "CityPicker.js"), "utf8");
+  const pickerSelects = (pickerSrc.match(/<select\s/g) || []).length;
+  check("CityPicker is three cascading <select> dropdowns, no text input", pickerSelects === 3 && !pickerSrc.includes("<input") && !pickerSrc.includes("searchCities") && !pickerSrc.includes("COMMON_CITIES") && pickerSrc.includes("getCountries") && pickerSrc.includes("getProvinces") && pickerSrc.includes("getCities") && pickerSrc.includes("findLocation"), `selects=${pickerSelects}`);
+  check("CityPicker labels come from the cascade i18n keys", pickerSrc.includes('`${prefix}.country`') && pickerSrc.includes('`${prefix}.selectCountry`') && pickerSrc.includes('`${prefix}.selectProvince`') && pickerSrc.includes('`${prefix}.selectCity`'));
+  check("cascade + detect i18n keys exist in en + fa, old search keys gone", translationsSrc.includes('"profile.weather.country": "Country"') && translationsSrc.includes('"profile.weather.country": "کشور"') && translationsSrc.includes('"profile.weather.selectCity": "Select a city"') && translationsSrc.includes('"profile.weather.selectCity": "شهر را انتخاب کنید"') && translationsSrc.includes('"settings.weather.country": "Country"') && translationsSrc.includes('"settings.weather.country": "کشور"') && translationsSrc.includes('"settings.weather.selectProvince": "Select a province / state"') && translationsSrc.includes('"settings.weather.selectProvince": "استان را انتخاب کنید"') && translationsSrc.includes('"profile.weather.detect": "Detect my location"') && translationsSrc.includes('"profile.weather.detect": "تشخیص خودکار موقعیت"') && translationsSrc.includes('"profile.weather.detectPermissionDenied": "Location permission was denied.') && translationsSrc.includes('"profile.weather.detectLookupFailed": "Your location was found, but its city could not be identified.') && !translationsSrc.includes("profile.weather.searchPlaceholder") && !translationsSrc.includes("profile.weather.noResults") && !translationsSrc.includes("profile.weather.commonCities") && !translationsSrc.includes("profile.weather.location"));
+  // 36c. Bundled location dataset: load locations.js the same way
+  // demoData is loaded (strip ESM, evaluate) and exercise it.
+  let locationsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "locations.js"), "utf8");
+  locationsSrc = locationsSrc.replace(/^export const /gm, "const ");
+  locationsSrc = locationsSrc.replace(/^export async function /gm, "async function ");
+  locationsSrc = locationsSrc.replace(/^export function /gm, "function ");
+  const locationsLoad = new Function(`${locationsSrc}\nreturn {COUNTRIES, TEHRAN_LOCATION, getCountries, getProvinces, getCities, findLocation, findNearestCity, matchDetectedLocation};`);
+  const loc = locationsLoad();
+  let locProvinces = 0, locCities = 0, locBadCoords = 0;
+  for (const c of loc.COUNTRIES) for (const p of c.provinces) { locProvinces++; for (const city of p.cities) { locCities++; if (typeof city.latitude !== "number" || typeof city.longitude !== "number" || city.latitude < -90 || city.latitude > 90 || city.longitude < -180 || city.longitude > 180) locBadCoords++; } }
+  const locIran = loc.COUNTRIES.find((c) => c.code === "IR");
+  check("locations dataset: 193 countries, Iran 31 provinces, all coords in bounds", loc.COUNTRIES.length === 193 && locIran && locIran.provinces.length === 31 && locBadCoords === 0, `countries=${loc.COUNTRIES.length} provinces=${locProvinces} cities=${locCities} badCoords=${locBadCoords}`);
+  const locTehran = loc.findLocation({name: "Tehran", country: "Iran", countryCode: "IR", latitude: 35.6892, longitude: 51.389});
+  check("Tehran seed resolves to Iran -> Tehran Province -> Tehran", !!locTehran && locTehran.province === "Tehran" && locTehran.name === "Tehran" && locTehran.latitude === 35.6892, JSON.stringify(locTehran));
+  check("capital-only country cascades country -> capital", JSON.stringify(loc.getProvinces("AF", "en")) === JSON.stringify([{key: "Afghanistan", label: "Afghanistan"}]) && JSON.stringify(loc.getCities("AF", "Afghanistan", "en").map((c) => c.key)) === JSON.stringify(["Kabul"]));
+  const locLondon = loc.matchDetectedLocation({countryCode: "GB", state: "England", cityNames: ["City of Westminster"]}, 51.5074, -0.1278);
+  check("reverse-geocode match falls back to nearest city (London)", !!locLondon && locLondon.name === "London" && locLondon.province === "England", JSON.stringify(locLondon));
+  check("reverse-geocode match fails cleanly far from every city", loc.matchDetectedLocation({countryCode: "XX", state: "", cityNames: []}, 0, -150) === null);
+  // 36d. GPS auto-detect: Profile only, on tap, distinct failures.
+  check("Profile has the GPS detect button (geolocation guard + reverse-geocode + save)", profileSrc.includes('typeof navigator === "undefined"') && profileSrc.includes('"geolocation" in navigator') && profileSrc.includes("getCurrentPosition") && profileSrc.includes("reverseGeocode") && profileSrc.includes("matchDetectedLocation") && profileSrc.includes("handleDetectWeatherLocation") && profileSrc.includes('t("profile.weather.detect")') && profileSrc.includes('t("profile.weather.detectPermissionDenied")') && profileSrc.includes('t("profile.weather.detectUnavailable")') && profileSrc.includes('t("profile.weather.detectTimeout")') && profileSrc.includes('t("profile.weather.detectLookupFailed")') && profileSrc.includes("handleSaveWeather(loc)"));
+  check("Settings stays dropdowns-only (no GPS detect)", !settingsPageSrc.includes("geolocation") && !settingsPageSrc.includes("reverseGeocode") && !settingsPageSrc.includes("profile.weather.detect") && settingsPageSrc.includes('ns="settings.weather"'));
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

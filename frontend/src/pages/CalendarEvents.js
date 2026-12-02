@@ -6,6 +6,7 @@ import {useListFetch} from "../utils/useListFetch";
 import {useLiveRefresh} from "../utils/useLiveRefresh";
 import LiveIndicator from "../components/LiveIndicator";
 import ConfirmModal from "../components/ConfirmModal";
+import Modal from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import {TableSkeleton} from "../components/Skeleton";
 import {gregorianToJdn, fromJdn, isValidSystem} from "../utils/calendar";
@@ -17,6 +18,10 @@ import "../styles/CalendarEvents.css";
 // delete against GET/POST/PUT/DELETE /calendar-events. The page
 // fetches a five-year window around today (the API is range-based);
 // the popover fetches only its viewed month.
+// v3.0.24: add/edit live in the animated Modal (same popup pattern as
+// the Products create wizard) — the inline form at the top of the page
+// pushed the table down and looked bad. Delete already had a
+// ConfirmModal. The Modal title carries the heading now.
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 function localizeDigits(text, lang) {
     if (lang !== "fa") return String(text);
@@ -53,6 +58,7 @@ function CalendarEvents() {
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
     const [editing, setEditing] = useState(null);
+    const [formOpen, setFormOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [pendingDelete, setPendingDelete] = useState(null);
 
@@ -78,6 +84,15 @@ function CalendarEvents() {
         setDate(new Date().toISOString().slice(0, 10));
         setTitle("");
         setDescription("");
+        setFormOpen(false);
+    };
+
+    const openAddForm = () => {
+        setEditing(null);
+        setDate(new Date().toISOString().slice(0, 10));
+        setTitle("");
+        setDescription("");
+        setFormOpen(true);
     };
 
     const startEdit = (ev) => {
@@ -85,7 +100,7 @@ function CalendarEvents() {
         setDate(ev.date);
         setTitle(ev.title || "");
         setDescription(ev.description || "");
-        window.scrollTo({top: 0, behavior: "smooth"});
+        setFormOpen(true);
     };
 
     const handleSave = async (e) => {
@@ -147,51 +162,11 @@ function CalendarEvents() {
             <h1 className="gradient-text">{t("calendar.eventsTitle")}</h1>
             <p className="dashboard-empty">{t("calendar.eventsHint")}</p>
 
-            <form className="card calendar-events-form" onSubmit={handleSave} data-testid="calendar-events-form">
-                <div className="form-row">
-                    <label>{t("calendar.eventsDate")}
-                        <input
-                            type="date"
-                            value={date}
-                            onChange={(e) => setDate(e.target.value)}
-                            data-testid="calendar-events-date"
-                            required
-                        />
-                    </label>
-                    <label>{t("calendar.eventTitle")}
-                        <input
-                            type="text"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            placeholder={t("calendar.eventTitle")}
-                            data-testid="calendar-events-title"
-                            required
-                        />
-                    </label>
-                    <label>{t("calendar.eventDescription")}
-                        <input
-                            type="text"
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                            placeholder={t("calendar.eventDescription")}
-                            data-testid="calendar-events-description"
-                        />
-                    </label>
-                </div>
-                <div className="row-actions">
-                    {editing && (
-                        <button type="button" className="btn-ghost" onClick={resetForm}>
-                            <X size={16} />{t("common.cancel")}
-                        </button>
-                    )}
-                    <button type="submit" disabled={saving} data-testid="calendar-events-save">
-                        <Plus size={16} />{editing ? t("calendar.saveEvent") : t("calendar.addEvent")}
-                    </button>
-                </div>
-            </form>
-
             <div className="toolbar">
                 <LiveIndicator lastUpdated={lastUpdated} />
+                <button type="button" onClick={openAddForm} data-testid="calendar-events-add">
+                    <Plus size={16} />{t("calendar.addEvent")}
+                </button>
             </div>
 
             {loading ? (
@@ -237,6 +212,48 @@ function CalendarEvents() {
                     </table>
                 </div>
             )}
+
+            <Modal open={formOpen} title={editing ? t("calendar.editEvent") : t("calendar.addEvent")} onClose={resetForm}>
+                <form className="calendar-events-form" onSubmit={handleSave} data-testid="calendar-events-form">
+                    <div className="form-row">
+                        <label>{t("calendar.eventsDate")}
+                            <input
+                                type="date"
+                                value={date}
+                                onChange={(e) => setDate(e.target.value)}
+                                data-testid="calendar-events-date"
+                                required
+                            />
+                        </label>
+                        <label>{t("calendar.eventTitle")}
+                            <input
+                                type="text"
+                                value={title}
+                                onChange={(e) => setTitle(e.target.value)}
+                                placeholder={t("calendar.eventTitle")}
+                                data-testid="calendar-events-title"
+                            />
+                        </label>
+                        <label>{t("calendar.eventDescription")}
+                            <input
+                                type="text"
+                                value={description}
+                                onChange={(e) => setDescription(e.target.value)}
+                                placeholder={t("calendar.eventDescription")}
+                                data-testid="calendar-events-description"
+                            />
+                        </label>
+                    </div>
+                    <div className="row-actions">
+                        <button type="button" className="btn-ghost" onClick={resetForm}>
+                            <X size={16} />{t("common.cancel")}
+                        </button>
+                        <button type="submit" disabled={saving} data-testid="calendar-events-save">
+                            <Plus size={16} />{editing ? t("calendar.saveEvent") : t("calendar.addEvent")}
+                        </button>
+                    </div>
+                </form>
+            </Modal>
 
             <ConfirmModal
                 open={!!pendingDelete}

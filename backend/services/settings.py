@@ -91,6 +91,10 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         # typed endpoints too — never via the generic settings PUT.
         "notification_texts",
         "sms_ippanel_patterns",
+        # v3.0.25: weather provider + default city have their own typed
+        # endpoint too — never via the generic settings PUT.
+        "weather_provider",
+        "weather_default_city",
     }
 )
 
@@ -102,7 +106,10 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
 # adds (see routers/settings.py), like captcha_config below.
 NEVER_EXPOSE_VIA_API: frozenset[str] = frozenset(
     {"captcha_config", "sms_config", "email_config", "telegram_config",
-     "google_client_secret", "github_client_secret"}
+     "google_client_secret", "github_client_secret",
+     # v3.0.25: weather API keys — the typed weather-config endpoint
+     # returns only keysConfigured booleans, never the values.
+     "weather_api_key_openweathermap", "weather_api_key_weatherapi"}
 )
 
 _HOSTNAME_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
