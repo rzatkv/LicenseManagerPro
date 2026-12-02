@@ -7,6 +7,18 @@
 // location's latitude, so the scene never goes blank: on ANY failure
 // this hook returns season-only (condition null) and never throws to
 // the UI.
+//
+// v3.0.26 — stale-condition rule (defect (c) fix): the cache is a
+// PROVISIONAL paint only — a fresh fetch always replaces it on
+// success. On a failed fresh fetch the hook does NOT drop to
+// season-only while it still holds a FRESH last known condition for
+// the SAME location (last successful fetch within CACHE_TTL_MS, i.e.
+// the cache is still fresh enough): it keeps that condition, wind
+// and source, and retries the live fetch after RETRY_MS (60s), not
+// at the next 45-minute tick. Only when there is no known condition,
+// the location changed, or the last known condition is older than
+// the cache TTL does a failure fall back to season-only. The season
+// itself is recomputed locally on every state change, never blank.
 import {useCallback, useEffect, useRef, useState} from "react";
 
 import {get} from "./api";
@@ -15,6 +27,7 @@ import {TEHRAN_DEFAULT, getSeason} from "./weather";
 const CACHE_KEY = "lmp-weather-cache";
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const REFRESH_MS = 45 * 60 * 1000; // refresh every 45 minutes
+const RETRY_MS = 60 * 1000; // retry a failed live fetch after 60s
 
 function isValidLocation(value) {
     if (!value || typeof value !== "object") return false;
@@ -51,7 +64,7 @@ function readCache() {
         if (Date.now() - cached.fetchedAt > CACHE_TTL_MS) return null;
         const location = normalizeLocation(cached.location);
         if (!location) return null;
-        return {location, weather: cached.weather || {}};
+        return {location, weather: cached.weather || {}, fetchedAt: cached.fetchedAt};
     } catch (e) {
         return null;
     }
@@ -105,8 +118,63 @@ function seasonOnlyState(location) {
 export function useSeasonWeather() {
     const [state, setState] = useState(() => seasonOnlyState({...TEHRAN_DEFAULT}));
     const mountedRef = useRef(true);
+    // Epoch ms of the last successful live fetch (or of the fresh
+    // cache the mount painted from) — the freshness clock for the
+    // keep-last-known rule. A failed fetch never moves it backwards.
+    const lastSuccessRef = useRef(null);
+    const retryTimerRef = useRef(null);
+    const refreshingRef = useRef(false);
+    const refreshRef = useRef(null);
+
+    const clearRetry = useCallback(() => {
+        if (retryTimerRef.current) {
+            clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = null;
+        }
+    }, []);
+
+    const scheduleRetry = useCallback(() => {
+        clearRetry();
+        retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            if (refreshRef.current) refreshRef.current();
+        }, RETRY_MS);
+    }, [clearRetry]);
+
+    // A refresh that yields NO live condition — a thrown fetch, or a
+    // 200 response with {condition: null, source: 'season-only'}
+    // (that is how BOTH the backend proxy and the demo mock report
+    // "every provider is down": resolve_weather returns season-only
+    // as data, it does not throw, so the catch below never sees it).
+    // Keep the fresh last known condition for the same location and
+    // retry promptly; season-only only when there is nothing known,
+    // the place changed, or the last known condition is older than
+    // the cache TTL. Never overwrites the cache with null.
+    const keepOrSeasonOnly = useCallback((location) => {
+        const freshEnough =
+            lastSuccessRef.current != null &&
+            Date.now() - lastSuccessRef.current <= CACHE_TTL_MS;
+        setState((prev) => {
+            const samePlace =
+                prev.location &&
+                prev.location.latitude === location.latitude &&
+                prev.location.longitude === location.longitude;
+            if (prev.condition != null && samePlace && freshEnough) {
+                return {
+                    ...prev,
+                    season: getSeason(location.latitude, new Date()),
+                    loading: false,
+                    location,
+                };
+            }
+            return seasonOnlyState(location);
+        });
+        scheduleRetry();
+    }, [scheduleRetry]);
 
     const refresh = useCallback(async () => {
+        if (refreshingRef.current) return;
+        refreshingRef.current = true;
         let location;
         try {
             location = await loadEffectiveLocation();
@@ -128,6 +196,19 @@ export function useSeasonWeather() {
                 loading: false,
                 location,
             };
+            if (next.condition == null && next.source === "season-only") {
+                // The providers are down (reported as data, not a
+                // throw): keep the fresh last known condition — do
+                // NOT paint season-only over it, and do NOT poison
+                // the cache with null. (A null condition with source
+                // 'live' is different: the provider answered but the
+                // code is unmapped — that one IS honest season-only
+                // and falls through to the normal path below.)
+                keepOrSeasonOnly(location);
+                return;
+            }
+            lastSuccessRef.current = Date.now();
+            clearRetry();
             writeCache(location, {
                 condition: next.condition,
                 windSpeedKmh: next.windSpeedKmh,
@@ -136,12 +217,23 @@ export function useSeasonWeather() {
             });
             setState(next);
         } catch (e) {
-            // Any failure (proxy down, provider down, offline): the
-            // scene still renders from the season alone.
+            // A failed fresh fetch must NOT wipe a fresh last known
+            // condition for the same location (v3.0.26: the old code
+            // dropped straight to season-only here, so one blip left
+            // the scene on leaves/no-precipitation for up to 45
+            // minutes). Keep it and retry promptly; season-only only
+            // when there is nothing known, the place changed, or the
+            // last known condition is older than the cache TTL.
             if (!mountedRef.current) return;
-            setState(seasonOnlyState(location));
+            keepOrSeasonOnly(location);
+        } finally {
+            refreshingRef.current = false;
         }
-    }, []);
+    }, [clearRetry, keepOrSeasonOnly]);
+
+    useEffect(() => {
+        refreshRef.current = refresh;
+    }, [refresh]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -149,6 +241,10 @@ export function useSeasonWeather() {
         if (cached) {
             // Instant paint from the cache, then refresh in the
             // background so the mount still fetches fresh weather.
+            // The cache is provisional: the refresh replaces it on
+            // success, and its fetchedAt seeds the freshness clock
+            // so a failed refresh can keep it while it is fresh.
+            lastSuccessRef.current = cached.fetchedAt;
             const weather = cached.weather || {};
             setState({
                 season: getSeason(cached.location.latitude, new Date()),
@@ -168,8 +264,9 @@ export function useSeasonWeather() {
         return () => {
             mountedRef.current = false;
             clearInterval(timer);
+            clearRetry();
         };
-    }, [refresh]);
+    }, [refresh, clearRetry]);
 
     return state;
 }

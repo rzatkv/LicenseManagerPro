@@ -17,6 +17,19 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.26
+
+Fixes for the seasonal scene, from the live check of v3.0.25:
+
+- **The scene moves now:** trees sway, clouds drift and leaves fall visibly within seconds — the v3.0.25 animations ran on paper but moved the canopy outline by ~1px and clouds by ~3px/s, below what the eye can see. Sway is now ±3.5° plus a sideways shift, clouds cross the sky at ~12px/s, leaves fall faster. Proven by comparing enlarged crops of the canopy and cloud outlines seconds apart.
+- **Moon at night:** the moon used to appear only when the live weather said "sunny", so on a snowy night there was no moon at all. It now shows every night except in a storm, dimmed while rain or snow falls, with stars alongside.
+- **Precipitation follows the live weather:** the Settings connection test used to return a fixed "snow, −2 °C" answer that never read the live weather, so it disagreed with the scene whenever Tehran was not actually snowing. The test and the live scene now read the same live Open-Meteo data; a failed live fetch returns an honest "unreachable" instead of inventing snow, and the scene keeps the last good condition instead of wiping it. Falling leaves and petals pause while it rains or snows.
+- **More natural drawing:** muted colours, irregular asymmetric canopies, thinner branches, and three mountain ranges with haze instead of two flat triangles. Falling leaves are real leaves now — pointed blades with veins and short stems, in gold, orange, amber, red and brown — not flat ovals. Seasonal accents on buttons and cards are randomly scattered per element (top/bottom, left/centre/right) instead of all sitting on the same corner.
+- **Scene on the login page:** the login page hid the scene behind an opaque gradient; it now shows the seasonal scene behind the login form, with the card staying crisp and readable.
+- **No more blank /admins:** the /admins address is not a page — it now redirects to User Management, and any unknown address redirects to the dashboard instead of a blank page.
+- **Live demo:** https://rzatkv.github.io/LicenseManagerPro/
+- **Version bump:** 3.0.26 everywhere, demo storage key `lmp-demo-db-v35` (unchanged), `smoke_test_326.py`. The Downloads page now links to the v3.0.26 release assets. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.25
 
 The panel background is now a living seasonal scene with live weather, from your reports:

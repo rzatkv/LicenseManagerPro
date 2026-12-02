@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v326-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.26 is out",
+        "fa": "نسخه ۳٫۰٫۲۶ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Fixes for the seasonal scene, from your live check of v3.0.25: the scene finally moves the way it should — trees sway, clouds drift and leaves fall visibly within seconds, on the login page and every inner page. The moon now shows at night, and the rain and snow follow the live weather for your city: the Settings connection test used to report one condition while the scene showed another, because the test answer was fixed and never read the live weather — both now read the same live Open-Meteo data, and a failed live fetch no longer invents weather or wipes the last good condition. Falling leaves pause while it rains or snows. Falling leaves are real leaves now — pointed blades with veins and short stems, in gold, orange, amber, red and brown — not flat ovals. Seasonal accents on buttons and cards are randomly scattered per element now, instead of all sitting on the same corner. The trees and mountains are drawn more naturally, and the seasonal scene now shows behind the login form too. The /admins address no longer opens a blank page — it takes you to User Management instead.",
+        "fa": "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۵: صحنه بالاخره همان‌طور که باید حرکت می‌کند — درخت‌ها تاب می‌خورند، ابرها حرکت می‌کنند و برگ‌ها در چند ثانیه به‌وضوح می‌ریزند، در صفحه ورود و همه صفحه‌های داخلی. ماه حالا شب‌ها دیده می‌شود و باران و برف از آب‌وهوای زنده شهر شما پیروی می‌کنند: تست اتصال در تنظیمات قبلاً یک وضعیت را گزارش می‌داد و صحنه وضعیت دیگری نشان می‌داد، چون جواب تست ثابت بود و هرگز آب‌وهوای زنده را نمی‌خواند — حالا هر دو همان داده زنده Open-Meteo را می‌خوانند و اگر خواندن زنده ناموفق باشد دیگر آب‌وهوا ساخته نمی‌شود و آخرین وضعیت درست هم پاک نمی‌شود. برگ‌های در حال ریزش موقع باران یا برف متوقف می‌شوند. برگ‌های در حال ریزش حالا برگ‌های واقعی‌اند — تیغه‌های نوک‌تیز با رگبرگ و ساقه کوتاه، به رنگ‌های طلایی، نارنجی، کهربایی، قرمز و قهوه‌ای — نه بیضی‌های تخت. اکسنت‌های فصلی روی دکمه‌ها و کارت‌ها حالا برای هر المان به‌صورت تصادفی پخش شده‌اند، به‌جای اینکه همه روی یک گوشه بنشینند. درخت‌ها و کوه‌ها طبیعی‌تر کشیده شده‌اند و صحنه فصلی حالا پشت فرم ورود هم دیده می‌شود. آدرس /admins دیگر صفحه خالی باز نمی‌کند — به‌جای آن به مدیریت کاربران می‌رود."
+      },
+      "date": "2026-12-02",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v325-release",
       "title": {
         "en": "LicenseManagerPro v3.0.25 is out",

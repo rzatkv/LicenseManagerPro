@@ -70,6 +70,18 @@ function App() {
                             <Route path="/notifications" element={<Notifications/>}/>
                             <Route path="/calendar-events" element={<CalendarEvents/>}/>
                             <Route path="/ippanel" element={<Ippanel/>}/>
+                            {/* v3.0.26: /admins is not a page — admin management
+                                lives at /users (and /roles). The sidebar never
+                                linked here, but a typed/bookmarked #/admins
+                                matched NO route and rendered a blank page.
+                                Redirect it to Users instead. */}
+                            <Route path="/admins" element={<Navigate to="/users" replace />} />
+                            {/* v3.0.26: catch-all — NO unknown URL may ever
+                                render a blank page again; unknown authed
+                                URLs land on the dashboard. (Unauthenticated
+                                visits still hit ProtectedRoute first and go
+                                to the login page.) */}
+                            <Route path="*" element={<Navigate to="/dashboard" replace />} />
                         </Route>
                     </Routes>
                 </Router>

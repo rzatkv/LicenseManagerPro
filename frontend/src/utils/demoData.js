@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v326-release", title: {en: "LicenseManagerPro v3.0.26 is out", fa: "نسخه ۳٫۰٫۲۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.25: the scene finally moves the way it should \u2014 trees sway, clouds drift and leaves fall visibly within seconds, on the login page and every inner page. The moon now shows at night, and the rain and snow follow the live weather for your city: the Settings connection test used to report one condition while the scene showed another, because the test answer was fixed and never read the live weather \u2014 both now read the same live Open-Meteo data, and a failed live fetch no longer invents weather or wipes the last good condition. Falling leaves pause while it rains or snows, the trees and mountains are drawn more naturally, and the seasonal scene now shows behind the login form too. The /admins address no longer opens a blank page \u2014 it takes you to User Management instead.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۵: صحنه بالاخره همان‌طور که باید حرکت می‌کند \u2014 درخت‌ها تاب می‌خورند، ابرها حرکت می‌کنند و برگ‌ها در چند ثانیه به‌وضوح می‌ریزند، در صفحه ورود و همه صفحه‌های داخلی. ماه حالا شب‌ها دیده می‌شود و باران و برف از آب‌وهوای زنده شهر شما پیروی می‌کنند: تست اتصال در تنظیمات قبلاً یک وضعیت را گزارش می‌داد و صحنه وضعیت دیگری نشان می‌داد، چون جواب تست ثابت بود و هرگز آب‌وهوای زنده را نمی‌خواند \u2014 حالا هر دو همان داده زنده Open-Meteo را می‌خوانند و اگر خواندن زنده ناموفق باشد دیگر آب‌وهوا ساخته نمی‌شود و آخرین وضعیت درست هم پاک نمی‌شود. برگ‌های در حال ریزش موقع باران یا برف متوقف می‌شوند، درخت‌ها و کوه‌ها طبیعی‌تر کشیده شده‌اند و صحنه فصلی حالا پشت فرم ورود هم دیده می‌شود. آدرس /admins دیگر صفحه خالی باز نمی‌کند \u2014 به‌جای آن به مدیریت کاربران می‌رود."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v325-release", title: {en: "LicenseManagerPro v3.0.25 is out", fa: "نسخه ۳٫۰٫۲۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The panel background is now a living seasonal scene: snow-covered trees and snowmen in winter, yellow and red leaves in autumn, fruit-bearing trees in summer and blossoming trees in spring, with mountains behind them \u2014 and the scene follows the season where you are. Live weather joins in too: snow falls when it snows, rain when it rains, clouds drift when it is cloudy and the sun shines when it is sunny, with the wind blowing the particles along. Each admin picks their own city in Profile \u2014 country, then province, then city, no typing \u2014 or lets the panel default set by the main admin in Settings decide; the main admin can also choose the weather provider, the free Open-Meteo service or OpenWeatherMap or WeatherAPI with their own key, and test the connection from Settings. The background stays purely decorative: it never covers buttons or text, and it switches off when you prefer reduced motion. Try it in the live demo: https://rzatkv.github.io/LicenseManagerPro/", fa: "پس‌زمینه پنل حالا یک صحنه زنده فصلی است: درختان پوشیده از برف و آدم‌برفی‌ها در زمستان، برگ‌های زرد و قرمز در پاییز، درختان میوه‌دار در تابستان و درختان شکوفه‌دار در بهار، با کوه‌هایی در پس‌زمینه — و صحنه فصلِ جایی را دنبال می‌کند که شما هستید. آب‌وهوای زنده هم همراه است: وقتی برف می‌بارد برف می‌بارد، وقتی باران می‌بارد باران می‌بارد، ابرها وقتی ابری است حرکت می‌کنند و وقتی آفتابی است خورشید می‌تابد، و باد ذره‌ها را با خودش می‌برد. هر مدیر شهر خودش را در پروفایل انتخاب می‌کند — اول کشور، بعد استان، بعد شهر، بدون تایپ — یا شهر پیش‌فرضی که مدیر اصلی در تنظیمات تعیین کرده اعمال می‌شود؛ مدیر اصلی می‌تواند سرویس آب‌وهوا را هم انتخاب کند، سرویس رایگان Open-Meteo یا OpenWeatherMap یا WeatherAPI با کلید خودشان، و اتصال را از تنظیمات تست کند. پس‌زمینه کاملاً تزئینی می‌ماند: هرگز دکمه‌ها یا متن را نمی‌پوشاند و اگر کاهش حرکت را ترجیح می‌دهید خاموش می‌شود. در دموی زنده امتحان کنید: https://rzatkv.github.io/LicenseManagerPro/"}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v324-release", title: {en: "LicenseManagerPro v3.0.24 is out", fa: "نسخه ۳٫۰٫۲۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix for the Calendar Events page: it showed a 'Not Found' error at the top on the real server. The page called the events API at /api/v1/calendar-events, but the server only serves /api/calendar-events \u2014 so every list, add, edit and delete call came back 404. The calls now use the correct path, so the page loads and your events save on the server too, not just in the demo.", fa: "یک اصلاح برای صفحه رویدادهای تقویم: روی سرور واقعی بالای صفحه خطای «یافت نشد» نشان می‌داد. صفحه رویدادها را از مسیر /api/v1/calendar-events صدا می‌زد، ولی سرور فقط /api/calendar-events را دارد \u2014 پس همه فراخوانی‌های فهرست، افزودن، ویرایش و حذف با خطای ۴۰۴ برمی‌گشتند. فراخوانی‌ها حالا مسیر درست را استفاده می‌کنند، پس صفحه بارگذاری می‌شود و رویدادهای شما روی سرور هم ذخیره می‌شوند، نه فقط در دمو."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v323-release", title: {en: "LicenseManagerPro v3.0.23 is out", fa: "نسخه ۳٫۰٫۲۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "The header calendar finally fits your phone: the popover is compact now, so the date converter sits within reach without scrolling \u2014 and the converter itself is three separate year, month and day fields with a Convert button, accepting Persian digits too. The month grid shows the previous and next months' days instead of blank cells, and tapping one jumps to that month. You can also add your own events to any day: they show as a dot on the day and in the day's occasions, and the new Calendar Events page under the Add-ons menu lists, edits and deletes them. IPPanel moved into the same Add-ons menu. Logos can be SVG files now, in all three logo uploads.", fa: "تقویم هدر بالاخره در گوشی جا می‌شود: پنجره جمع‌وجورتر شده، پس مبدل تاریخ بدون اسکرول در دسترس است \u2014 و خود مبدل هم سه فیلد جداگانهٔ سال، ماه و روز با دکمهٔ تبدیل شده که اعداد فارسی را هم می‌پذیرد. گرید ماه روزهای ماه قبل و بعد را به‌جای سلول‌های خالی نشان می‌دهد و با ضربه‌زدن به آن‌ها به همان ماه می‌روید. می‌توانید برای هر روز رویداد خودتان را هم اضافه کنید: به‌صورت نقطه روی آن روز و در مناسبت‌های روز نشان داده می‌شود، و صفحهٔ جدید «رویدادهای تقویم» در منوی افزونه آن‌ها را فهرست، ویرایش و حذف می‌کند. آی‌پی‌پنل هم به همان منوی افزونه منتقل شد. لوگوها حالا می‌توانند فایل SVG باشند، در هر سه آپلود لوگو."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -2560,12 +2561,55 @@ export async function mockRequest(method, endpoint, body) {
     //   or {ok:false, provider, error:'invalid_key'|'unreachable'|'no_key'|'unknown'}
     // GET /settings/weather-current -> live Open-Meteo read for the
     //   effective city (query latitude/longitude win, else the default
-    //   city, else Tehran); on ANY failure the canned snow data with
-    //   source 'live', so the demo is deterministic offline. The mock
-    //   does NOT import weather.js (check-demo.js loads this file via
-    //   `new Function` and only stubs the config/version imports) —
-    //   the tiny fetch below is inline.
+    //   city, else Tehran). Backend parity (services/weather.py):
+    //   the test endpoint and the current endpoint MUST agree — both
+    //   read live Open-Meteo for open-meteo, so a test that says snow
+    //   while the scene shows leaves is impossible. v3.0.26 fix: the
+    //   test used to return a hard-coded canned "snow, -2°C" and the
+    //   current endpoint used to return the same canned snow on ANY
+    //   fetch failure (labelled source 'live'), so the two endpoints
+    //   disagreed with live weather and with each other whenever live
+    //   Tehran was not snow. Now a failed live fetch is reported
+    //   honestly — test: {ok:false, error:'unreachable'}; current:
+    //   {condition:null, source:'season-only'} — and the hook keeps
+    //   the last known condition and retries promptly instead of
+    //   painting invented snow. The canned snow survives ONLY as the
+    //   demo simulation for KEYED providers (the demo never stores
+    //   key values, so it cannot really call OpenWeatherMap /
+    //   WeatherAPI). The mock does NOT import weather.js
+    //   (check-demo.js loads this file via `new Function` and only
+    //   stubs the config/version imports) — the tiny fetch below is
+    //   inline, shared by both endpoints.
     const WEATHER_CANNED = {ok: true, condition: "snow", temperatureC: -2, windSpeedKmh: 12, windDirectionDeg: 290};
+    // One live Open-Meteo read, shared by the test and current
+    // endpoints so they can never disagree. Returns {status: "live",
+    // condition, temperatureC, windSpeedKmh, windDirectionDeg} — with
+    // condition null for an unmapped WMO code (backend parity: never
+    // invent a condition) — or {status: "failed"} on any fetch
+    // failure (offline, non-2xx, timeout, malformed payload).
+    async function fetchOpenMeteoLive(latitude, longitude) {
+        if (typeof fetch !== "function") return {status: "failed"};
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        try {
+            const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m`, {signal: controller.signal});
+            if (!res || !res.ok) return {status: "failed"};
+            const data = await res.json();
+            const cur = data && data.current;
+            if (!cur || typeof cur.temperature_2m !== "number") return {status: "failed"};
+            return {
+                status: "live",
+                condition: openMeteoCondition(cur.weather_code),
+                temperatureC: cur.temperature_2m,
+                windSpeedKmh: cur.wind_speed_10m ?? null,
+                windDirectionDeg: cur.wind_direction_10m ?? null,
+            };
+        } catch (e) {
+            return {status: "failed"};
+        } finally {
+            clearTimeout(timer);
+        }
+    }
     const weatherCfg = () => {
         if (!db.weatherConfig) db.weatherConfig = defaultWeatherConfig();
         return db.weatherConfig;
@@ -2609,8 +2653,22 @@ export async function mockRequest(method, endpoint, body) {
             requireRole(ADMIN_MANAGER);
             const cfg = weatherCfg();
             const provider = cfg.provider || "open-meteo";
-            if (provider === "open-meteo") return {...WEATHER_CANNED, provider};
+            if (provider === "open-meteo") {
+                // Live, like the real backend (test_weather_config calls
+                // fetch_weather directly): the test reads the default
+                // city from the same live provider the scene uses, so
+                // the two can never disagree. A failed live read is
+                // reported as unreachable, never faked as snow.
+                const city = cfg.default_city || defaultWeatherConfig().default_city;
+                const live = await fetchOpenMeteoLive(city.latitude, city.longitude);
+                if (live.status !== "live") return {ok: false, provider, error: "unreachable"};
+                return {ok: true, provider, condition: live.condition, temperatureC: live.temperatureC, windSpeedKmh: live.windSpeedKmh, windDirectionDeg: live.windDirectionDeg};
+            }
             if (!cfg.keysConfigured[provider]) return {ok: false, provider, error: "no_key"};
+            // Keyed provider with a key configured: the demo never
+            // stores key values, so it cannot really call the
+            // provider — the canned snow stands in as the demo
+            // simulation (same as before; check-demo asserts it).
             return {...WEATHER_CANNED, provider};
         }
     }
@@ -2619,36 +2677,25 @@ export async function mockRequest(method, endpoint, body) {
         const city = cfg.default_city || defaultWeatherConfig().default_city;
         const latitude = Number(query.get("latitude") || city.latitude);
         const longitude = Number(query.get("longitude") || city.longitude);
-        const canned = {...WEATHER_CANNED, source: "live"};
-        try {
-            if (typeof fetch !== "function") return canned;
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 5000);
-            let res;
-            try {
-                res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m`, {signal: controller.signal});
-            } finally {
-                clearTimeout(timer);
-            }
-            if (!res || !res.ok) return canned;
-            const data = await res.json();
-            const cur = data && data.current;
-            if (!cur || typeof cur.temperature_2m !== "number") return canned;
-            // An unmapped WMO code means "no condition", not an invented
-            // one (backend parity) — fall back to the canned data.
-            const condition = openMeteoCondition(cur.weather_code);
-            if (!condition) return canned;
-            return {
-                ok: true,
-                condition,
-                temperatureC: cur.temperature_2m,
-                windSpeedKmh: cur.wind_speed_10m ?? null,
-                windDirectionDeg: cur.wind_direction_10m ?? null,
-                source: "live",
-            };
-        } catch (e) {
-            return canned;
+        const live = await fetchOpenMeteoLive(latitude, longitude);
+        if (live.status !== "live") {
+            // Backend parity (resolve_weather): every provider down
+            // means season-only, never invented weather. The hook
+            // keeps the last known condition and retries in 60s, so
+            // a blip does not blank the scene to leaves either.
+            return {ok: true, condition: null, temperatureC: null, windSpeedKmh: null, windDirectionDeg: null, source: "season-only"};
         }
+        // An unmapped WMO code means "no condition", not an invented
+        // one (backend parity) — source stays 'live', condition null,
+        // and the hook renders season-only for it.
+        return {
+            ok: true,
+            condition: live.condition,
+            temperatureC: live.temperatureC,
+            windSpeedKmh: live.windSpeedKmh,
+            windDirectionDeg: live.windDirectionDeg,
+            source: "live",
+        };
     }
 
     // ---- Audit logs ---------------------------------------------------------

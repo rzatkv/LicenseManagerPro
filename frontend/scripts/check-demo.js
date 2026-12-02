@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.25
+  // 1. Seed versions bumped to 3.0.26
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.25", settings.app_version === "3.0.25", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.25", settings.latest_version === "3.0.25", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.26", settings.app_version === "3.0.26", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.26", settings.latest_version === "3.0.26", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.25", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.25/licensemanagerpro-whmcs-3.0.25.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.26", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.26/licensemanagerpro-whmcs-3.0.26.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.25", versions.whmcs && versions.whmcs.local === "3.0.25" && versions.odoo && versions.odoo.latest === "3.0.25", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.26", versions.whmcs && versions.whmcs.local === "3.0.26" && versions.odoo && versions.odoo.latest === "3.0.26", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.25", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.26", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -347,8 +347,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 23 seeded items", Array.isArray(news.items) && news.items.length === 23, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.25 release note, both languages", news.items[0].id === "v325-release" && news.items[0].title.en.includes("3.0.25") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 24 seeded items", Array.isArray(news.items) && news.items.length === 24, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.26 release note, both languages", news.items[0].id === "v326-release" && news.items[0].title.en.includes("3.0.26") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -746,7 +746,7 @@ function check(name, cond, extra) {
   check("backdrop renders the seasonal scene (no aurora blobs)", !backdropJs.includes("app-backdrop-blob") && backdropJs.includes("SeasonScene") && backdropJs.includes("useSeasonWeather"));
   check("backdrop has visible weather particles (48 snow / 36 rain)", backdropJs.includes("length: 48") && backdropJs.includes("length: 36") && backdropCss.includes("@keyframes particle-fall"));
   check("backdrop scene has mountains + natural trees + snowmen", backdropJs.includes("mountains") && backdropJs.includes("TREE_SHAPES") && backdropJs.includes("Snowman"));
-  check("login orbs drift visibly (200px, 6-8s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("7s ease-in-out") && loginCss.includes("6s ease-in-out"));
+  check("login orbs drift visibly (200px, 10-12s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("11s ease-in-out") && loginCss.includes("12s ease-in-out") && loginCss.includes("10s ease-in-out"));
 
   // v3.0.19 (defect #2, follow-up): the login top controls (language +
   // theme buttons) are pinned to the PHYSICAL top-left corner. The old
@@ -958,11 +958,13 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.25 everywhere it is asserted", APP_VERSION_VALUE === "3.0.25");
+  check("frontend version is 3.0.26 everywhere it is asserted", APP_VERSION_VALUE === "3.0.26");
 
   // 36. v3.0.25: seasonal/weather background — weather-config mock,
-  // test-connection canned results, weather-current, and the
-  // per-admin weather_location preference round-trip.
+  // test-connection results, weather-current, and the per-admin
+  // weather_location preference round-trip. v3.0.26: the open-meteo
+  // test is LIVE (same provider read as weather-current), so the two
+  // must agree; only keyed providers keep the canned simulation.
   const seedWeather = await mockRequest("GET", "/settings/weather-config");
   check("weather-config seeds Tehran + open-meteo + no keys", seedWeather && seedWeather.provider === "open-meteo" && seedWeather.default_city && seedWeather.default_city.name === "Tehran" && seedWeather.default_city.latitude === 35.6892 && seedWeather.default_city.longitude === 51.3890 && seedWeather.keysConfigured && seedWeather.keysConfigured.openweathermap === false && seedWeather.keysConfigured.weatherapi === false, JSON.stringify(seedWeather));
   const london = {name: "London", country: "United Kingdom", countryCode: "GB", latitude: 51.5074, longitude: -0.1278};
@@ -984,9 +986,18 @@ function check(name, cond, extra) {
   check("weather test for a keyed provider without a key returns no_key", weatherTestNoKey && weatherTestNoKey.ok === false && weatherTestNoKey.error === "no_key", JSON.stringify(weatherTestNoKey));
   await mockRequest("PUT", "/settings/weather-config", {provider: "open-meteo"});
   const weatherTestFree = await mockRequest("POST", "/settings/weather-config/test", {});
-  check("weather test for open-meteo returns the canned snow result", weatherTestFree && weatherTestFree.ok === true && weatherTestFree.condition === "snow" && weatherTestFree.temperatureC === -2, JSON.stringify(weatherTestFree));
   const weatherCurrent = await mockRequest("GET", "/settings/weather-current");
-  check("weather-current returns the canned snow shape with source live", weatherCurrent && weatherCurrent.ok === true && typeof weatherCurrent.condition === "string" && weatherCurrent.condition.length > 0 && typeof weatherCurrent.temperatureC === "number" && typeof weatherCurrent.windSpeedKmh === "number" && typeof weatherCurrent.windDirectionDeg === "number" && weatherCurrent.source === "live", JSON.stringify(weatherCurrent));
+  // v3.0.26 (defect (c)): the test and the scene MUST agree — both
+  // read live Open-Meteo for the default city (London at this point
+  // in the sequence). Online both return the same live condition;
+  // offline the test reports unreachable and current is season-only
+  // (condition null). The two live reads are ~1s apart inside one
+  // 15-minute Open-Meteo bucket, so a mismatch here is a real
+  // disagreement, not sampling noise.
+  const weatherAgreeOnline = weatherTestFree && weatherTestFree.ok === true && weatherCurrent && weatherCurrent.source === "live" && weatherTestFree.condition === weatherCurrent.condition && typeof weatherTestFree.temperatureC === "number";
+  const weatherAgreeOffline = weatherTestFree && weatherTestFree.ok === false && weatherTestFree.error === "unreachable" && weatherCurrent && weatherCurrent.condition === null && weatherCurrent.source === "season-only";
+  check("weather test (open-meteo) agrees with weather-current (both live, or both honestly failed)", weatherAgreeOnline || weatherAgreeOffline, JSON.stringify({test: weatherTestFree, current: weatherCurrent}));
+  check("weather-current returns the live shape (or season-only when the live fetch fails)", weatherCurrent && weatherCurrent.ok === true && (weatherCurrent.source === "live" ? (typeof weatherCurrent.condition === "string" || weatherCurrent.condition === null) && typeof weatherCurrent.temperatureC === "number" && typeof weatherCurrent.windSpeedKmh === "number" && typeof weatherCurrent.windDirectionDeg === "number" : weatherCurrent.source === "season-only" && weatherCurrent.condition === null), JSON.stringify(weatherCurrent));
   const weatherPrefSaved = await mockRequest("PUT", "/users/me/preferences", {key: "weather_location", value: london});
   check("preferences weather_location saves", weatherPrefSaved && weatherPrefSaved.preferences && weatherPrefSaved.preferences.weather_location && weatherPrefSaved.preferences.weather_location.name === "London", JSON.stringify(weatherPrefSaved && weatherPrefSaved.preferences));
   const weatherPrefRead = await mockRequest("GET", "/users/me/preferences");

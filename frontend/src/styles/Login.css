@@ -1,3 +1,12 @@
+/* v3.0.26: the background is TRANSPARENT — the seasonal scene
+   (AppBackdrop, mounted at App level on every page including login)
+   shows through here. The old opaque --hero-gradient hid the whole
+   scene, so the login page showed only a gradient + orbs while every
+   other page had trees, mountains and weather. The scene strip sits
+   at the bottom of the viewport and the weather particles fall across
+   the full page; the sky above the strip is the plain body --bg.
+   The login card itself stays glass (see .login-form) so its text
+   stays crisp against the scene. */
 .login-container {
     display: flex;
     flex-direction: column;
@@ -5,7 +14,7 @@
     align-items: center;
     min-height: 100vh;
     min-height: 100dvh;
-    background: var(--hero-gradient);
+    background: transparent;
     position: relative;
     overflow: hidden;
 }
@@ -16,13 +25,17 @@
    at ~0.5 opacity is too soft to read. Blur 70px -> 40px, opacity up
    to 0.65, travel 90px -> 200px, cycles 9–13s -> 6–8s — verified by
    pixel sampling (two screenshots seconds apart), not by transforms.
-   The login page hides the app backdrop behind its opaque gradient,
-   so these orbs ARE the login animation. */
+   v3.0.26: the login page no longer hides the app backdrop — the
+   seasonal scene IS the login animation now, so the orbs are only a
+   faint extra and must not fight it: blur back to 60px, opacity down
+   to 0.22, drift slowed. If they still muddy the scene in the
+   screenshots, delete this block outright — the scene carries the
+   page on its own. */
 .login-orbs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.login-orb { position: absolute; border-radius: 50%; filter: blur(40px); opacity: 0.65; will-change: transform; }
-.login-orb-1 { width: 420px; height: 420px; background: var(--accent); top: -120px; inset-inline-start: -80px; animation: login-orb-drift 7s ease-in-out infinite alternate; }
-.login-orb-2 { width: 360px; height: 360px; background: var(--accent-2); bottom: -140px; inset-inline-end: -60px; animation: login-orb-drift 8s ease-in-out infinite alternate-reverse; }
-.login-orb-3 { width: 200px; height: 200px; background: #8ed8ff; top: 55%; inset-inline-start: 55%; opacity: 0.5; animation: login-orb-drift 6s ease-in-out infinite alternate; }
+.login-orb { position: absolute; border-radius: 50%; filter: blur(60px); opacity: 0.22; will-change: transform; }
+.login-orb-1 { width: 420px; height: 420px; background: var(--accent); top: -120px; inset-inline-start: -80px; animation: login-orb-drift 11s ease-in-out infinite alternate; }
+.login-orb-2 { width: 360px; height: 360px; background: var(--accent-2); bottom: -140px; inset-inline-end: -60px; animation: login-orb-drift 12s ease-in-out infinite alternate-reverse; }
+.login-orb-3 { width: 200px; height: 200px; background: #8ed8ff; top: 55%; inset-inline-start: 55%; opacity: 0.18; animation: login-orb-drift 10s ease-in-out infinite alternate; }
 @keyframes login-orb-drift {
     from { transform: translate3d(0, 0, 0) scale(1); }
     to { transform: translate3d(200px, -130px, 0) scale(1.3); }
@@ -41,7 +54,11 @@
 @media (min-width: 769px) {
     .login-hero { min-width: 340px; }
 }
-.login-hero { flex: 1 1 420px; max-width: 460px; color: #fff; text-align: start; }
+/* v3.0.26: hero text follows --text, not white — it used to sit on
+   the opaque gradient; now it sits on the scene sky, which is pale
+   in the light theme (white text would vanish there). Dark theme
+   --text is near-white, so the look there is unchanged. */
+.login-hero { flex: 1 1 420px; max-width: 460px; color: var(--text); text-align: start; }
 .login-hero-logo { width: 84px; height: 84px; border-radius: 22px; margin-bottom: 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); }
 /* The slides stack in one grid cell, so the container sizes to the
    TALLEST slide instead of a fixed min-height. The old
@@ -52,8 +69,8 @@
 .login-hero-slide { grid-area: 1 / 1; min-width: 0; margin: 0; font-size: 26px; line-height: 1.45; font-weight: 700; opacity: 0; transform: translateY(12px); transition: opacity 0.6s ease, transform 0.6s ease; pointer-events: none; }
 .login-hero-slide.active { opacity: 1; transform: translateY(0); pointer-events: auto; }
 .login-hero-dots { display: flex; gap: 8px; margin-top: 18px; }
-.login-hero-dot { width: 10px; height: 10px; border-radius: 999px; border: none; padding: 0; background: rgba(255, 255, 255, 0.45); cursor: pointer; transition: width 0.3s ease, background 0.3s ease; }
-.login-hero-dot.active { width: 28px; background: #fff; }
+.login-hero-dot { width: 10px; height: 10px; border-radius: 999px; border: none; padding: 0; background: color-mix(in srgb, var(--text) 35%, transparent); cursor: pointer; transition: width 0.3s ease, background 0.3s ease; }
+.login-hero-dot.active { width: 28px; background: var(--accent); }
 
 /* Staggered entrance for the glass card. */
 .login-anim { animation: login-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
