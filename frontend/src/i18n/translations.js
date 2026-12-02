@@ -1492,7 +1492,7 @@ export const fa = {
   "nav.groupLicenses": "لایسنس‌ها",
   "nav.groupAccess": "دسترسی",
   "nav.groupResources": "منابع",
-  "nav.groupAddons": "افزونه",
+  "nav.groupAddons": "افزونه‌ها",
   "nav.calendarEvents": "رویدادهای تقویم",
   "nav.menu": "منو",
   "login.title": "ورود",
