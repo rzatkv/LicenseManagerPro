@@ -24,6 +24,7 @@
 
 .filter-container select {
     padding: 5px 10px;
+    padding-inline-end: 34px;
     border: 1px solid var(--border);
     border-radius: 999px;
 }
