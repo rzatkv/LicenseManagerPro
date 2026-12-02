@@ -8,7 +8,12 @@
    100vh on a real phone is the large viewport — toolbar shown or
    keyboard open, the panel would otherwise extend below what the user
    sees with nothing to scroll. The CSS max-height below is the
-   fallback (100dvh tracks the dynamic viewport where supported). */
+   fallback (100dvh tracks the dynamic viewport where supported).
+   v3.0.23 (AutoDS parity): compact layout — tighter gaps/paddings
+   and 32px day cells — so the whole popover (grid + occasions +
+   converter) fits a 640px-tall phone viewport without internal
+   scrolling; internal scrolling stays only as the fallback for
+   taller content (long occasion lists, converter results). */
 .calendar-popover { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 38px; }
 .calendar-btn {
   position: relative;
@@ -32,11 +37,12 @@
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 8px;
+  padding: 10px 12px;
   z-index: 300;
   animation: fadeIn 0.2s ease;
   background: var(--glass-menu);
@@ -69,7 +75,7 @@
 .calendar-systems { display: flex; gap: 4px; background: var(--surface-2); border-radius: 999px; padding: 3px; }
 .calendar-system-btn {
   flex: 1;
-  height: 30px; padding: 0 6px;
+  height: 28px; padding: 0 6px;
   border-radius: 999px; background: transparent; color: var(--muted);
   font-size: 13px; font-weight: 600; box-shadow: none; white-space: nowrap;
 }
@@ -77,46 +83,109 @@
 .calendar-system-btn.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 
 .calendar-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.calendar-weekday { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted-2); padding: 2px 0; }
+.calendar-weekday { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted-2); padding: 1px 0; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.calendar-cell-blank { min-height: 34px; }
 .calendar-day {
   position: relative;
   display: flex; align-items: center; justify-content: center;
-  min-height: 34px; padding: 0;
+  min-height: 32px; padding: 0;
   border-radius: 10px; background: transparent; color: var(--text);
   font-size: 13px; font-weight: 600; box-shadow: none;
 }
 .calendar-day:hover:not(:disabled) { background: var(--surface-2); box-shadow: none; transform: none; }
+/* Adjacent-month days (v3.0.23): muted, still clickable. */
+.calendar-day.out-month { color: var(--muted-2); font-weight: 500; }
 .calendar-day.today { border: 1px solid var(--accent); }
 .calendar-day.selected { background: var(--accent); color: var(--on-accent); }
 .calendar-day.selected:hover:not(:disabled) { background: var(--accent); }
 .calendar-occasion-dot {
-  position: absolute; bottom: 3px; left: 50%;
-  transform: translateX(-50%);
+  position: absolute; bottom: 3px; left: calc(50% - 6px);
   width: 4px; height: 4px; border-radius: 50%;
   background: var(--warning);
 }
-.calendar-day.selected .calendar-occasion-dot { background: var(--on-accent); }
+.calendar-custom-dot {
+  position: absolute; bottom: 3px; left: calc(50% + 2px);
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--accent);
+}
+.calendar-day.selected .calendar-occasion-dot,
+.calendar-day.selected .calendar-custom-dot { background: var(--on-accent); }
 
-.calendar-selected { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.calendar-selected { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 3px; }
 .calendar-selected-title, .calendar-occasions-title, .calendar-converter-title { font-size: 12px; font-weight: 700; color: var(--muted); }
 .calendar-selected-line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .calendar-selected-system { color: var(--muted); flex-shrink: 0; }
-.calendar-occasions-title { margin-top: 6px; }
+.calendar-occasions-title { margin-top: 4px; }
 .calendar-no-occasions { margin: 0; font-size: 13px; color: var(--muted); }
 .calendar-occasions-list { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 
-.calendar-converter { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+/* Custom events (v3.0.23): listed with the occasions, with per-event
+   edit/delete. The description sits under the title, muted. */
+.calendar-custom-event { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.calendar-custom-event-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.calendar-custom-event-title { font-weight: 600; }
+.calendar-custom-event-desc { font-size: 12px; color: var(--muted); }
+.calendar-custom-event-actions { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.calendar-mini-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0;
+  border-radius: 8px; background: transparent; color: var(--muted);
+  box-shadow: none;
+}
+.calendar-mini-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); box-shadow: none; transform: none; }
+.calendar-mini-btn-danger:hover:not(:disabled) { color: var(--danger); }
+.calendar-add-event-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 30px; margin-top: 4px; padding: 0 10px;
+  border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  font-size: 12px; font-weight: 700; box-shadow: none;
+}
+.calendar-add-event-btn:hover:not(:disabled) { box-shadow: none; transform: none; }
+.calendar-event-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.calendar-event-form-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.calendar-event-input {
+  width: 100%; min-height: 34px; padding: 6px 10px;
+  border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 14px;
+  font-family: inherit; resize: vertical;
+}
+.calendar-event-form-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+.calendar-converter { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .calendar-converter-row { display: flex; align-items: center; gap: 8px; }
 .calendar-converter-label { font-size: 13px; color: var(--muted); flex-shrink: 0; }
 .calendar-converter-systems { flex: 1; }
-.calendar-converter-input {
-  width: 100%; height: 36px; padding: 0 10px;
+/* Three-field converter (v3.0.23): year / month / day + Convert. */
+.calendar-converter-fields { display: flex; align-items: flex-end; gap: 6px; }
+.calendar-converter-field-label { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
+.calendar-converter-field {
+  width: 100%; height: 36px; padding: 0 8px;
   border-radius: 10px; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font-size: 14px;
-  font-family: inherit;
+  font-family: inherit; text-align: center;
 }
-.calendar-converter-input.invalid { border-color: var(--danger); }
+.calendar-converter-field.invalid { border-color: var(--danger); }
+.calendar-convert-btn {
+  height: 36px; padding: 0 12px; flex-shrink: 0;
+  border-radius: 10px; background: var(--accent); color: var(--on-accent);
+  font-size: 13px; font-weight: 700; box-shadow: none; white-space: nowrap;
+}
+.calendar-convert-btn:hover:not(:disabled) { background: var(--accent); box-shadow: none; transform: none; }
 .calendar-converter-error { margin: 0; font-size: 12px; color: var(--danger); }
 .calendar-converter-result { display: flex; flex-direction: column; gap: 4px; }
+
+/* Compact phone layout (v3.0.23, AutoDS parity): at <=480px the day
+   cells drop to 32px and the section paddings tighten, so the whole
+   popover fits a 640px-tall viewport without internal scrolling. */
+@media (max-width: 480px) {
+  .calendar-panel { padding: 8px 10px; gap: 6px; }
+  .calendar-panel-head { margin-bottom: 0; }
+  /* 30px days (was 32): 6 rows save 12px more, and the converter
+     fields drop to 34px — together this keeps the Convert button
+     ~25px clear of the viewport bottom at 640px tall instead of
+     sitting flush on the edge. */
+  .calendar-day { min-height: 30px; }
+  .calendar-converter-field, .calendar-convert-btn { height: 34px; }
+  .calendar-selected { padding-top: 6px; }
+  .calendar-converter { padding-top: 6px; }
+}

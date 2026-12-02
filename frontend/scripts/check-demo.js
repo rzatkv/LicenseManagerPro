@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.22
+  // 1. Seed versions bumped to 3.0.23
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.22", settings.app_version === "3.0.22", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.22", settings.latest_version === "3.0.22", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.23", settings.app_version === "3.0.23", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.23", settings.latest_version === "3.0.23", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.22", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.22/licensemanagerpro-whmcs-3.0.22.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.23", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.23/licensemanagerpro-whmcs-3.0.23.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.22", versions.whmcs && versions.whmcs.local === "3.0.22" && versions.odoo && versions.odoo.latest === "3.0.22", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.23", versions.whmcs && versions.whmcs.local === "3.0.23" && versions.odoo && versions.odoo.latest === "3.0.23", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.22", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.23", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -345,10 +345,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.22: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 20 seeded items", Array.isArray(news.items) && news.items.length === 20, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.22 release note, both languages", news.items[0].id === "v322-release" && news.items[0].title.en.includes("3.0.22") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 21 seeded items", Array.isArray(news.items) && news.items.length === 21, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.23 release note, both languages", news.items[0].id === "v323-release" && news.items[0].title.en.includes("3.0.23") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -793,7 +793,7 @@ function check(name, cond, extra) {
   check("backend has a logo file-upload endpoint (admin only)", settingsRouterSrc.includes('@router.post("/logo/{field}"') && settingsRouterSrc.includes('require_permission("settings:write")') && settingsRouterSrc.includes("logo_upload_service.store_logo"));
   check("backend serves stored logos publicly (login page needs them)", settingsRouterSrc.includes('@router.get("/logo/file/{name}"') && settingsRouterSrc.includes("logo_upload_service.logo_file_path"));
   check("logo service downscales with Pillow and hash-names files", logoServiceSrc.includes("LOGO_MAX_DIMENSION = 192") && logoServiceSrc.includes("hashlib.sha256") && logoServiceSrc.includes("LOGO_URL_PREFIX = \"/api/settings/logo/file/\""));
-  check("logo service rejects non-raster files and oversized uploads", logoServiceSrc.includes("LOGO_MAX_BYTES = 2 * 1024 * 1024") && logoServiceSrc.includes("Logo must be a PNG, JPEG or WebP image") && logoServiceSrc.includes("Logo is too large (max 2 MB)"));
+  check("logo service rejects non-raster files and oversized uploads", logoServiceSrc.includes("LOGO_MAX_BYTES = 2 * 1024 * 1024") && logoServiceSrc.includes("Logo must be a PNG, JPEG, WebP or SVG image") && logoServiceSrc.includes("Logo is too large (max 2 MB)"));
   check("logo file serving is traversal-safe", logoServiceSrc.includes("_NAME_RE = re.compile") && logoServiceSrc.includes("startswith(LOGO_DIR + os.sep)"));
   check("logo downscale uses window.Image, not the shadowed lucide import", settingsSrc.includes("new window.Image()") && !settingsSrc.includes("const img = new Image();"));
   check("Settings uploads pending logos as files before the settings PUTs", settingsSrc.includes("await uploadLogoFile(field, pending)") && settingsSrc.includes("postForm(`/settings/logo/${field}`") && settingsSrc.includes("pendingLogosRef.current[field] = resized"));
@@ -897,7 +897,7 @@ function check(name, cond, extra) {
   check("calendar popover is registered as a dropdown layer", useDismissSrc.includes(".calendar-panel"));
   check("calendar lib has no fetch/XHR/HTTP (fully offline)", !calendarLibSrc.includes("fetch(") && !calendarLibSrc.includes("XMLHttpRequest") && !calendarOccSrc.includes("fetch(") && !calendarOccSrc.includes("XMLHttpRequest"));
   check("calendar occasions cover Jalali + Hijri + Gregorian tables", calendarOccSrc.includes("JALALI_OCCASIONS") && calendarOccSrc.includes("HIJRI_OCCASIONS") && calendarOccSrc.includes("GREGORIAN_OCCASIONS"));
-  check("calendar popover has system switcher + converter + back-to-today", calendarCompSrc.includes("calendar.system.") && calendarCompSrc.includes("calendar.converter") && calendarCompSrc.includes("backToToday") && calendarCompSrc.includes("runConverter"));
+  check("calendar popover has system switcher + converter + back-to-today", calendarCompSrc.includes("calendar.system.") && calendarCompSrc.includes("calendar.converter") && calendarCompSrc.includes("backToToday") && calendarCompSrc.includes("doConvert"));
   check("calendar popover persists the system per admin via preferences", calendarCompSrc.includes('get("/users/me/preferences")') && calendarCompSrc.includes('put("/users/me/preferences", {key: "calendar"'));
   check("calendar i18n keys exist (title, systems, months, converter, back-to-today)", translationsSrc.includes('"calendar.title": "Calendar"') && translationsSrc.includes('"calendar.title": "تقویم"') && translationsSrc.includes('"calendar.backToToday": "Back to today"') && translationsSrc.includes('"calendar.backToToday": "بازگشت به امروز"') && translationsSrc.includes('"calendar.month.jalali.9": "Azar"') && translationsSrc.includes('"calendar.month.jalali.9": "آذر"') && translationsSrc.includes('"calendar.occasion.ashura": "Ashura"') && translationsSrc.includes('"calendar.occasion.ashura": "عاشورا"'));
   let calendarOracleOk = false;
@@ -906,6 +906,41 @@ function check(name, cond, extra) {
     calendarOracleOk = true;
   } catch (e) { calendarOracleOk = false; }
   check("calendar offline oracle passes (conversions vs Intl, 2016-2036)", calendarOracleOk);
+
+  // 35. v3.0.23: custom calendar events (mock CRUD) + popover fixes +
+  // Add-ons menu + SVG logos.
+  const evCreated = await mockRequest("POST", "/v1/calendar-events", {date: "2026-12-05", title: "Dentist", description: "Extraction"});
+  check("calendar event POST creates with id + date + title", evCreated && evCreated.id && evCreated.date === "2026-12-05" && evCreated.title === "Dentist", JSON.stringify(evCreated));
+  const evList = await mockRequest("GET", "/v1/calendar-events?from=2026-12-01&to=2026-12-31");
+  check("calendar events GET range returns the created event", Array.isArray(evList) && evList.some((e) => e.id === evCreated.id), JSON.stringify(evList && evList.length));
+  const evOutside = await mockRequest("GET", "/v1/calendar-events?from=2027-01-01&to=2027-01-31");
+  check("calendar events GET range excludes out-of-range events", Array.isArray(evOutside) && !evOutside.some((e) => e.id === evCreated.id), JSON.stringify(evOutside && evOutside.length));
+  const evUpdated = await mockRequest("PUT", `/v1/calendar-events/${evCreated.id}`, {title: "Dentist (moved)"});
+  check("calendar event PUT updates the title", evUpdated && evUpdated.id === evCreated.id && evUpdated.title === "Dentist (moved)", JSON.stringify(evUpdated));
+  let evBadTitle = false;
+  try { await mockRequest("POST", "/v1/calendar-events", {date: "2026-12-05", title: "  "}); } catch (e) { evBadTitle = e.status === 400; }
+  check("calendar event POST rejects an empty title", evBadTitle);
+  let evBadDate = false;
+  try { await mockRequest("POST", "/v1/calendar-events", {date: "05/12/2026", title: "x"}); } catch (e) { evBadDate = e.status === 400; }
+  check("calendar event POST rejects a non-ISO date", evBadDate);
+  let evMissing = false;
+  try { await mockRequest("PUT", "/v1/calendar-events/999999", {title: "x"}); } catch (e) { evMissing = e.status === 404; }
+  check("calendar event PUT 404s on an unknown id", evMissing);
+  await mockRequest("DELETE", `/v1/calendar-events/${evCreated.id}`);
+  const evAfterDelete = await mockRequest("GET", "/v1/calendar-events?from=2026-12-01&to=2026-12-31");
+  check("calendar event DELETE removes the event", Array.isArray(evAfterDelete) && !evAfterDelete.some((e) => e.id === evCreated.id), JSON.stringify(evAfterDelete && evAfterDelete.length));
+  check("calendar popover uses a three-field converter with Persian digits", calendarCompSrc.includes("convYear") && calendarCompSrc.includes("convMonth") && calendarCompSrc.includes("convDay") && calendarCompSrc.includes("normalizeDigits(convYear") && calendarCompSrc.includes("calendar-convert"));
+  check("calendar popover shows clickable out-of-month days", calendarCompSrc.includes("out-month") && calendarCompSrc.includes("selectCell") && !calendarCompSrc.includes("calendar-cell-blank"));
+  check("calendar popover clamps max-height to the visual viewport, floor 240", calendarCompSrc.includes("Math.max(240, viewH - (top - viewTop) - 8)"));
+  check("calendar popover anchors the system switch on the selected day", calendarCompSrc.includes("setView(fromJdn(next, selectedJdn))"));
+  check("calendar popover wires custom-event CRUD to /v1/calendar-events", calendarCompSrc.includes('get(`/v1/calendar-events?from=') && calendarCompSrc.includes('post("/v1/calendar-events"') && calendarCompSrc.includes("put(`/v1/calendar-events/") && calendarCompSrc.includes("del(`/v1/calendar-events/"));
+  check("calendar events page is routed at /calendar-events", appSrc.includes('path="/calendar-events"') && appSrc.includes("CalendarEvents"));
+  check("Add-ons group holds calendar events + IPPanel, no top-level IPPanel link", layoutSrc.includes('id: "addons"') && layoutSrc.includes('to: "/calendar-events"') && layoutSrc.includes('t("nav.groupAddons")') && !layoutSrc.includes('to="/ippanel"'));
+  const svgAccepts = (settingsPageSrc.match(/accept="image\/png,image\/jpeg,image\/webp,image\/svg\+xml"/g) || []).length;
+  check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
+  check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
+  check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
+  check("frontend version is 3.0.23 everywhere it is asserted", APP_VERSION_VALUE === "3.0.23");
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

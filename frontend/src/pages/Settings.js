@@ -198,6 +198,21 @@ function logoFileIsRaster(file, bytes) {
     if (file.type === "image/webp") {
         return bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45;
     }
+    // v3.0.23: SVG is accepted too (the three logo inputs list
+    // image/svg+xml). SVG is text, not raster — the magic-bytes check
+    // is replaced by a leading-markup check: an XML prolog or an
+    // <svg> root within the first bytes. The downscale step below
+    // loads it through window.Image like any other logo; if the SVG
+    // has no decodable raster size the downscale rejects and the
+    // original file is uploaded as-is (same fallback as raster).
+    if (file.type === "image/svg+xml") {
+        try {
+            const head = new TextDecoder().decode(bytes.slice(0, 512)).trim();
+            return head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"));
+        } catch (e) {
+            return false;
+        }
+    }
     return false;
 }
 
@@ -1094,7 +1109,7 @@ function Settings() {
                                 <div className="branding-logo-row">
                                     <label className="btn-ghost branding-upload-label branding-upload-small">
                                         {t("branding.uploadLogo")}
-                                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url")} hidden />
+                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url")} hidden />
                                     </label>
                                     {displayLogos.logo_url && (
                                         <img src={displayLogos.logo_url} alt="" className="branding-logo-thumb" />
@@ -1110,7 +1125,7 @@ function Settings() {
                                 <div className="branding-logo-row">
                                     <label className="btn-ghost branding-upload-label branding-upload-small">
                                         {t("branding.uploadLogoLight")}
-                                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url_light")} hidden />
+                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url_light")} hidden />
                                     </label>
                                     {displayLogos.logo_url_light && (
                                         <img src={displayLogos.logo_url_light} alt="" className="branding-logo-thumb branding-logo-thumb-light" />
@@ -1126,7 +1141,7 @@ function Settings() {
                                 <div className="branding-logo-row">
                                     <label className="btn-ghost branding-upload-label branding-upload-small">
                                         {t("branding.uploadLogoDark")}
-                                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload("logo_url_dark")} hidden />
+                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url_dark")} hidden />
                                     </label>
                                     {displayLogos.logo_url_dark && (
                                         <img src={displayLogos.logo_url_dark} alt="" className="branding-logo-thumb branding-logo-thumb-dark" />

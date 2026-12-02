@@ -21,6 +21,11 @@ path is stored in the database. Data URLs already in the database
 keep rendering (backward compatible) and are migrated to files the
 next time Settings saves them. The demo (static gh-pages hosting)
 cannot serve uploaded files, so demo mode keeps data URLs.
+
+v3.0.23: SVG is accepted too — validated fail-closed (well-formed
+XML, <svg> root, no <script>, no event-handler attributes, no
+javascript: links, no entity declarations) and stored byte-identical,
+never through Pillow.
 """
 
 import hashlib
@@ -44,19 +49,83 @@ LOGO_URL_PREFIX = "/api/settings/logo/file/"
 LOGO_MAX_BYTES = 2 * 1024 * 1024
 LOGO_MAX_DIMENSION = 192
 
-# format -> (Pillow format, file extension, media type)
+# format -> (Pillow format, file extension, media type). SVG has no
+# Pillow format (None): it is stored byte-identical, never rasterised
+# (v3.0.23) — Pillow cannot process SVG at all.
 _LOGO_FORMATS = {
     "png": ("PNG", "png", "image/png"),
     "jpeg": ("JPEG", "jpg", "image/jpeg"),
     "webp": ("WEBP", "webp", "image/webp"),
+    "svg": (None, "svg", "image/svg+xml"),
 }
-_NAME_RE = re.compile(r"^([A-Za-z0-9_-]+)\.(png|jpe?g|webp)$")
+_NAME_RE = re.compile(r"^([A-Za-z0-9_-]+)\.(png|jpe?g|webp|svg)$")
+
+
+def _local_name(tag: str) -> str:
+    """The tag/attribute name without its {namespace} prefix."""
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def validate_svg(content: bytes):
+    """Fail-closed SVG validation (v3.0.23). Raises HTTPException(400)
+    unless the bytes are well-formed XML whose root element is <svg>
+    with no script anywhere inside. Rejected, because stored SVGs are
+    served to browsers:
+
+    * any <script> element (any namespace — including one smuggled in
+      via <foreignObject> HTML), and <foreignObject> itself, which
+      embeds arbitrary HTML;
+    * any event-handler attribute (onload, onclick, onmouseover, …);
+    * any href that runs code (javascript:);
+    * any <!ENTITY declaration — ElementTree expands internal
+      entities, so a billion-laughs payload could blow up memory
+      (external entities are never resolved by ElementTree, so a
+      plain <!DOCTYPE …> as emitted by Illustrator/Inkscape is fine).
+    """
+    import xml.etree.ElementTree as ET
+
+    if b"<!ENTITY" in content.upper():
+        raise HTTPException(
+            status_code=400, detail="SVG must not contain entity declarations"
+        )
+    try:
+        root = ET.fromstring(content)
+    except (ET.ParseError, ValueError):
+        raise HTTPException(
+            status_code=400, detail="SVG is not well-formed XML"
+        ) from None
+    if _local_name(root.tag) != "svg":
+        raise HTTPException(
+            status_code=400, detail="SVG root element must be <svg>"
+        )
+    for element in root.iter():
+        name = _local_name(element.tag).lower()
+        if name in ("script", "foreignobject"):
+            raise HTTPException(
+                status_code=400, detail="SVG must not contain scripts"
+            )
+        for attr, value in element.attrib.items():
+            attr_name = _local_name(attr).lower()
+            if attr_name.startswith("on"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="SVG must not contain event-handler attributes",
+                )
+            if attr_name == "href" and str(value).strip().lower().startswith(
+                "javascript:"
+            ):
+                raise HTTPException(
+                    status_code=400, detail="SVG must not contain script links"
+                )
 
 
 def detect_logo_format(content: bytes):
-    """Raster magic bytes (same check as the client): a real PNG/JPEG/
-    WebP file, never an SVG (it can carry scripts) and never just an
-    extension claim. Returns "png"/"jpeg"/"webp" or None."""
+    """Raster magic bytes (same check as the client) plus SVG text
+    detection. A real PNG/JPEG/WebP file, or an SVG document — never
+    just an extension claim. Returns "png"/"jpeg"/"webp"/"svg" or
+    None. Detection only routes the bytes: SVG is strictly validated
+    by validate_svg() (no scripts, no event handlers) before it is
+    ever stored, and raster images are decoded by Pillow below."""
     if len(content) >= 2 and content[0] == 0x89 and content[1] == 0x50:
         return "png"
     if len(content) >= 2 and content[0] == 0xFF and content[1] == 0xD8:
@@ -67,13 +136,24 @@ def detect_logo_format(content: bytes):
         and content[8:12] == b"WEBP"
     ):
         return "webp"
+    # SVG is XML text, not raster magic bytes: strip an optional BOM /
+    # leading whitespace, then look for <svg — possibly after an XML
+    # declaration, which must be followed by <svg within the first
+    # kilobyte. A file that merely looks like SVG here is still
+    # rejected by validate_svg() unless it really parses as one.
+    stripped = content.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if stripped.startswith(b"<svg"):
+        return "svg"
+    if stripped.startswith(b"<?xml") and b"<svg" in stripped[:1024]:
+        return "svg"
     return None
 
 
 def data_url_to_bytes(value: str):
-    """Decode a ``data:image/{png,jpeg,webp};base64,…`` URL, or None
-    when the value is not a logo data URL. Used to migrate stored
-    data URLs to files."""
+    """Decode a ``data:image/{png,jpeg,webp,svg+xml};base64,…`` URL, or
+    None when the value is not a logo data URL. SVG data URLs are
+    validated (validate_svg) — a scripted SVG is rejected, never
+    silently decoded. Used to migrate stored data URLs to files."""
     if not isinstance(value, str) or not value.startswith("data:image/"):
         return None
     try:
@@ -88,15 +168,25 @@ def data_url_to_bytes(value: str):
         raw = base64.b64decode(b64, validate=True)
     except Exception:
         return None
-    if detect_logo_format(raw) is None:
+    fmt = detect_logo_format(raw)
+    if fmt is None:
         return None
+    if fmt == "svg":
+        # Raises 400 on a scripted/malformed SVG — fail closed rather
+        # than handing back bytes that must never be stored.
+        validate_svg(raw)
     return raw
 
 
 def process_logo_bytes(content: bytes):
     """Validate + downscale one uploaded logo. Returns (format, bytes)
     of the file to store. Raises HTTPException(400) with a clear
-    message on any bad input — never a raw validation error."""
+    message on any bad input — never a raw validation error.
+
+    SVG (v3.0.23) is validated and stored byte-identical: Pillow
+    cannot process SVG, and re-serialising would risk changing the
+    artwork — so it never goes through the raster path below.
+    """
     if not content:
         raise HTTPException(status_code=400, detail="Logo file is empty")
     if len(content) > LOGO_MAX_BYTES:
@@ -106,8 +196,11 @@ def process_logo_bytes(content: bytes):
     fmt = detect_logo_format(content)
     if fmt is None:
         raise HTTPException(
-            status_code=400, detail="Logo must be a PNG, JPEG or WebP image"
+            status_code=400, detail="Logo must be a PNG, JPEG, WebP or SVG image"
         )
+    if fmt == "svg":
+        validate_svg(content)
+        return fmt, content
     try:
         img = PILImage.open(io.BytesIO(content))
         img.load()

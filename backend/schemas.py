@@ -1,6 +1,6 @@
 """Pydantic v2 request/response schemas."""
 import json
-from datetime import datetime
+from datetime import date as date_type, datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, field_validator
 
@@ -930,3 +930,44 @@ class WebhookStatsResponse(BaseModel):
     failed: int = 0
     success_rate: float = 0.0
     by_event: dict = Field(default_factory=dict)
+
+
+# --- Custom calendar events (v3.0.23) ---------------------------------------
+
+class CalendarEventCreateRequest(BaseModel):
+    # Pydantic parses "YYYY-MM-DD" into a real date and rejects
+    # impossible ones (2026-02-30, "not-a-date") with a 422.
+    date: date_type
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, value: str) -> str:
+        """A title of only whitespace is an empty title."""
+        if not value.strip():
+            raise ValueError("title must not be blank")
+        return value
+
+
+class CalendarEventUpdateRequest(BaseModel):
+    date: date_type | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, value: str | None) -> str | None:
+        """A title of only whitespace is an empty title."""
+        if value is not None and not value.strip():
+            raise ValueError("title must not be blank")
+        return value
+
+
+class CalendarEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    date: date_type
+    title: str
+    description: str | None = None

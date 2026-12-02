@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v323-release", title: {en: "LicenseManagerPro v3.0.23 is out", fa: "نسخه ۳٫۰٫۲۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "The header calendar finally fits your phone: the popover is compact now, so the date converter sits within reach without scrolling \u2014 and the converter itself is three separate year, month and day fields with a Convert button, accepting Persian digits too. The month grid shows the previous and next months' days instead of blank cells, and tapping one jumps to that month. You can also add your own events to any day: they show as a dot on the day and in the day's occasions, and the new Calendar Events page under the Add-ons menu lists, edits and deletes them. IPPanel moved into the same Add-ons menu. Logos can be SVG files now, in all three logo uploads.", fa: "تقویم هدر بالاخره در گوشی جا می‌شود: پنجره جمع‌وجورتر شده، پس مبدل تاریخ بدون اسکرول در دسترس است \u2014 و خود مبدل هم سه فیلد جداگانهٔ سال، ماه و روز با دکمهٔ تبدیل شده که اعداد فارسی را هم می‌پذیرد. گرید ماه روزهای ماه قبل و بعد را به‌جای سلول‌های خالی نشان می‌دهد و با ضربه‌زدن به آن‌ها به همان ماه می‌روید. می‌توانید برای هر روز رویداد خودتان را هم اضافه کنید: به‌صورت نقطه روی آن روز و در مناسبت‌های روز نشان داده می‌شود، و صفحهٔ جدید «رویدادهای تقویم» در منوی افزونه آن‌ها را فهرست، ویرایش و حذف می‌کند. آی‌پی‌پنل هم به همان منوی افزونه منتقل شد. لوگوها حالا می‌توانند فایل SVG باشند، در هر سه آپلود لوگو."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v322-release", title: {en: "LicenseManagerPro v3.0.22 is out", fa: "نسخه ۳٫۰٫۲۲ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix from your report: the dashboard no longer leaves a wide empty gap you cannot fill. The widget grid placed widgets row by row and never backfilled the cell a wide widget left empty, so a medium widget left a whole column empty in its row \u2014 and dragging could only reorder the list, never drop a widget into that empty cell; dragging toward the gap moved the widget to the end instead. The grid now packs densely, so every empty cell is filled automatically, and an empty chart keeps its full height instead of collapsing to a dash, so rows stay even.", fa: "یک اصلاح از گزارش شما: داشبورد دیگر فاصلهٔ خالی بزرگی که نمی‌شود پرش کرد باقی نمی‌گذارد. گرید ویجت‌ها ویجت‌ها را ردیف‌به‌ردیف می‌چید و سلول خالیِ مانده از یک ویجت عریض را هرگز پر نمی‌کرد، پس یک ویجت متوسط یک ستون کامل را در ردیفش خالی می‌گذاشت \u2014 و کشیدن هم فقط ترتیب فهرست را عوض می‌کرد و هرگز نمی‌توانست ویجت را داخل آن سلول خالی بیندازد؛ کشیدن به سمت فاصلهٔ خالی ویجت را به انتها می‌برد. حالا گرید به‌صورت فشرده می‌چیند، پس هر سلول خالی خودکار پر می‌شود، و نمودار خالی هم به‌جای جمع‌شدن به یک خط تیره ارتفاع کاملش را حفظ می‌کند، پس ردیف‌ها یکدست می‌مانند."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v321-release", title: {en: "LicenseManagerPro v3.0.21 is out", fa: "نسخه ۳٫۰٫۲۱ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix from your report: the saved theme now survives logout and login. Setting a theme right after a page loaded could still be overwritten by the saved preferences arriving a moment later \u2014 the change looked applied, then the page snapped back to the default, and the overwritten value was even saved back to the server, so the next login opened with the default theme too. A change made while the saved preferences are still loading now wins over the server copy, and it is pushed to the server as soon as the load finishes \u2014 so the theme you pick is the theme you get after logging in again, on the login page as well.", fa: "یک اصلاح از گزارش شما: تم ذخیره‌شده حالا بعد از خروج و ورود دوباره می‌ماند. تنظیم تم درست بعد از بازشدن صفحه گاهی با رسیدن تنظیمات ذخیره‌شدهٔ سرور بازنویسی می‌شد \u2014 تغییر اعمال‌شده به نظر می‌رسید، بعد صفحه به تم پیش‌فرض برمی‌گشت و مقدار بازنویسی‌شده حتی دوباره روی سرور ذخیره می‌شد، پس ورود بعدی هم با تم پیش‌فرض باز می‌شد. حالا تغییری که موقع بارگذاری تنظیمات ذخیره‌شده انجام می‌شود بر نسخهٔ سرور پیروز می‌شود و به‌محض کامل‌شدن بارگذاری به سرور فرستاده می‌شود، پس تمی که انتخاب می‌کنید همان تمی است که بعد از ورود دوباره می‌بینید \u2014 در صفحهٔ ورود هم."}, date: "2026-12-01", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v320-release", title: {en: "LicenseManagerPro v3.0.20 is out", fa: "نسخه ۳٫۰٫۲۰ لایسنس منیجر پرو منتشر شد"}, body: {en: "Five fixes for things you reported from your phone and the live server. The header calendar's date converter is reachable on phones now: the popover was sized against the full viewport, so with the keyboard open the converter sat behind it and the panel could not be scrolled \u2014 it now clamps to the visible viewport, scrolls with touch, and keeps the focused converter field in view. The panel name is yours to set: Settings → General has a Persian and an English name \u2014 the Persian name shows only in Persian UI, the English name in every other language \u2014 stored on the server for every admin, driving the header brand, login page, About page and browser title. Dashboard widgets finally drag where you want them: the old HTML5 drag never fired on a fast drag and could not scroll mid-drag, so stacking widgets in your order was impossible \u2014 dragging is now pointer-based for mouse, touch and pen, with auto-scroll while you drag, an insertion line showing exactly where the widget will land, and the arrangement saved per admin. The theme no longer changes on its own: a change made before the server's saved preferences finished loading was overwritten by the stale server theme, and a change saved while the server was unreachable was lost on the next load \u2014 your change now always wins over the server copy. And logos upload as files now: saving the dark/light logo failed with 'logo_url_light must be at most 200000 characters' because the logo was stored as a giant base64 string \u2014 logos are uploaded as files, downscaled to at most 192px, and only a short path is stored; a logo already stored as a data URL is converted to a file automatically the next time you save Settings.", fa: "پنج اصلاح برای مواردی که از تلفن و سرور زنده گزارش کردید. مبدل تاریخ تقویم هدر حالا در گوشی‌ها در دسترس است: پنجرهٔ تقویم به اندازهٔ کل ویوپورت ساخته شده بود، پس با بازشدن صفحه‌کلید مبدل پشت آن می‌ماند و پنجره قابل اسکرول نبود \u2014 حالا به اندازهٔ ویوپورت قابل‌مشاهده محدود می‌شود، با لمس اسکرول می‌شود و فیلد مبدل را در دید نگه می‌دارد. نام پنل را خودتان می‌توانید تنظیم کنید: تنظیمات ← عمومی حالا یک نام فارسی و یک نام انگلیسی دارد \u2014 نام فارسی فقط در رابط فارسی نشان داده می‌شود و نام انگلیسی در همهٔ زبان‌های دیگر \u2014 روی سرور ذخیره می‌شود، برای همهٔ مدیران اعمال می‌شود و نام هدر، صفحهٔ ورود، صفحهٔ درباره و عنوان مرورگر را تعیین می‌کند. ویجت‌های داشبورد بالاخره همان‌جایی می‌روند که می‌خواهید: کشیدن قدیمی HTML5 در کشیدن سریع اصلاً شروع نمی‌شد و وسط کشیدن صفحه را اسکرول نمی‌کرد، پس چیدن ویجت‌ها به ترتیب دلخواه ممکن نبود \u2014 کشیدن حالا مبتنی بر اشاره‌گر است (ماوس، لمس و قلم)، وسط کشیدن صفحه خودکار اسکرول می‌شود، یک خط نشان می‌دهد ویجت دقیقاً کجا می‌نشیند، و چیدمان برای هر مدیر ذخیره می‌شود. تم دیگر خودبه‌خود عوض نمی‌شود: تغییری که پیش از کامل‌شدن بارگذاری تنظیمات ذخیره‌شدهٔ سرور انجام می‌شد، با تم قدیمی سرور بازنویسی می‌شد، و تغییری که موقع در دسترس‌نبودن سرور ذخیره می‌شد در بارگذاری بعدی از دست می‌رفت \u2014 حالا تغییر شما همیشه بر نسخهٔ سرور پیروز می‌شود. و لوگوها حالا به‌صورت فایل بارگذاری می‌شوند: ذخیرهٔ لوگوی تیره/روشن با خطای «logo_url_light must be at most 200000 characters» ناموفق بود، چون لوگو به‌صورت یک رشتهٔ base64 غول‌پیکر ذخیره می‌شد \u2014 لوگوها حالا به‌صورت فایل بارگذاری می‌شوند، حداکثر تا ۱۹۲ پیکسل کوچک می‌شوند و فقط یک مسیر کوتاه ذخیره می‌شود؛ لوگوی از پیش ذخیره‌شده به‌صورت data URL هم در ذخیرهٔ بعدی تنظیمات خودکار به فایل تبدیل می‌شود."}, date: "2026-12-01", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -283,6 +284,8 @@ function seed() {
             {id: 3, user_id: null, title: "License created", message: "A new CRM Suite license was created for sales@example.com.", type: "success", link: "/licenses", is_read: true, created_at: isoDaysAgo(2)},
         ],
         blacklist: [],
+        // v3.0.23: custom calendar events (see nextCalendarEventId below).
+        calendarEvents: [],
         activations: [
             {id: 1, license_id: 1, fingerprint: "fp-demo-acme-01", label: "acme-web-01", created_at: isoDaysAgo(10)},
         ],
@@ -317,6 +320,11 @@ function seed() {
         nextBlacklistId: 1,
         nextActivationId: 2,
         nextRoleId: 5,
+        nextCalendarEventId: 1,
+        // v3.0.23: custom calendar events (GET/POST/PUT/DELETE
+        // /v1/calendar-events). Seeded empty; created events persist in
+        // the demo DB (localStorage) across reloads, like everything
+        // else in this mock.
         // v3.0.14: per-user linked social accounts (demo: single user).
         socialLinks: {telegram_linked: false, google_linked: false, github_linked: false},
         // v3.0.14: IPPanel demo state — patterns, phonebooks, tickets,
@@ -416,6 +424,9 @@ function loadDb() {
                 if (!parsed.product_groups) { parsed.product_groups = fresh.product_groups; parsed.nextGroupId = fresh.nextGroupId; }
                 if (!parsed.notifications) { parsed.notifications = fresh.notifications; parsed.nextNotificationId = fresh.nextNotificationId; }
                 if (!parsed.blacklist) { parsed.blacklist = []; parsed.nextBlacklistId = 1; }
+                // v3.0.23: backfill the calendar-events collection for
+                // demo DBs saved before v3.0.23.
+                if (!parsed.calendarEvents) { parsed.calendarEvents = []; parsed.nextCalendarEventId = 1; }
                 if (!parsed.activations) { parsed.activations = []; parsed.nextActivationId = 1; }
                 // v2.3 collections: backfill when a pre-v2.3 DB is loaded.
                 if (!parsed.roles) { parsed.roles = fresh.roles; parsed.nextRoleId = fresh.nextRoleId; }
@@ -2626,6 +2637,62 @@ export async function mockRequest(method, endpoint, body) {
             series.total[index[day]][outcome] += 1;
         }
         return {days, dates, series};
+    }
+    // ---- Custom calendar events (v3.0.23) ---------------------------
+    // Mirrors the real backend contract exactly:
+    // GET /v1/calendar-events?from=YYYY-MM-DD&to=YYYY-MM-DD ->
+    //   [{id, date, title, description}]
+    // POST /v1/calendar-events {date, title, description?} -> 201 event
+    // PUT /v1/calendar-events/{id} -> 200 event
+    // DELETE /v1/calendar-events/{id} -> 204 (the mock returns {} here;
+    // the live 204 is handled by api.js handleResponse).
+    // Dates are Gregorian YYYY-MM-DD strings; the range filter is
+    // inclusive. Events live in the demo DB (localStorage), so they
+    // survive reloads. The frontend calls "/v1/..." (API_BASE_URL
+    // already carries "/api"), so barePath keeps the "v1" segment.
+    const calendarEventShape = (ev) => ({id: ev.id, date: ev.date, title: ev.title, description: ev.description || null});
+    if (method === "GET" && barePath === "/v1/calendar-events") {
+        if (!db.calendarEvents) db.calendarEvents = [];
+        const from = query.get("from") || "0000-01-01";
+        const to = query.get("to") || "9999-12-31";
+        return db.calendarEvents
+            .filter((ev) => ev.date >= from && ev.date <= to)
+            .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id))
+            .map(calendarEventShape);
+    }
+    if (method === "POST" && barePath === "/v1/calendar-events") {
+        if (!db.calendarEvents) { db.calendarEvents = []; db.nextCalendarEventId = 1; }
+        if (!body || !/^\d{4}-\d{2}-\d{2}$/.test(String(body.date || ""))) fail(400, "date must be YYYY-MM-DD");
+        if (!body.title || !String(body.title).trim()) fail(400, "title is required");
+        const created = {
+            id: db.nextCalendarEventId++,
+            date: body.date,
+            title: String(body.title).trim(),
+            description: body.description ? String(body.description).trim() : null,
+            created_at: new Date().toISOString(),
+        };
+        db.calendarEvents.push(created);
+        save();
+        return calendarEventShape(created);
+    }
+    if ((method === "PUT" || method === "DELETE") && parts[0] === "v1" && parts[1] === "calendar-events" && parts[2]) {
+        if (!db.calendarEvents) db.calendarEvents = [];
+        const id = Number(parts[2]);
+        const idx = db.calendarEvents.findIndex((ev) => ev.id === id);
+        if (idx === -1) fail(404, "Calendar event not found");
+        if (method === "DELETE") {
+            db.calendarEvents.splice(idx, 1);
+            save();
+            return {};
+        }
+        if (body && body.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(body.date))) fail(400, "date must be YYYY-MM-DD");
+        if (body && body.title !== undefined && !String(body.title).trim()) fail(400, "title is required");
+        const ev = db.calendarEvents[idx];
+        if (body && body.date !== undefined) ev.date = body.date;
+        if (body && body.title !== undefined) ev.title = String(body.title).trim();
+        if (body && body.description !== undefined) ev.description = body.description ? String(body.description).trim() : null;
+        save();
+        return calendarEventShape(ev);
     }
     if (method === "GET" && barePath === "/news") {
         // v3.0.6: seeded items mirror the repo-root news.json (same ids,

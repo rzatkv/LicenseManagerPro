@@ -230,6 +230,32 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
 
 
+class CustomCalendarEvent(Base):
+    """A custom calendar event (v3.0.23), owned by one admin.
+
+    The header calendar shows these alongside the built-in occasions;
+    each admin sees only their own events. New tables are created by
+    create_all() at startup (this project has no Alembic — see
+    database.ensure_schema); on an existing database the table is
+    created the same way, since ensure_schema only has to add columns
+    to tables that already exist.
+    """
+
+    __tablename__ = "custom_calendar_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    admin_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
+    )
+
+
 class LicenseActivation(Base):
     """One activation instance of a license (v2.2, Keygen-style).
 

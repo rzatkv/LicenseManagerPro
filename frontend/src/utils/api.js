@@ -30,6 +30,9 @@ const throwForBadResponse = async (response) => {
 
 const handleResponse = async (response, endpoint) => {
     await throwForBadResponse(response);
+    // v3.0.23: 204 No Content (e.g. DELETE /v1/calendar-events/{id})
+    // carries no body — response.json() would throw on the empty body.
+    if (response.status === 204) return null;
     return response.json();
 };
 

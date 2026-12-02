@@ -17,6 +17,15 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.23
+
+Calendar fixes and your own calendar events, from your reports:
+
+- **Header calendar fits on phones now:** the popover is compact, so the date converter is reachable without internal scrolling at phone viewports — the converter itself is three separate year, month and day fields with a Convert button (Persian digits accepted), the month grid shows the previous and next months' days instead of blank cells (tapping one jumps to that month), and switching calendar systems keeps the selected day visible.
+- **Your own calendar events:** tap any day in the header calendar to add an event (title + description) — it shows as a dot on the day and in the day's occasions, and can be edited or deleted there or on the new Calendar Events page under the new **Add-ons** menu. IPPanel moved into the same Add-ons menu (the page itself is unchanged).
+- **SVG logos:** all three logo uploads (default, light, dark) accept SVG files now.
+- **Version bump:** 3.0.23 everywhere, demo storage key `lmp-demo-db-v35` (unchanged — the saved theme and layout must survive the update, so the demo database is NOT reset), `smoke_test_323.py`, all 10 module ZIPs rebuilt at 3.0.23 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.22
 
 One fix from your report:

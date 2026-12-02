@@ -1,0 +1,8 @@
+/* Custom calendar events page (v3.0.23): the settings page for the
+   events added from the header calendar popover. */
+.calendar-events-form { padding: 16px; margin: 16px 0; }
+.calendar-events-form .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.calendar-events-form .form-row > label { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.calendar-events-form .row-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.calendar-events-iso { color: var(--muted); font-size: 12px; }
+.row-actions-inline { display: inline-flex; gap: 4px; }

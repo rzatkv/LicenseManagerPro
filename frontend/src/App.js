@@ -16,6 +16,7 @@ import AuditLogs from "./pages/AuditLogs";
 import Blacklist from "./pages/Blacklist";
 import Downloads from "./pages/Downloads";
 import Notifications from "./pages/Notifications";
+import CalendarEvents from "./pages/CalendarEvents";
 import Ippanel from "./pages/Ippanel";
 import Roles from "./pages/Roles";
 import Profile from "./pages/Profile";
@@ -67,6 +68,7 @@ function App() {
                             <Route path="/blacklist" element={<Blacklist/>}/>
                             <Route path="/downloads" element={<Downloads/>}/>
                             <Route path="/notifications" element={<Notifications/>}/>
+                            <Route path="/calendar-events" element={<CalendarEvents/>}/>
                             <Route path="/ippanel" element={<Ippanel/>}/>
                         </Route>
                     </Routes>

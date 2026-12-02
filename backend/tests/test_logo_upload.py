@@ -116,9 +116,10 @@ def test_upload_jpeg_and_dark_field(client, auth_headers, logo_dir):
     assert branding["logo_url_dark"] == resp.json()["url"]
 
 
-def test_upload_rejects_svg_text_and_empty(client, auth_headers, logo_dir):
+def test_upload_rejects_non_image_and_empty(client, auth_headers, logo_dir):
+    # v3.0.23: SVG is accepted now (see the SVG tests below) — only
+    # non-images and empty files are still rejected here.
     for name, content, mime in (
-        ("logo.svg", b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", "image/svg+xml"),
         ("logo.txt", b"not an image at all", "text/plain"),
         ("empty.png", b"", "image/png"),
     ):
@@ -221,3 +222,103 @@ def test_data_url_put_still_capped(client, auth_headers):
     )
     assert resp.status_code == 400, resp.text
     assert "200000" in resp.json()["detail"]
+
+
+# --- SVG logos (v3.0.23) -----------------------------------------------------
+
+VALID_SVG = (
+    b"<svg xmlns='http://www.w3.org/2000/svg' width='120' height='40' "
+    b"viewBox='0 0 120 40'><rect width='120' height='40' fill='#7B6CFF'/>"
+    b"<text x='10' y='26' fill='white'>LMP</text></svg>"
+)
+
+
+def test_upload_svg_stored_byte_identical(client, auth_headers, logo_dir):
+    resp = client.post(
+        "/api/settings/logo/logo_url_light",
+        files={"file": ("light.svg", VALID_SVG, "image/svg+xml")},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    url = resp.json()["url"]
+    assert url.startswith("/api/settings/logo/file/logo_url_light-")
+    assert url.endswith(".svg")
+    assert len(url) < 100
+    # Stored byte-identical: no Pillow rasterisation, no re-serialising.
+    stored = logo_dir / url.rsplit("/", 1)[-1]
+    assert stored.exists()
+    assert stored.read_bytes() == VALID_SVG
+    # Served publicly with the SVG media type, bytes unchanged.
+    got = client.get(url)
+    assert got.status_code == 200, got.text
+    assert got.headers["content-type"] == "image/svg+xml"
+    assert got.content == VALID_SVG
+    # The setting holds the short path, as for raster logos.
+    assert client.get(
+        "/api/settings/logo_url_light", headers=auth_headers
+    ).json()["value"] == url
+
+
+def test_upload_svg_with_xml_declaration_accepted(client, auth_headers, logo_dir):
+    svg = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+        b'"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n' + VALID_SVG
+    )
+    resp = client.post(
+        "/api/settings/logo/logo_url",
+        files={"file": ("logo.svg", svg, "image/svg+xml")},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["url"].endswith(".svg")
+    stored = logo_dir / resp.json()["url"].rsplit("/", 1)[-1]
+    assert stored.read_bytes() == svg
+
+
+@pytest.mark.parametrize(
+    "name, content",
+    [
+        ("script element", b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"),
+        ("script with namespace", b"<svg xmlns='http://www.w3.org/2000/svg'><foreignObject><script xmlns='http://www.w3.org/1999/xhtml'>alert(1)</script></foreignObject></svg>"),
+        ("foreignObject", b"<svg xmlns='http://www.w3.org/2000/svg'><foreignObject><div>hi</div></foreignObject></svg>"),
+        ("onload handler", b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'></svg>"),
+        ("onclick handler", b"<svg xmlns='http://www.w3.org/2000/svg'><rect onclick='alert(1)'/></svg>"),
+        ("onmouseover handler", b"<svg xmlns='http://www.w3.org/2000/svg'><circle onmouseover='alert(1)'/></svg>"),
+        ("javascript href", b"<svg xmlns='http://www.w3.org/2000/svg'><a href='javascript:alert(1)'><text>click</text></a></svg>"),
+        ("entity declaration", b"<?xml version='1.0'?><!DOCTYPE svg [<!ENTITY x 'aaaaaaaaaaaaaaaaaaaa'>]><svg xmlns='http://www.w3.org/2000/svg'>&x;</svg>"),
+        ("malformed XML", b"<svg xmlns='http://www.w3.org/2000/svg'><rect></svg>"),
+        ("not XML at all", b"just some text that is not svg"),
+        ("wrong root element", b"<html><body>not svg</body></html>"),
+        ("svg-like tag name", b"<svgfoo></svgfoo>"),
+    ],
+)
+def test_upload_svg_dangerous_or_malformed_rejected(
+    client, auth_headers, logo_dir, name, content
+):
+    resp = client.post(
+        "/api/settings/logo/logo_url",
+        files={"file": ("logo.svg", content, "image/svg+xml")},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, (name, resp.text)
+    assert list(logo_dir.iterdir()) == [] if logo_dir.exists() else True
+
+
+def test_svg_data_url_helper_accepts_and_rejects():
+    """The data-URL decode path accepts a clean SVG and refuses a
+    scripted one (fail closed) instead of handing back bad bytes."""
+    import base64
+
+    from fastapi import HTTPException
+
+    from services.logo_upload import data_url_to_bytes
+
+    good = "data:image/svg+xml;base64," + base64.b64encode(VALID_SVG).decode()
+    assert data_url_to_bytes(good) == VALID_SVG
+    bad_svg = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'></svg>"
+    bad = "data:image/svg+xml;base64," + base64.b64encode(bad_svg).decode()
+    with pytest.raises(HTTPException, match="event-handler"):
+        data_url_to_bytes(bad)
+    assert data_url_to_bytes("data:image/png;base64,AAAA") is None
+    assert data_url_to_bytes("not a data url") is None

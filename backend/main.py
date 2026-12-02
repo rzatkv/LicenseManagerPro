@@ -24,6 +24,7 @@ from routers import (
     audit_logs,
     auth,
     blacklist,
+    calendar_events,
     captcha,
     dashboard,
     downloads,
@@ -272,6 +273,7 @@ app.include_router(products.router, prefix="/api/products", tags=["Products"])
 app.include_router(product_groups.router, prefix="/api/product-groups", tags=["Product Groups"])
 app.include_router(blacklist.router, prefix="/api/blacklist", tags=["Blacklist"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"])
+app.include_router(calendar_events.router, prefix="/api/calendar-events", tags=["Calendar Events"])
 app.include_router(news.router, prefix="/api/news", tags=["News"])
 app.include_router(downloads.router, prefix="/api/downloads", tags=["Downloads"])
 app.include_router(webhooks.router, prefix="/api/webhooks", tags=["Webhooks"])
