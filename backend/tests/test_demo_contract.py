@@ -491,3 +491,36 @@ def test_apidocs_validate_samples_show_minimal_response():
     payload = docs[docs.index("const WEBHOOK_PAYLOAD"):docs.index("`;", docs.index("const WEBHOOK_PAYLOAD"))]
     assert '"license_key"' in payload
     assert '"license": {' not in payload
+
+
+def test_calendar_events_frontend_paths_exist_in_backend():
+    """v3.0.24 regression: the Calendar Events page showed a "Not Found"
+    toast at the top on the real server because the frontend called
+    /api/v1/calendar-events while the backend mounts the router at
+    /api/calendar-events (no /v1/ segment, like every other router).
+    The backend tests only ever hit the mounted path, so the mismatch
+    slipped through. Every calendar-events call the frontend makes must
+    resolve to a real backend route, and the demo mock must route the
+    same path."""
+    routes = _backend_routes()
+    assert ("GET", "/api/calendar-events") in routes
+    assert ("POST", "/api/calendar-events") in routes
+    assert ("PUT", "/api/calendar-events/{}") in routes
+    assert ("DELETE", "/api/calendar-events/{}") in routes
+    call_re = re.compile(
+        r'\b(get|post|put|del)\(\s*[`"](/calendar-events(?:/\$\{[^}]*\})?)'
+        r'(?:\?[^`"]*)?[`"]'
+    )
+    for rel in ("pages/CalendarEvents.js", "components/CalendarPopover.js"):
+        src = _read(FRONTEND / rel)
+        assert "/v1/calendar-events" not in src, rel
+        calls = call_re.findall(src)
+        assert calls, f"no calendar-events calls parsed from {rel}"
+        for method, path in calls:
+            norm = re.sub(r"/\$\{[^}]*\}", "/{}", path)
+            want = ({"get": "GET", "post": "POST", "put": "PUT", "del": "DELETE"}[method], "/api" + norm)
+            assert want in routes, f"frontend call has no backend route: {rel} {method} {path} -> {want}"
+    mock = _read(FRONTEND / "utils" / "demoData.js")
+    assert 'barePath === "/v1/calendar-events"' not in mock
+    assert 'barePath === "/calendar-events"' in mock
+    assert 'parts[0] === "calendar-events"' in mock

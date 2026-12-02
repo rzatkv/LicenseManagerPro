@@ -106,7 +106,7 @@ function CalendarPopover() {
     const [convError, setConvError] = useState(false);
     const convResultRef = useRef(null);
 
-    // Custom events (v3.0.23): GET /v1/calendar-events for the viewed
+    // Custom events (v3.0.23): GET /calendar-events for the viewed
     // month (padded a week either side so the out-of-month cells are
     // covered too). Refetched when the viewed month changes.
     const [events, setEvents] = useState([]);
@@ -122,7 +122,7 @@ function CalendarPopover() {
         const dim = daysInMonth(system, view.year, view.month);
         const lastJdn = toJdn(system, {year: view.year, month: view.month, day: dim});
         try {
-            const data = await get(`/v1/calendar-events?from=${gregorianIso(firstJdn - 7)}&to=${gregorianIso(lastJdn + 7)}`);
+            const data = await get(`/calendar-events?from=${gregorianIso(firstJdn - 7)}&to=${gregorianIso(lastJdn + 7)}`);
             setEvents(Array.isArray(data) ? data : []);
             setEventsFailed(false);
         } catch (e) {
@@ -351,7 +351,7 @@ function CalendarPopover() {
         setEventSaving(true);
         try {
             if (editingEvent) {
-                const updated = await put(`/v1/calendar-events/${editingEvent.id}`, {
+                const updated = await put(`/calendar-events/${editingEvent.id}`, {
                     date: selectedIso,
                     title: eventTitle.trim(),
                     description: eventDescription.trim() || null,
@@ -359,7 +359,7 @@ function CalendarPopover() {
                 setEvents((prev) => prev.map((ev) => (ev.id === editingEvent.id ? (updated && updated.id ? updated : {...ev, title: eventTitle.trim(), description: eventDescription.trim()}) : ev)));
                 toast.success(t("calendar.eventUpdated"));
             } else {
-                const created = await post("/v1/calendar-events", {
+                const created = await post("/calendar-events", {
                     date: selectedIso,
                     title: eventTitle.trim(),
                     description: eventDescription.trim() || undefined,
@@ -378,7 +378,7 @@ function CalendarPopover() {
 
     const deleteEvent = async (ev) => {
         try {
-            await del(`/v1/calendar-events/${ev.id}`);
+            await del(`/calendar-events/${ev.id}`);
             setEvents((prev) => prev.filter((x) => x.id !== ev.id));
             if (editingEvent && editingEvent.id === ev.id) closeEventForm();
             toast.success(t("calendar.eventDeleted"));

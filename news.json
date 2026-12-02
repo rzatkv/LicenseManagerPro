@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v324-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.24 is out",
+        "fa": "نسخه ۳٫۰٫۲۴ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "One fix for the Calendar Events page: it showed a 'Not Found' error at the top on the real server. The page called the events API at /api/v1/calendar-events, but the server only serves /api/calendar-events — so every list, add, edit and delete call came back 404. The calls now use the correct path, so the page loads and your events save on the server too, not just in the demo.",
+        "fa": "یک اصلاح برای صفحه رویدادهای تقویم: روی سرور واقعی بالای صفحه خطای «یافت نشد» نشان می‌داد. صفحه رویدادها را از مسیر /api/v1/calendar-events صدا می‌زد، ولی سرور فقط /api/calendar-events را دارد — پس همه فراخوانی‌های فهرست، افزودن، ویرایش و حذف با خطای ۴۰۴ برمی‌گشتند. فراخوانی‌ها حالا مسیر درست را استفاده می‌کنند، پس صفحه بارگذاری می‌شود و رویدادهای شما روی سرور هم ذخیره می‌شوند، نه فقط در دمو."
+      },
+      "date": "2026-12-02",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v323-release",
       "title": {
         "en": "LicenseManagerPro v3.0.23 is out",

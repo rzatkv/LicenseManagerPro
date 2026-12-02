@@ -14,7 +14,7 @@ import "../styles/CalendarEvents.css";
 
 // Custom calendar events (v3.0.23): the settings page for the events
 // the user adds from the header calendar popover. List / add / edit /
-// delete against GET/POST/PUT/DELETE /v1/calendar-events. The page
+// delete against GET/POST/PUT/DELETE /calendar-events. The page
 // fetches a five-year window around today (the API is range-based);
 // the popover fetches only its viewed month.
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
@@ -58,7 +58,7 @@ function CalendarEvents() {
 
     const fetchEvents = useCallback(async () => {
         const {from, to} = windowRange();
-        const data = await get(`/v1/calendar-events?from=${from}&to=${to}`);
+        const data = await get(`/calendar-events?from=${from}&to=${to}`);
         return Array.isArray(data) ? data : [];
     }, []);
 
@@ -101,7 +101,7 @@ function CalendarEvents() {
         setSaving(true);
         try {
             if (editing) {
-                const updated = await put(`/v1/calendar-events/${editing.id}`, {
+                const updated = await put(`/calendar-events/${editing.id}`, {
                     date,
                     title: title.trim(),
                     description: description.trim() || null,
@@ -109,7 +109,7 @@ function CalendarEvents() {
                 setEvents((prev) => prev.map((ev) => (ev.id === editing.id ? (updated && updated.id ? updated : {...ev, date, title: title.trim(), description: description.trim()}) : ev)));
                 toast.success(t("calendar.eventUpdated"));
             } else {
-                const created = await post("/v1/calendar-events", {
+                const created = await post("/calendar-events", {
                     date,
                     title: title.trim(),
                     description: description.trim() || undefined,
@@ -132,7 +132,7 @@ function CalendarEvents() {
     const handleDelete = async () => {
         if (!pendingDelete) return;
         try {
-            await del(`/v1/calendar-events/${pendingDelete.id}`);
+            await del(`/calendar-events/${pendingDelete.id}`);
             setEvents((prev) => prev.filter((ev) => ev.id !== pendingDelete.id));
             toast.success(t("calendar.eventDeleted"));
         } catch (err) {
