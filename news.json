@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v332-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.32 is out",
+        "fa": "نسخه ۳٫۰٫۳۲ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Fixes for the scene, from your live check of v3.0.31. The colourful background animation is now flowing curtains, not straight stripes: tall drapes with wavy hems and moving folds that billow and drift, so two screenshots seconds apart show a clearly different sky. The trees look closer to your reference image now: trunks taper and curve with root flares and bark texture instead of straight poles, canopies are layered maple leaves right out to a leafy edge instead of one smooth blob, and the mountains are ridged rock with stronger light and shadow faces. The clouds are puffy cumulus with soft irregular edges, not flat pills. The sunrise and sunset sun sits further in from the corner now, with clear margin all round, and the login headline stays readable on the night sky in the light theme. The user card shows the creation date in your language now, not the raw timestamp. And the trees sway gently now, as one piece bending with the live wind, instead of sliding and coming apart.",
+        "fa": "اصلاح‌های صحنه، از بررسی زنده شما روی ۳٫۰٫۳۱. انیمیشن رنگی پس‌زمینه حالا پرده‌هایی روان است، نه نوارهای مستقیم: پرده‌های بلند با لبه‌های موج‌دار و چین‌هایی که جابه‌جا می‌شوند و موج می‌زنند، پس دو عکس با چند ثانیه فاصله آسمان کاملاً متفاوتی نشان می‌دهند. درخت‌ها حالا به عکس مرجع شما نزدیک‌ترند: تنه‌ها باریک و خمیده‌اند، با ریشه‌های پهن در پایین و بافت پوست درخت، به‌جای میله‌های مستقیم؛ تاج‌ها لایه‌لایه برگ افرایند تا لبه‌ای برگی، به‌جای یک توده صاف؛ و کوه‌ها سنگ‌های خط‌الراس‌دار با سایه و روشن قوی‌ترند. ابرها پف‌دار و طبیعی‌اند با لبه‌های نرم و نامنظم، نه قرص‌های تخت. خورشید طلوع و غروب حالا با فاصله از گوشه می‌نشیند و دور آن فضای خالی است، و تیتر صفحه ورود در تم روشن روی آسمان شب خوانا می‌ماند. کارت کاربر هم حالا تاریخ ایجاد را به زبان شما نشان می‌دهد، نه زمان خام. و درخت‌ها حالا آرام و یکپارچه با باد زنده خم می‌شوند، به‌جای اینکه سُر بخورند و از هم جدا شوند."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v331-release",
       "title": {
         "en": "LicenseManagerPro v3.0.31 is out",

@@ -79,6 +79,19 @@
 .login-hero-slides { display: grid; min-height: 96px; }
 .login-hero-slide { grid-area: 1 / 1; min-width: 0; margin: 0; font-size: 26px; line-height: 1.45; font-weight: 700; opacity: 0; visibility: hidden; transform: translateY(12px); transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s; pointer-events: none; }
 .login-hero-slide.active { opacity: 1; visibility: visible; transform: translateY(0); transition: opacity 0.3s ease 0.3s, transform 0.3s ease 0.3s, visibility 0s linear 0s; pointer-events: auto; }
+/* v3.0.32: night + LIGHT theme hero legibility — the hero text follows
+   --text (dark navy in light theme) and the night sky behind it is
+   dark navy too, the weakest-contrast combo in the parent's live
+   check of v3.0.31. A soft white halo lifts the dark glyphs off the
+   dark sky without changing the text or its colour (daypart comes
+   from <html data-daypart>, set by AppBackdrop next to data-season).
+   The dots get a light ring for the same reason. */
+[data-theme="light"][data-daypart="night"] .login-hero-slide.active {
+    text-shadow: 0 0 16px rgba(255, 255, 255, 0.95), 0 0 42px rgba(255, 255, 255, 0.7), 0 2px 8px rgba(255, 255, 255, 0.85);
+}
+[data-theme="light"][data-daypart="night"] .login-hero-dot {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75), 0 0 10px rgba(255, 255, 255, 0.7);
+}
 .login-hero-dots { display: flex; gap: 8px; margin-top: 18px; }
 .login-hero-dot { width: 10px; height: 10px; border-radius: 999px; border: none; padding: 0; background: color-mix(in srgb, var(--text) 35%, transparent); cursor: pointer; transition: width 0.3s ease, background 0.3s ease; }
 .login-hero-dot.active { width: 28px; background: var(--accent); }

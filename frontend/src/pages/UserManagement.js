@@ -13,6 +13,7 @@ import {usePageSize} from "../utils/responsive";
 import {TableSkeleton} from "../components/Skeleton";
 import ToggleSwitch from "../components/ToggleSwitch";
 import "../styles/UserManagement.css";
+import {formatDateTime} from "../utils/format";
 import {Plus} from "lucide-react";
 
 // Row-action icons (same set as Products/LicenseList): 32px icon buttons;
@@ -25,7 +26,7 @@ const ICONS = {
 
 
 function UserManagement() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
     const {toast} = useToast();
     const [users, setUsers] = useState([]);
     const [total, setTotal] = useState(0);
@@ -271,7 +272,7 @@ function UserManagement() {
                 {selectedUser && (<>
                     <div className="detail-row"><strong>ID</strong><span>{selectedUser.id}</span></div>
                     <div className="detail-row"><strong>{t("common.email")}</strong><span>{selectedUser.email}</span></div>
-                    {selectedUser.created_at && <div className="detail-row"><strong>{t("common.createdAt")}</strong><span>{selectedUser.created_at}</span></div>}
+                    {selectedUser.created_at && <div className="detail-row"><strong>{t("common.createdAt")}</strong><span>{formatDateTime(selectedUser.created_at, lang)}</span></div>}
                     <label className="field-label">
                         <span>{t("common.role")}</span>
                         <select

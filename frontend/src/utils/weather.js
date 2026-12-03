@@ -237,6 +237,31 @@ export function parseTodOverride(search) {
     return tod === "night" || tod === "day" || tod === "sunrise" || tod === "sunset" ? tod : null;
 }
 
+/* Hidden wind override for live checks: `?wind=<km/h>` in the query
+ * string BEFORE the hash (same placement as ?tod=). Forces the wind
+ * speed the tree sway follows, so the calm/windy sway can be checked
+ * at any hour regardless of the live weather. Returns the km/h
+ * number clamped to 0–120, or null when absent/invalid. It NEVER
+ * changes the default behaviour: without the override the sway
+ * follows the live wind_speed_10m. Pure function of the search
+ * string, so it is unit-testable here. */
+export function parseWindOverride(search) {
+    if (typeof search !== "string" || !search) return null;
+    const query = search.split("#")[0];
+    if (!query) return null;
+    let params;
+    try {
+        params = new URLSearchParams(query.startsWith("?") ? query : `?${query}`);
+    } catch (e) {
+        return null;
+    }
+    const raw = (params.get("wind") || "").trim();
+    if (raw === "") return null;
+    const v = Number(raw);
+    if (!Number.isFinite(v)) return null;
+    return Math.max(0, Math.min(120, v));
+}
+
 // --- Condition normalisation -----------------------------------------------
 // Condition: 'snow' | 'rain' | 'cloudy' | 'sunny' | 'storm' | null
 // (null = unknown code — the caller falls back to season-only).

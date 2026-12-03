@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useState} from "react";
 import {useSeasonWeather} from "../utils/useSeasonWeather";
-import {getDayPart, parseTodOverride, TEHRAN_DEFAULT} from "../utils/weather";
+import {getDayPart, parseTodOverride, parseWindOverride, TEHRAN_DEFAULT} from "../utils/weather";
 import "./AppBackdrop.css";
 import "./SeasonAccent.css";
 
@@ -60,7 +60,9 @@ import "./SeasonAccent.css";
  *   (c) SWAY VISIBLE — the v3.0.26 sway ran (getAnimations proves
  *       it) but the dashboard widgets cover all but slivers of the
  *       strip, so ±5px read as nothing in an enlarged crop. Sway is
- *       now ±16px translate + ±5° rotate over 5s.
+ *       now a single rotation about the trunk base (v3.0.32, user
+ *       2026-12-03 16:36: the old three-animation bend detached the
+ *       canopy and slid the base ±16px — see AppBackdrop.css).
  *   (d) REALISM — foreground branches fork OUT of the canopy into
  *       the sky (the v3.0.26 branches hid inside the blobs), bark
  *       seams on the trunks, flatter canopy highlight, stronger
@@ -69,8 +71,9 @@ import "./SeasonAccent.css";
  *       واقعی باشه» + «شکل درخت ها حتی ماه و خورشید» + «ابر ها هم
  *       همینطور»): canopy lobes are now irregular blobPath
  *       silhouettes (seeded jitter, clipped texture) instead of
- *       ellipse stacks; sway BENDS (trunk ±3px/±1° at 5s, canopy
- *       ±9px/±3.5° at 6.5s, different periods); mountains are taller
+ *       ellipse stacks; sway is ONE rotation of the whole tree
+ *       about its base (v3.0.32 — the v3.0.27 bend with separate
+ *       trunk/canopy periods detached the canopy); mountains are taller
  *       with a haze veil and rock gullies; clouds are four-puff
  *       cumulus; the moon has four real craters (.moon-crater).
  *   (e) LIVING BUTTON ACCENTS — the settled marks on buttons are
@@ -173,6 +176,39 @@ import "./SeasonAccent.css";
  *   (f) HERO OVERLAP (Login.css, child agent): simultaneous
  *       crossfade showed two slides at once ~0.6s per rotation.
  *       Sequential fade now (out 0–0.3s, in 0.3–0.6s).
+ *
+ * v3.0.32 (user 2026-12-03 + live check, all 4 phases × both
+ * themes, desktop + portrait): the parent's v3.0.31 check left
+ * aurora + realism PARTIAL. Fixes here + in AppBackdrop.css and
+ * Login.css:
+ *   (a) AURORA — ribbons replaced by CURTAINS: tall vertical drapes
+ *       with a wavy hem (animated clip-path polygon), vertical fold
+ *       striations whose background-position flows sideways, and a
+ *       slow drift + skew + opacity breath — position, internal
+ *       structure and silhouette all change between screenshots.
+ *   (b) TRUNKS — tapered (34 -> 5) with a real S-curve and a root
+ *       flare, five bark seams + cracks + a knot, thicker branches
+ *       and a low limb per shape.
+ *   (c) CANOPIES — the wash/shade/hi blur layers weakened so the
+ *       leaf mosaic dominates; 20 bigger leaves per lobe; lobed
+ *       EDGE leaves poke past the silhouette (edgeLeaves), so the
+ *       canopy edge itself is leafy.
+ *   (d) MOUNTAINS — facets harder (light 1.8 / shadow 0.3, 0.9
+ *       opacity), two extra facet pairs, dark ridge-crest strokes
+ *       on the mid + near ranges, far range hazier (0.35), a second
+ *       haze veil between mid and near.
+ *   (e) CLOUDS — border-radius: 999px GONE (it clipped the puffs
+ *       into a flat pill); taller (78px) with a high central dome
+ *       and eight puffs; gentle vertical bob in the drift.
+ *   (f) LOW SUN — pulled in/up (right 110px, bottom 130px; phones
+ *       right 56px, bottom 180px) so the whole disc clears the
+ *       viewport edge with margin.
+ *   (g) HERO (Login.css) — night + light theme: the dark-navy hero
+ *       text gets a soft white halo (html[data-daypart="night"],
+ *       set here next to data-season), so it lifts off the dark
+ *       night sky without changing the text.
+ *   (h) USERS — the view-user card formats created_at with
+ *       formatDateTime (UserManagement.js), like every other date.
  */
 
 function mulberry32(seed) {
@@ -268,9 +304,14 @@ const FOLIAGE = {
 // the seasonal extras, positioned on each shape's own canopy.
 const TREE_SHAPES = {
     broad: {
-        trunk: "M-12 210 Q-11 190 -9 164 Q-7 142 -1 122 Q0 119 2 122 Q8 142 10 164 Q12 190 12 210 Q6 215 0 214 Q-6 215 -12 210 Z",
-        branches: ["M0 150 Q-16 128 -26 104", "M0 140 Q14 118 24 98", "M-1 128 Q-6 108 -4 88", "M0 162 Q-26 142 -36 118", "M0 160 Q22 140 32 116", "M-2 118 Q-14 100 -12 78"],
-        twigs: ["M-26 104 Q-32 94 -34 84", "M24 98 Q30 88 32 78", "M-4 88 Q-6 78 -2 70", "M-14 118 Q-22 112 -28 104", "M-36 118 Q-42 108 -44 98", "M32 116 Q38 106 40 96", "M-12 78 Q-16 68 -14 58", "M12 96 Q18 86 16 74"],
+        // v3.0.32: the trunk is TAPERED (34 wide at the base, ~5 at
+        // the tip) with a real S-curve (centreline 0 -> +5 -> -2 ->
+        // -7.5) and a root flare at the base — the v3.0.31 trunk was
+        // still a near-rectangle with a 2-unit wobble, which is why
+        // the live check still read it as a pole.
+        trunk: "M-17 210 Q-13 195 -7 180 Q-11 165 -12 150 Q-12 135 -10 122 Q-8 118 -5 121 Q1 138 8 150 Q14 168 17 180 Q18 195 17 210 Q9 217 0 216 Q-9 217 -17 210 Z",
+        branches: ["M0 150 Q-16 128 -26 104", "M0 140 Q14 118 24 98", "M-1 128 Q-6 108 -4 88", "M0 162 Q-26 142 -36 118", "M0 160 Q22 140 32 116", "M-2 118 Q-14 100 -12 78", "M-2 178 Q-20 166 -30 148"],
+        twigs: ["M-26 104 Q-32 94 -34 84", "M24 98 Q30 88 32 78", "M-4 88 Q-6 78 -2 70", "M-14 118 Q-22 112 -28 104", "M-36 118 Q-42 108 -44 98", "M32 116 Q38 106 40 96", "M-12 78 Q-16 68 -14 58", "M12 96 Q18 86 16 74", "M-30 148 Q-36 138 -38 128"],
         wash: [[-4, 102, 52, 37], [18, 82, 30, 23]],
         // Canopy lobes (v3.0.27 realism): [cx, cy, rx, ry, seed] —
         // each lobe is an irregular blobPath silhouette; the lobes
@@ -298,9 +339,9 @@ const TREE_SHAPES = {
         foreTwigs: ["M-32 76 Q-38 70 -42 64", "M-32 76 Q-34 68 -32 60", "M28 70 Q34 64 38 58", "M28 70 Q30 62 28 54", "M-6 82 Q-12 74 -14 66", "M-6 82 Q-2 74 0 66", "M-40 88 Q-46 80 -48 72", "M-40 88 Q-42 80 -40 72", "M34 82 Q40 74 42 66", "M34 82 Q36 74 34 66"],
     },
     tall: {
-        trunk: "M-11 210 Q-10 192 -8 168 Q-6 146 -1 120 Q0 117 2 120 Q7 146 9 168 Q11 192 11 210 Q5 214 0 213 Q-5 214 -11 210 Z",
-        branches: ["M0 152 Q-10 130 -16 106", "M0 144 Q10 122 16 102", "M-1 132 Q-4 112 -2 94", "M0 164 Q-14 146 -20 128", "M0 158 Q14 138 20 118", "M-2 108 Q-10 92 -8 74"],
-        twigs: ["M-16 106 Q-22 96 -24 86", "M16 102 Q22 92 24 82", "M-2 94 Q-4 84 0 76", "M-10 122 Q-16 116 -20 108", "M-20 128 Q-26 118 -28 108", "M20 118 Q26 108 28 98", "M-8 74 Q-12 64 -10 54", "M8 88 Q12 78 10 68"],
+        trunk: "M-11 210 Q-9 195 -5 178 Q-8 162 -9 148 Q-9 132 -7 120 Q-5 116 -2 119 Q2 136 6 150 Q9 166 11 180 Q12 195 11 210 Q6 216 0 215 Q-6 216 -11 210 Z",
+        branches: ["M0 152 Q-10 130 -16 106", "M0 144 Q10 122 16 102", "M-1 132 Q-4 112 -2 94", "M0 164 Q-14 146 -20 128", "M0 158 Q14 138 20 118", "M-2 108 Q-10 92 -8 74", "M-2 180 Q-16 168 -24 152"],
+        twigs: ["M-16 106 Q-22 96 -24 86", "M16 102 Q22 92 24 82", "M-2 94 Q-4 84 0 76", "M-10 122 Q-16 116 -20 108", "M-20 128 Q-26 118 -28 108", "M20 118 Q26 108 28 98", "M-8 74 Q-12 64 -10 54", "M8 88 Q12 78 10 68", "M-24 152 Q-30 142 -32 132"],
         wash: [[-2, 98, 29, 56], [6, 70, 18, 27]],
         canopyBlobs: [[0, 95, 26, 56, 21], [-16, 120, 16, 26, 22], [16, 112, 16, 26, 23], [0, 48, 16, 20, 24]],
         shade: [[-8, 125, 14, 12], [10, 128, 12, 10]],
@@ -313,9 +354,9 @@ const TREE_SHAPES = {
         foreTwigs: ["M-20 72 Q-25 66 -28 60", "M-20 72 Q-22 64 -20 56", "M20 66 Q25 60 28 54", "M20 66 Q22 58 20 50", "M-4 78 Q-9 70 -11 62", "M-4 78 Q0 70 2 62", "M-28 84 Q-33 77 -35 70", "M-28 84 Q-30 76 -28 68", "M26 76 Q31 69 33 62", "M26 76 Q28 68 26 60"],
     },
     round: {
-        trunk: "M-11.5 210 Q-10.5 194 -9 172 Q-7 150 -1 126 Q0 123 2 126 Q8 150 9.5 172 Q11 194 11.5 210 Q5.5 215 0 214 Q-5.5 215 -11.5 210 Z",
-        branches: ["M0 155 Q-16 132 -24 108", "M0 148 Q14 126 22 104", "M-1 134 Q-5 112 -3 94", "M0 166 Q-24 146 -32 124", "M0 162 Q22 142 30 120", "M-2 120 Q-12 102 -10 82"],
-        twigs: ["M-24 108 Q-30 98 -32 88", "M22 104 Q28 94 30 84", "M-3 94 Q-5 84 -1 76", "M-12 124 Q-18 118 -24 110", "M-32 124 Q-38 114 -40 104", "M30 120 Q36 110 38 100", "M-10 82 Q-14 72 -12 62", "M10 98 Q14 88 12 78"],
+        trunk: "M-13 210 Q-11 196 -6 180 Q-9 164 -10 150 Q-10 134 -8 126 Q-6 121 -3 124 Q3 142 8 158 Q12 176 13 190 Q13 202 13 210 Q7 216 0 215 Q-7 216 -13 210 Z",
+        branches: ["M0 155 Q-16 132 -24 108", "M0 148 Q14 126 22 104", "M-1 134 Q-5 112 -3 94", "M0 166 Q-24 146 -32 124", "M0 162 Q22 142 30 120", "M-2 120 Q-12 102 -10 82", "M-2 178 Q-18 166 -28 150"],
+        twigs: ["M-24 108 Q-30 98 -32 88", "M22 104 Q28 94 30 84", "M-3 94 Q-5 84 -1 76", "M-12 124 Q-18 118 -24 110", "M-32 124 Q-38 114 -40 104", "M30 120 Q36 110 38 100", "M-10 82 Q-14 72 -12 62", "M10 98 Q14 88 12 78", "M-28 150 Q-34 140 -36 130"],
         wash: [[-2, 106, 42, 39], [14, 84, 25, 21]],
         canopyBlobs: [[0, 105, 44, 42, 31], [-30, 122, 24, 20, 32], [30, 120, 24, 20, 33], [0, 66, 20, 18, 34]],
         shade: [[-10, 130, 18, 11], [14, 132, 16, 10]],
@@ -350,23 +391,52 @@ function canopyLeaves(shape, season) {
     const rnd = mulberry32(shape.length * 977 + season.length * 131 + def.canopyBlobs.length * 17 + 20290329);
     const leaves = [];
     for (const [cx, cy, rx, ry] of def.canopyBlobs) {
-        // ~16 leaves per lobe (v3.0.31, was 13), BIGGER (0.45–0.8,
-        // was 0.3–0.58) — the v3.0.30 mosaic still read as speckled
-        // blobs in the parent's live check ("round leaf-blob
-        // canopies"): at screen scale the leaves were ~7px and had
-        // no veins, so they melted into the wash. Individual lobed
+        // ~20 leaves per lobe (v3.0.32, was 16), BIGGER (0.65–1.1,
+        // was 0.45–0.8) — the v3.0.31 mosaic still left a smooth tan
+        // wash behind the leaves in the parent's live check, because
+        // the wash + shade/hi ellipses (now weakened, see Tree)
+        // covered more canopy than the leaves did. Individual lobed
         // leaves must be visible as LEAVES, with veins, at screen
         // scale. Each leaf also carries its blade variant (all three
         // LEAF_BLADES, not just [0]) so no two leaves share a
         // silhouette.
-        for (let k = 0; k < 16; k++) {
+        for (let k = 0; k < 20; k++) {
             const a = rnd() * Math.PI * 2;
             const r = Math.sqrt(rnd()) * 0.86;
             leaves.push([
                 cx + Math.cos(a) * rx * r,
                 cy + Math.sin(a) * ry * r,
                 Math.floor(rnd() * 360),
-                0.45 + rnd() * 0.35,
+                0.65 + rnd() * 0.45,
+                Math.floor(rnd() * tones.length),
+                Math.floor(rnd() * 3),
+            ]);
+        }
+    }
+    return leaves;
+}
+
+// Edge leaves (v3.0.32): lobed leaves ON the canopy silhouette —
+// seeded points just outside each lobe's edge, so the leafy outline
+// itself becomes the canopy's edge instead of the smooth blobPath
+// curve. They are rendered OUTSIDE the Tree's clip group (see
+// below), so they poke past the outline. Veinless: at the edge the
+// lobed outline is what reads, and skipping the vein paths keeps
+// the extra node count low (6 per lobe, one path each).
+function edgeLeaves(shape, season) {
+    const def = TREE_SHAPES[shape];
+    const tones = CANOPY_LEAF_TONES[season];
+    const rnd = mulberry32(shape.length * 541 + season.length * 97 + 20290332);
+    const leaves = [];
+    for (const [cx, cy, rx, ry] of def.canopyBlobs) {
+        for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2 + rnd() * 0.9;
+            const r = 0.96 + rnd() * 0.1;
+            leaves.push([
+                cx + Math.cos(a) * rx * r,
+                cy + Math.sin(a) * ry * r,
+                Math.floor(rnd() * 360),
+                0.8 + rnd() * 0.35,
                 Math.floor(rnd() * tones.length),
                 Math.floor(rnd() * 3),
             ]);
@@ -401,15 +471,16 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 <path key={i} d={blobPath(cx, cy, rx, ry, seed)} />
             ))}
         </clipPath>
-        {/* BENDING sway (v3.0.27 realism, user 2026-12-03): the whole
-            tree still swings (±16px/±5° on .scene-tree, proven
-            visible), but the canopy now swings FURTHER and on a
-            DIFFERENT period than the trunk (.scene-canopy-sway vs
-            .scene-trunk-sway) — the top bends over while the base
-            stays planted, instead of the whole tree sliding rigidly
-            sideways like a cardboard cutout. */}
+        {/* SWAY (v3.0.32, user 2026-12-03 16:36): ONE animation on
+            .scene-tree only — the whole tree rotates ±--sway-deg
+            about its base. The v3.0.27–v3.0.31 bend (separate
+            trunk/canopy groups on different periods) is GONE: it
+            sheared the canopy off the trunk top and slid the base
+            ±16px, which is exactly what the user reported. The trunk
+            and canopy groups below are plain structure now; they
+            share the tree's single transform and cannot detach. */}
         <g className="scene-tree" style={{animationDelay: `${swayDelay}s`}}>
-            <g className="scene-trunk-sway">
+            <g>
             {/* Bark: cylindrical gradient, not a flat brown slab; the
                 trunk edge is displaced so it is not a perfect stick,
                 and the branches are thin and dark so they read as
@@ -417,9 +488,18 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
             <path d={def.trunk} fill="url(#bark)" filter="url(#roughen-soft)" />
             {/* Bark texture (v3.0.27): two thin darker seams running
                 up the trunk so it reads as wood, not a flat brown
-                stick. */}
+                stick. v3.0.32: FIVE seams following the S-curve, three
+                short horizontal bark cracks and a knot — the v3.0.31
+                trunk was still a smooth gradient column, which is
+                half of why it read as a pole. */}
             <path d="M-3 206 Q-4 182 -2 156" fill="none" stroke="#2E1B0C" strokeWidth="1.1" strokeLinecap="round" opacity="0.45" />
             <path d="M3.5 206 Q4.5 184 2.5 160" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
+            <path d="M-9 204 Q-10 184 -8 162" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
+            <path d="M8 204 Q9 186 7 164" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
+            <path d="M-8 184 Q-3 186 2 184" fill="none" stroke="#2E1B0C" strokeWidth="0.9" strokeLinecap="round" opacity="0.35" />
+            <path d="M-4 196 Q1 198 7 196" fill="none" stroke="#2E1B0C" strokeWidth="0.9" strokeLinecap="round" opacity="0.35" />
+            <path d="M-6 170 Q-1 172 4 170" fill="none" stroke="#2E1B0C" strokeWidth="0.9" strokeLinecap="round" opacity="0.3" />
+            <ellipse cx="-4" cy="176" rx="2.4" ry="3" fill="#241408" opacity="0.55" />
             {/* v3.0.28: a third seam + a sunlit edge stripe on the
                 trunk's left side, so the trunk reads as a round
                 wooden column, not a flat brown stick. */}
@@ -430,13 +510,13 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 black sticks at odd angles; real branches are brown
                 and taper, not black hairs. */}
             {def.branches.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#4A2E18" strokeWidth={i === 0 ? 3.5 : 3} strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#4A2E18" strokeWidth={i === 0 ? 4 : 3.5} strokeLinecap="round" />
             ))}
             {def.twigs.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#4A2E18" strokeWidth="1.8" strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#4A2E18" strokeWidth="2.2" strokeLinecap="round" />
             ))}
             </g>
-            <g className="scene-canopy-sway">
+            <g>
             {/* Canopy wash (v3.0.26 realism round 2): two large,
                 heavily blurred masses in the base tone UNDER the
                 detail blobs, so the canopy silhouette reads as ONE
@@ -447,7 +527,7 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 and the canopy read as one smooth blob in the live
                 check; the leaves must show through. */}
             {def.wash.map(([cx, cy, rx, ry], i) => (
-                <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill={tones[1]} opacity="0.5" filter="url(#canopy-wash)" />
+                <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill={tones[1]} opacity="0.28" filter="url(#canopy-wash)" />
             ))}
             {/* Canopy: irregular blob-path lobes (v3.0.27 realism —
                 see blobPath). v3.0.28: the lobes now ALTERNATE between
@@ -466,10 +546,10 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                     ))}
                 </g>
                 {def.shade.map(([cx, cy, rx, ry], i) => (
-                    <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.4} ry={ry * 1.4} fill={tones[0]} opacity="0.5" filter="url(#soft-blur)" />
+                    <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.4} ry={ry * 1.4} fill={tones[0]} opacity="0.3" filter="url(#soft-blur)" />
                 ))}
                 {def.hi.map(([cx, cy, rx, ry], i) => (
-                    <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.3} ry={ry * 1.3} fill={tones[3]} opacity="0.55" filter="url(#soft-blur)" />
+                    <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.3} ry={ry * 1.3} fill={tones[3]} opacity="0.35" filter="url(#soft-blur)" />
                 ))}
                 {/* Leaf speckle: small dark/light leaf masses scattered
                     over the canopy so no area keeps a smooth, bare
@@ -489,7 +569,7 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                     still read as a round blob in the live check. */}
                 {canopyLeaves(shape, variant).map(([lx, ly, rot, sc, tone, blade], i) => (
                     <g key={`leaf-${i}`} transform={`translate(${lx} ${ly}) rotate(${rot}) scale(${sc})`}>
-                        <path d={LEAF_BLADES[blade]} transform="translate(-12 -16)" fill={CANOPY_LEAF_TONES[variant][tone]} opacity="0.9" />
+                        <path d={LEAF_BLADES[blade]} transform="translate(-12 -16)" fill={CANOPY_LEAF_TONES[variant][tone]} opacity="0.95" />
                         <g transform="translate(-12 -16)" fill="none" stroke={shade(CANOPY_LEAF_TONES[variant][tone], 0.5)} strokeLinecap="round" opacity="0.8">
                             {LEAF_VEINS[blade].map((d, j) => (
                                 <path key={j} d={d} strokeWidth={j === 0 ? 1.6 : 1.2} />
@@ -507,6 +587,17 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                     <circle key={i} cx={cx} cy={cy} r={r} fill={i % 2 ? "#FDE7F1" : "#FFFFFF"} />
                 ))}
             </g>
+            {/* Edge leaves (v3.0.32, see edgeLeaves): lobed leaves ON
+                the canopy silhouette, drawn OUTSIDE the clip so they
+                poke past the outline — the edge itself becomes leafy
+                instead of a smooth blob curve. They sit inside the
+                tree's single sway group (so they move with the whole
+                tree) but outside the clip, under the fore branches. */}
+            {edgeLeaves(shape, variant).map(([lx, ly, rot, sc, tone, blade], i) => (
+                <g key={`edge-${i}`} transform={`translate(${lx} ${ly}) rotate(${rot}) scale(${sc})`}>
+                    <path d={LEAF_BLADES[blade]} transform="translate(-12 -16)" fill={CANOPY_LEAF_TONES[variant][tone]} opacity="0.95" />
+                </g>
+            ))}
             {/* Foreground branches (v3.0.27, see TREE_SHAPES.fore):
                 drawn OVER the canopy so real branches fork out of the
                 foliage into the sky — the v3.0.26 tree hid every
@@ -777,7 +868,7 @@ function SeasonScene({season, isNight}) {
                 mountains -> hills -> trees -> front ground -> snowmen.
                 Weather particles (separate DOM layers) fall in front
                 of all of it. */}
-            <g filter="url(#roughen-soft)" opacity="0.45">
+            <g filter="url(#roughen-soft)" opacity="0.35">
                 {/* Far range (v3.0.28): genuinely JAGGED — straight
                     segments between sharp asymmetric peaks and
                     notches, not smooth Q-curves. The v3.0.27 ridges
@@ -808,11 +899,16 @@ function SeasonScene({season, isNight}) {
                     steps) — the v3.0.30 faces washed out in the day
                     screenshot and the range still read as flat tan. */}
                 <g>
-                    <polygon points="225,84 260,128 295,152 250,150 235,120" fill={shade(mountains.mid, 1.5)} opacity="0.75" />
-                    <polygon points="225,84 190,104 150,148 200,150 215,118" fill={shade(mountains.mid, 0.45)} opacity="0.75" />
-                    <polygon points="410,82 445,118 480,146 430,148 420,116" fill={shade(mountains.mid, 1.5)} opacity="0.7" />
-                    <polygon points="905,96 940,128 980,150 930,150 915,124" fill={shade(mountains.mid, 1.5)} opacity="0.7" />
+                    <polygon points="225,84 260,128 295,152 250,150 235,120" fill={shade(mountains.mid, 1.7)} opacity="0.85" />
+                    <polygon points="225,84 190,104 150,148 200,150 215,118" fill={shade(mountains.mid, 0.32)} opacity="0.85" />
+                    <polygon points="410,82 445,118 480,146 430,148 420,116" fill={shade(mountains.mid, 1.7)} opacity="0.85" />
+                    <polygon points="905,96 940,128 980,150 930,150 915,124" fill={shade(mountains.mid, 1.7)} opacity="0.85" />
                 </g>
+                {/* Ridge crest (v3.0.32): a dark jagged line along the
+                    mid range's top edge — a rocky crest, not a smooth
+                    triangle edge. Follows the same peaks as the range
+                    path above. */}
+                <polyline points="0,195 35,172 70,146 105,122 130,142 165,108 195,128 225,84 255,118 280,146 315,124 350,100 375,122 410,82 440,112 465,140 500,162 530,136 565,108 600,128 630,150 665,124 700,102 730,128 760,152 795,126 830,100 860,130 890,152 905,96 935,122 965,148 1000,122 1030,98 1060,124 1090,146 1120,128 1150,148 1180,134 1200,146" fill="none" stroke={shade(mountains.mid, 0.5)} strokeWidth="1.8" strokeLinejoin="round" opacity="0.4" />
                 {season === "winter" && (
                     <g filter="url(#soft-blur)">
                         <path d="M207 104 L225 84 L243 104 L235 97 L225 107 L215 97 Z" fill="url(#snow-shade)" opacity="0.95" />
@@ -821,6 +917,11 @@ function SeasonScene({season, isNight}) {
                     </g>
                 )}
             </g>
+            {/* Second haze veil (v3.0.32): a soft pale band between
+                the mid and near ranges, like the far/mid veil above —
+                the three ranges need a veil between EACH pair or the
+                mid and near merge into one flat triangle row. */}
+            <rect x="0" y="150" width="1200" height="30" fill="#FFFFFF" opacity="0.1" filter="url(#soft-blur)" />
             <g filter="url(#roughen-mtn)">
                 {/* Near range (v3.0.28): jagged straight segments —
                     one tall sharp summit at (258,96), a second at
@@ -860,14 +961,23 @@ function SeasonScene({season, isNight}) {
                     the v3.0.30 faces still washed out and the range
                     read as flat tan triangles in the live check. */}
                 <g>
-                    <polygon points="258,96 292,132 312,160 330,176 272,180 250,128" fill={shade(mountains.near, 1.55)} opacity="0.8" />
-                    <polygon points="258,96 238,112 200,156 210,180 252,176 252,128" fill={shade(mountains.near, 0.45)} opacity="0.8" />
-                    <polygon points="884,106 928,148 946,168 972,182 906,186 883,136" fill={shade(mountains.near, 1.55)} opacity="0.8" />
-                    <polygon points="884,106 862,120 838,148 830,178 872,172 883,136" fill={shade(mountains.near, 0.45)} opacity="0.8" />
-                    <polygon points="512,130 540,158 582,184 600,196 540,196 512,160" fill={shade(mountains.near, 1.55)} opacity="0.8" />
-                    <polygon points="512,130 466,166 420,196 480,196 512,160" fill={shade(mountains.near, 0.45)} opacity="0.8" />
-                    <polygon points="682,140 720,162 758,188 720,192 682,168" fill={shade(mountains.near, 1.5)} opacity="0.75" />
+                    <polygon points="258,96 292,132 312,160 330,176 272,180 250,128" fill={shade(mountains.near, 1.8)} opacity="0.9" />
+                    <polygon points="258,96 238,112 200,156 210,180 252,176 252,128" fill={shade(mountains.near, 0.3)} opacity="0.9" />
+                    <polygon points="884,106 928,148 946,168 972,182 906,186 883,136" fill={shade(mountains.near, 1.8)} opacity="0.9" />
+                    <polygon points="884,106 862,120 838,148 830,178 872,172 883,136" fill={shade(mountains.near, 0.3)} opacity="0.9" />
+                    <polygon points="512,130 540,158 582,184 600,196 540,196 512,160" fill={shade(mountains.near, 1.8)} opacity="0.9" />
+                    <polygon points="512,130 466,166 420,196 480,196 512,160" fill={shade(mountains.near, 0.3)} opacity="0.9" />
+                    <polygon points="682,140 720,162 758,188 720,192 682,168" fill={shade(mountains.near, 1.7)} opacity="0.85" />
+                    <polygon points="140,142 168,168 190,186 150,188 138,164" fill={shade(mountains.near, 1.8)} opacity="0.85" />
+                    <polygon points="140,142 118,160 96,182 132,186 140,164" fill={shade(mountains.near, 0.3)} opacity="0.85" />
+                    <polygon points="1020,146 1048,170 1070,186 1032,188 1018,166" fill={shade(mountains.near, 1.8)} opacity="0.85" />
+                    <polygon points="1020,146 998,164 976,182 1010,186 1018,166" fill={shade(mountains.near, 0.3)} opacity="0.85" />
                 </g>
+                {/* Ridge crest (v3.0.32): a dark jagged line along the
+                    near range's top edge — a rocky crest, not a smooth
+                    triangle edge. Follows the same peaks as the range
+                    path above. */}
+                <polyline points="0,205 40,178 80,150 110,168 140,142 170,160 200,132 230,108 258,96 275,116 295,140 315,162 335,178 370,190 405,198 440,176 470,152 500,132 512,130 535,154 560,178 590,186 620,168 655,146 682,140 710,160 740,180 770,190 800,192 825,168 850,142 862,120 884,106 900,124 920,146 940,166 960,180 990,168 1020,146 1050,132 1062,134 1090,156 1120,172 1150,180 1180,170 1200,154" fill="none" stroke={shade(mountains.near, 0.5)} strokeWidth="2" strokeLinejoin="round" opacity="0.45" />
                 {/* Gullies (v3.0.28 realism): THICK dark streaks
                     running down from the summits — rock gullies and
                     shadowed crevices — so the slopes read as rock,
@@ -1043,7 +1153,21 @@ function AppBackdrop() {
     const isNight = dayPart === "night";
     const isDawn = dayPart === "sunrise";
     const isDusk = dayPart === "sunset";
-    const windSpeed = Number(weather.windSpeedKmh) || 0;
+    // Wind (v3.0.32, user 2026-12-03 16:36): the sway amplitude
+    // follows the LIVE wind speed (Open-Meteo wind_speed_10m via
+    // useSeasonWeather). ?wind=<km/h> is the hidden live-check
+    // override, like ?tod= — absent or invalid → the live wind.
+    // Nullish coalescing (not ||) so an explicit ?wind=0 stays 0.
+    const windOverride = useMemo(() => parseWindOverride(window.location.search), []);
+    const windSpeed = windOverride ?? (Number(weather.windSpeedKmh) || 0);
+    // Sway amplitude from wind: 0.8deg calm (canopy top ~±3px,
+    // barely perceptible) + 0.03deg per km/h, capped at 2.6deg
+    // (60 km/h, canopy top ~±9px — a real bend, never thrashing).
+    // Rain alone adds NOTHING — only wind moves the trees, so a
+    // windless rainy day stays gentle. Passed to the trees as the
+    // --sway-deg custom property on the root div (inherited into
+    // the SVG); data-wind-kmh exposes the live value for probes.
+    const swayDeg = (0.8 + Math.min(Math.max(windSpeed, 0), 60) * 0.03).toFixed(2);
     const windDir = Number(weather.windDirectionDeg) || 0;
     const windy = windSpeed > 20;
     const veryWindy = windSpeed > 40;
@@ -1220,6 +1344,14 @@ function AppBackdrop() {
         return () => { delete document.documentElement.dataset.season; };
     }, [season]);
 
+    // The day-part drives the GLOBAL night halo (Login.css): it lives
+    // on <html> next to data-season (v3.0.32) so the login hero can
+    // tell night from day without any prop drilling.
+    useEffect(() => {
+        document.documentElement.dataset.daypart = dayPart;
+        return () => { delete document.documentElement.dataset.daypart; };
+    }, [dayPart]);
+
     // Random accent scatter (v3.0.26, user: the seasonal marks must
     // be RANDOMLY SCATTERED per element — not all on the top corner).
     // Each accented host gets a random data-accent-slot 0–5 ONCE
@@ -1324,8 +1456,9 @@ function AppBackdrop() {
         <>
         <div
             className={`app-backdrop scene-${season}${condition ? ` weather-${condition}` : " weather-none"}${windy ? " is-windy" : ""}${veryWindy ? " is-very-windy" : ""} daypart-${dayPart}${isNight ? " is-night" : ""}${isDawn ? " is-dawn" : ""}${isDusk ? " is-dusk" : ""}`}
-            style={{"--wind-drift": `${windDrift}px`, "--rain-slant": `${rainSlant}deg`}}
+            style={{"--wind-drift": `${windDrift}px`, "--rain-slant": `${rainSlant}deg`, "--sway-deg": `${swayDeg}deg`}}
             data-tod-override={todOverride || undefined}
+            data-wind-kmh={windSpeed}
             aria-hidden="true"
         >
             {/* Sky (v3.0.27): the sky colour follows the TIME OF DAY,
