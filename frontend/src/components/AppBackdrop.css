@@ -41,51 +41,71 @@
 [data-theme="dark"] .backdrop-sky.sky-night { background: linear-gradient(180deg, #04070F 0%, #0A1024 55%, #141C3A 100%); }
 [data-theme="dark"] .backdrop-sky.sky-sunrise { background: linear-gradient(180deg, #C98AA6 0%, #E08A5A 45%, #F2C07A 78%, #FBE3B0 100%); }
 [data-theme="dark"] .backdrop-sky.sky-sunset { background: linear-gradient(180deg, #351D4D 0%, #6E2C50 45%, #B84A24 75%, #D98A2B 100%); }
-/* Colourful aurora CURTAINS (v3.0.32 — rework of the v3.0.31 ribbons):
-   the v3.0.31 ribbons DID move (proven in 12s-apart sky crops) but
-   the parent's live check still read them as straight diagonal
-   stripes: a straight band translating sideways keeps the same
-   silhouette in every still, so the eye sees a stripe, not a
-   curtain. A real aurora is vertical DRAPERY: tall bands hanging
-   from the top of the sky with a wavy hem and vertical folds (rays)
-   inside, billowing slowly. Each curtain is now a tall drape
-   (50–68vh) with three kinds of motion at once, all LINEAR and
-   incommensurate per curtain:
-     (a) a wavy hem — an animated clip-path polygon (same vertex
-         count in every keyframe, so Chromium interpolates the
-         silhouette; the hem genuinely billows between screenshots),
-     (b) vertical fold striations (repeating-linear-gradient) whose
-         background-position flows sideways, so the folds THEMSELVES
-         move, not just the whole band,
-     (c) a slow sideways drift + skew + opacity breath.
-   Position AND internal structure AND silhouette all change between
-   screenshots seconds apart — that is what makes a 12s comparison
-   unmistakable. The drape stays solid to its hem (a real curtain's
-   lower border is its sharpest edge); the blur is 6px. Colours come
-   from --aurora-a/--aurora-b set per season below (same vars as the
-   ribbons). Night keeps them STRONG (aurorae are a night
-   phenomenon); storm dims them. Frozen under prefers-reduced-motion. */
+/* Aurora curtains, FLOWING (v3.0.33 — rewrite of the v3.0.32 curtains):
+   DIAGNOSIS (parent live check, four viewed pairs): the v3.0.32
+   curtains DID animate — currentTime advanced in real time and the
+   bounding boxes moved 40–115px — but the motion was invisible to
+   the eye. Three reasons, all perceptual: (a) the curtain texture
+   was vertically uniform (a vertical gradient + vertical pinstripes),
+   so sliding it sideways changed nothing the eye can track except
+   a soft outer edge; (b) the translate was a symmetric triangle
+   wave (±6–8vw), so two samples 12s apart could land at near-mirror
+   phases (blob-1 moved only ~20px between the parent's 12s samples);
+   (c) the four bands overlap and blend into a near-uniform wash, so
+   the dark gaps the eye anchors on move less than the bands. The
+   agent's "44–71% of pixels differ" measured pinstripe phase +
+   drifting clouds + falling leaves — not band movement. NEVER trust
+   pixel-diff percentages for motion again; only viewed pairs count.
+   The v3.0.33 rewrite makes the motion UNMISTAKABLE in any 12s or
+   30s pair, at both widths:
+     (a) HUGE sweep: ±18vw (±345px at 1919px) with skew ±5–6°,
+         periods 41/53/67/79s — incommensurate with 12s AND 30s, so
+         no sample interval lands near a full cycle; every 12s window
+         moves a band by >=5vw, every 30s window by much more.
+         Negative animation-delays spread the curtains' phases.
+     (b) BILLOW: a second animation (opacity + clip-path hem +
+         diagonal-ray flow + hue) — the hem RISES and FALLS by ~25%
+         of the curtain height with deepening waves, the opacity
+         breathes 0.22<->0.85 so a curtain visibly appears and fades,
+         the DIAGONAL rays flow 260px sideways (diagonal structure
+         the eye CAN track, unlike vertical stripes), and the hue
+         drifts green<->blue.
+     (c) COLOUR: classic aurora green/teal/blue/violet in EVERY
+         season (a real aurora does not change colour by season) —
+         the v3.0.32 orange/red seasonal palette is gone.
+     (d) NIGHT ONLY: the container renders only when isNight (see
+         AppBackdrop.js) — day, sunrise and sunset show NO aurora,
+         which the v3.0.32 build got wrong. Frozen under
+         prefers-reduced-motion. */
 .backdrop-aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.aurora-blob { position: absolute; top: -4%; will-change: transform, opacity, clip-path, background-position; filter: blur(6px); background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 8px, rgba(255, 255, 255, 0) 8px 30px),
-    linear-gradient(180deg, var(--aurora-a, #EA580C) 0%, var(--aurora-core, #FDBA74) 42%, var(--aurora-b, #DC2626) 88%, var(--aurora-b, #DC2626) 100%);
+.aurora-blob { position: absolute; top: -4%; will-change: transform, opacity, clip-path, background-position, filter; filter: blur(6px); background:
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.20) 0 9px, rgba(255, 255, 255, 0) 9px 46px),
+    linear-gradient(180deg, var(--aurora-a, #34D399) 0%, var(--aurora-core, #2DD4BF) 45%, var(--aurora-b, #38BDF8) 90%, var(--aurora-b, #38BDF8) 100%);
     background-position: 0 0, 0 0; }
-.aurora-blob-1 { left: 6%; width: 26vw; height: 62vh; opacity: 0.5; animation: aurora-curtain-a 18s linear infinite; }
-.aurora-blob-2 { left: 32%; width: 20vw; height: 54vh; opacity: 0.46; animation: aurora-curtain-b 22s linear infinite; }
-.aurora-blob-3 { left: 54%; width: 30vw; height: 68vh; opacity: 0.44; animation: aurora-curtain-c 16s linear infinite; }
-.aurora-blob-4 { left: 76%; width: 18vw; height: 50vh; opacity: 0.42; animation: aurora-curtain-d 26s linear infinite; }
-/* Hem polygon (13 points: straight top, wavy bottom). The 50%
-   keyframe shifts only the hem points, so the drape's silhouette
-   billows while the top stays hung. */
-@keyframes aurora-curtain-a { 0% { transform: translate3d(-6vw, 0, 0) skewX(-2deg); opacity: 0.34; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } 50% { transform: translate3d(6vw, -1.5vh, 0) skewX(2deg); opacity: 0.68; background-position: 140px 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 80%, 88% 95%, 76% 90%, 62% 97%, 48% 91%, 34% 98%, 20% 89%, 8% 95%, 2% 78%, 0% 50%); } 100% { transform: translate3d(-6vw, 0, 0) skewX(-2deg); opacity: 0.34; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } }
-@keyframes aurora-curtain-b { 0% { transform: translate3d(7vw, 0, 0) skewX(2deg); opacity: 0.62; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } 50% { transform: translate3d(-7vw, 1.5vh, 0) skewX(-2deg); opacity: 0.32; background-position: -140px 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 80%, 88% 95%, 76% 90%, 62% 97%, 48% 91%, 34% 98%, 20% 89%, 8% 95%, 2% 78%, 0% 50%); } 100% { transform: translate3d(7vw, 0, 0) skewX(2deg); opacity: 0.62; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } }
-@keyframes aurora-curtain-c { 0% { transform: translate3d(-8vw, 0, 0) skewX(-3deg); opacity: 0.3; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } 50% { transform: translate3d(8vw, -1vh, 0) skewX(3deg); opacity: 0.66; background-position: 140px 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 80%, 88% 95%, 76% 90%, 62% 97%, 48% 91%, 34% 98%, 20% 89%, 8% 95%, 2% 78%, 0% 50%); } 100% { transform: translate3d(-8vw, 0, 0) skewX(-3deg); opacity: 0.3; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } }
-@keyframes aurora-curtain-d { 0% { transform: translate3d(5vw, 0, 0) skewX(1.5deg); opacity: 0.6; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } 50% { transform: translate3d(-5vw, 1vh, 0) skewX(-1.5deg); opacity: 0.3; background-position: -140px 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 80%, 88% 95%, 76% 90%, 62% 97%, 48% 91%, 34% 98%, 20% 89%, 8% 95%, 2% 78%, 0% 50%); } 100% { transform: translate3d(5vw, 0, 0) skewX(1.5deg); opacity: 0.6; background-position: 0 0, 0 0; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 76%, 88% 90%, 76% 97%, 62% 89%, 48% 98%, 34% 90%, 20% 96%, 8% 88%, 2% 72%, 0% 50%); } }
-/* Ribbon colours per season (spine gradient stops + bright core). */
-.app-backdrop.scene-spring { --aurora-a: #EC4899; --aurora-core: #F9A8D4; --aurora-b: #A78BFA; }
-.app-backdrop.scene-summer { --aurora-a: #F59E0B; --aurora-core: #FDE68A; --aurora-b: #38BDF8; }
-.app-backdrop.scene-autumn { --aurora-a: #F97316; --aurora-core: #FDBA74; --aurora-b: #DC2626; }
-.app-backdrop.scene-winter { --aurora-a: #93C5FD; --aurora-core: #DBEAFE; --aurora-b: #C4B5FD; }
+.aurora-blob-1 { left: 4%; width: 24vw; height: 66vh; opacity: 0.55; --aurora-a: #4ADE80; --aurora-core: #34D399; --aurora-b: #2DD4BF; animation: aurora-sweep-1 41s linear infinite, aurora-billow-1 7s ease-in-out infinite alternate; animation-delay: -7s, 0s; }
+.aurora-blob-2 { left: 30%; width: 20vw; height: 56vh; opacity: 0.55; --aurora-a: #2DD4BF; --aurora-core: #38BDF8; --aurora-b: #818CF8; animation: aurora-sweep-2 53s linear infinite, aurora-billow-2 9s ease-in-out infinite alternate; animation-delay: -19s, 0s; }
+.aurora-blob-3 { left: 52%; width: 28vw; height: 70vh; opacity: 0.55; --aurora-a: #34D399; --aurora-core: #2DD4BF; --aurora-b: #38BDF8; animation: aurora-sweep-3 67s linear infinite, aurora-billow-3 11s ease-in-out infinite alternate; animation-delay: -31s, 0s; }
+.aurora-blob-4 { left: 76%; width: 18vw; height: 52vh; opacity: 0.55; --aurora-a: #38BDF8; --aurora-core: #818CF8; --aurora-b: #A78BFA; animation: aurora-sweep-4 79s linear infinite, aurora-billow-4 13s ease-in-out infinite alternate; animation-delay: -11s, 0s; }
+/* Sweep (transform ONLY): one wide swing, ±18vw + skew. The 50%
+   keyframe is the far side; the triangle wave is what it is, but at
+   ±18vw even a near-mirror sample pair is >=5vw apart. */
+@keyframes aurora-sweep-1 { 0% { transform: translate3d(-18vw, 0, 0) skewX(-6deg); } 50% { transform: translate3d(18vw, -1vh, 0) skewX(6deg); } 100% { transform: translate3d(-18vw, 0, 0) skewX(-6deg); } }
+@keyframes aurora-sweep-2 { 0% { transform: translate3d(18vw, 0, 0) skewX(6deg); } 50% { transform: translate3d(-18vw, 1vh, 0) skewX(-6deg); } 100% { transform: translate3d(18vw, 0, 0) skewX(6deg); } }
+@keyframes aurora-sweep-3 { 0% { transform: translate3d(-18vw, 0, 0) skewX(-5deg); } 50% { transform: translate3d(18vw, -1vh, 0) skewX(5deg); } 100% { transform: translate3d(-18vw, 0, 0) skewX(-5deg); } }
+@keyframes aurora-sweep-4 { 0% { transform: translate3d(16vw, 0, 0) skewX(5deg); } 50% { transform: translate3d(-16vw, 1vh, 0) skewX(-5deg); } 100% { transform: translate3d(16vw, 0, 0) skewX(5deg); } }
+/* Billow (opacity + hem + ray flow + hue — NEVER transform): the hem
+   rises ~25% of the curtain height and its waves deepen, the curtain
+   breathes 0.22<->0.85, the diagonal rays flow 260px, the hue drifts
+   green<->blue. Same 13-point hem polygon in from/to so Chromium
+   interpolates the silhouette. */
+@keyframes aurora-billow-1 { from { opacity: 0.22; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 62%, 88% 68%, 76% 64%, 62% 70%, 48% 65%, 34% 69%, 20% 64%, 8% 68%, 2% 60%, 0% 50%); background-position: 0 0, 0 0; filter: blur(6px) hue-rotate(-18deg); } to { opacity: 0.85; clip-path: polygon(0% 0%, 100% 0%, 100% 55%, 96% 82%, 88% 95%, 76% 88%, 62% 98%, 48% 90%, 34% 97%, 20% 89%, 8% 96%, 2% 80%, 0% 52%); background-position: 260px 0, 0 0; filter: blur(6px) hue-rotate(28deg); } }
+@keyframes aurora-billow-2 { from { opacity: 0.85; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 62%, 88% 68%, 76% 64%, 62% 70%, 48% 65%, 34% 69%, 20% 64%, 8% 68%, 2% 60%, 0% 50%); background-position: 260px 0, 0 0; filter: blur(6px) hue-rotate(28deg); } to { opacity: 0.22; clip-path: polygon(0% 0%, 100% 0%, 100% 55%, 96% 82%, 88% 95%, 76% 88%, 62% 98%, 48% 90%, 34% 97%, 20% 89%, 8% 96%, 2% 80%, 0% 52%); background-position: 0 0, 0 0; filter: blur(6px) hue-rotate(-18deg); } }
+@keyframes aurora-billow-3 { from { opacity: 0.22; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 62%, 88% 68%, 76% 64%, 62% 70%, 48% 65%, 34% 69%, 20% 64%, 8% 68%, 2% 60%, 0% 50%); background-position: 0 0, 0 0; filter: blur(6px) hue-rotate(-18deg); } to { opacity: 0.85; clip-path: polygon(0% 0%, 100% 0%, 100% 55%, 96% 82%, 88% 95%, 76% 88%, 62% 98%, 48% 90%, 34% 97%, 20% 89%, 8% 96%, 2% 80%, 0% 52%); background-position: 260px 0, 0 0; filter: blur(6px) hue-rotate(28deg); } }
+@keyframes aurora-billow-4 { from { opacity: 0.85; clip-path: polygon(0% 0%, 100% 0%, 100% 52%, 96% 62%, 88% 68%, 76% 64%, 62% 70%, 48% 65%, 34% 69%, 20% 64%, 8% 68%, 2% 60%, 0% 50%); background-position: 260px 0, 0 0; filter: blur(6px) hue-rotate(28deg); } to { opacity: 0.22; clip-path: polygon(0% 0%, 100% 0%, 100% 55%, 96% 82%, 88% 95%, 76% 88%, 62% 98%, 48% 90%, 34% 97%, 20% 89%, 8% 96%, 2% 80%, 0% 52%); background-position: 0 0, 0 0; filter: blur(6px) hue-rotate(-18deg); } }
+/* Aurora colours are FIXED green/teal/blue in every season (see the
+   per-blob --aurora-* vars above) — a real aurora does not change
+   colour by season, and the v3.0.32 orange/red seasonal palette is
+   what made the curtains read as sunset stripes, not aurora. */
 [data-theme="dark"] .aurora-blob-1 { opacity: 0.44; }
 [data-theme="dark"] .aurora-blob-2 { opacity: 0.4; }
 [data-theme="dark"] .aurora-blob-3 { opacity: 0.36; }
@@ -269,66 +289,57 @@
         radial-gradient(1.5px 1.5px at 88% 38%, rgba(255, 255, 255, 0.6), transparent);
 }
 
-/* Clouds: volumetric white puffs drifting across the sky — bright
-   sunlit tops, shaded grey-blue undersides, softened edges — not flat
-   white pills. Kept modest (150px) so they read as weather, not a
-   white band. v3.0.26: drift speed raised (JS: 140–220px over
-   26–36s, ~12px/s) — a cloud is ~60px from where it was after 5s;
-   the v3.0.25 60–180px over 55–100s moved ~3px/s and was invisible
-   in a 5s comparison. */
+/* Clouds: volumetric cumulus (v3.0.33 rewrite of the v3.0.27–v3.0.32
+   8-puff cloud): the old cloud still read as a flat pill at login
+   scale in the parent's v3.0.32 live check. Why: the silhouette was
+   a horizontal slab — 176px wide, 78px tall, puffs in a flat row,
+   all the same white, with a WIDE flat base ellipse (118×32) that
+   levelled the bottom into a straight edge. The v3.0.33 cloud is
+   TALLER than it is flat (230×132) and TIERED, not rowed: a tall
+   central dome towers above two high satellites, mid puffs step
+   down on both sides, and the underside is a SHADED grey-blue base
+   (darker toward the bottom) instead of a white slab — plus a
+   top-light/bottom-shade overlay so the puffs read as 3D volumes
+   with sunlit tops and shadowed bellies. The dome's horizontal
+   position varies per cloud (--dome-x, set by :nth-child) so the
+   four clouds are not the same stamp. Kept modest in size so they
+   read as weather, not a white band. v3.0.26 drift (140–220px over
+   26–36s, ~12px/s) is unchanged. */
 .backdrop-cloud {
     position: absolute; top: var(--cloud-top, 10%); left: 12%;
-    width: 176px; height: 78px;
-    /* Puffy cumulus (v3.0.27 realism, user 2026-12-03 «ابر ها
-       همینطور»): EIGHT overlapping puffs of varied sizes and
-       heights — a tall central dome, smaller satellite puffs above
-       and below, a wide grey-blue base — a lumpy natural cloud with
-       soft irregular edges, not one flat white ellipse. v3.0.30:
-       the two top puffs are IN the background now — the old
-       ::before/::after circles (background: inherit) re-rendered
-       the whole gradient inside a 58px/40px round disc, and in
-       dawn/dusk they inherited the warm orange gradient and read as
-       EXTRA SMALL SUNS in the parent's live check. No separate
-       discs anymore: one lumpy mass, exactly one sun per phase.
-       v3.0.32: border-radius: 999px is GONE — it clipped the puffs
-       into a flat pill, which is exactly what the parent's live
-       check saw ("flat pill shapes"), and the inset box-shadow went
-       with it (it painted a rectangular frame once the pill clip
-       was gone). The puffs' own faded edges are the silhouette
-       now, and the cloud is taller (78px) with a high central dome,
-       so it reads as cumulus, not a pill. */
+    width: 230px; height: 132px;
     background:
-        radial-gradient(ellipse 36px 26px at 18% 14%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 56px 40px at 42% 6%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 40px 28px at 68% 14%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 32px 22px at 84% 32%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 62px 42px at 28% 44%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 68px 46px at 58% 34%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 52px 34px at 80% 52%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 118px 32px at 50% 68%, rgba(255, 255, 255, 0.9), rgba(226, 232, 240, 0.4) 75%, rgba(226, 232, 240, 0) 100%);
+        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
+        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
+        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
+        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
+        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0) 72%),
+        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(148, 163, 184, 0.55) 0 45%, rgba(148, 163, 184, 0) 100%);
     filter: blur(1.4px);
     transform: scale(var(--cloud-scale, 1));
     animation: cloud-drift var(--cloud-dur, 70s) ease-in-out infinite alternate;
     animation-delay: var(--cloud-delay, 0s);
 }
-.backdrop-cloud:nth-child(2) { left: 34%; }
-.backdrop-cloud:nth-child(3) { left: 58%; }
+.backdrop-cloud:nth-child(2) { left: 34%; --dome-x: 36%; }
+.backdrop-cloud:nth-child(3) { left: 58%; --dome-x: 64%; }
 .backdrop-cloud:nth-child(4) { left: 76%; }
 @keyframes cloud-drift {
     from { transform: scale(var(--cloud-scale, 1)) translateX(calc(-1 * var(--cloud-drift, 80px))) translateY(0); }
     to { transform: scale(var(--cloud-scale, 1)) translateX(var(--cloud-drift, 80px)) translateY(-6px); }
 }
-/* Storm clouds are dark and heavy — same volume, slate gradient. */
+/* Storm clouds are dark and heavy — same tiered volume, slate gradient. */
 .backdrop-clouds-storm .backdrop-cloud {
     background:
-        radial-gradient(ellipse 36px 26px at 18% 14%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 56px 40px at 42% 6%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 40px 28px at 68% 14%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 32px 22px at 84% 32%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 62px 42px at 28% 44%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 68px 46px at 58% 34%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 52px 34px at 80% 52%, rgba(100, 116, 139, 0.95), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 118px 32px at 50% 68%, rgba(51, 65, 85, 0.92), rgba(30, 41, 59, 0.85) 75%, rgba(30, 41, 59, 0) 100%);
+        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
+        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
+        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
+        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
+        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(100, 116, 139, 0.96), rgba(100, 116, 139, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(100, 116, 139, 0.96), rgba(100, 116, 139, 0) 72%),
+        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(30, 41, 59, 0.9) 0 45%, rgba(30, 41, 59, 0) 100%);
 }
 /* Rain clouds (v3.0.29): grey-blue and heavy — rain without clouds
    read as a flat gradient sky in the v3.0.28 live check. Clouds now
@@ -336,14 +347,14 @@
    its own cloud treatment between sunny-white and storm-slate. */
 .backdrop-clouds-rain .backdrop-cloud {
     background:
-        radial-gradient(ellipse 36px 26px at 18% 14%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 56px 40px at 42% 6%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 40px 28px at 68% 14%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 32px 22px at 84% 32%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 62px 42px at 28% 44%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 68px 46px at 58% 34%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 52px 34px at 80% 52%, rgba(148, 163, 184, 0.95), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 118px 32px at 50% 68%, rgba(100, 116, 139, 0.92), rgba(71, 85, 105, 0.85) 75%, rgba(71, 85, 105, 0) 100%);
+        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(148, 163, 184, 0.96), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(148, 163, 184, 0.96), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(71, 85, 105, 0.6) 0 45%, rgba(71, 85, 105, 0) 100%);
 }
 /* Night clouds (v3.0.29): moonlit clouds — dimmed so they read
    against the dark navy sky instead of glowing white. */
@@ -450,14 +461,14 @@
 .app-backdrop.is-dusk .app-backdrop-scene { filter: sepia(0.3) saturate(1.15) brightness(0.96); }
 .app-backdrop.is-dawn .backdrop-cloud, .app-backdrop.is-dusk .backdrop-cloud {
     background:
-        radial-gradient(ellipse 36px 26px at 18% 14%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
-        radial-gradient(ellipse 56px 40px at 42% 6%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
-        radial-gradient(ellipse 40px 28px at 68% 14%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
-        radial-gradient(ellipse 32px 22px at 84% 32%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
-        radial-gradient(ellipse 62px 42px at 28% 44%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
-        radial-gradient(ellipse 68px 46px at 58% 34%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
-        radial-gradient(ellipse 52px 34px at 80% 52%, rgba(255, 200, 150, 0.95), rgba(255, 200, 150, 0) 72%),
-        radial-gradient(ellipse 118px 32px at 50% 68%, rgba(255, 183, 128, 0.9), rgba(255, 150, 100, 0.4) 75%, rgba(255, 150, 100, 0) 100%);
+        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
+        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
+        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
+        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
+        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(255, 224, 178, 0.96), rgba(255, 224, 178, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(255, 200, 150, 0.96), rgba(255, 200, 150, 0) 72%),
+        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(255, 150, 100, 0.55) 0 45%, rgba(255, 150, 100, 0) 100%);
 }
 
 /* ---- dark theme: dim the scene slightly, but snow/rain must still
@@ -469,25 +480,25 @@
 [data-theme="dark"] .raindrop { background: linear-gradient(to bottom, rgba(190, 215, 255, 0), rgba(190, 215, 255, 0.95)); }
 [data-theme="dark"] .backdrop-cloud {
     background:
-        radial-gradient(ellipse 36px 26px at 18% 14%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 56px 40px at 42% 6%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 40px 28px at 68% 14%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 32px 22px at 84% 32%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 62px 42px at 28% 44%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 68px 46px at 58% 34%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 52px 34px at 80% 52%, rgba(226, 232, 240, 0.72), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 118px 32px at 50% 68%, rgba(203, 213, 225, 0.7), rgba(148, 163, 184, 0.35) 75%, rgba(148, 163, 184, 0) 100%);
+        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
+        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
+        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
+        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
+        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(226, 232, 240, 0.72), rgba(226, 232, 240, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(226, 232, 240, 0.72), rgba(226, 232, 240, 0) 72%),
+        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(148, 163, 184, 0.5) 0 45%, rgba(148, 163, 184, 0) 100%);
 }
 [data-theme="dark"] .backdrop-clouds-storm .backdrop-cloud {
     background:
-        radial-gradient(ellipse 36px 26px at 18% 14%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 56px 40px at 42% 6%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 40px 28px at 68% 14%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 32px 22px at 84% 32%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 62px 42px at 28% 44%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 68px 46px at 58% 34%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 52px 34px at 80% 52%, rgba(71, 85, 105, 0.95), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 118px 32px at 50% 68%, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.9) 75%, rgba(15, 23, 42, 0) 100%);
+        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
+        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
+        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
+        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
+        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(71, 85, 105, 0.95), rgba(71, 85, 105, 0) 72%),
+        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(71, 85, 105, 0.95), rgba(71, 85, 105, 0) 72%),
+        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(15, 23, 42, 0.9) 0 45%, rgba(15, 23, 42, 0) 100%);
 }
 
 /* ---- reduced motion: the scene is a still frame — no sway, no

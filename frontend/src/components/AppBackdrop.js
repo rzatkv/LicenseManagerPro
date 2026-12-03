@@ -209,6 +209,43 @@ import "./SeasonAccent.css";
  *       night sky without changing the text.
  *   (h) USERS — the view-user card formats created_at with
  *       formatDateTime (UserManagement.js), like every other date.
+ *
+ * v3.0.33 (user 2026-12-03 + live check, desktop + portrait): the
+ * parent's v3.0.32 check FAILED the aurora (four viewed pairs: the
+ * bands sat in identical positions at 12s AND 30s) and the clouds
+ * (still flat pills). Fixes here + in AppBackdrop.css:
+ *   (a) AURORA — DIAGNOSIS first: the v3.0.32 curtains DID animate
+ *       (currentTime advanced in real time, bounding boxes moved
+ *       40–115px, pixel scans confirm edges moved) but the motion
+ *       was invisible to the eye — the texture was vertically
+ *       uniform, the translate a symmetric ±6–8vw triangle wave
+ *       (12s samples landed at near-mirror phases), and the bands
+ *       overlap into one wash. The "44–71% of pixels differ" claim
+ *       measured pinstripe phase + clouds + leaves, not band
+ *       movement. Rewrite for the EYE: ±18vw sweep (41/53/67/79s,
+ *       incommensurate with 12s and 30s) + a second billow animation
+ *       (hem rises/falls ~25% of the height, opacity breathes
+ *       0.22<->0.85, DIAGONAL rays flow 260px, hue drifts
+ *       green<->blue) + classic aurora green/teal/blue/violet in
+ *       every season. NIGHT ONLY now (isNight gate) — day, sunrise
+ *       and sunset show no aurora.
+ *   (b) CLOUDS — tiered cumulus, not a flat row: 230×132 box, a
+ *       dome (72×42 at 36%) whose peak sits INSIDE the box, high
+ *       satellites and mid puffs that all fade to transparent
+ *       BEFORE the box edges, and a shaded grey-blue underside
+ *       whose fade starts at 45% of its radius so the bottom edge
+ *       is soft. The first v3.0.33 attempt still read as a frosted
+ *       rectangle in the local probe because it painted a full-box
+ *       linear-gradient slab over everything, clipped the dome flat
+ *       at the top edge (76×64 at 16%) and kept the underside solid
+ *       to the bottom edge — all three are gone now. Same geometry
+ *       in storm/rain/dawn/dusk/dark variants.
+ *   (c) TRUNKS — the S-curve is DOUBLED (~11 units ≈ 18px at login
+ *       scale); the v3.0.32 S was ~5px at render, which is why the
+ *       desktop check still read straight cylinders. Bark seams
+ *       re-fit to the new curve.
+ *   (d) MOUNTAINS — far-range peak heights now vary a lot (y98–156)
+ *       instead of every peak sitting at y112–152.
  */
 
 function mulberry32(seed) {
@@ -308,8 +345,12 @@ const TREE_SHAPES = {
         // the tip) with a real S-curve (centreline 0 -> +5 -> -2 ->
         // -7.5) and a root flare at the base — the v3.0.31 trunk was
         // still a near-rectangle with a 2-unit wobble, which is why
-        // the live check still read it as a pole.
-        trunk: "M-17 210 Q-13 195 -7 180 Q-11 165 -12 150 Q-12 135 -10 122 Q-8 118 -5 121 Q1 138 8 150 Q14 168 17 180 Q18 195 17 210 Q9 217 0 216 Q-9 217 -17 210 Z",
+        // the live check still read it as a pole. v3.0.33: the S is
+        // DOUBLED (centreline swings ~11 units ≈ 18px at login
+        // scale) — the v3.0.32 S was ~7 units, ~5px at render, so
+        // the desktop live check still read the trunk as a straight
+        // cylinder; a bend has to be ~15px+ to read at this scale.
+        trunk: "M-17 210 Q-14 195 -3 178 Q-8 162 -14 148 Q-13 134 -9 122 Q-6 118 -2 121 Q4 136 10 150 Q15 166 18 180 Q19 195 18 210 Q9 217 0 216 Q-9 217 -17 210 Z",
         branches: ["M0 150 Q-16 128 -26 104", "M0 140 Q14 118 24 98", "M-1 128 Q-6 108 -4 88", "M0 162 Q-26 142 -36 118", "M0 160 Q22 140 32 116", "M-2 118 Q-14 100 -12 78", "M-2 178 Q-20 166 -30 148"],
         twigs: ["M-26 104 Q-32 94 -34 84", "M24 98 Q30 88 32 78", "M-4 88 Q-6 78 -2 70", "M-14 118 Q-22 112 -28 104", "M-36 118 Q-42 108 -44 98", "M32 116 Q38 106 40 96", "M-12 78 Q-16 68 -14 58", "M12 96 Q18 86 16 74", "M-30 148 Q-36 138 -38 128"],
         wash: [[-4, 102, 52, 37], [18, 82, 30, 23]],
@@ -339,7 +380,7 @@ const TREE_SHAPES = {
         foreTwigs: ["M-32 76 Q-38 70 -42 64", "M-32 76 Q-34 68 -32 60", "M28 70 Q34 64 38 58", "M28 70 Q30 62 28 54", "M-6 82 Q-12 74 -14 66", "M-6 82 Q-2 74 0 66", "M-40 88 Q-46 80 -48 72", "M-40 88 Q-42 80 -40 72", "M34 82 Q40 74 42 66", "M34 82 Q36 74 34 66"],
     },
     tall: {
-        trunk: "M-11 210 Q-9 195 -5 178 Q-8 162 -9 148 Q-9 132 -7 120 Q-5 116 -2 119 Q2 136 6 150 Q9 166 11 180 Q12 195 11 210 Q6 216 0 215 Q-6 216 -11 210 Z",
+        trunk: "M-11 210 Q-9 195 -1 178 Q-5 162 -9 148 Q-8 134 -6 122 Q-4 117 -1 120 Q3 136 6 150 Q9 166 11 180 Q12 195 11 210 Q6 216 0 215 Q-6 216 -11 210 Z",
         branches: ["M0 152 Q-10 130 -16 106", "M0 144 Q10 122 16 102", "M-1 132 Q-4 112 -2 94", "M0 164 Q-14 146 -20 128", "M0 158 Q14 138 20 118", "M-2 108 Q-10 92 -8 74", "M-2 180 Q-16 168 -24 152"],
         twigs: ["M-16 106 Q-22 96 -24 86", "M16 102 Q22 92 24 82", "M-2 94 Q-4 84 0 76", "M-10 122 Q-16 116 -20 108", "M-20 128 Q-26 118 -28 108", "M20 118 Q26 108 28 98", "M-8 74 Q-12 64 -10 54", "M8 88 Q12 78 10 68", "M-24 152 Q-30 142 -32 132"],
         wash: [[-2, 98, 29, 56], [6, 70, 18, 27]],
@@ -354,7 +395,7 @@ const TREE_SHAPES = {
         foreTwigs: ["M-20 72 Q-25 66 -28 60", "M-20 72 Q-22 64 -20 56", "M20 66 Q25 60 28 54", "M20 66 Q22 58 20 50", "M-4 78 Q-9 70 -11 62", "M-4 78 Q0 70 2 62", "M-28 84 Q-33 77 -35 70", "M-28 84 Q-30 76 -28 68", "M26 76 Q31 69 33 62", "M26 76 Q28 68 26 60"],
     },
     round: {
-        trunk: "M-13 210 Q-11 196 -6 180 Q-9 164 -10 150 Q-10 134 -8 126 Q-6 121 -3 124 Q3 142 8 158 Q12 176 13 190 Q13 202 13 210 Q7 216 0 215 Q-7 216 -13 210 Z",
+        trunk: "M-13 210 Q-11 196 -2 180 Q-6 164 -11 150 Q-10 134 -7 126 Q-5 121 -2 124 Q4 142 8 158 Q11 176 12 190 Q13 202 13 210 Q7 216 0 215 Q-7 216 -13 210 Z",
         branches: ["M0 155 Q-16 132 -24 108", "M0 148 Q14 126 22 104", "M-1 134 Q-5 112 -3 94", "M0 166 Q-24 146 -32 124", "M0 162 Q22 142 30 120", "M-2 120 Q-12 102 -10 82", "M-2 178 Q-18 166 -28 150"],
         twigs: ["M-24 108 Q-30 98 -32 88", "M22 104 Q28 94 30 84", "M-3 94 Q-5 84 -1 76", "M-12 124 Q-18 118 -24 110", "M-32 124 Q-38 114 -40 104", "M30 120 Q36 110 38 100", "M-10 82 Q-14 72 -12 62", "M10 98 Q14 88 12 78", "M-28 150 Q-34 140 -36 130"],
         wash: [[-2, 106, 42, 39], [14, 84, 25, 21]],
@@ -492,14 +533,14 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 short horizontal bark cracks and a knot — the v3.0.31
                 trunk was still a smooth gradient column, which is
                 half of why it read as a pole. */}
-            <path d="M-3 206 Q-4 182 -2 156" fill="none" stroke="#2E1B0C" strokeWidth="1.1" strokeLinecap="round" opacity="0.45" />
+            <path d="M-6 206 Q-8 184 -10 158" fill="none" stroke="#2E1B0C" strokeWidth="1.1" strokeLinecap="round" opacity="0.45" />
             <path d="M3.5 206 Q4.5 184 2.5 160" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
-            <path d="M-9 204 Q-10 184 -8 162" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
+            <path d="M-8 204 Q-7 184 -6 162" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
             <path d="M8 204 Q9 186 7 164" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
-            <path d="M-8 184 Q-3 186 2 184" fill="none" stroke="#2E1B0C" strokeWidth="0.9" strokeLinecap="round" opacity="0.35" />
+            <path d="M-6 184 Q-2 186 3 184" fill="none" stroke="#2E1B0C" strokeWidth="0.9" strokeLinecap="round" opacity="0.35" />
             <path d="M-4 196 Q1 198 7 196" fill="none" stroke="#2E1B0C" strokeWidth="0.9" strokeLinecap="round" opacity="0.35" />
             <path d="M-6 170 Q-1 172 4 170" fill="none" stroke="#2E1B0C" strokeWidth="0.9" strokeLinecap="round" opacity="0.3" />
-            <ellipse cx="-4" cy="176" rx="2.4" ry="3" fill="#241408" opacity="0.55" />
+            <ellipse cx="-1" cy="176" rx="2.4" ry="3" fill="#241408" opacity="0.55" />
             {/* v3.0.28: a third seam + a sunlit edge stripe on the
                 trunk's left side, so the trunk reads as a round
                 wooden column, not a flat brown stick. */}
@@ -876,8 +917,12 @@ function SeasonScene({season, isNight}) {
                     at screen scale they still read as flat layered
                     triangles; a jagged base path is what reads as
                     rock. Peaks up to y~84 so the mountains read as
-                    MOUNTAINS behind the trees. */}
-                <path d="M0 168 L45 138 L80 152 L120 122 L160 142 L200 118 L240 138 L280 112 L320 136 L360 118 L400 140 L440 116 L480 136 L520 114 L560 138 L600 120 L640 142 L680 118 L720 140 L760 122 L800 144 L840 120 L880 140 L920 124 L960 142 L1000 122 L1040 140 L1080 126 L1120 142 L1160 128 L1200 140 L1200 260 L0 260 Z" fill={mountains.far} />
+                    MOUNTAINS behind the trees. v3.0.33: peak heights
+                    now VARY a lot (y98–156) — the v3.0.32 far range
+                    kept every peak at y112–152, so it still read as
+                    a row of similar triangles; tall summits and deep
+                    saddles break the triangle rhythm. */}
+                <path d="M0 170 L45 128 L80 156 L120 108 L160 148 L200 102 L240 142 L280 118 L320 150 L360 100 L400 138 L440 122 L480 152 L520 98 L560 140 L600 124 L640 154 L680 106 L720 144 L760 120 L800 152 L840 104 L880 142 L920 126 L960 150 L1000 110 L1040 144 L1080 120 L1120 148 L1160 112 L1200 138 L1200 260 L0 260 Z" fill={mountains.far} />
             </g>
             {/* Haze veil (v3.0.27): a soft pale band between the far
                 and mid ranges — atmospheric perspective, so the far
@@ -1468,26 +1513,30 @@ function AppBackdrop() {
                 daytime sky at 23:00 and the moon vanished in it).
                 Dawn is pink-orange, dusk purple-orange, day blue. */}
             <div className={`backdrop-sky sky-${dayPart}`} aria-hidden="true" />
-            {/* Colourful aurora blobs (v3.0.29 — RESTORED, user
-                2026-12-03: AutoDS still has its previous colourful
-                background animation and it makes that theme much more
-                beautiful; LMP's was removed in v3.0.25). Four soft
-                brand-colour blobs drifting slowly behind the glass
-                cards, per-season colours (AutoDS's palette for blobs
-                1–3 + a violet 4th, as in LMP v3.0.18), incommensurate
-                drift periods so the pattern never repeats. They live
-                INSIDE .app-backdrop (fixed, z-index 0) and ABOVE the
-                opaque .backdrop-sky div, so they tint the sky — and
-                they can NEVER paint over content the way the v3.0.17
-                blobs did, because .layout is now position:relative +
-                z-index:1 (Layout.css): the whole backdrop sits
-                behind all content. */}
+            {/* Aurora curtains (v3.0.33 — NIGHT ONLY: the container
+                renders only when isNight. The v3.0.32 build showed
+                the orange/red curtains in day, sunrise and sunset
+                too, where no aurora belongs — the parent's live
+                check called that out. Four tall green/teal/blue
+                drapes, sweeping ±18vw with a billowing hem, opacity
+                breath and hue drift — see AppBackdrop.css for the
+                v3.0.32 diagnosis (the old curtains animated but the
+                motion was invisible to the eye) and the v3.0.33
+                rewrite. They live INSIDE .app-backdrop (fixed,
+                z-index 0) and ABOVE the opaque .backdrop-sky div, so
+                they tint the sky — and they can NEVER paint over
+                content the way the v3.0.17 blobs did, because
+                .layout is now position:relative + z-index:1
+                (Layout.css): the whole backdrop sits behind all
+                content. */}
+            {isNight && (
             <div className="backdrop-aurora" aria-hidden="true">
                 <span className="aurora-blob aurora-blob-1" />
                 <span className="aurora-blob aurora-blob-2" />
                 <span className="aurora-blob aurora-blob-3" />
                 <span className="aurora-blob aurora-blob-4" />
             </div>
+            )}
             {showMoon && (
                 <div className="backdrop-stars" />
             )}

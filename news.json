@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v333-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.33 is out",
+        "fa": "نسخه ۳٫۰٫۳۳ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Fixes for the scene, from your live check of v3.0.32. The aurora finally moves the way you can see it: the curtains sweep widely across the night sky in green, teal and blue, their hems rise and fall, they brighten and fade, and their colour drifts — two screenshots seconds apart now show a clearly different sky. And the aurora only appears at night now, as it should; the day, sunrise and sunset skies are clear of it. The clouds are real cumulus now: tall tiered puffs with a towering dome, sunlit tops and shaded undersides, not flat pills. The tree trunks curve more visibly too, and the far mountains have taller summits and deeper saddles instead of a row of similar triangles.",
+        "fa": "اصلاح‌های صحنه، از بررسی زنده شما روی ۳٫۰٫۳۲. شفق قطبی بالاخره جوری حرکت می‌کند که دیده می‌شود: پرده‌ها در آسمان شب با رنگ‌های سبز و فیروزه‌ای و آبی به‌طور گسترده جابه‌جا می‌شوند، لبه‌هایشان بالا و پایین می‌روند، روشن و کم‌نور می‌شوند و رنگشان جابه‌جا می‌شود — پس دو عکس با چند ثانیه فاصله آسمان کاملاً متفاوتی نشان می‌دهند. و شفق حالا فقط شب دیده می‌شود، همان‌طور که باید باشد؛ آسمان روز و طلوع و غروب از آن خالی است. ابرها هم حالا ابرهای واقعی پف‌دارند: توده‌های لایه‌لایه با گنبدی بلند، بالای روشن و زیر سایه‌دار، نه قرص‌های تخت. تنه درخت‌ها هم خمیدگی‌شان بیشتر دیده می‌شود و کوه‌های دور قله‌های بلندتر و دره‌های عمیق‌تری دارند، به‌جای ردیفی از مثلث‌های شبیه هم."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v332-release",
       "title": {
         "en": "LicenseManagerPro v3.0.32 is out",

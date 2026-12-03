@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.32
+  // 1. Seed versions bumped to 3.0.33
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.32", settings.app_version === "3.0.32", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.32", settings.latest_version === "3.0.32", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.33", settings.app_version === "3.0.33", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.33", settings.latest_version === "3.0.33", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.32", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.32/licensemanagerpro-whmcs-3.0.32.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.33", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.33/licensemanagerpro-whmcs-3.0.33.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.32", versions.whmcs && versions.whmcs.local === "3.0.32" && versions.odoo && versions.odoo.latest === "3.0.32", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.33", versions.whmcs && versions.whmcs.local === "3.0.33" && versions.odoo && versions.odoo.latest === "3.0.33", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.32", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.33", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -347,8 +347,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 30 seeded items", Array.isArray(news.items) && news.items.length === 30, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.32 release note, both languages", news.items[0].id === "v332-release" && news.items[0].title.en.includes("3.0.32") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 31 seeded items", Array.isArray(news.items) && news.items.length === 31, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.33 release note, both languages", news.items[0].id === "v333-release" && news.items[0].title.en.includes("3.0.33") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -648,7 +648,7 @@ function check(name, cond, extra) {
   // the widgets) — and lowsun-pulse is gone with the SVG low sun.
   // The rule is transform/opacity ONLY, so an opacity-only keyframe
   // (star-twinkle) passes too.
-  const backdropKeyframes = ["scene-sway", "sun-spin", "sun-pulse", "star-twinkle", "cloud-drift", "particle-fall", "snow-sway", "leaf-tumble", "rain-fall", "wind-blow", "aurora-curtain-a", "aurora-curtain-b", "aurora-curtain-c", "aurora-curtain-d"];
+  const backdropKeyframes = ["scene-sway", "sun-spin", "sun-pulse", "star-twinkle", "cloud-drift", "particle-fall", "snow-sway", "leaf-tumble", "rain-fall", "wind-blow", "aurora-sweep-1", "aurora-sweep-2", "aurora-sweep-3", "aurora-sweep-4", "aurora-billow-1", "aurora-billow-2", "aurora-billow-3", "aurora-billow-4"];
   const keyframesTransformOnly = backdropKeyframes.every((name) => {
     const block = keyframeBlock(backdropCss, name);
     return !!block && (block.includes("transform:") || block.includes("opacity:")) && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(block);
@@ -748,19 +748,29 @@ function check(name, cond, extra) {
   check("social buttons are taller with a hover lift + focus ring", loginCss.includes("min-height: 48px") && loginCss.includes("translateY(-2px)") && loginCss.includes("outline: 2px solid var(--accent)"));
   check("brand buttons carry their own shadows", socialCss.includes("box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35)") && socialCss.includes("box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35)"));
 
-  // v3.0.32: the aurora blobs are now CURTAINS (replaces the v3.0.31
-  // ribbons — the parent's 2026-12-03 live check found them straight
-  // diagonal stripes: a straight band translating sideways keeps the
-  // same silhouette in every still). Four tall vertical drapes with
-  // a wavy hem (animated clip-path), vertical fold striations whose
-  // background-position flows, and a slow drift + skew + opacity
-  // breath, per-season colours via --aurora-a/--aurora-b on
-  // .app-backdrop.scene-*, INSIDE .app-backdrop — behind .layout
-  // (z-index 1), so the v3.0.25 paint-over bug cannot recur. Pixel
-  // proof (drift over seconds) is covered by the Playwright season
-  // probe (probe-season-scene.cjs).
+  // v3.0.33: the aurora is rewritten for the EYE, not the pixel
+  // counter (the parent's 2026-12-03 live check proved the v3.0.32
+  // curtains sat still in four viewed pairs even though their
+  // bounding boxes moved 40–115px: vertically-uniform texture +
+  // symmetric ±6–8vw triangle wave + overlapping wash = motion
+  // invisible to the eye; the "44–71% of pixels differ" claim
+  // measured pinstripe phase + clouds + leaves). Four tall drapes
+  // with a HUGE ±18vw sweep (41/53/67/79s, incommensurate with 12s
+  // and 30s) + a billow animation (hem rises/falls ~25% of the
+  // height, opacity breathes 0.22<->0.85, DIAGONAL rays flow 260px,
+  // hue drifts green<->blue), classic green/teal/blue/violet in
+  // every season, INSIDE .app-backdrop — behind .layout (z-index 1),
+  // so the v3.0.25 paint-over bug cannot recur. NIGHT ONLY (isNight
+  // gate in AppBackdrop.js) — day/sunrise/sunset show no aurora.
+  // Viewed-pair proof (12s + 30s, both widths) is covered by the
+  // Playwright season probe (probe-season-scene.cjs).
   const backdropJs = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
-  check("backdrop renders the seasonal scene + restored aurora curtains inside it", backdropJs.includes("SeasonScene") && backdropJs.includes("useSeasonWeather") && backdropJs.includes("backdrop-aurora") && backdropJs.includes("aurora-blob-4") && backdropCss.includes(".aurora-blob") && backdropCss.includes("@keyframes aurora-curtain-a") && backdropCss.includes(".app-backdrop.scene-autumn"));
+  check("backdrop renders the seasonal scene + flowing aurora curtains inside it", backdropJs.includes("SeasonScene") && backdropJs.includes("useSeasonWeather") && backdropJs.includes("backdrop-aurora") && backdropJs.includes("aurora-blob-4") && backdropCss.includes(".aurora-blob") && backdropCss.includes("@keyframes aurora-sweep-1") && backdropCss.includes("@keyframes aurora-billow-1"));
+  check("aurora renders only at night (isNight gate)", backdropJs.includes("{isNight && (") && backdropJs.includes("backdrop-aurora"));
+  check("aurora sweep is huge and incommensurate with 12s/30s samples", backdropCss.includes("translate3d(-18vw, 0, 0)") && backdropCss.includes("41s linear infinite") && backdropCss.includes("53s linear infinite") && backdropCss.includes("67s linear infinite") && backdropCss.includes("79s linear infinite"));
+  check("aurora billow changes hem + opacity + hue, not just position", backdropCss.includes("aurora-billow-1") && backdropCss.includes("hue-rotate(-18deg)") && backdropCss.includes("hue-rotate(28deg)") && backdropCss.includes("background-position: 260px 0, 0 0"));
+  check("aurora colours are green/teal/blue, not orange/red", backdropCss.includes("#34D399") && backdropCss.includes("#2DD4BF") && backdropCss.includes("#38BDF8") && !backdropCss.includes("#F97316"));
+  check("clouds are tiered cumulus (dome peak inside the box, puffs fade before the edges, shaded underside), not a flat slab", (() => { const m = backdropCss.match(/\.backdrop-cloud \{[^}]*\}/); return !!m && m[0].includes("width: 230px") && m[0].includes("height: 132px") && m[0].includes("--dome-x") && m[0].includes("ellipse 72px 42px") && m[0].includes("ellipse 128px 26px") && !m[0].includes("linear-gradient"); })());
   check("backdrop has visible weather particles (48 snow / 36 rain)", backdropJs.includes("length: 48") && backdropJs.includes("length: 36") && backdropCss.includes("@keyframes particle-fall"));
   check("backdrop scene has mountains + natural trees + snowmen", backdropJs.includes("mountains") && backdropJs.includes("TREE_SHAPES") && backdropJs.includes("Snowman"));
   check("login orbs drift visibly (200px, 10-12s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("11s ease-in-out") && loginCss.includes("12s ease-in-out") && loginCss.includes("10s ease-in-out"));
@@ -990,7 +1000,7 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.32 everywhere it is asserted", APP_VERSION_VALUE === "3.0.32");
+  check("frontend version is 3.0.33 everywhere it is asserted", APP_VERSION_VALUE === "3.0.33");
 
   // 36. v3.0.25: seasonal/weather background — weather-config mock,
   // test-connection results, weather-current, and the per-admin
