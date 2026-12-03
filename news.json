@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v330-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.30 is out",
+        "fa": "نسخه ۳٫۰٫۳۰ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Fixes for the seasonal scene, from your live check of v3.0.29. The trees finally sway visibly: the sway now runs at a constant speed instead of easing in and out, so the tree stands in a clearly different pose in screenshots seconds apart — the identical-frames problem is gone. The colourful background animation is now distinct drifting ribbons, not a static wash, and the ribbons visibly move. The small leaf on buttons is a real lobed maple leaf now — an orange blade with dark veins and a stem you can actually see. The sunrise and sunset clouds no longer carry pale discs that looked like extra suns — there is exactly one sun per phase. The mountains are layered ridges now, with a darker foreground ridge, and the login page's rotating headline no longer prints two slides over each other.",
+        "fa": "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۹. درخت‌ها بالاخره به‌وضوح تاب می‌خورند: تاب خوردن حالا با سرعت ثابت انجام می‌شود، به‌جای اینکه آهسته شروع و تمام شود، پس درخت در عکس‌هایی با چند ثانیه فاصله در حالت کاملاً متفاوتی می‌ایستد — مشکل قاب‌های یکسان رفع شد. انیمیشن رنگی پس‌زمینه حالا نوارهای مشخص و در حال حرکت است، نه یک لکه ثابت، و نوارها به‌وضوح جابه‌جا می‌شوند. برگ کوچک روی دکمه‌ها حالا یک برگ افرای واقعی با لبه‌های نوک‌تیز است — یک برگ نارنجی با رگبرگ‌های تیره و ساقه‌ای که واقعاً دیده می‌شود. ابرهای طلوع و غروب دیگر قرص‌های کمرنگی که شبیه خورشیدهای اضافه بودند ندارند — در هر حالت دقیقاً یک خورشید هست. کوه‌ها حالا خط‌الراس‌های لایه‌لایه‌اند، با یک خط‌الراس تیره در جلو، و تیتر چرخان صفحه ورود دیگر دو اسلاید را روی هم چاپ نمی‌کند."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v329-release",
       "title": {
         "en": "LicenseManagerPro v3.0.29 is out",

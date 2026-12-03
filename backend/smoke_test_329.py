@@ -1,4 +1,4 @@
-"""Live smoke test for v3.0.29 (run against a temp SQLite DB, then exit)."""
+"""Live smoke test for v3.0.30 (run against a temp SQLite DB, then exit)."""
 import os
 import secrets
 import subprocess
@@ -54,7 +54,7 @@ try:
         h = {"Authorization": f"Bearer {tok}"}
         # version
         r = c.get("/system/info", headers=h)
-        check("version 3.0.29", r.status_code == 200 and r.json().get("version") == "3.0.29", r.text[:200])
+        check("version 3.0.30", r.status_code == 200 and r.json().get("version") == "3.0.30", r.text[:200])
         r = c.get("/dashboard/summary", headers=h)
         check("GET /dashboard/summary 200", r.status_code == 200, r.text[:160])
         # v3.0.25: weather-config defaults — open-meteo, Tehran, no keys
@@ -113,7 +113,7 @@ try:
         check("weather-current 200", r.status_code == 200, r.text[:200])
         cur = r.json()
         check("weather-current returns condition + source", "condition" in cur and "source" in cur, r.text[:200])
-        # v3.0.29: test and current must agree when both read live
+        # v3.0.30: test and current must agree when both read live
         # Open-Meteo for the same city (the demo test used to return a
         # canned "snow, -2C" that never read live weather).
         if test.get("ok") is True and cur.get("source") == "live":
@@ -124,10 +124,10 @@ try:
             check("weather-current live condition is a string", isinstance(cur.get("condition"), str) and cur["condition"], r.text[:200])
         r = c.get("/settings/weather-current?latitude=200&longitude=0", headers=h)
         check("weather-current bad latitude 422", r.status_code == 422, r.text[:160])
-        # v3.0.29: news first item is the v329 release note.
+        # v3.0.30: news first item is the v330 release note.
         r = c.get("/news", headers=h)
         items = (r.json() or {}).get("items") or []
-        check("news first item is v329-release", r.status_code == 200 and bool(items) and items[0].get("id") == "v329-release",
+        check("news first item is v330-release", r.status_code == 200 and bool(items) and items[0].get("id") == "v330-release",
               r.text[:200])
         # v3.0.25: per-admin weather_location preference round-trip
         paris = {"name": "Paris", "country": "France", "countryCode": "FR", "latitude": 48.8566, "longitude": 2.3522}

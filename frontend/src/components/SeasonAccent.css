@@ -43,13 +43,19 @@
 html[data-season="winter"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 15 Q3 8 12 8 Q21 8 21 15 Q21 17 19 17 L5 17 Q3 17 3 15 Z' fill='%23FFFFFF' stroke='%23BFE3F5' stroke-width='1.2'/%3E%3Ccircle cx='7' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='12' cy='20' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='17' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3C/svg%3E"); }
 html[data-season="spring"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23F7A8C4' stroke='%23E87AA5' stroke-width='0.8'%3E%3Cellipse cx='12' cy='5.5' rx='3' ry='4.4'/%3E%3Cellipse cx='18.5' cy='10.5' rx='3' ry='4.4' transform='rotate(72 18.5 10.5)'/%3E%3Cellipse cx='16' cy='18' rx='3' ry='4.4' transform='rotate(144 16 18)'/%3E%3Cellipse cx='8' cy='18' rx='3' ry='4.4' transform='rotate(216 8 18)'/%3E%3Cellipse cx='5.5' cy='10.5' rx='3' ry='4.4' transform='rotate(288 5.5 10.5)'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='2.6' fill='%23FFD94D'/%3E%3C/svg%3E"); }
 html[data-season="summer"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13 3 Q16 5 15.5 8' fill='none' stroke='%237A4A21' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M14 5 Q19 3 20 7 Q16 9 14 5 Z' fill='%2358B368'/%3E%3Ccircle cx='11' cy='14' r='7.5' fill='%23E5484D' stroke='%23C93338' stroke-width='1'/%3E%3Cellipse cx='8.5' cy='11.5' rx='2.2' ry='1.4' fill='%23FF8A8A' transform='rotate(-25 8.5 11.5)'/%3E%3C/svg%3E"); }
-html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'%3E%3Cpath d='M12 1 L15 6.5 L20.5 8 L17 12 L19 21 L15.5 21.5 L13.5 25 L12 26.5 L10.5 25 L8.5 21.5 L5 21 L7 12 L3.5 8 L9 6.5 Z' fill='%23E8912D' stroke='%23A85A24' stroke-width='1'/%3E%3Cpath d='M12 4 L12 26' fill='none' stroke='%23A85A24' stroke-width='1.5' stroke-linecap='round' opacity='0.9'/%3E%3Cpath d='M12 8 L20 8 M12 8 L4 8 M12 14 L18.5 20.5 M12 14 L5.5 20.5' fill='none' stroke='%23A85A24' stroke-width='1.1' stroke-linecap='round' opacity='0.85'/%3E%3Cpath d='M12 26.5 C12 28.5 12.5 30.5 13.5 32' fill='none' stroke='%237A4A21' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
-/* v3.0.29: the autumn leaf's veins (0.7px) and stem (1.1px) were
-   invisible at 15px in the v3.0.28 live check — solid orange fill
-   only. The midrib is now 1.5px, the side veins 1.1px, the stem
-   1.8px, all in a darker vein brown (#A85A24) for contrast against
-   the orange fill, and the marks are bigger (Tier 2: 20px) so the
-   veins + stem are discernible. */
+html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'%3E%3Cpath d='M12 1 L15 5.5 L13.5 7.5 L20.5 9 L16.5 12.5 L19 20 L14.5 20.5 L14 25 L12 26.5 L10 25 L9.5 20.5 L5 20 L7.5 12.5 L3.5 9 L10.5 7.5 L9 5.5 Z' fill='%23E8912D' stroke='%237A4A21' stroke-width='1.4'/%3E%3Cpath d='M12 4 L12 26' fill='none' stroke='%235C2E0E' stroke-width='2' stroke-linecap='round' opacity='0.95'/%3E%3Cpath d='M12 8 L19.5 9.5 M12 8 L4.5 9.5 M12 13.5 L18 19 M12 13.5 L6 19 M12 19 L13.5 24 M12 19 L10.5 24' fill='none' stroke='%235C2E0E' stroke-width='1.5' stroke-linecap='round' opacity='0.95'/%3E%3Cpath d='M12 26.5 C12 28.5 12.5 30.5 13.5 32' fill='none' stroke='%235C2E0E' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+/* v3.0.30: REDRAWN — the v3.0.29 thickening (midrib 1.5, side 1.1,
+   stem 1.8, #A85A24 on #E8912D) still read as a solid orange
+   star-like shape at 3x in the parent's live check: at 20px a
+   1.1-unit vein is ~0.9px, and the low-contrast brown-on-orange
+   blurred away under screenshot scaling. The blade now has DEEP
+   sinuses between the five lobes (a real maple silhouette, not a
+   5-point polygon), the veins are 2.0/1.5 units in DARK brown
+   (#5C2E0E, ~1.8px/1.4px at 22px — visible at 3x without
+   overwhelming the blade; the first 2.6/2.0 try read as a brown
+   star), the stem is 2.6 units, and the blade outline is darker
+   (#7A4A21, 1.4). Tier 2 marks are 22px now, so the veins + stem
+   have room. */
 
 /* Random scatter slots (v3.0.26): AppBackdrop assigns each host a
    random data-accent-slot 0–5. Each slot is a different edge/corner
@@ -131,15 +137,16 @@ button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(
 /* .summary-box carries NO mark (see the exclusions above — its label
    starts at the top edge). Its .summary-icon child is accented
    instead (Tier 3 below). */
-/* Tier 2 — buttons and button-like links: 20px mark (v3.0.29, was
-   15px — the 15px autumn leaf showed no veins or stem). */
+/* Tier 2 — buttons and button-like links: 22px mark (v3.0.30, was
+   20px — the 20px autumn leaf still showed no veins or stem at 3x
+   in the parent's live check; the redrawn leaf needs the room). */
 button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close),
 .action-btn,
 .layout-nav-link { --accent-overhang: 7px; --accent-inset: -3px; }
 button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
 .action-btn::before,
 .layout-nav-link::before {
-    width: 20px; height: 20px;
+    width: 22px; height: 22px;
 }
 /* Tier 2 small — tiny controls get a 14px mark (v3.0.29, was 11px)
    so it never swallows the control. These selectors repeat the
