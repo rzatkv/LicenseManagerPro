@@ -9,7 +9,9 @@ import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
 import EmptyState from "../components/EmptyState";
 import {TableSkeleton} from "../components/Skeleton";
-import {formatDateTime, formatCurrency} from "../utils/format";
+import DatePicker from "../components/DatePicker";
+import {useCalendarSystem} from "../calendarSystem";
+import {formatDateTimeInSystem, formatCurrency} from "../utils/format";
 import {
     Send, Inbox, FileText, BookOpen, Hash, Users, Ticket,
     PenLine, Package, Files, MessageSquare, ChevronDown,
@@ -128,10 +130,21 @@ const SEND_TYPE_FIELDS = {
 };
 
 function SendSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
     const {toast} = useToast();
+    const {calendarSystem} = useCalendarSystem();
     const [sendingType, setSendingType] = useState("webservice");
-    const [form, setForm] = useState({from_number: "", message: "", recipients: "", code: "", paramsJson: "{\n  \"code\": \"123456\"\n}", paramsList: "", sendTime: "", jobMain: "", jobSub: "", jobOperator: "", phonebookId: "", phonebookType: "all"});
+    const [form, setForm] = useState({from_number: "", message: "", recipients: "", code: "", paramsJson: "{\n  \"code\": \"123456\"\n}", paramsList: "", sendTime: "", sendTimeOfDay: "", jobMain: "", jobSub: "", jobOperator: "", phonebookId: "", phonebookType: "all"});
+    // send_time is a DATE-TIME (v3.0.35): the DatePicker edits the DATE
+    // part (Gregorian ISO out, stored verbatim — the backend never
+    // converts) and a separate time input edits the TIME part; the
+    // combined "YYYY-MM-DDTHH:mm" in form.sendTime is exactly what
+    // the native datetime-local produced before. The time of day is
+    // kept in sendTimeOfDay too, so a time picked before any date is
+    // not lost when the date is picked later.
+    const sendDate = form.sendTime ? form.sendTime.slice(0, 10) : "";
+    const setSendDate = (iso) => setForm((p) => ({...p, sendTime: iso ? `${iso}T${p.sendTimeOfDay || "00:00"}` : ""}));
+    const setSendTimeOfDay = (hhmm) => setForm((p) => ({...p, sendTimeOfDay: hhmm, sendTime: p.sendTime ? `${p.sendTime.slice(0, 10)}T${hhmm}` : ""}));
     const [files, setFiles] = useState([]);
     const [phonebooks, setPhonebooks] = useState([]);
     const [sending, setSending] = useState(false);
@@ -314,7 +327,8 @@ function SendSection() {
                     )}
                     {fields.includes("send_time") && (
                         <Field label={t("ippanel.sendTime")}>
-                            <input type="datetime-local" value={form.sendTime} onChange={(e) => set("sendTime", e.target.value)} />
+                            <DatePicker value={sendDate} onChange={setSendDate} lang={lang} testId="ippanel-send-date" initialSystem={calendarSystem} ariaLabel={t("ippanel.sendTime")} />
+                            <input type="time" value={form.sendTimeOfDay} onChange={(e) => setSendTimeOfDay(e.target.value)} data-testid="ippanel-send-time" aria-label={t("ippanel.sendTime")} />
                         </Field>
                     )}
                     {fields.includes("message") && (
@@ -535,7 +549,8 @@ function SendSection() {
 // --- Reports ------------------------------------------------------------
 
 function ReportsSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [rows, setRows] = useState([]);
     const [total, setTotal] = useState(0);
@@ -644,7 +659,7 @@ function ReportsSection() {
                                         <td dir="ltr">{r.from_number || "—"}</td>
                                         <td>{r.message}</td>
                                         <td><span className="badge">{r.status}</span></td>
-                                        <td>{r.created_at ? formatDateTime(r.created_at) : "—"}</td>
+                                        <td>{r.created_at ? formatDateTimeInSystem(r.created_at, calendarSystem, lang) : "—"}</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -710,7 +725,8 @@ function ReportsSection() {
 // --- Inbox --------------------------------------------------------------
 
 function InboxSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [rows, setRows] = useState([]);
     const [total, setTotal] = useState(0);
@@ -770,7 +786,7 @@ function InboxSection() {
                                     <td dir="ltr">{m.from_number}</td>
                                     <td dir="ltr">{m.to_number}</td>
                                     <td>{m.message}</td>
-                                    <td>{m.received_at ? formatDateTime(m.received_at) : "—"}</td>
+                                    <td>{m.received_at ? formatDateTimeInSystem(m.received_at, calendarSystem, lang) : "—"}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -960,7 +976,8 @@ function PatternsSection() {
 // --- Phonebook ----------------------------------------------------------
 
 function PhonebookSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [sub, setSub] = useState("lists");
     const [books, setBooks] = useState([]);
@@ -1217,7 +1234,7 @@ function PhonebookSection() {
                                             <tr key={b.id}>
                                                 <td>{b.title}</td>
                                                 <td>{b.numbers_count ?? "—"}</td>
-                                                <td>{b.created_at ? formatDateTime(b.created_at) : "—"}</td>
+                                                <td>{b.created_at ? formatDateTimeInSystem(b.created_at, calendarSystem, lang) : "—"}</td>
                                                 <td className="ippanel-row-actions">
                                                     <button type="button" className="btn-ghost" onClick={() => { setSelectedBook(String(b.id)); setSub("contacts"); }}>{t("ippanel.view")}</button>
                                                     <button type="button" className="btn-ghost" onClick={() => setRenaming({...b})}>{t("ippanel.edit")}</button>
@@ -1529,7 +1546,8 @@ function NumbersSection() {
 // --- Users --------------------------------------------------------------
 
 function UsersSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [rows, setRows] = useState([]);
     const [total, setTotal] = useState(0);
@@ -1603,7 +1621,7 @@ function UsersSection() {
                         <input type="tel" value={createForm.mobile_number} onChange={(e) => setCreateForm((p) => ({...p, mobile_number: e.target.value}))} placeholder="+989121234567" />
                     </Field>
                     <Field label={t("ippanel.birthDate")}>
-                        <input type="date" value={createForm.birth_date} onChange={(e) => setCreateForm((p) => ({...p, birth_date: e.target.value}))} />
+                        <DatePicker value={createForm.birth_date} onChange={(iso) => setCreateForm((p) => ({...p, birth_date: iso}))} lang={lang} testId="ippanel-birth-date" initialSystem={calendarSystem} ariaLabel={t("ippanel.birthDate")} />
                     </Field>
                     <Field label={t("ippanel.aclId")}>
                         <input type="number" value={createForm.acl_id} onChange={(e) => setCreateForm((p) => ({...p, acl_id: e.target.value}))} />
@@ -1825,7 +1843,8 @@ function DocumentsSection() {
 // --- Tickets ------------------------------------------------------------
 
 function TicketsSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [rows, setRows] = useState([]);
     const [total, setTotal] = useState(0);
@@ -1958,7 +1977,7 @@ function TicketsSection() {
                                         <td>{tk.subject}</td>
                                         <td>{tk.category_id}</td>
                                         <td><span className="badge">{tk.status}</span></td>
-                                        <td>{tk.created_at ? formatDateTime(tk.created_at) : "—"}</td>
+                                        <td>{tk.created_at ? formatDateTimeInSystem(tk.created_at, calendarSystem, lang) : "—"}</td>
                                         <td className="ippanel-row-actions">
                                             <button type="button" className="btn-ghost" onClick={() => openTicket(tk.id)}>{t("ippanel.view")}</button>
                                         </td>
@@ -1981,7 +2000,7 @@ function TicketsSection() {
                         <ul className="ippanel-interactions">
                             {(viewing.interactions || []).map((it) => (
                                 <li key={it.id}>
-                                    <strong>{it.author}</strong> · {it.created_at ? formatDateTime(it.created_at) : ""}
+                                    <strong>{it.author}</strong> · {it.created_at ? formatDateTimeInSystem(it.created_at, calendarSystem, lang) : ""}
                                     <p>{it.description}</p>
                                 </li>
                             ))}
@@ -2003,7 +2022,8 @@ function TicketsSection() {
 // --- Drafts -------------------------------------------------------------
 
 function DraftsSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [groups, setGroups] = useState([]);
     const [selectedGroup, setSelectedGroup] = useState("");
@@ -2132,7 +2152,7 @@ function DraftsSection() {
                                 {drafts.map((d) => (
                                     <tr key={d.id}>
                                         <td>{d.message}</td>
-                                        <td>{d.created_at ? formatDateTime(d.created_at) : "—"}</td>
+                                        <td>{d.created_at ? formatDateTimeInSystem(d.created_at, calendarSystem, lang) : "—"}</td>
                                         <td className="ippanel-row-actions">
                                             <button type="button" className="btn-ghost" onClick={() => setEditingDraft({...d})}>{t("ippanel.edit")}</button>
                                             <button type="button" className="btn-ghost" onClick={() => setDeletingDraft(d)}>{t("ippanel.delete")}</button>

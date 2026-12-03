@@ -1,8 +1,9 @@
 import React, {useState, useEffect, useRef} from "react";
 import {Link} from "react-router-dom";
 import {get, post} from "../utils/api";
-import {formatDateTime} from "../utils/format";
+import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useTheme} from "../theme";
 import {resolveLogoUrl, resolveSiteName} from "../utils/branding";
 import {useToast} from "../components/Toast";
@@ -80,6 +81,7 @@ function AboutCredit() {
 
 function About() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {resolved} = useTheme();
     const isDark = resolved === "dark";
     const {toast} = useToast();
@@ -371,7 +373,7 @@ function About() {
                             </div>
                             <div>
                                 <dt>{t("about.lastUpdated")}</dt>
-                                <dd>{lastUpdated ? formatDateTime(lastUpdated, lang) : "-"}</dd>
+                                <dd>{lastUpdated ? formatDateTimeInSystem(lastUpdated, calendarSystem, lang) : "-"}</dd>
                             </div>
                         </dl>
                     </section>

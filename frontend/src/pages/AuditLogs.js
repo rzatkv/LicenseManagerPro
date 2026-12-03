@@ -1,7 +1,8 @@
 import React, {useState, useEffect} from "react";
 import {getList, del} from "../utils/api";
-import {formatDateTime} from "../utils/format";
+import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
 import {useListFetch} from "../utils/useListFetch";
 import {useLiveRefresh} from "../utils/useLiveRefresh";
@@ -40,6 +41,7 @@ const CHANNEL_ICONS = {
 
 function AuditLogs() {
   const {t, lang} = useLanguage();
+  const {calendarSystem} = useCalendarSystem();
   const {toast} = useToast();
   const [logs, setLogs] = useState([]);
   const [total, setTotal] = useState(0);
@@ -235,7 +237,7 @@ function AuditLogs() {
             <tbody>
               {filtered.map((log, i) => (
                 <tr key={log.id} className="stagger-item" style={{animationDelay: `${i * 40}ms`}}>
-                  <td className="nowrap">{log.created_at ? formatDateTime(log.created_at, lang) : "-"}</td>
+                  <td className="nowrap">{log.created_at ? formatDateTimeInSystem(log.created_at, calendarSystem, lang) : "-"}</td>
                   <td>{log.actor_email}</td>
                   <td><span className="badge badge-accent">{log.action}</span></td>
                   <td>{entityLabel(log.entity)}</td>
@@ -257,7 +259,7 @@ function AuditLogs() {
       )}
       <Modal open={!!selected} title={selected ? `${t("audit.details")} #${selected.id}` : ""} onClose={() => setSelected(null)}>
         {selected && (<>
-          <p><strong>{t("audit.time")}:</strong> {selected.created_at ? formatDateTime(selected.created_at, lang) : "-"}</p>
+          <p><strong>{t("audit.time")}:</strong> {selected.created_at ? formatDateTimeInSystem(selected.created_at, calendarSystem, lang) : "-"}</p>
           <p><strong>{t("audit.actor")}:</strong> {selected.actor_email}</p>
           <p><strong>{t("audit.action")}:</strong> {selected.action}</p>
           <p><strong>{t("audit.entity")}:</strong> {entityLabel(selected.entity)}</p>

@@ -21,7 +21,8 @@ import {APP_VERSION} from "../version";
 import {get, post, put} from "../utils/api";
 import {getCurrentUser} from "../utils/auth";
 import {refreshCurrentUser} from "../utils/auth";
-import {formatDate, formatDateTime, formatDayShort, formatMonthShort} from "../utils/format";
+import {formatDateInSystem, formatDateTimeInSystem, formatDayShortInSystem, formatMonthShortInSystem} from "../utils/format";
+import {useCalendarSystem} from "../calendarSystem";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
 import {useLiveRefresh} from "../utils/useLiveRefresh";
@@ -256,6 +257,7 @@ function BarChart({data, title, color, size = "M", type = "bar", icon, action}) 
 
 /** 14-day line / area / bar chart of licenses created per day (Recharts, v3.0.4). */
 function TrendChart({points, title, lang, size = "M", type = "line", icon, widgetId = "trend", action}) {
+    const {calendarSystem} = useCalendarSystem();
     const height = CHART_HEIGHT[size] || 200;
     const gradId = `trend-fill-${widgetId}`;
     return (
@@ -267,9 +269,9 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
                         <RBarChart data={points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
                             <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                             <XAxis dataKey="date" interval={2} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => formatDayShort(new Date(d), lang)} />
+                                tickFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
                             <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShort(new Date(d), lang)} />
+                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
                             <Bar dataKey="count" fill="var(--accent)" radius={[3, 3, 0, 0]} maxBarSize={22} />
                         </RBarChart>
                     ) : type === "area" ? (
@@ -282,9 +284,9 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
                             </defs>
                             <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                             <XAxis dataKey="date" interval={2} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => formatDayShort(new Date(d), lang)} />
+                                tickFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
                             <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShort(new Date(d), lang)} />
+                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
                             <Area type="monotone" dataKey="count" stroke="var(--accent)" strokeWidth={2} fill={`url(#${gradId})`}
                                 dot={{r: 3.5, fill: "var(--accent)", stroke: "var(--surface)", strokeWidth: 1.5}} />
                         </RAreaChart>
@@ -292,9 +294,9 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
                         <RLineChart data={points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
                             <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                             <XAxis dataKey="date" interval={2} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => formatDayShort(new Date(d), lang)} />
+                                tickFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
                             <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShort(new Date(d), lang)} />
+                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
                             <Line type="monotone" dataKey="count" stroke="var(--accent)" strokeWidth={2}
                                 dot={{r: 3.5, fill: "var(--accent)", stroke: "var(--surface)", strokeWidth: 1.5}} activeDot={{r: 5}} />
                         </RLineChart>
@@ -627,6 +629,7 @@ const SECTION_ICONS = {
 
 function Dashboard() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const reduceMotion = useReducedMotion();
     const [summary, setSummary] = useState(null);
@@ -1070,12 +1073,12 @@ function Dashboard() {
         for (let i = count - 1; i >= 0; i--) {
             const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
             const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-            const label = formatMonthShort(d, lang);
+            const label = formatMonthShortInSystem(d, calendarSystem, lang);
             const n = licenses.filter((l) => l.created_at && l.created_at.slice(0, 7) === key).length;
             months.push({label, value: n});
         }
         return months;
-    }, [licenses, lang, layout.ranges.perMonth]);
+    }, [licenses, lang, calendarSystem, layout.ranges.perMonth]);
 
     const byProduct = useMemo(() => {
         const days = layout.ranges.byProduct || 90;
@@ -1676,7 +1679,7 @@ function Dashboard() {
                                 </ul>
                                 <p className="service-status-meta">
                                     {serviceCheckedAt
-                                        ? `${t("dashboard.serviceLastChecked")}: ${formatDateTime(serviceCheckedAt, lang)} · ${t("dashboard.serviceNextCheck")}: ${countdownText()}`
+                                        ? `${t("dashboard.serviceLastChecked")}: ${formatDateTimeInSystem(serviceCheckedAt, calendarSystem, lang)} · ${t("dashboard.serviceNextCheck")}: ${countdownText()}`
                                         : t("dashboard.serviceNeverChecked")}
                                 </p>
                             </>
@@ -1703,7 +1706,7 @@ function Dashboard() {
                                         </p>
                                         <p className="sms-balance-meta">
                                             {smsBalance.checked_at
-                                                ? `${t("dashboard.serviceLastChecked")}: ${formatDateTime(smsBalance.checked_at, lang)}`
+                                                ? `${t("dashboard.serviceLastChecked")}: ${formatDateTimeInSystem(smsBalance.checked_at, calendarSystem, lang)}`
                                                 : t("dashboard.serviceNeverChecked")}
                                         </p>
                                     </>
@@ -1864,7 +1867,7 @@ function Dashboard() {
                                     <li key={item.id} className="news-item">
                                         <div className="news-item-head">
                                             <span className="news-item-title">{title}</span>
-                                            {item.date ? <span className="news-item-date">{formatDate(item.date, lang)}</span> : null}
+                                            {item.date ? <span className="news-item-date">{formatDateInSystem(item.date, calendarSystem, lang)}</span> : null}
                                         </div>
                                         {body ? <p className="news-item-body">{body}</p> : null}
                                         {isSafeHttpUrl(item.link) ? <a className="news-item-link" href={item.link} target="_blank" rel="noreferrer">{t("news.readMore")} <ExternalLink size={14} /></a> : null}
@@ -1915,7 +1918,7 @@ function Dashboard() {
                                     <td className="col-product rich-product">{lic.product}</td>
                                     <td><span className="key-cell-wrap"><span className="key-cell">{lic.key}</span><CopyButton text={lic.key} /></span></td>
                                     <td><span className={`status-pill status-${lic.status}`}>{t(`common.${lic.status}`) !== `common.${lic.status}` ? t(`common.${lic.status}`) : lic.status}</span></td>
-                                    <td className="col-created nowrap">{formatDate(lic.created_at, lang)}</td>
+                                    <td className="col-created nowrap">{formatDateInSystem(lic.created_at, calendarSystem, lang)}</td>
                                 </tr>
                             ))}</tbody>
                         </table>

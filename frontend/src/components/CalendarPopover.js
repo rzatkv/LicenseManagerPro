@@ -2,8 +2,8 @@ import React, {useState, useEffect, useCallback, useRef} from "react";
 import {createPortal} from "react-dom";
 import {Calendar, ChevronLeft, ChevronRight, RotateCcw, Plus, Pencil, Trash2} from "lucide-react";
 import {get, post, put, del} from "../utils/api";
-import {getCurrentUser} from "../utils/auth";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "./Toast";
 import Modal from "./Modal";
 import {useAnimatedOpen} from "../utils/useAnimatedOpen";
@@ -36,26 +36,15 @@ function gregorianIso(jdn) {
     return formatDateParts(fromJdn("gregorian", jdn));
 }
 
-// Per-admin localStorage cache for the chosen system (dashboard-layout
-// pattern: one key per user id). The server preference
-// (/users/me/preferences key "calendar") is the source of truth and
-// wins when it arrives; the global "lmp-calendar" key (site-wide
-// Settings choice, synced by Layout) is only the fallback for an admin
-// who never picked a system in the popover. Default: jalali (user).
-function cacheKeyFor(userId) {
-    return userId != null ? `lmp-calendar-${userId}` : "lmp-calendar-popover";
-}
-
-function readCachedSystem() {
-    try {
-        const userId = getCurrentUser && getCurrentUser()?.id;
-        const cached = localStorage.getItem(cacheKeyFor(userId));
-        if (isValidSystem(cached)) return cached;
-        const global = localStorage.getItem("lmp-calendar");
-        if (global === "jalali" || global === "gregorian" || global === "hijri") return global;
-    } catch (e) { /* storage unavailable */ }
-    return "jalali";
-}
+// The display system lives in the shared calendar-system provider
+// (v3.0.35, universal date-picker round): the per-admin
+// `calendar_system` preference (PUT /users/me/preferences, localStorage
+// fallback `lmp.calendar.system`), the SAME key the Settings >
+// General "Display calendar" control and the date-field picker use —
+// so the popover, the picker and every date display can never
+// disagree. The provider syncs from the server on mount; this
+// component keeps its own grid state but follows the shared value
+// whenever it changes elsewhere (see the sync effect below).
 
 /**
  * Calendar icon in the topbar with a small anchored popover (v3.0.19,
@@ -86,6 +75,7 @@ function readCachedSystem() {
 function CalendarPopover() {
     const {t, lang} = useLanguage();
     const {toast} = useToast();
+    const {calendarSystem, setCalendarSystem} = useCalendarSystem();
     const [open, setOpen] = useState(false);
     const {visible: panelVisible, closing: panelClosing} = useAnimatedOpen(open);
     const wrapRef = useRef(null);
@@ -93,13 +83,13 @@ function CalendarPopover() {
     const btnRef = useRef(null);
     const [panelStyle, setPanelStyle] = useState(null);
 
-    const [system, setSystem] = useState(() => readCachedSystem());
+    const [system, setSystem] = useState(calendarSystem);
     const [view, setView] = useState(() => {
-        const today = fromJdn(readCachedSystem(), todayJdn());
+        const today = fromJdn(calendarSystem, todayJdn());
         return {year: today.year, month: today.month};
     });
     const [selectedJdn, setSelectedJdn] = useState(() => todayJdn());
-    const [convFrom, setConvFrom] = useState(() => readCachedSystem());
+    const [convFrom, setConvFrom] = useState(calendarSystem);
     const [convYear, setConvYear] = useState("");
     const [convMonth, setConvMonth] = useState("");
     const [convDay, setConvDay] = useState("");
@@ -151,27 +141,21 @@ function CalendarPopover() {
         }
     }, [convResult]);
 
-    // The server preference wins over the local cache when it arrives
-    // (per-admin persistence across browsers/devices on the real
-    // backend; in demo mode the mock stores it per user).
+    // The shared display system wins when it changes elsewhere
+    // (Settings > General, or another tab's popover): the grid follows
+    // it, anchored on the selected day. The provider owns the server
+    // sync, so there is no preferences GET here any more — the old one
+    // read the legacy `calendar` key, which the v3.0.35 PUT deletes.
     useEffect(() => {
-        let cancelled = false;
-        get("/users/me/preferences")
-            .then((data) => {
-                if (cancelled || !data) return;
-                const saved = data.preferences && data.preferences.calendar;
-                if (isValidSystem(saved) && saved !== system) {
-                    setSystem(saved);
-                    setView(fromJdn(saved, selectedJdn));
-                    setConvFrom(saved);
-                    try { localStorage.setItem(cacheKeyFor(getCurrentUser()?.id), saved); } catch (e) {}
-                }
-            })
-            .catch(() => {});
-        return () => { cancelled = true; };
-        // Runs once on mount: the cached system seeds the state above.
+        if (calendarSystem !== system) {
+            setSystem(calendarSystem);
+            setView(fromJdn(calendarSystem, selectedJdn));
+            setConvFrom(calendarSystem);
+        }
+        // Runs when the shared value changes; the local switch below
+        // sets both together, so it never fights itself.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [calendarSystem]);
 
     // Clamp the open panel inside the viewport (same pattern as the
     // notifications bell: portaled fixed panel, right-aligned to the
@@ -237,17 +221,6 @@ function CalendarPopover() {
     // the modal underneath it.
     useDismissOnOutsideOrEscape([wrapRef, panelElRef], () => setOpen(false), {enabled: open && !eventFormOpen});
 
-    const persistSystem = useCallback((next) => {
-        try {
-            localStorage.setItem(cacheKeyFor(getCurrentUser()?.id), next);
-            // Tables/dates across the app read "lmp-calendar" on every
-            // call (format.js), so the popover choice takes effect
-            // there immediately too, within this session.
-            localStorage.setItem("lmp-calendar", next);
-        } catch (e) {}
-        put("/users/me/preferences", {key: "calendar", value: next}).catch(() => {});
-    }, []);
-
     const switchSystem = useCallback((next) => {
         if (!isValidSystem(next) || next === system) return;
         // Anchor on the SELECTED day (v3.0.23 verified): showing the
@@ -257,8 +230,11 @@ function CalendarPopover() {
         setSystem(next);
         setView(fromJdn(next, selectedJdn));
         setConvFrom(next);
-        persistSystem(next);
-    }, [system, selectedJdn, persistSystem]);
+        // Shared persistence (v3.0.35): the provider writes the
+        // `calendar_system` preference (PUT + `lmp.calendar.system`
+        // fallback), so Settings, the picker and every display follow.
+        setCalendarSystem(next);
+    }, [system, selectedJdn, setCalendarSystem]);
 
     const stepMonth = useCallback((delta) => {
         setView((v) => {

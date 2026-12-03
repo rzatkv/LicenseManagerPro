@@ -1,8 +1,9 @@
 import React, {useState, useEffect, useCallback} from "react";
 import {useSearchParams} from "react-router-dom";
 import {get, getList, post, put, del} from "../utils/api";
-import {formatDate} from "../utils/format";
+import {formatDateInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
 import {useListFetch} from "../utils/useListFetch";
 import {useLiveRefresh} from "../utils/useLiveRefresh";
@@ -45,6 +46,7 @@ function statusPill(status, t) {
 
 function LicenseList() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [licenses, setLicenses] = useState([]);
     const [total, setTotal] = useState(0);
@@ -522,7 +524,7 @@ function LicenseList() {
                         <td className="col-product">{license.product}</td>
                         <td className="col-cycle">{license.billing_cycle ? <span className="badge">{t(`cycle.${license.billing_cycle}`)}</span> : "-"}</td>
                         <td>{statusPill(license.status, t)}</td>
-                        <td className="nowrap col-created">{formatDate(license.created_at, lang)}</td>
+                        <td className="nowrap col-created">{formatDateInSystem(license.created_at, calendarSystem, lang)}</td>
                         <td>
                             <div className="row-actions">
                                 <button className="view-btn icon-btn" title={t("common.view")} aria-label={t("common.view")} onClick={() => { setSelected(license); setValidateResult(null); setValidateDomain(""); setValidateIp(""); setValidatePath(""); }}>
@@ -587,7 +589,7 @@ function LicenseList() {
                             {LICENSE_STATUSES.map((s) => <option key={s} value={s}>{t(`common.${s}`) !== `common.${s}` ? t(`common.${s}`) : s}</option>)}
                         </select>
                     </label>
-                    <p><strong>{t("licenses.expiresAt")}:</strong> {editing.expires_at ? formatDate(editing.expires_at, lang) : t("common.never")}</p>
+                    <p><strong>{t("licenses.expiresAt")}:</strong> {editing.expires_at ? formatDateInSystem(editing.expires_at, calendarSystem, lang) : t("common.never")}</p>
                     <label className="field-label">
                         <span>{t("licenses.newExpiry")}</span>
                         <input type="number" min="1" placeholder={t("licenses.newExpiry")} value={editForm.expires_in_days} onChange={(e) => setEditForm({...editForm, expires_in_days: e.target.value})} />
@@ -631,14 +633,14 @@ function LicenseList() {
                     <p><strong>{t("licenses.billingCycle")}:</strong> {selected.billing_cycle ? t(`cycle.${selected.billing_cycle}`) : "-"}</p>
                     <p><strong>{t("licenses.owner")}:</strong> {selected.owner_email || "-"}</p>
                     <p><strong>{t("common.status")}:</strong> {statusPill(selected.status, t)}</p>
-                    <p><strong>{t("licenses.expiresAt")}:</strong> {selected.expires_at ? formatDate(selected.expires_at, lang) : t("common.never")}</p>
+                    <p><strong>{t("licenses.expiresAt")}:</strong> {selected.expires_at ? formatDateInSystem(selected.expires_at, calendarSystem, lang) : t("common.never")}</p>
                     <p><strong>{t("licenses.activations")}:</strong> {selected.activations} / {selected.max_activations}</p>
                     <p><strong>{t("licenses.allowedDomains")}:</strong> {(selected.allowed_domains || []).join(", ") || "-"}</p>
                     <p><strong>{t("licenses.allowedIps")}:</strong> {(selected.allowed_ips || []).join(", ") || "-"}</p>
                     <p><strong>{t("licenses.installPath")}:</strong> {selected.install_path || "-"}</p>
                     {notesEnabled && selected.notes && <p><strong>{t("licenses.notes")}:</strong> {selected.notes}</p>}
-                    <p><strong>{t("common.createdAt")}:</strong> {formatDate(selected.created_at, lang)}</p>
-                    <p><strong>{t("common.updatedAt")}:</strong> {formatDate(selected.updated_at, lang)}</p>
+                    <p><strong>{t("common.createdAt")}:</strong> {formatDateInSystem(selected.created_at, calendarSystem, lang)}</p>
+                    <p><strong>{t("common.updatedAt")}:</strong> {formatDateInSystem(selected.updated_at, calendarSystem, lang)}</p>
                     <div className="activations-section">
                         <h4>{t("licenses.activationsTitle")}</h4>
                         {activations.length === 0 ? (

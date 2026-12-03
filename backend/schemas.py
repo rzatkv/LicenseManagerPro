@@ -1,6 +1,7 @@
 """Pydantic v2 request/response schemas."""
 import json
 from datetime import date as date_type, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, field_validator
 
@@ -915,7 +916,15 @@ class SearchResponse(BaseModel):
 
 class UserPreferencesPutRequest(BaseModel):
     key: str = Field(..., min_length=1, max_length=100)
-    value: dict = Field(default_factory=dict)
+    # v3.0.35: most values are dicts (theme, dashboard layout), but the
+    # calendar-system preference is a plain string ("jalali" |
+    # "gregorian" | "hijri") — the same shape the header popover has
+    # always sent for its legacy "calendar" key. (Before this change
+    # the `dict` type 422'd every string-valued preference PUT, so the
+    # popover's per-admin persist silently never worked on the real
+    # backend — only localStorage held the choice. Per-key validation
+    # in routers/users.py still guards the values that have one.)
+    value: Any = Field(default_factory=dict)
 
 
 class UserPreferencesResponse(BaseModel):

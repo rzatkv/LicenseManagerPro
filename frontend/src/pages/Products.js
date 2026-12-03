@@ -1,8 +1,9 @@
 import React, {useState, useEffect, useCallback} from "react";
 import {Link} from "react-router-dom";
 import {get, getList, post, put, del} from "../utils/api";
-import {formatDateTime} from "../utils/format";
+import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
 import {useListFetch} from "../utils/useListFetch";
 import {useLiveRefresh} from "../utils/useLiveRefresh";
@@ -41,6 +42,7 @@ const emptyForm = {
 
 function Products() {
   const {t, lang} = useLanguage();
+  const {calendarSystem} = useCalendarSystem();
   const {toast} = useToast();
   const [products, setProducts] = useState([]);
   const [total, setTotal] = useState(0);
@@ -510,7 +512,7 @@ function Products() {
                     <td>{d.event}</td>
                     <td>{d.url}</td>
                     <td>{d.success ? `HTTP ${d.status_code}` : `HTTP ${d.status_code ?? "-"}`}</td>
-                    <td className="nowrap">{formatDateTime(d.created_at, lang)}</td>
+                    <td className="nowrap">{formatDateTimeInSystem(d.created_at, calendarSystem, lang)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v335-release", title: {en: "LicenseManagerPro v3.0.35 is out", fa: "نسخه ۳٫۰٫۳۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every date field now opens a calendar picker with a Shamsi, Gregorian and Hijri switch, default Shamsi: the calendar-events date, the IPPanel birth date, and the IPPanel send time (date picker plus a time field). Whatever you pick is still stored as a Gregorian date, exactly as before. And every date shown in the panel now follows your own new Display calendar setting in Settings > General — Shamsi, Gregorian or Hijri — instead of the old site-wide calendar; the header calendar popover shares the same setting, so it can never disagree with the rest of the panel.", fa: "همه فیلدهای تاریخ حالا یک تقویم باز می‌کنند با امکان جابه‌جایی بین شمسی، میلادی و قمری، پیش‌فرض شمسی: تاریخ رویدادهای تقویم، تاریخ تولد در آی‌پی‌پنل و زمان ارسال (تقویم تاریخ به‌همراه فیلد ساعت). هر چیزی که انتخاب کنید هنوز مثل قبل به‌صورت تاریخ میلادی ذخیره می‌شود. و همه تاریخ‌های نمایش داده‌شده در پنل حالا از تنظیم جدید «تقویم نمایشی» خودتان در تنظیمات > عمومی پیروی می‌کنند — شمسی، میلادی یا قمری — به‌جای تقویم سراسری قدیمی سایت؛ تقویم بالای صفحه هم همان تنظیم را دارد، پس هیچ‌وقت با بقیه پنل اختلاف ندارد."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v334-release", title: {en: "LicenseManagerPro v3.0.34 is out", fa: "نسخه ۳٫۰٫۳۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Faster aurora, from your live check of v3.0.33. The aurora moved, but too slowly: on a desktop screen two screenshots 12 seconds apart showed the bands in almost the same places. Now the curtains sweep about twice as fast and are narrower, with real dark gaps between them, so 12 seconds of motion is obvious — the bands clearly change position and shape in green, teal and blue, still only at night. Nothing else in the scene changed: the clouds, trees, sun and everything else stay as they were.", fa: "شفق سریع‌تر، از بررسی زنده شما روی ۳٫۰٫۳۳. شفق حرکت می‌کرد ولی خیلی کند بود: روی صفحه دسکتاپ دو عکس با ۱۲ ثانیه فاصله نوارها را تقریباً سر جایشان نشان می‌داد. حالا پرده‌ها حدود دو برابر سریع‌تر جابه‌جا می‌شوند و باریک‌ترند، با فاصله‌های تیره واقعی بینشان، پس حرکت ۱۲ ثانیه‌ای واضح است — نوارها به‌روشنی جای و شکلشان را با رنگ‌های سبز و فیروزه‌ای و آبی عوض می‌کنند، هنوز فقط شب. بقیه صحنه تغییری نکرده: ابرها، درخت‌ها، خورشید و بقیه چیزها همان‌طور که بودند مانده‌اند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v333-release", title: {en: "LicenseManagerPro v3.0.33 is out", fa: "نسخه ۳٫۰٫۳۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the scene, from your live check of v3.0.32. The aurora finally moves the way you can see it: the curtains sweep widely across the night sky in green, teal and blue, their hems rise and fall, they brighten and fade, and their colour drifts — two screenshots seconds apart now show a clearly different sky. And the aurora only appears at night now, as it should; the day, sunrise and sunset skies are clear of it. The clouds are real cumulus now: tall tiered puffs with a towering dome, sunlit tops and shaded undersides, not flat pills. The tree trunks curve more visibly too, and the far mountains have taller summits and deeper saddles instead of a row of similar triangles.", fa: "اصلاح‌های صحنه، از بررسی زنده شما روی ۳٫۰٫۳۲. شفق قطبی بالاخره جوری حرکت می‌کند که دیده می‌شود: پرده‌ها در آسمان شب با رنگ‌های سبز و فیروزه‌ای و آبی به‌طور گسترده جابه‌جا می‌شوند، لبه‌هایشان بالا و پایین می‌روند، روشن و کم‌نور می‌شوند و رنگشان جابه‌جا می‌شود — پس دو عکس با چند ثانیه فاصله آسمان کاملاً متفاوتی نشان می‌دهند. و شفق حالا فقط شب دیده می‌شود، همان‌طور که باید باشد؛ آسمان روز و طلوع و غروب از آن خالی است. ابرها هم حالا ابرهای واقعی پف‌دارند: توده‌های لایه‌لایه با گنبدی بلند، بالای روشن و زیر سایه‌دار، نه قرص‌های تخت. تنه درخت‌ها هم خمیدگی‌شان بیشتر دیده می‌شود و کوه‌های دور قله‌های بلندتر و دره‌های عمیق‌تری دارند، به‌جای ردیفی از مثلث‌های شبیه هم."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v332-release", title: {en: "LicenseManagerPro v3.0.32 is out", fa: "نسخه ۳٫۰٫۳۲ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the scene, from your live check of v3.0.31. The colourful background animation is now flowing curtains, not straight stripes: tall drapes with wavy hems and moving folds that billow and drift, so two screenshots seconds apart show a clearly different sky. The trees look closer to your reference image now: trunks taper and curve with root flares and bark texture instead of straight poles, canopies are layered maple leaves right out to a leafy edge instead of one smooth blob, and the mountains are ridged rock with stronger light and shadow faces. The clouds are puffy cumulus with soft irregular edges, not flat pills. The sunrise and sunset sun sits further in from the corner now, with clear margin all round, and the login headline stays readable on the night sky in the light theme. The user card shows the creation date in your language now, not the raw timestamp. And the trees sway gently now, as one piece bending with the live wind, instead of sliding and coming apart.", fa: "اصلاح‌های صحنه، از بررسی زنده شما روی ۳٫۰٫۳۱. انیمیشن رنگی پس‌زمینه حالا پرده‌هایی روان است، نه نوارهای مستقیم: پرده‌های بلند با لبه‌های موج‌دار و چین‌هایی که جابه‌جا می‌شوند و موج می‌زنند، پس دو عکس با چند ثانیه فاصله آسمان کاملاً متفاوتی نشان می‌دهند. درخت‌ها حالا به عکس مرجع شما نزدیک‌ترند: تنه‌ها باریک و خمیده‌اند، با ریشه‌های پهن در پایین و بافت پوست درخت، به‌جای میله‌های مستقیم؛ تاج‌ها لایه‌لایه برگ افرایند تا لبه‌ای برگی، به‌جای یک توده صاف؛ و کوه‌ها سنگ‌های خط‌الراس‌دار با سایه و روشن قوی‌ترند. ابرها پف‌دار و طبیعی‌اند با لبه‌های نرم و نامنظم، نه قرص‌های تخت. خورشید طلوع و غروب حالا با فاصله از گوشه می‌نشیند و دور آن فضای خالی است، و تیتر صفحه ورود در تم روشن روی آسمان شب خوانا می‌ماند. کارت کاربر هم حالا تاریخ ایجاد را به زبان شما نشان می‌دهد، نه زمان خام. و درخت‌ها حالا آرام و یکپارچه با باد زنده خم می‌شوند، به‌جای اینکه سُر بخورند و از هم جدا شوند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -188,7 +189,11 @@ function seed() {
             {id: 4, name: "Viewer", slug: "viewer", description: "Read-only.", permissions: ["downloads:read", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
         ],
         // Per-user preferences (v2.3): theme + dashboard layout.
-        preferences: {},
+        // v3.0.35: the demo admin's display calendar (calendar_system,
+        // jalali | gregorian | hijri, default jalali) — the same key
+        // the real backend stores per admin; the header popover, the
+        // date-field picker and Settings > General all read it.
+        preferences: {1: {calendar_system: "jalali"}},
         // Global license-security config (v2.3): the strict default.
         licenseSecurity: {strictness: "strict", enforce_domain_lock: true, enforce_ip_lock: true, enforce_install_path_lock: true, enforce_activation_limit: true, missing_lock_behavior: "deny"},
         // Weather config (v3.0.25, seasonal background): default city
@@ -1988,9 +1993,22 @@ export async function mockRequest(method, endpoint, body) {
             const me = currentUser();
             if (!db.preferences) db.preferences = {};
             if (method === "GET") {
-                return {preferences: db.preferences[me.id] || {}};
+                const prefs = {...(db.preferences[me.id] || {})};
+                // v3.0.35: same legacy alias as the backend — a stored
+                // "calendar" row (pre-v3.0.35 popover) reads back as
+                // "calendar_system" when the new key was never stored.
+                if (prefs.calendar_system === undefined && ["jalali", "gregorian", "hijri"].includes(prefs.calendar)) {
+                    prefs.calendar_system = prefs.calendar;
+                }
+                return {preferences: prefs};
             }
             if (method === "PUT") {
+                // v3.0.35: same validation as the backend — the
+                // calendar system is a plain string, jalali |
+                // gregorian | hijri; anything else is a 400.
+                if (body.key === "calendar_system" || body.key === "calendar") {
+                    if (!["jalali", "gregorian", "hijri"].includes(body.value)) fail(400, "calendar_system must be jalali, gregorian or hijri");
+                }
                 // v3.0 per-admin themes: same validation as the backend —
                 // unknown preset/mode or a non-hex custom colour is a 400.
                 if (body.key === "theme") {
@@ -2008,6 +2026,9 @@ export async function mockRequest(method, endpoint, body) {
                 }
                 const prefs = db.preferences[me.id] || (db.preferences[me.id] = {});
                 prefs[body.key] = body.value;
+                // v3.0.35: writing the new key drops the legacy one,
+                // like the backend — one source of truth.
+                if (body.key === "calendar_system") delete prefs.calendar;
                 save();
                 return {preferences: prefs};
             }

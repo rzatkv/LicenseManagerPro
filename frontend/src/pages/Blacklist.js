@@ -1,7 +1,8 @@
 import React, {useState, useEffect} from "react";
 import {getList, post, del} from "../utils/api";
-import {formatDateTime} from "../utils/format";
+import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
 import {useListFetch} from "../utils/useListFetch";
 import {useLiveRefresh} from "../utils/useLiveRefresh";
@@ -18,6 +19,7 @@ import {Plus} from "lucide-react";
 
 function Blacklist() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [entries, setEntries] = useState([]);
     const [total, setTotal] = useState(0);
@@ -146,7 +148,7 @@ function Blacklist() {
                                 <td><span className="badge badge-danger">{t(`blacklist.${en.type}`)}</span></td>
                                 <td className="key-cell">{en.value}</td>
                                 <td>{en.reason || "-"}</td>
-                                <td className="nowrap">{formatDateTime(en.created_at, lang)}</td>
+                                <td className="nowrap">{formatDateTimeInSystem(en.created_at, calendarSystem, lang)}</td>
                                 <td>
                                     <div className="row-actions">
                                         <button className="delete-btn" onClick={() => setPendingDelete(en.id)}>{t("common.delete")}</button>

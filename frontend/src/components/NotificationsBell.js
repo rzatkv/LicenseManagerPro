@@ -3,8 +3,9 @@ import {createPortal} from "react-dom";
 import {useNavigate} from "react-router-dom";
 import {Bell} from "lucide-react";
 import {get, post} from "../utils/api";
-import {formatDateTime} from "../utils/format";
+import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useAnimatedOpen} from "../utils/useAnimatedOpen";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
 import "./NotificationsBell.css";
@@ -16,6 +17,7 @@ import "./NotificationsBell.css";
  */
 function NotificationsBell() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const navigate = useNavigate();
     const [notifications, setNotifications] = useState([]);
     const [unread, setUnread] = useState(0);
@@ -147,7 +149,7 @@ function NotificationsBell() {
                                         <span className="notif-text">
                                             <span className="notif-title">{n.title}</span>
                                             <span className="notif-message">{n.message}</span>
-                                            <span className="notif-time">{formatDateTime(n.created_at, lang)}</span>
+                                            <span className="notif-time">{formatDateTimeInSystem(n.created_at, calendarSystem, lang)}</span>
                                         </span>
                                     </button>
                                 </li>

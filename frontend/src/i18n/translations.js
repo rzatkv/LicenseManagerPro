@@ -272,6 +272,8 @@ export const en = {
   "settings.siteNameInvalid": "Site name is required (max 100 characters).",
   "settings.dateCalendar": "Date calendar",
   "settings.dateCalendarHint": "All dates across the system are shown in this calendar.",
+  "displayCalendar": "Display calendar",
+  "displayCalendarHint": "Your own display calendar for all dates in the panel. It takes precedence over the site-wide date calendar below.",
   "settings.calendar.gregorian": "Gregorian",
   "settings.calendar.jalali": "Solar Hijri (Jalali)",
   "settings.calendar.hijri": "Lunar Hijri",
@@ -336,6 +338,9 @@ export const en = {
   "calendar.converterDay": "Day",
   "calendar.convert": "Convert",
   "calendar.invalidDate": "Invalid date",
+  "calendar.selectDate": "Select a date",
+  "calendar.clearDate": "Clear",
+  "calendar.openCalendar": "Open calendar",
   "calendar.addEvent": "Add event",
   "calendar.editEvent": "Edit event",
   "calendar.deleteEvent": "Delete event",
@@ -1717,6 +1722,8 @@ export const fa = {
   "settings.siteNameInvalid": "نام سایت الزامی است (حداکثر ۱۰۰ کاراکتر).",
   "settings.dateCalendar": "تقویم تاریخ",
   "settings.dateCalendarHint": "همه تاریخ‌های سیستم با این تقویم نمایش داده می‌شوند.",
+  "displayCalendar": "تقویم نمایشی",
+  "displayCalendarHint": "تقویم نمایشی خودتان برای همه تاریخ‌های پنل. بر تقویم تاریخ سراسری سایت در پایین اولویت دارد.",
   "settings.calendar.gregorian": "میلادی",
   "settings.calendar.jalali": "خورشیدی (جلالی)",
   "settings.calendar.hijri": "قمری",
@@ -1781,6 +1788,9 @@ export const fa = {
   "calendar.converterDay": "روز",
   "calendar.convert": "تبدیل",
   "calendar.invalidDate": "تاریخ نامعتبر است",
+  "calendar.selectDate": "انتخاب تاریخ",
+  "calendar.clearDate": "پاک کردن",
+  "calendar.openCalendar": "باز کردن تقویم",
   "calendar.addEvent": "افزودن رویداد",
   "calendar.editEvent": "ویرایش رویداد",
   "calendar.deleteEvent": "حذف رویداد",
@@ -2892,4 +2902,4 @@ export const fa = {
 };
 
 export const BUILTIN = {en, fa};
-export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "licenses", "apikeys", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "downloads", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar"];
+export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "licenses", "apikeys", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "downloads", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar", "displayCalendar", "displayCalendarHint"];

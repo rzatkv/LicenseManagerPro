@@ -44,6 +44,56 @@ THEME_MODES = {"light", "dark", "auto"}
 THEME_CUSTOM_FIELDS = {"accent", "accent2", "bg", "surface"}
 _HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
+# Calendar-system preference (v3.0.35, universal 3-system date picker):
+# the per-admin display calendar — jalali (Shamsi) | gregorian | hijri.
+# ONE key shared by the header calendar popover, the new date-field
+# picker and the Settings > General control, so they can never
+# disagree. Stored as a plain string in the generic user_settings
+# key/value table (no new column — a preference key is a data row,
+# exactly like "theme" and "dashboard"; this project has no Alembic,
+# see database.ensure_schema, and previous preference keys needed no
+# migration either). The legacy key "calendar" is what the header
+# popover wrote before v3.0.35; GET synthesizes "calendar_system"
+# from it when the new key is absent, and PUT of "calendar_system"
+# deletes the legacy row so there is a single source of truth.
+CALENDAR_SYSTEM_KEY = "calendar_system"
+LEGACY_CALENDAR_SYSTEM_KEY = "calendar"
+CALENDAR_SYSTEMS = {"jalali", "gregorian", "hijri"}
+DEFAULT_CALENDAR_SYSTEM = "jalali"
+
+
+def _validate_calendar_system_preference(value):
+    """400 unless `value` is one of jalali | gregorian | hijri."""
+    if not isinstance(value, str) or value not in CALENDAR_SYSTEMS:
+        raise HTTPException(
+            status_code=400,
+            detail="calendar_system must be jalali, gregorian or hijri",
+        )
+
+
+def resolve_calendar_system(db: Session, user_id: int) -> str:
+    """Effective display calendar for one admin: the stored
+    `calendar_system` preference, else the legacy `calendar` row,
+    else the default "jalali". The backend itself never converts
+    dates — this only states which system the frontend displays in
+    when the preference is unset (the frontend applies the same
+    fallback when the key is absent from GET /me/preferences)."""
+    for key in (CALENDAR_SYSTEM_KEY, LEGACY_CALENDAR_SYSTEM_KEY):
+        row = (
+            db.query(UserSetting)
+            .filter(UserSetting.user_id == user_id, UserSetting.key == key)
+            .first()
+        )
+        if row is None:
+            continue
+        try:
+            value = json.loads(row.value or "null")
+        except (ValueError, TypeError):
+            continue
+        if isinstance(value, str) and value in CALENDAR_SYSTEMS:
+            return value
+    return DEFAULT_CALENDAR_SYSTEM
+
 
 def _validate_theme_preference(value):
     """400 unless `value` is a well-formed theme dict."""
@@ -95,13 +145,24 @@ def get_my_preferences(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Per-user preferences (theme, dashboard layout, …) as one dict."""
+    """Per-user preferences (theme, dashboard layout, …) as one dict.
+
+    The calendar-system key is synthesized from the legacy "calendar"
+    row when "calendar_system" itself was never stored, so an admin
+    who picked a system in the header popover before v3.0.35 keeps
+    it. An absent "calendar_system" means the default "jalali" (see
+    resolve_calendar_system); the key is only present once stored.
+    """
     prefs = {}
     for row in db.query(UserSetting).filter(UserSetting.user_id == current_user.id).all():
         try:
             prefs[row.key] = json.loads(row.value or "null")
         except (ValueError, TypeError):
             prefs[row.key] = None
+    if CALENDAR_SYSTEM_KEY not in prefs:
+        legacy = prefs.get(LEGACY_CALENDAR_SYSTEM_KEY)
+        if isinstance(legacy, str) and legacy in CALENDAR_SYSTEMS:
+            prefs[CALENDAR_SYSTEM_KEY] = legacy
     return {"preferences": prefs}
 
 
@@ -114,6 +175,8 @@ def put_my_preference(
     """Store one preference key (theme, dashboard layout, …)."""
     if request.key == "theme":
         _validate_theme_preference(request.value)
+    elif request.key in (CALENDAR_SYSTEM_KEY, LEGACY_CALENDAR_SYSTEM_KEY):
+        _validate_calendar_system_preference(request.value)
     row = (
         db.query(UserSetting)
         .filter(
@@ -132,6 +195,13 @@ def put_my_preference(
         )
     else:
         row.value = json.dumps(request.value)
+    if request.key == CALENDAR_SYSTEM_KEY:
+        # One source of truth going forward: drop the legacy row so
+        # the two keys can never disagree.
+        db.query(UserSetting).filter(
+            UserSetting.user_id == current_user.id,
+            UserSetting.key == LEGACY_CALENDAR_SYSTEM_KEY,
+        ).delete()
     db.commit()
     return get_my_preferences(db=db, current_user=current_user)
 

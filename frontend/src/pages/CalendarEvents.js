@@ -9,7 +9,9 @@ import ConfirmModal from "../components/ConfirmModal";
 import Modal from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import {TableSkeleton} from "../components/Skeleton";
-import {gregorianToJdn, fromJdn, isValidSystem} from "../utils/calendar";
+import DatePicker from "../components/DatePicker";
+import {useCalendarSystem} from "../calendarSystem";
+import {formatDateInSystem} from "../utils/format";
 import {Plus, Pencil, Trash2, X} from "lucide-react";
 import "../styles/CalendarEvents.css";
 
@@ -22,26 +24,19 @@ import "../styles/CalendarEvents.css";
 // the Products create wizard) — the inline form at the top of the page
 // pushed the table down and looked bad. Delete already had a
 // ConfirmModal. The Modal title carries the heading now.
-const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
-function localizeDigits(text, lang) {
-    if (lang !== "fa") return String(text);
-    return String(text).replace(/[0-9]/g, (d) => FA_DIGITS[Number(d)]);
-}
+// v3.0.35: the add/edit date is the shared 3-system DatePicker
+// (Gregorian ISO in, Gregorian ISO out — the API speaks Gregorian);
+// seeded from the LOCAL date, never UTC (toISOString can be off by
+// one near midnight Tehran). Display follows the per-admin
+// calendar_system via the shared provider (same precedence as
+// Settings > General), never localStorage read here.
 
-function readCalendarSystem() {
-    try {
-        const saved = localStorage.getItem("lmp-calendar");
-        if (isValidSystem(saved)) return saved;
-    } catch (e) {}
-    return "jalali";
-}
-
-function displayDate(iso, lang, t) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
-    if (!m) return iso || "";
-    const system = readCalendarSystem();
-    const parts = fromJdn(system, gregorianToJdn({year: Number(m[1]), month: Number(m[2]), day: Number(m[3])}));
-    return `${localizeDigits(parts.day, lang)} ${t(`calendar.month.${system}.${parts.month}`)} ${localizeDigits(parts.year, lang)}`;
+// Today's date in LOCAL time ("YYYY-MM-DD") — new Date().toISOString()
+// is UTC and lands on the wrong day near midnight Tehran.
+function localTodayIso() {
+    const n = new Date();
+    const p = (v) => String(v).padStart(2, "0");
+    return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
 }
 
 function windowRange() {
@@ -53,8 +48,9 @@ function windowRange() {
 function CalendarEvents() {
     const {t, lang} = useLanguage();
     const {toast} = useToast();
+    const {calendarSystem} = useCalendarSystem();
     const [events, setEvents] = useState([]);
-    const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+    const [date, setDate] = useState(() => localTodayIso());
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
     const [editing, setEditing] = useState(null);
@@ -81,7 +77,7 @@ function CalendarEvents() {
 
     const resetForm = () => {
         setEditing(null);
-        setDate(new Date().toISOString().slice(0, 10));
+        setDate(localTodayIso());
         setTitle("");
         setDescription("");
         setFormOpen(false);
@@ -89,7 +85,7 @@ function CalendarEvents() {
 
     const openAddForm = () => {
         setEditing(null);
-        setDate(new Date().toISOString().slice(0, 10));
+        setDate(localTodayIso());
         setTitle("");
         setDescription("");
         setFormOpen(true);
@@ -186,12 +182,11 @@ function CalendarEvents() {
                         </thead>
                         <tbody>
                             {events.map((ev) => {
-                                const shown = displayDate(ev.date, lang, t);
+                                const shown = formatDateInSystem(ev.date, calendarSystem, lang);
                                 return (
                                     <tr key={ev.id} data-testid={`calendar-events-row-${ev.id}`}>
                                         <td>
                                             <span>{shown}</span>
-                                            <span className="calendar-events-iso" dir="ltr"> {ev.date}</span>
                                         </td>
                                         <td>{ev.title}</td>
                                         <td>{ev.description || "—"}</td>
@@ -217,12 +212,13 @@ function CalendarEvents() {
                 <form className="calendar-events-form" onSubmit={handleSave} data-testid="calendar-events-form">
                     <div className="form-row">
                         <label>{t("calendar.eventsDate")}
-                            <input
-                                type="date"
+                            <DatePicker
                                 value={date}
-                                onChange={(e) => setDate(e.target.value)}
-                                data-testid="calendar-events-date"
-                                required
+                                onChange={setDate}
+                                lang={lang}
+                                testId="calendar-events-date"
+                                initialSystem={calendarSystem}
+                                ariaLabel={t("calendar.eventsDate")}
                             />
                         </label>
                         <label>{t("calendar.eventTitle")}

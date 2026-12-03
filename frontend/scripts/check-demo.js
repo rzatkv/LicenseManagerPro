@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.34
+  // 1. Seed versions bumped to 3.0.35
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.34", settings.app_version === "3.0.34", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.34", settings.latest_version === "3.0.34", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.35", settings.app_version === "3.0.35", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.35", settings.latest_version === "3.0.35", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.34", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.34/licensemanagerpro-whmcs-3.0.34.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.35", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.35/licensemanagerpro-whmcs-3.0.35.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.34", versions.whmcs && versions.whmcs.local === "3.0.34" && versions.odoo && versions.odoo.latest === "3.0.34", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.35", versions.whmcs && versions.whmcs.local === "3.0.35" && versions.odoo && versions.odoo.latest === "3.0.35", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.34", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.35", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -338,6 +338,18 @@ function check(name, cond, extra) {
   check("preferences saved", prefsSaved.preferences && prefsSaved.preferences.theme && prefsSaved.preferences.theme.preset === "ocean", JSON.stringify(prefsSaved.preferences));
   const prefsRead = await mockRequest("GET", "/users/me/preferences");
   check("preferences round-trip", prefsRead.preferences && prefsRead.preferences.theme.preset === "ocean", JSON.stringify(prefsRead.preferences));
+  // v3.0.35: per-admin display calendar (calendar_system) — the
+  // Settings > General control, the popover and the picker share it.
+  const calSeed = await mockRequest("GET", "/users/me/preferences");
+  check("calendar_system seeds jalali", calSeed.preferences && calSeed.preferences.calendar_system === "jalali", JSON.stringify(calSeed.preferences));
+  const calSaved = await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "gregorian"});
+  check("calendar_system PUT persists gregorian", calSaved.preferences && calSaved.preferences.calendar_system === "gregorian", JSON.stringify(calSaved.preferences));
+  const calRead = await mockRequest("GET", "/users/me/preferences");
+  check("calendar_system round-trips", calRead.preferences && calRead.preferences.calendar_system === "gregorian", JSON.stringify(calRead.preferences));
+  let calBad = false;
+  try { await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "shamsi"}); } catch (e) { calBad = e.status === 400; }
+  check("calendar_system PUT rejects an unknown system", calBad);
+  await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "jalali"});
   const actTrend = await mockRequest("GET", "/dashboard/activations-trend?days=14");
   check("activations trend returns 14 points", actTrend.points && actTrend.points.length === 14, JSON.stringify(actTrend.points && actTrend.points.length));
   const whStats = await mockRequest("GET", "/dashboard/webhook-stats");
@@ -347,8 +359,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 32 seeded items", Array.isArray(news.items) && news.items.length === 32, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.34 release note, both languages", news.items[0].id === "v334-release" && news.items[0].title.en.includes("3.0.34") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 33 seeded items", Array.isArray(news.items) && news.items.length === 33, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.35 release note, both languages", news.items[0].id === "v335-release" && news.items[0].title.en.includes("3.0.35") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -954,7 +966,7 @@ function check(name, cond, extra) {
   check("calendar lib has no fetch/XHR/HTTP (fully offline)", !calendarLibSrc.includes("fetch(") && !calendarLibSrc.includes("XMLHttpRequest") && !calendarOccSrc.includes("fetch(") && !calendarOccSrc.includes("XMLHttpRequest"));
   check("calendar occasions cover Jalali + Hijri + Gregorian tables", calendarOccSrc.includes("JALALI_OCCASIONS") && calendarOccSrc.includes("HIJRI_OCCASIONS") && calendarOccSrc.includes("GREGORIAN_OCCASIONS"));
   check("calendar popover has system switcher + converter + back-to-today", calendarCompSrc.includes("calendar.system.") && calendarCompSrc.includes("calendar.converter") && calendarCompSrc.includes("backToToday") && calendarCompSrc.includes("doConvert"));
-  check("calendar popover persists the system per admin via preferences", calendarCompSrc.includes('get("/users/me/preferences")') && calendarCompSrc.includes('put("/users/me/preferences", {key: "calendar"'));
+  check("calendar popover shares the per-admin calendar_system via the provider", calendarCompSrc.includes("useCalendarSystem") && calendarCompSrc.includes("setCalendarSystem(next)"));
   check("calendar i18n keys exist (title, systems, months, converter, back-to-today)", translationsSrc.includes('"calendar.title": "Calendar"') && translationsSrc.includes('"calendar.title": "تقویم"') && translationsSrc.includes('"calendar.backToToday": "Back to today"') && translationsSrc.includes('"calendar.backToToday": "بازگشت به امروز"') && translationsSrc.includes('"calendar.month.jalali.9": "Azar"') && translationsSrc.includes('"calendar.month.jalali.9": "آذر"') && translationsSrc.includes('"calendar.occasion.ashura": "Ashura"') && translationsSrc.includes('"calendar.occasion.ashura": "عاشورا"'));
   let calendarOracleOk = false;
   try {
@@ -996,7 +1008,18 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.34 everywhere it is asserted", APP_VERSION_VALUE === "3.0.34");
+  check("frontend version is 3.0.35 everywhere it is asserted", APP_VERSION_VALUE === "3.0.35");
+
+  // v3.0.35: universal 3-system date picker — integration wiring.
+  const calendarSystemSrc = fs.readFileSync(path.join(__dirname, "..", "src", "calendarSystem.js"), "utf8");
+  const calendarEventsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "CalendarEvents.js"), "utf8");
+  const licenseListSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "LicenseList.js"), "utf8");
+  check("Settings has a Display calendar section with all three options", settingsPageSrc.includes("DisplayCalendarSection") && settingsPageSrc.includes('data-testid="display-calendar-section"') && settingsPageSrc.includes("display-calendar-${s}") && settingsPageSrc.includes('["jalali", "gregorian", "hijri"]'));
+  check("displayCalendar i18n keys exist in en + fa", translationsSrc.includes('"displayCalendar": "Display calendar"') && translationsSrc.includes('"displayCalendar": "تقویم نمایشی"') && translationsSrc.includes('"displayCalendarHint": "Your own display calendar') && translationsSrc.includes('"displayCalendarHint": "تقویم نمایشی خودتان'));
+  check("calendar-system provider reads server calendar_system with the lmp.calendar.system fallback", calendarSystemSrc.includes('get("/users/me/preferences")') && calendarSystemSrc.includes('put("/users/me/preferences", {key: "calendar_system"') && calendarSystemSrc.includes("lmp.calendar.system"));
+  check("calendar events page wires the DatePicker with the display system", calendarEventsSrc.includes('testId="calendar-events-date"') && calendarEventsSrc.includes("initialSystem={calendarSystem}") && !calendarEventsSrc.includes('type="date"'));
+  check("IPPanel wires the DatePicker for birth date and send time", ippanelSrc.includes('testId="ippanel-birth-date"') && ippanelSrc.includes('testId="ippanel-send-date"') && ippanelSrc.includes('data-testid="ippanel-send-time"') && !ippanelSrc.includes('type="datetime-local"') && !ippanelSrc.includes('type="date"'));
+  check("license list renders dates in the display system", licenseListSrc.includes("formatDateInSystem(license.created_at, calendarSystem, lang)") && licenseListSrc.includes("formatDateInSystem(editing.expires_at, calendarSystem, lang)") && !licenseListSrc.includes("formatDate("));
 
   // 36. v3.0.25: seasonal/weather background — weather-config mock,
   // test-connection results, weather-current, and the per-admin

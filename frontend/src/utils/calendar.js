@@ -278,4 +278,54 @@ export function formatDateParts(date) {
     return `${date.year}-${p(date.month)}-${p(date.day)}`;
 }
 
+// ---- universal date-picker helpers (v3.0.35 dev) --------------------
+// The picker (components/DatePicker.js) needs these on top of the
+// popover's engine; they live here so the picker and the popover can
+// never disagree about a conversion. Nothing above is changed.
+
+// Localize Latin digits for the UI language (fa -> Persian digits,
+// everything else -> Latin). Mirrors the popover's local helper.
+export function localizeDigits(text, lang) {
+    if (lang !== "fa") return String(text);
+    return String(text).replace(/[0-9]/g, (d) => FA_DIGITS[Number(d)]);
+}
+
+// Strict Gregorian ISO "YYYY-MM-DD" -> {year, month, day} or null.
+export function parseGregorianIso(value) {
+    if (!value) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+    if (!m) return null;
+    const date = {year: Number(m[1]), month: Number(m[2]), day: Number(m[3])};
+    return isValidDate("gregorian", date.year, date.month, date.day) ? date : null;
+}
+
+// A date in any system -> Gregorian ISO. The picker ALWAYS emits this
+// (the DB stores Gregorian); the display system never leaks into the
+// stored value.
+export function toGregorianIso(date, system) {
+    return formatDateParts(fromJdn("gregorian", toJdn(system, date)));
+}
+
+// Parse typed text in the given system ("1405-09-12" / "1405/09/12",
+// Latin, Persian or Arabic digits) -> Gregorian ISO, or null when the
+// text is not a valid date in that system. Never throws.
+export function parseTypedDate(text, system) {
+    const parsed = parseDateInput(text);
+    if (!parsed || !isValidSystem(system)) return null;
+    if (!isValidDate(system, parsed.year, parsed.month, parsed.day)) return null;
+    return toGregorianIso(parsed, system);
+}
+
+// Numeric "YYYY-MM-DD" of a Gregorian ISO, rendered in the given
+// system with the UI language's digits. This is what the picker's text
+// field shows: the stored value is always Gregorian, the SHOWN value
+// is always in the display system (default Jalali). Unparseable input
+// is returned as-is so a caller never loses what was typed.
+export function formatIsoInSystem(iso, system, lang) {
+    const g = parseGregorianIso(iso);
+    if (!g) return iso || "";
+    if (!isValidSystem(system)) system = "jalali";
+    return localizeDigits(formatDateParts(fromJdn(system, gregorianToJdn(g))), lang);
+}
+
 export {CALENDAR_SYSTEMS};

@@ -2,8 +2,9 @@ import React, {useState, useEffect, useCallback, useRef} from "react";
 import {get, post, put} from "../utils/api";
 import {DEMO_MODE} from "../config";
 import {updateCurrentUser} from "../utils/auth";
-import {formatDateTime} from "../utils/format";
+import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
 import {startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
 import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
@@ -76,6 +77,7 @@ function initialsFor(name) {
 /** Current user's profile: display name + avatar, and TOTP 2FA setup. */
 function Profile() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [me, setMe] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -687,7 +689,7 @@ function Profile() {
                                     <span className="field-label">{t("profile.lastLogin")}</span>
                                     <span>
                                         {me.last_login_at
-                                            ? formatDateTime(me.last_login_at, lang)
+                                            ? formatDateTimeInSystem(me.last_login_at, calendarSystem, lang)
                                             : t("common.never")}
                                     </span>
                                 </div>

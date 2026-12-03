@@ -37,7 +37,7 @@ import {useEffect, useRef} from "react";
  */
 export function anyDropdownOpen() {
   return !!document.querySelector(
-    ".tab-dropdown-list, .language-menu-dropdown, .profile-menu-dropdown, .notif-panel, .calendar-panel, .global-search-dropdown"
+    ".tab-dropdown-list, .language-menu-dropdown, .profile-menu-dropdown, .notif-panel, .calendar-panel, .global-search-dropdown, .date-picker-popup"
   );
 }
 

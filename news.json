@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v335-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.35 is out",
+        "fa": "نسخه ۳٫۰٫۳۵ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Every date field now opens a calendar picker with a Shamsi, Gregorian and Hijri switch, default Shamsi: the calendar-events date, the IPPanel birth date, and the IPPanel send time (date picker plus a time field). Whatever you pick is still stored as a Gregorian date, exactly as before. And every date shown in the panel now follows your own new Display calendar setting in Settings > General — Shamsi, Gregorian or Hijri — instead of the old site-wide calendar; the header calendar popover shares the same setting, so it can never disagree with the rest of the panel.",
+        "fa": "همه فیلدهای تاریخ حالا یک تقویم باز می‌کنند با امکان جابه‌جایی بین شمسی، میلادی و قمری، پیش‌فرض شمسی: تاریخ رویدادهای تقویم، تاریخ تولد در آی‌پی‌پنل و زمان ارسال (تقویم تاریخ به‌همراه فیلد ساعت). هر چیزی که انتخاب کنید هنوز مثل قبل به‌صورت تاریخ میلادی ذخیره می‌شود. و همه تاریخ‌های نمایش داده‌شده در پنل حالا از تنظیم جدید «تقویم نمایشی» خودتان در تنظیمات > عمومی پیروی می‌کنند — شمسی، میلادی یا قمری — به‌جای تقویم سراسری قدیمی سایت؛ تقویم بالای صفحه هم همان تنظیم را دارد، پس هیچ‌وقت با بقیه پنل اختلاف ندارد."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v334-release",
       "title": {
         "en": "LicenseManagerPro v3.0.34 is out",

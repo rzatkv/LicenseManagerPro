@@ -1,7 +1,8 @@
 import React, {useState, useEffect} from "react";
 import {getList, post, put, del} from "../utils/api";
-import {formatDate} from "../utils/format";
+import {formatDateInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
 import Modal from "../components/Modal";
@@ -44,6 +45,7 @@ const ICONS = {
 
 function APIKeyList() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [apiKeys, setApiKeys] = useState([]);
     const [total, setTotal] = useState(0);
@@ -425,7 +427,7 @@ function APIKeyList() {
                             <td>{key.id}</td>
                             <td className="key-cell">{key.key} <CopyButton text={key.key} />{(key.scopes || []).includes("module") && <span className="pill pill-module">{t("apikeys.moduleKey")}</span>}</td>
                             <td>{key.access_rights.join(", ")}</td>
-                            <td className="nowrap">{key.expires_at ? formatDate(key.expires_at, lang) : t("common.never")}{key.expires_at && new Date(key.expires_at) - new Date() > 0 && new Date(key.expires_at) - new Date() < 7 * 24 * 60 * 60 * 1000 && <span className="pill pill-warn">{t("apikeys.expiringSoon")}</span>}</td>
+                            <td className="nowrap">{key.expires_at ? formatDateInSystem(key.expires_at, calendarSystem, lang) : t("common.never")}{key.expires_at && new Date(key.expires_at) - new Date() > 0 && new Date(key.expires_at) - new Date() < 7 * 24 * 60 * 60 * 1000 && <span className="pill pill-warn">{t("apikeys.expiringSoon")}</span>}</td>
                             <td>{key.single_use ? t("common.yes") : t("common.no")}</td>
                             <td>
                                 <div className="row-actions">
@@ -447,7 +449,7 @@ function APIKeyList() {
                 {detailsKey && (<>
                     <p className="key-cell">{detailsKey.key} <CopyButton text={detailsKey.key} /></p>
                     <div className="detail-row"><strong>{t("apikeys.accessRights")}</strong><span>{(detailsKey.access_rights || []).join(", ") || "-"}</span></div>
-                    <div className="detail-row"><strong>{t("apikeys.expires")}</strong><span>{detailsKey.expires_at ? formatDate(detailsKey.expires_at, lang) : t("common.never")}</span></div>
+                    <div className="detail-row"><strong>{t("apikeys.expires")}</strong><span>{detailsKey.expires_at ? formatDateInSystem(detailsKey.expires_at, calendarSystem, lang) : t("common.never")}</span></div>
                     <div className="detail-row"><strong>{t("apikeys.singleUse")}</strong><span>{detailsKey.single_use ? t("common.yes") : t("common.no")}</span></div>
                     <div className="detail-row"><strong>{t("apikeys.moduleKey")}</strong><span>{(detailsKey.scopes || []).includes("module") ? t("common.yes") : t("common.no")}</span></div>
                     {detailsKey.associated_ip && <div className="detail-row"><strong>{t("apikeys.restrictIp")}</strong><span>{detailsKey.associated_ip}</span></div>}

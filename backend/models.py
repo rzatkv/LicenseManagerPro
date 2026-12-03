@@ -46,7 +46,10 @@ class Role(Base):
 
 
 class UserSetting(Base):
-    """Per-user preferences (v2.3): theme, custom theme, dashboard layout.
+    """Per-user preferences (v2.3): theme, custom theme, dashboard layout,
+    calendar system (v3.0.35: "calendar_system", jalali | gregorian |
+    hijri, default jalali — shared by the header popover, the
+    date-field picker and Settings > General).
 
     One row per (user_id, key); value is JSON stored as text.
     """

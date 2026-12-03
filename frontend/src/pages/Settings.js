@@ -2,6 +2,7 @@ import React, {useState, useEffect, useCallback, useRef} from "react";
 import {useSearchParams, Link} from "react-router-dom";
 import {get, put, post, postForm, del} from "../utils/api";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useTheme, THEME_PRESETS, DEFAULT_CUSTOM} from "../theme";
 import {useToast} from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
@@ -235,6 +236,40 @@ function isValidHostname(v) {
     if (!v) return true;
     if (v.length > 253) return false;
     return /^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$/.test(v);
+}
+
+// Display calendar (v3.0.35, universal date-picker round, AutoDS
+// parity): the per-admin `calendar_system` preference — Shamsi /
+// Gregorian / Hijri — that every date display in the panel follows
+// (and the date-field picker uses as its initial system). This is NOT
+// the site-wide `date_calendar` dropdown below, which stays untouched:
+// the per-admin choice takes precedence over it. The switch applies
+// immediately (PUT /api/users/me/preferences + the localStorage
+// fallback `lmp.calendar.system`, via the calendar-system provider),
+// like the theme switch — no save button.
+function DisplayCalendarSection() {
+    const {t} = useLanguage();
+    const {calendarSystem, setCalendarSystem} = useCalendarSystem();
+    return (
+        <div className="glass-card settings-section" data-testid="display-calendar-section">
+            <h3>{t("displayCalendar")}</h3>
+            <p className="hint">{t("displayCalendarHint")}</p>
+            <div className="segmented" role="group" aria-label={t("displayCalendar")}>
+                {["jalali", "gregorian", "hijri"].map((s) => (
+                    <button
+                        key={s}
+                        type="button"
+                        className={calendarSystem === s ? "segmented-btn active" : "segmented-btn"}
+                        aria-pressed={calendarSystem === s}
+                        data-testid={`display-calendar-${s}`}
+                        onClick={() => setCalendarSystem(s)}
+                    >
+                        {t(`calendar.system.${s}`)}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
 }
 
 function Settings() {
@@ -1254,6 +1289,7 @@ function Settings() {
                             </button>
                         </div>
                     </div>
+                    <DisplayCalendarSection />
                     <div className="glass-card settings-section">
                         <label className="settings-field">
                             {t("settings.panelDomain")}

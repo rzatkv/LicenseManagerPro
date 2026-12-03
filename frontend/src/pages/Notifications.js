@@ -1,8 +1,9 @@
 import React, {useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {get, post} from "../utils/api";
-import {formatDateTime} from "../utils/format";
+import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
+import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
 import {useListFetch} from "../utils/useListFetch";
 import {useLiveRefresh} from "../utils/useLiveRefresh";
@@ -15,6 +16,7 @@ import "../styles/Notifications.css";
 
 function Notifications() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const navigate = useNavigate();
     const [notifications, setNotifications] = useState([]);
@@ -126,7 +128,7 @@ function Notifications() {
                                 <span className="notif-text">
                                     <span className="notif-title">{n.title}</span>
                                     <span className="notif-message">{n.message}</span>
-                                    <span className="notif-time">{formatDateTime(n.created_at, lang)}</span>
+                                    <span className="notif-time">{formatDateTimeInSystem(n.created_at, calendarSystem, lang)}</span>
                                 </span>
                                 {!n.is_read && <span className="badge badge-accent">{t("notifications.unread")}</span>}
                             </button>
@@ -138,7 +140,7 @@ function Notifications() {
                 {selected && (<>
                     <p className="notif-modal-message">{selected.message}</p>
                     <div className="detail-row"><strong>{t("common.status")}</strong><span>{selected.is_read ? t("common.read") : t("notifications.unread")}</span></div>
-                    <div className="detail-row"><strong>{t("audit.time")}</strong><span>{formatDateTime(selected.created_at, lang)}</span></div>
+                    <div className="detail-row"><strong>{t("audit.time")}</strong><span>{formatDateTimeInSystem(selected.created_at, calendarSystem, lang)}</span></div>
                     {selected.type && <div className="detail-row"><strong>{t("blacklist.type")}</strong><span>{selected.type}</span></div>}
                     <div className="row-actions modal-actions">
                         {selected.link && (

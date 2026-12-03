@@ -26,6 +26,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import {ToastProvider} from "./components/Toast";
 import {LanguageProvider} from "./i18n";
 import {ThemeProvider} from "./theme";
+import {CalendarSystemProvider} from "./calendarSystem";
 import {isAuthenticated, getCurrentRole} from "./utils/auth";
 import {DEMO_MODE} from "./config";
 
@@ -43,6 +44,7 @@ const Router = DEMO_MODE ? HashRouter : BrowserRouter;
 function App() {
     return (
         <ThemeProvider>
+            <CalendarSystemProvider>
             <AppBackdrop />
             <LanguageProvider>
                 <ToastProvider>
@@ -87,6 +89,7 @@ function App() {
                 </Router>
                 </ToastProvider>
             </LanguageProvider>
+            </CalendarSystemProvider>
         </ThemeProvider>
     );
 }
