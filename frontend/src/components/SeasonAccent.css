@@ -41,7 +41,7 @@
 html[data-season="winter"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 15 Q3 8 12 8 Q21 8 21 15 Q21 17 19 17 L5 17 Q3 17 3 15 Z' fill='%23FFFFFF' stroke='%23BFE3F5' stroke-width='1.2'/%3E%3Ccircle cx='7' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='12' cy='20' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='17' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3C/svg%3E"); }
 html[data-season="spring"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23F7A8C4' stroke='%23E87AA5' stroke-width='0.8'%3E%3Cellipse cx='12' cy='5.5' rx='3' ry='4.4'/%3E%3Cellipse cx='18.5' cy='10.5' rx='3' ry='4.4' transform='rotate(72 18.5 10.5)'/%3E%3Cellipse cx='16' cy='18' rx='3' ry='4.4' transform='rotate(144 16 18)'/%3E%3Cellipse cx='8' cy='18' rx='3' ry='4.4' transform='rotate(216 8 18)'/%3E%3Cellipse cx='5.5' cy='10.5' rx='3' ry='4.4' transform='rotate(288 5.5 10.5)'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='2.6' fill='%23FFD94D'/%3E%3C/svg%3E"); }
 html[data-season="summer"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13 3 Q16 5 15.5 8' fill='none' stroke='%237A4A21' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M14 5 Q19 3 20 7 Q16 9 14 5 Z' fill='%2358B368'/%3E%3Ccircle cx='11' cy='14' r='7.5' fill='%23E5484D' stroke='%23C93338' stroke-width='1'/%3E%3Cellipse cx='8.5' cy='11.5' rx='2.2' ry='1.4' fill='%23FF8A8A' transform='rotate(-25 8.5 11.5)'/%3E%3C/svg%3E"); }
-html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 Q20 7 19 14 Q18 20 12 21 Q6 20 5 14 Q4 7 12 3 Z' fill='%23E8912D' stroke='%23C96F14' stroke-width='1'/%3E%3Cpath d='M12 5 L12 20' stroke='%23C96F14' stroke-width='1.2'/%3E%3Cpath d='M12 10 L16 7 M12 13 L8 10 M12 16 L16.5 13' stroke='%23C96F14' stroke-width='1' fill='none'/%3E%3Cpath d='M12 21 Q13 23 15 23' fill='none' stroke='%237A4A21' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0.75 L15 4.9 L20.5 6 L17 9 L19 15.75 L15.5 16.1 L13.5 18.75 L12 19.9 L10.5 18.75 L8.5 16.1 L5 15.75 L7 9 L3.5 6 L9 4.9 Z' fill='%23E8912D' stroke='%23C96F14' stroke-width='0.7'/%3E%3Cpath d='M12 3 L12 19.5 M12 6 L20 6 M12 6 L4 6 M12 10.5 L18.5 15.4 M12 10.5 L5.5 15.4' fill='none' stroke='%23C96F14' stroke-width='0.7' stroke-linecap='round' opacity='0.8'/%3E%3Cpath d='M12 19.9 C12 21.4 12.5 22.9 13.5 24' fill='none' stroke='%237A4A21' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E"); }
 
 /* Random scatter slots (v3.0.26): AppBackdrop assigns each host a
    random data-accent-slot 0–5. Each slot is a different edge/corner
@@ -53,11 +53,11 @@ html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Cs
    every tier keeps its own mark size and hang-off. A host with no
    slot falls back to the old top inline-end corner via the defaults
    in the ::before/::after rules. */
-[data-accent-slot="0"] { --accent-top: calc(-1 * var(--accent-overhang, 8px)); --accent-bottom: auto; --accent-end: var(--accent-inset, 10px); --accent-start: auto; --accent-left: auto; --accent-transform: none; }
-[data-accent-slot="1"] { --accent-top: calc(-1 * var(--accent-overhang, 8px)); --accent-bottom: auto; --accent-start: var(--accent-inset, 10px); --accent-end: auto; --accent-left: auto; --accent-transform: none; }
+[data-accent-slot="0"] { --accent-top: calc(-1 * var(--accent-overhang, 8px)); --accent-bottom: auto; --accent-end: var(--accent-inset, 10px); --accent-start: auto; --accent-left: auto; --accent-transform: translateX(0); }
+[data-accent-slot="1"] { --accent-top: calc(-1 * var(--accent-overhang, 8px)); --accent-bottom: auto; --accent-start: var(--accent-inset, 10px); --accent-end: auto; --accent-left: auto; --accent-transform: translateX(0); }
 [data-accent-slot="2"] { --accent-top: calc(-1 * var(--accent-overhang, 8px)); --accent-bottom: auto; --accent-left: 50%; --accent-start: auto; --accent-end: auto; --accent-transform: translateX(-50%); }
-[data-accent-slot="3"] { --accent-bottom: calc(-1 * var(--accent-overhang, 8px)); --accent-top: auto; --accent-end: var(--accent-inset, 10px); --accent-start: auto; --accent-left: auto; --accent-transform: none; }
-[data-accent-slot="4"] { --accent-bottom: calc(-1 * var(--accent-overhang, 8px)); --accent-top: auto; --accent-start: var(--accent-inset, 10px); --accent-end: auto; --accent-left: auto; --accent-transform: none; }
+[data-accent-slot="3"] { --accent-bottom: calc(-1 * var(--accent-overhang, 8px)); --accent-top: auto; --accent-end: var(--accent-inset, 10px); --accent-start: auto; --accent-left: auto; --accent-transform: translateX(0); }
+[data-accent-slot="4"] { --accent-bottom: calc(-1 * var(--accent-overhang, 8px)); --accent-top: auto; --accent-start: var(--accent-inset, 10px); --accent-end: auto; --accent-left: auto; --accent-transform: translateX(0); }
 [data-accent-slot="5"] { --accent-bottom: calc(-1 * var(--accent-overhang, 8px)); --accent-top: auto; --accent-left: 50%; --accent-start: auto; --accent-end: auto; --accent-transform: translateX(-50%); }
 
 /* Hosts become positioning contexts. position:relative alone changes
@@ -195,4 +195,28 @@ button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.not
 .chart-title-icon::before,
 .layout-nav-icon::before {
     width: 12px; height: 12px;
+}
+
+/* ---- Living button accents (v3.0.27, user 2026-12-03: the leaves
+   on buttons still don't look random and alive enough) ----
+   AppBackdrop cycles random BUTTON hosts: .accent-leaving slides
+   the settled mark down off the button (it rotates and fades as it
+   falls away); .accent-landing drops a NEW mark in from above at
+   its fresh random slot. The cycle repeats at random intervals
+   across different buttons, so buttons always look alive — leaves
+   landing, sliding off, new ones landing. Only buttons cycle
+   (cards/widgets stay put). The mark is pointer-events:none and
+   stays on an edge, so it never covers text or blocks clicks.
+   The transform composes with the slot's --accent-transform
+   (translateX(-50%) for centre slots, translateX(0) otherwise). */
+button.accent-leaving::before { animation: accent-slide-off 1.2s ease-in forwards; }
+button.accent-landing::before { animation: accent-land 0.8s ease-out; }
+@keyframes accent-slide-off {
+    0% { opacity: 1; transform: var(--accent-transform, translateX(0)) translateY(0) rotate(0deg); }
+    100% { opacity: 0; transform: var(--accent-transform, translateX(0)) translateY(26px) rotate(65deg); }
+}
+@keyframes accent-land {
+    0% { opacity: 0; transform: var(--accent-transform, translateX(0)) translateY(-18px) rotate(-25deg); }
+    60% { opacity: 1; }
+    100% { opacity: 1; transform: var(--accent-transform, translateX(0)) translateY(0) rotate(0deg); }
 }

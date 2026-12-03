@@ -17,6 +17,19 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.27
+
+The seasonal scene now follows the day and night, and the leaves look like real fallen autumn leaves:
+
+- **Day and night cycle:** the scene reads the real sunrise and sunset for your city (from the location's latitude and the date), in every season and in both themes. At night the sky turns dark navy and the moon comes out with stars; by day the sun shines under a blue sky; at sunrise and sunset the sun sits low on the horizon under a warm orange sky. The moon and sun live inside the scene itself now — the old versions sat in the top corner behind the sidebar and top bar, so they were invisible on inner pages.
+- **Leaves like 🍂:** the falling leaves are lobed maple-like leaves now — five pointed lobes, palmate veins radiating to each lobe tip, a short curved stem — in autumn browns and oranges, instead of pointed ovals. The small leaf marks on buttons and cards use the same lobed shape.
+- **Trees sway visibly — and bend:** the v3.0.26 sway ran but moved the tree by only a few pixels, and the dashboard widgets cover all but slivers of the scene — two screenshots seconds apart looked identical. Sway is now a much wider swing, so even the visible slivers move unmistakably, and the canopy now bends on a different rhythm than the trunk instead of the whole tree sliding rigidly. The canopies are natural irregular silhouettes now (not balloon blobs), branches fork out of the canopy into the sky (they used to hide inside the foliage), trunks have bark texture, and the mountains are taller hazy ranges with rock gullies. The clouds are puffy cumulus now, and the moon shows its craters.
+- **Living button accents:** the leaves settled on buttons are alive now — one slides off a button and falls away, and a new leaf lands there a little later, at random times on different buttons, so the buttons always look lived-on. The same cycle covers the other seasons' marks (snow, blossom, fruit). Accents still never cover text or block clicks.
+- **Calendar event form is a centred popup:** adding or editing an event from the header calendar used to show the form inline inside the calendar panel. It now opens the same centred popup as the Calendar Events page.
+- **Logo fallback:** if a theme's logo fails to load, the sidebar falls back to the default logo instead of showing a broken image.
+- **Live demo:** https://rzatkv.github.io/LicenseManagerPro/
+- **Version bump:** 3.0.27 everywhere, demo storage key `lmp-demo-db-v35` (unchanged), `smoke_test_327.py`. The Downloads page now links to the v3.0.27 release assets. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.26
 
 Fixes for the seasonal scene, from the live check of v3.0.25:

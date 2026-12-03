@@ -60,6 +60,156 @@ export function getSeason(latitude, date = new Date()) {
     return {winter: "summer", spring: "autumn", summer: "winter", autumn: "spring"}[north];
 }
 
+// --- Day / night cycle -------------------------------------------------------
+// Solar position (NOAA solar-calculator approximation, pure arithmetic,
+// no dependency): sunrise/sunset for a latitude/longitude on a date,
+// and the day-part (night / sunrise / day / sunset) from the local
+// time. The scene follows the admin's LOCAL time (the browser's
+// timezone anchors the solar times; the latitude sets how long the
+// day is), so night shows the moon and morning shows the sun, and
+// the low sun + warm sky appear around the real sunrise/sunset.
+// Polar day/night (sun never sets / never rises) is reported instead
+// of a time — there is no sunrise/sunset to compute there.
+
+const _RAD = Math.PI / 180;
+const _julianDay = (date) => date.getTime() / 86400000 + 2440587.5;
+const _julianCentury = (jd) => (jd - 2451545) / 36525;
+const _geomMeanLongSun = (t) => {
+    const l = 280.46646 + t * (36000.76983 + t * 0.0003032);
+    return ((l % 360) + 360) % 360;
+};
+const _geomMeanAnomSun = (t) => 357.52911 + t * (35999.05029 - 0.0001537 * t);
+const _eccentEarthOrbit = (t) => 0.016708634 - t * (0.000042037 + 0.0000001267 * t);
+function _sunEqOfCtr(t) {
+    const m = _geomMeanAnomSun(t);
+    return (
+        Math.sin(m * _RAD) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
+        Math.sin(2 * m * _RAD) * (0.019993 - 0.000101 * t) +
+        Math.sin(3 * m * _RAD) * 0.000289
+    );
+}
+const _sunTrueLong = (t) => _geomMeanLongSun(t) + _sunEqOfCtr(t);
+const _sunAppLong = (t) => _sunTrueLong(t) - 0.00569 - 0.00478 * Math.sin((125.04 - 1934.136 * t) * _RAD);
+function _meanObliqEcliptic(t) {
+    return 23 + (26 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60) / 60;
+}
+const _obliqCorr = (t) => _meanObliqEcliptic(t) + 0.00256 * Math.cos((125.04 - 1934.136 * t) * _RAD);
+const _sunDeclin = (t) => Math.asin(Math.sin(_obliqCorr(t) * _RAD) * Math.sin(_sunAppLong(t) * _RAD)) / _RAD;
+const _varY = (t) => {
+    const e = _obliqCorr(t);
+    return Math.tan((e / 2) * _RAD) * Math.tan((e / 2) * _RAD);
+};
+function _eqOfTime(t) {
+    const l0 = _geomMeanLongSun(t);
+    const e = _eccentEarthOrbit(t);
+    const m = _geomMeanAnomSun(t);
+    const y = _varY(t);
+    const eq =
+        y * Math.sin(2 * l0 * _RAD) -
+        2 * e * Math.sin(m * _RAD) +
+        4 * e * y * Math.sin(m * _RAD) * Math.cos(2 * l0 * _RAD) -
+        0.5 * y * y * Math.sin(4 * l0 * _RAD) -
+        1.25 * e * e * Math.sin(2 * m * _RAD);
+    return (eq / _RAD) * 4; // minutes
+}
+// Hour angle at sunrise/sunset (degrees) for the 90.833° zenith
+// (upper limb + refraction). null = the sun never crosses the
+// horizon that day: cosH > 1 is polar night, cosH < -1 polar day.
+function _hourAngleSunrise(latitude, declin) {
+    const cosH =
+        (Math.cos(90.833 * _RAD) - Math.sin(latitude * _RAD) * Math.sin(declin * _RAD)) /
+        (Math.cos(latitude * _RAD) * Math.cos(declin * _RAD));
+    if (cosH > 1) return {ha: null, polar: "night"};
+    if (cosH < -1) return {ha: null, polar: "day"};
+    return {ha: Math.acos(cosH) / _RAD, polar: null};
+}
+
+/**
+ * Sunrise/sunset for a place on a date, as local Dates (the browser's
+ * timezone). Returns {sunrise, sunset, polar} — sunrise/sunset are
+ * null when the sun never rises/sets that day, and polar is "day"
+ * (midnight sun) or "night" (polar night) in that case, else null.
+ * Invalid coordinates return all-null with polar null (the caller
+ * falls back to hour ranges).
+ */
+export function getSunTimes(latitude, longitude, date = new Date()) {
+    const bad = {sunrise: null, sunset: null, polar: null};
+    if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return bad;
+    if (typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return bad;
+    // Solar position at local noon anchors the day (NOAA).
+    const noon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0);
+    const t = _julianCentury(_julianDay(noon));
+    const eqTime = _eqOfTime(t);
+    const declin = _sunDeclin(t);
+    const {ha, polar} = _hourAngleSunrise(latitude, declin);
+    if (ha === null) return {sunrise: null, sunset: null, polar};
+    // Solar noon, minutes from local midnight: 720 - 4*longitude
+    // - eqTime + minutes-east-of-UTC.
+    const tzMin = -date.getTimezoneOffset();
+    const noonMin = 720 - 4 * longitude - eqTime + tzMin;
+    const base = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0);
+    return {
+        sunrise: new Date(base.getTime() + (noonMin - ha * 4) * 60000),
+        sunset: new Date(base.getTime() + (noonMin + ha * 4) * 60000),
+        polar: null,
+    };
+}
+
+// Dawn/dusk windows around the computed sunrise/sunset: the sun is
+// LOW and the sky is warm for 30 min before to 45 min after
+// sunrise, and 45 min before to 30 min after sunset.
+const SUNRISE_BEFORE_MS = 30 * 60 * 1000;
+const SUNRISE_AFTER_MS = 45 * 60 * 1000;
+const SUNSET_BEFORE_MS = 45 * 60 * 1000;
+const SUNSET_AFTER_MS = 30 * 60 * 1000;
+
+/**
+ * Day-part for a place at a moment: "night" | "sunrise" | "day" |
+ * "sunset". From the computed sunrise/sunset when available;
+ * otherwise hour ranges (night 19:00–06:00, sunrise 06:00–07:00,
+ * sunset 17:00–19:00, day otherwise) — and polar day/night map
+ * straight to "day"/"night".
+ *
+ * The sun times are checked for yesterday, today and tomorrow:
+ * when the browser timezone is far from the location's longitude
+ * the solar noon can sit near local midnight, so a "day" straddles
+ * midnight (sunrise on the previous calendar day, sunset on this
+ * one) — checking only today's pair would call the small hours
+ * "night" while the sun is actually up.
+ */
+export function getDayPart(latitude, longitude, date = new Date()) {
+    const {polar} = getSunTimes(latitude, longitude, date);
+    if (polar === "day") return "day";
+    if (polar === "night") return "night";
+    const t = date.getTime();
+    const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const events = [];
+    for (const offset of [-86400000, 0, 86400000]) {
+        const s = getSunTimes(latitude, longitude, new Date(dayStart + offset));
+        if (s.sunrise && s.sunset) {
+            events.push({at: s.sunrise.getTime(), kind: "rise"}, {at: s.sunset.getTime(), kind: "set"});
+        }
+    }
+    if (events.length > 0) {
+        for (const e of events) {
+            if (e.kind === "rise" && t >= e.at - SUNRISE_BEFORE_MS && t <= e.at + SUNRISE_AFTER_MS) return "sunrise";
+            if (e.kind === "set" && t >= e.at - SUNSET_BEFORE_MS && t <= e.at + SUNSET_AFTER_MS) return "sunset";
+        }
+        // Outside every dawn/dusk window: the sun is up iff the most
+        // recent event before now is a sunrise.
+        let latest = null;
+        for (const e of events) {
+            if (e.at <= t && (!latest || e.at > latest.at)) latest = e;
+        }
+        if (latest) return latest.kind === "rise" ? "day" : "night";
+    }
+    const h = date.getHours();
+    if (h >= 19 || h < 6) return "night";
+    if (h >= 6 && h < 7) return "sunrise";
+    if (h >= 17 && h < 19) return "sunset";
+    return "day";
+}
+
 // --- Condition normalisation -----------------------------------------------
 // Condition: 'snow' | 'rain' | 'cloudy' | 'sunny' | 'storm' | null
 // (null = unknown code — the caller falls back to season-only).

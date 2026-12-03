@@ -1,10 +1,11 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import {createPortal} from "react-dom";
-import {Calendar, ChevronLeft, ChevronRight, RotateCcw, Plus, Pencil, Trash2, X} from "lucide-react";
+import {Calendar, ChevronLeft, ChevronRight, RotateCcw, Plus, Pencil, Trash2} from "lucide-react";
 import {get, post, put, del} from "../utils/api";
 import {getCurrentUser} from "../utils/auth";
 import {useLanguage} from "../i18n";
 import {useToast} from "./Toast";
+import Modal from "./Modal";
 import {useAnimatedOpen} from "../utils/useAnimatedOpen";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
 import {
@@ -228,7 +229,13 @@ function CalendarPopover() {
         };
     }, [open]);
 
-    useDismissOnOutsideOrEscape([wrapRef, panelElRef], () => setOpen(false), {enabled: open});
+    // The panel is gated on !eventFormOpen (see the portal below):
+    // while the add/edit Modal is open the panel leaves the DOM, so
+    // the Modal's anyDropdownOpen() Escape guard stops seeing a
+    // .calendar-panel — and this hook is disabled at the same time,
+    // so typing in the modal can never close the popover and unmount
+    // the modal underneath it.
+    useDismissOnOutsideOrEscape([wrapRef, panelElRef], () => setOpen(false), {enabled: open && !eventFormOpen});
 
     const persistSystem = useCallback((next) => {
         try {
@@ -430,7 +437,7 @@ function CalendarPopover() {
             >
                 <Calendar size={20} />
             </button>
-            {panelVisible && createPortal(
+            {panelVisible && !eventFormOpen && createPortal(
                 <div className={`calendar-panel${panelClosing ? " dropdown-closing" : ""}`} role="dialog" aria-label={t("calendar.title")} ref={panelElRef} style={panelStyle || undefined} data-testid="calendar-popover">
                     <div className="calendar-panel-head">
                         <strong>{t("calendar.title")}</strong>
@@ -527,44 +534,11 @@ function CalendarPopover() {
                                 ))}
                             </ul>
                         )}
-                        {!eventsFailed && !eventFormOpen && (
+                        {!eventsFailed && (
                             <button type="button" className="calendar-add-event-btn" onClick={openAddEvent} data-testid="calendar-add-event">
                                 <Plus size={14} />
                                 <span>{t("calendar.addEvent")}</span>
                             </button>
-                        )}
-                        {eventFormOpen && (
-                            <form className="calendar-event-form" onSubmit={saveEvent} data-testid="calendar-event-form">
-                                <div className="calendar-event-form-head">
-                                    <strong>{editingEvent ? t("calendar.editEvent") : t("calendar.addEvent")}</strong>
-                                    <button type="button" className="calendar-mini-btn" aria-label={t("common.close")} onClick={closeEventForm}>
-                                        <X size={14} />
-                                    </button>
-                                </div>
-                                <input
-                                    type="text"
-                                    className="calendar-event-input"
-                                    placeholder={t("calendar.eventTitle")}
-                                    aria-label={t("calendar.eventTitle")}
-                                    value={eventTitle}
-                                    onChange={(e) => setEventTitle(e.target.value)}
-                                    data-testid="calendar-event-title"
-                                    autoFocus
-                                />
-                                <textarea
-                                    className="calendar-event-input calendar-event-textarea"
-                                    placeholder={t("calendar.eventDescription")}
-                                    aria-label={t("calendar.eventDescription")}
-                                    value={eventDescription}
-                                    onChange={(e) => setEventDescription(e.target.value)}
-                                    data-testid="calendar-event-description"
-                                    rows={2}
-                                />
-                                <div className="calendar-event-form-actions">
-                                    <button type="button" className="btn-ghost" onClick={closeEventForm}>{t("common.cancel")}</button>
-                                    <button type="submit" disabled={eventSaving} data-testid="calendar-event-save">{t("calendar.saveEvent")}</button>
-                                </div>
-                            </form>
                         )}
                     </div>
                     <div className="calendar-converter">
@@ -658,6 +632,41 @@ function CalendarPopover() {
                 </div>,
                 document.body
             )}
+            {/* Add/edit event form (v3.0.27): a CENTRED Modal, not the
+                inline form inside the popover panel — the user's
+                requirement is a centred popup modal, the same pattern
+                as the Calendar Events page. The panel is gated on
+                !eventFormOpen above, so while the modal is open the
+                panel leaves the DOM. The Modal title carries the
+                heading (the form's own head is dropped); the same
+                data-testids are kept so the probe does not change. */}
+            <Modal open={eventFormOpen} title={editingEvent ? t("calendar.editEvent") : t("calendar.addEvent")} onClose={closeEventForm}>
+                <form className="calendar-event-form" onSubmit={saveEvent} data-testid="calendar-event-form">
+                    <input
+                        type="text"
+                        className="calendar-event-input"
+                        placeholder={t("calendar.eventTitle")}
+                        aria-label={t("calendar.eventTitle")}
+                        value={eventTitle}
+                        onChange={(e) => setEventTitle(e.target.value)}
+                        data-testid="calendar-event-title"
+                        autoFocus
+                    />
+                    <textarea
+                        className="calendar-event-input calendar-event-textarea"
+                        placeholder={t("calendar.eventDescription")}
+                        aria-label={t("calendar.eventDescription")}
+                        value={eventDescription}
+                        onChange={(e) => setEventDescription(e.target.value)}
+                        data-testid="calendar-event-description"
+                        rows={2}
+                    />
+                    <div className="calendar-event-form-actions">
+                        <button type="button" className="btn-ghost" onClick={closeEventForm}>{t("common.cancel")}</button>
+                        <button type="submit" disabled={eventSaving} data-testid="calendar-event-save">{t("calendar.saveEvent")}</button>
+                    </div>
+                </form>
+            </Modal>
         </div>
     );
 }

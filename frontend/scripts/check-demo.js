@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.26
+  // 1. Seed versions bumped to 3.0.27
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.26", settings.app_version === "3.0.26", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.26", settings.latest_version === "3.0.26", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.27", settings.app_version === "3.0.27", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.27", settings.latest_version === "3.0.27", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.26", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.26/licensemanagerpro-whmcs-3.0.26.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.27", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.27/licensemanagerpro-whmcs-3.0.27.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.26", versions.whmcs && versions.whmcs.local === "3.0.26" && versions.odoo && versions.odoo.latest === "3.0.26", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.27", versions.whmcs && versions.whmcs.local === "3.0.27" && versions.odoo && versions.odoo.latest === "3.0.27", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.26", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.27", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -347,8 +347,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 24 seeded items", Array.isArray(news.items) && news.items.length === 24, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.26 release note, both languages", news.items[0].id === "v326-release" && news.items[0].title.en.includes("3.0.26") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 25 seeded items", Array.isArray(news.items) && news.items.length === 25, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.27 release note, both languages", news.items[0].id === "v327-release" && news.items[0].title.en.includes("3.0.27") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -643,10 +643,15 @@ function check(name, cond, extra) {
     }
     return null;
   };
-  const backdropKeyframes = ["scene-sway", "sun-spin", "sun-pulse", "cloud-drift", "particle-fall", "snow-sway", "leaf-tumble", "rain-fall", "wind-blow"];
+  // v3.0.27: sun-pulse (DOM sun) is back — the moon/sun live in the
+  // top band as DOM elements now (the SVG-strip attempt sat behind
+  // the widgets) — and lowsun-pulse is gone with the SVG low sun.
+  // The rule is transform/opacity ONLY, so an opacity-only keyframe
+  // (star-twinkle) passes too.
+  const backdropKeyframes = ["scene-sway", "trunk-sway", "canopy-sway", "sun-spin", "sun-pulse", "star-twinkle", "cloud-drift", "particle-fall", "snow-sway", "leaf-tumble", "rain-fall", "wind-blow"];
   const keyframesTransformOnly = backdropKeyframes.every((name) => {
     const block = keyframeBlock(backdropCss, name);
-    return !!block && block.includes("transform:") && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(block);
+    return !!block && (block.includes("transform:") || block.includes("opacity:")) && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(block);
   });
   check("backdrop keyframes animate transform only", keyframesTransformOnly);
   check("backdrop disables itself under prefers-reduced-motion", backdropCss.includes("@media (prefers-reduced-motion: reduce)") && backdropCss.includes("animation: none"));
@@ -958,7 +963,7 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.26 everywhere it is asserted", APP_VERSION_VALUE === "3.0.26");
+  check("frontend version is 3.0.27 everywhere it is asserted", APP_VERSION_VALUE === "3.0.27");
 
   // 36. v3.0.25: seasonal/weather background — weather-config mock,
   // test-connection results, weather-current, and the per-admin

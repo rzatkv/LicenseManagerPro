@@ -21,7 +21,9 @@
 import {
     PROVIDERS,
     TEHRAN_DEFAULT,
+    getDayPart,
     getSeason,
+    getSunTimes,
     normalizeCondition,
     resolveWeather,
 } from "../src/utils/weather.js";
@@ -145,6 +147,32 @@ check(rFallback.provider, "open-meteo", "resolve: fallback -> provider open-mete
 const rLive = await resolveWeather("open-meteo", TEHRAN_DEFAULT, null, failSelected);
 check(rLive.source, "live", "resolve: open-meteo direct -> live");
 check(rLive.provider, "open-meteo", "resolve: open-meteo direct -> provider");
+
+// --- day / night cycle (v3.0.27) -------------------------------------------
+// TZ-independent: every assertion is built from the local-time
+// constructor or from the computed sunrise/sunset themselves, so the
+// checks hold in any timezone the runner happens to be in.
+const dh = (h, m = 0) => new Date(2026, 11, 2, h, m, 0);
+const tehranSun = getSunTimes(TEHRAN_DEFAULT.latitude, TEHRAN_DEFAULT.longitude, dh(12));
+check(tehranSun.sunrise instanceof Date, true, "Tehran Dec 2 has a sunrise");
+check(tehranSun.sunset instanceof Date, true, "Tehran Dec 2 has a sunset");
+check(tehranSun.polar, null, "Tehran Dec 2 is not polar");
+const tehranDayMin = Math.round((tehranSun.sunset - tehranSun.sunrise) / 60000);
+check(tehranDayMin >= 584 && tehranDayMin <= 604, true, `Tehran Dec 2 day length ~594 min (got ${tehranDayMin})`);
+check(getDayPart(TEHRAN_DEFAULT.latitude, TEHRAN_DEFAULT.longitude, new Date(tehranSun.sunrise.getTime() + 10 * 60000)), "sunrise", "10 min after sunrise = sunrise");
+check(getDayPart(TEHRAN_DEFAULT.latitude, TEHRAN_DEFAULT.longitude, new Date(tehranSun.sunset.getTime() - 10 * 60000)), "sunset", "10 min before sunset = sunset");
+check(getDayPart(TEHRAN_DEFAULT.latitude, TEHRAN_DEFAULT.longitude, new Date((tehranSun.sunrise.getTime() + tehranSun.sunset.getTime()) / 2)), "day", "solar noon = day");
+check(getDayPart(TEHRAN_DEFAULT.latitude, TEHRAN_DEFAULT.longitude, new Date(tehranSun.sunset.getTime() + 60 * 60000)), "night", "1h after sunset = night");
+check(getDayPart(TEHRAN_DEFAULT.latitude, TEHRAN_DEFAULT.longitude, new Date(tehranSun.sunrise.getTime() - 60 * 60000)), "night", "1h before sunrise = night");
+const sydneySun = getSunTimes(SYDNEY_LAT, 151.21, dh(12));
+check(Math.round((sydneySun.sunset - sydneySun.sunrise) / 60000) > 780, true, "Sydney Dec 2 day is long (>13h, southern summer)");
+check(getDayPart(78, 15, new Date(2026, 5, 21, 12)), "day", "78N Jun 21 = polar day");
+check(getDayPart(78, 15, new Date(2026, 11, 21, 12)), "night", "78N Dec 21 = polar night");
+const badSun = getSunTimes(200, 0, dh(12));
+check(badSun.sunrise, null, "invalid latitude -> no sunrise");
+check(badSun.sunset, null, "invalid latitude -> no sunset");
+check(getDayPart(200, 0, dh(22)), "night", "invalid coords fall back to hour ranges (22:00 night)");
+check(getDayPart(200, 0, dh(12)), "day", "invalid coords fall back to hour ranges (noon day)");
 
 if (failures > 0) {
     console.error(`check-weather: ${failures} failure(s)`);

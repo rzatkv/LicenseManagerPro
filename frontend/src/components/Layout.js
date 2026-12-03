@@ -9,7 +9,7 @@ import CalendarPopover from "./CalendarPopover";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
-import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT} from "../utils/branding";
+import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT, DEFAULT_LOGO_URL} from "../utils/branding";
 import LanguageMenu from "./LanguageMenu";
 import ProfileMenu from "./ProfileMenu";
 import {DEMO_MODE} from "../config";
@@ -266,7 +266,12 @@ function Layout() {
           ×
         </button>
         <div className="layout-brand">
-          <img src={resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)} alt="" />
+          {/* onError fallback (v3.0.27): if the theme's logo URL fails
+              to decode (live check: a 34×34 header image failed in
+              light theme only), fall back to the default logo instead
+              of a broken image. The guard prevents an error loop if
+              the default itself fails. */}
+          <img src={resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)} alt="" onError={(e) => { if (!e.currentTarget.src.endsWith("logo.svg")) e.currentTarget.src = DEFAULT_LOGO_URL; }} />
           <span>{displayName}</span>
         </div>
         <nav>

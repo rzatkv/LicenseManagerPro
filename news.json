@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v327-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.27 is out",
+        "fa": "نسخه ۳٫۰٫۲۷ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "The seasonal scene now follows the day and night: the moon and stars come out at night, the sun shines by day, and at sunrise and sunset the sun sits low on the horizon under a warm orange sky — computed from the real sunrise and sunset for your city, in every season, in both light and dark themes. The falling leaves are real fallen autumn leaves now — lobed maple-like leaves with veins and short stems, like 🍂 — and the small leaf marks on buttons and cards match them. Everything in the scene is drawn to look real now: the trees have natural irregular canopies with visible branches and bend in the wind instead of sliding, the mountains are hazy layered ranges with rock gullies, the clouds are puffy cumulus, and the moon shows its craters. And the leaves on buttons are alive: one slides off a button and falls away, and a new one lands there a little later, at random times on different buttons. Adding an event from the header calendar now opens a centred popup, like the Calendar Events page, instead of a form inside the calendar panel.",
+        "fa": "صحنه فصلی حالا شب و روز را دنبال می‌کند: شب‌ها ماه و ستاره‌ها بیرون می‌آیند، روزها خورشید می‌تابد، و موقع طلوع و غروب خورشید پایینِ افق زیر یک آسمان گرم نارنجی می‌نشیند — بر اساس طلوع و غروب واقعی شهر شما محاسبه می‌شود، در همه فصل‌ها و در هر دو تم روشن و تیره. برگ‌های در حال ریزش حالا برگ‌های پاییزی واقعی‌اند — برگ‌های افرا با چند لبهٔ نوک‌تیز، رگبرگ و ساقه کوتاه، مثل 🍂 — و علامت‌های کوچک برگ روی دکمه‌ها و کارت‌ها هم همان شکل‌اند. همه‌چیز در صحنه حالا طوری کشیده شده که واقعی به نظر برسد: درخت‌ها تاج نامنظم طبیعی با شاخه‌های دیده‌شونده دارند و در باد خم می‌شوند به‌جای اینکه سُر بخورند، کوه‌ها رشته‌های لایه‌لایه با مه و شیارهای سنگی‌اند، ابرها پف‌دار و طبیعی‌اند، و ماه دهانه‌هایش را نشان می‌دهد. و برگ‌های روی دکمه‌ها زنده‌اند: یکی از روی دکمه سر می‌خورد و می‌افتد و کمی بعد یک برگ تازه همان‌جا می‌نشیند، در زمان‌های تصادفی روی دکمه‌های مختلف. و افزودن رویداد از تقویم هدر حالا یک پنجرهٔ وسط صفحه باز می‌کند، مثل صفحهٔ رویدادهای تقویم، به‌جای فرم داخل پنجرهٔ تقویم."
+      },
+      "date": "2026-12-02",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v326-release",
       "title": {
         "en": "LicenseManagerPro v3.0.26 is out",
