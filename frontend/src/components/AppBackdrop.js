@@ -228,7 +228,13 @@ import "./SeasonAccent.css";
  *       0.22<->0.85, DIAGONAL rays flow 260px, hue drifts
  *       green<->blue) + classic aurora green/teal/blue/violet in
  *       every season. NIGHT ONLY now (isNight gate) — day, sunrise
- *       and sunset show no aurora.
+ *       and sunset show no aurora. (v3.0.34 CORRECTION: the parent's
+ *       v3.0.33 live check showed the desktop 12s pair still static
+ *       — 10–21vw of translation is invisible when 18–28vw bands
+ *       tile the sky with no dark gaps. v3.0.34: periods 19/25/31/
+ *       37s, amplitude ±24vw (±22vw blob 4), bands narrowed to
+ *       16/14/18/13vw with real dark gaps. Billow/colours/gate
+ *       untouched; see AppBackdrop.css.)
  *   (b) CLOUDS — tiered cumulus, not a flat row: 230×132 box, a
  *       dome (72×42 at 36%) whose peak sits INSIDE the box, high
  *       satellites and mid puffs that all fade to transparent

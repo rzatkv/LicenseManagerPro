@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v334-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.34 is out",
+        "fa": "نسخه ۳٫۰٫۳۴ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Faster aurora, from your live check of v3.0.33. The aurora moved, but too slowly: on a desktop screen two screenshots 12 seconds apart showed the bands in almost the same places. Now the curtains sweep about twice as fast and are narrower, with real dark gaps between them, so 12 seconds of motion is obvious — the bands clearly change position and shape in green, teal and blue, still only at night. Nothing else in the scene changed: the clouds, trees, sun and everything else stay as they were.",
+        "fa": "شفق سریع‌تر، از بررسی زنده شما روی ۳٫۰٫۳۳. شفق حرکت می‌کرد ولی خیلی کند بود: روی صفحه دسکتاپ دو عکس با ۱۲ ثانیه فاصله نوارها را تقریباً سر جایشان نشان می‌داد. حالا پرده‌ها حدود دو برابر سریع‌تر جابه‌جا می‌شوند و باریک‌ترند، با فاصله‌های تیره واقعی بینشان، پس حرکت ۱۲ ثانیه‌ای واضح است — نوارها به‌روشنی جای و شکلشان را با رنگ‌های سبز و فیروزه‌ای و آبی عوض می‌کنند، هنوز فقط شب. بقیه صحنه تغییری نکرده: ابرها، درخت‌ها، خورشید و بقیه چیزها همان‌طور که بودند مانده‌اند."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v333-release",
       "title": {
         "en": "LicenseManagerPro v3.0.33 is out",

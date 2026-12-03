@@ -63,6 +63,25 @@
          no sample interval lands near a full cycle; every 12s window
          moves a band by >=5vw, every 30s window by much more.
          Negative animation-delays spread the curtains' phases.
+   CORRECTION (v3.0.34 — parent live check of v3.0.33): the claim
+   above was WRONG at desktop width. The 12s pair at 1919px showed
+   the bands in essentially the SAME places (only shimmer + cloud
+   drift); the visible 30s change came from billow fading/narrowing,
+   not translation. The portrait 12s pair DID show clear change.
+   Diagnosis: (i) 10–21vw of translation per 12s is real, but the
+   bands were 18–28vw wide and tiled the whole sky with NO dark gaps
+   between them — a band sliding into its neighbour's slot reads as
+   the same stripe pattern, so the eye has nothing to anchor on;
+   (ii) a 12s window is ~a quarter of the 41–79s periods, and the
+   triangle wave's endpoints can land near-mirror around the peak;
+   (iii) the ">=5vw" worst case is below what the eye tracks on a
+   soft-edged 20vw+ stripe. Fix (v3.0.34, aurora speed ONLY):
+   periods 19/25/31/37s (~2x faster, still incommensurate with 12s
+   and 30s), amplitude ±24vw (±22vw blob 4) so every band travels
+   25–60vw of path in any 12s window, bands NARROWED to 16/14/18/
+   13vw with real dark navy gaps between them (a band moving 20vw+
+   now clearly leaves its slot), delays re-spread (-4/-9/-14/-6s).
+   Billow, colours and the night gate are UNTOUCHED.
      (b) BILLOW: a second animation (opacity + clip-path hem +
          diagonal-ray flow + hue) — the hem RISES and FALLS by ~25%
          of the curtain height with deepening waves, the opacity
@@ -82,17 +101,18 @@
     repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.20) 0 9px, rgba(255, 255, 255, 0) 9px 46px),
     linear-gradient(180deg, var(--aurora-a, #34D399) 0%, var(--aurora-core, #2DD4BF) 45%, var(--aurora-b, #38BDF8) 90%, var(--aurora-b, #38BDF8) 100%);
     background-position: 0 0, 0 0; }
-.aurora-blob-1 { left: 4%; width: 24vw; height: 66vh; opacity: 0.55; --aurora-a: #4ADE80; --aurora-core: #34D399; --aurora-b: #2DD4BF; animation: aurora-sweep-1 41s linear infinite, aurora-billow-1 7s ease-in-out infinite alternate; animation-delay: -7s, 0s; }
-.aurora-blob-2 { left: 30%; width: 20vw; height: 56vh; opacity: 0.55; --aurora-a: #2DD4BF; --aurora-core: #38BDF8; --aurora-b: #818CF8; animation: aurora-sweep-2 53s linear infinite, aurora-billow-2 9s ease-in-out infinite alternate; animation-delay: -19s, 0s; }
-.aurora-blob-3 { left: 52%; width: 28vw; height: 70vh; opacity: 0.55; --aurora-a: #34D399; --aurora-core: #2DD4BF; --aurora-b: #38BDF8; animation: aurora-sweep-3 67s linear infinite, aurora-billow-3 11s ease-in-out infinite alternate; animation-delay: -31s, 0s; }
-.aurora-blob-4 { left: 76%; width: 18vw; height: 52vh; opacity: 0.55; --aurora-a: #38BDF8; --aurora-core: #818CF8; --aurora-b: #A78BFA; animation: aurora-sweep-4 79s linear infinite, aurora-billow-4 13s ease-in-out infinite alternate; animation-delay: -11s, 0s; }
-/* Sweep (transform ONLY): one wide swing, ±18vw + skew. The 50%
-   keyframe is the far side; the triangle wave is what it is, but at
-   ±18vw even a near-mirror sample pair is >=5vw apart. */
-@keyframes aurora-sweep-1 { 0% { transform: translate3d(-18vw, 0, 0) skewX(-6deg); } 50% { transform: translate3d(18vw, -1vh, 0) skewX(6deg); } 100% { transform: translate3d(-18vw, 0, 0) skewX(-6deg); } }
-@keyframes aurora-sweep-2 { 0% { transform: translate3d(18vw, 0, 0) skewX(6deg); } 50% { transform: translate3d(-18vw, 1vh, 0) skewX(-6deg); } 100% { transform: translate3d(18vw, 0, 0) skewX(6deg); } }
-@keyframes aurora-sweep-3 { 0% { transform: translate3d(-18vw, 0, 0) skewX(-5deg); } 50% { transform: translate3d(18vw, -1vh, 0) skewX(5deg); } 100% { transform: translate3d(-18vw, 0, 0) skewX(-5deg); } }
-@keyframes aurora-sweep-4 { 0% { transform: translate3d(16vw, 0, 0) skewX(5deg); } 50% { transform: translate3d(-16vw, 1vh, 0) skewX(-5deg); } 100% { transform: translate3d(16vw, 0, 0) skewX(5deg); } }
+.aurora-blob-1 { left: 2%; width: 16vw; height: 66vh; opacity: 0.55; --aurora-a: #4ADE80; --aurora-core: #34D399; --aurora-b: #2DD4BF; animation: aurora-sweep-1 19s linear infinite, aurora-billow-1 7s ease-in-out infinite alternate; animation-delay: -4s, 0s; }
+.aurora-blob-2 { left: 27%; width: 14vw; height: 56vh; opacity: 0.55; --aurora-a: #2DD4BF; --aurora-core: #38BDF8; --aurora-b: #818CF8; animation: aurora-sweep-2 25s linear infinite, aurora-billow-2 9s ease-in-out infinite alternate; animation-delay: -9s, 0s; }
+.aurora-blob-3 { left: 52%; width: 18vw; height: 70vh; opacity: 0.55; --aurora-a: #34D399; --aurora-core: #2DD4BF; --aurora-b: #38BDF8; animation: aurora-sweep-3 31s linear infinite, aurora-billow-3 11s ease-in-out infinite alternate; animation-delay: -14s, 0s; }
+.aurora-blob-4 { left: 75%; width: 13vw; height: 52vh; opacity: 0.55; --aurora-a: #38BDF8; --aurora-core: #818CF8; --aurora-b: #A78BFA; animation: aurora-sweep-4 37s linear infinite, aurora-billow-4 13s ease-in-out infinite alternate; animation-delay: -6s, 0s; }
+/* Sweep (transform ONLY): one wide swing, ±24vw + skew (blob 4: ±22vw).
+   The 50% keyframe is the far side; at ~2.4–5vw/s every band travels
+   25–60vw of path in any 12s window, so a viewed 12s pair shows the
+   bands in clearly different places — not just fading. */
+@keyframes aurora-sweep-1 { 0% { transform: translate3d(-24vw, 0, 0) skewX(-6deg); } 50% { transform: translate3d(24vw, -1vh, 0) skewX(6deg); } 100% { transform: translate3d(-24vw, 0, 0) skewX(-6deg); } }
+@keyframes aurora-sweep-2 { 0% { transform: translate3d(24vw, 0, 0) skewX(6deg); } 50% { transform: translate3d(-24vw, 1vh, 0) skewX(-6deg); } 100% { transform: translate3d(24vw, 0, 0) skewX(6deg); } }
+@keyframes aurora-sweep-3 { 0% { transform: translate3d(-24vw, 0, 0) skewX(-5deg); } 50% { transform: translate3d(24vw, -1vh, 0) skewX(5deg); } 100% { transform: translate3d(-24vw, 0, 0) skewX(-5deg); } }
+@keyframes aurora-sweep-4 { 0% { transform: translate3d(22vw, 0, 0) skewX(5deg); } 50% { transform: translate3d(-22vw, 1vh, 0) skewX(-5deg); } 100% { transform: translate3d(22vw, 0, 0) skewX(5deg); } }
 /* Billow (opacity + hem + ray flow + hue — NEVER transform): the hem
    rises ~25% of the curtain height and its waves deepen, the curtain
    breathes 0.22<->0.85, the diagonal rays flow 260px, the hue drifts
