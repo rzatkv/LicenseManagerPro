@@ -51,7 +51,15 @@
    base stays planted (transform-origin 50% 100%) while the canopy
    top swings ~30px each way, so even the visible slivers move
    unmistakably. */
-.scene-tree { transform-box: fill-box; transform-origin: 50% 100%; animation: scene-sway 5s ease-in-out infinite alternate; }
+/* Sway periods (v3.0.28): INCOMMENSURATE — 7s whole-tree, 5.3s
+   trunk, 9.1s canopy — so the combined pose almost never repeats
+   within minutes. The v3.0.27 periods (5s/5s/6.5s) were near-harmonics
+   of the 10s full cycle (alternate = 2× duration), so two screenshots
+   ~10s apart — the cloud browser's overhead — landed on the SAME pose
+   and the 07:03 live check's enlarged crops were pixel-identical.
+   Amplitudes unchanged (±16px/±5°, ±3px/±1°, ±9px/±3.5°): the motion
+   was proven running locally; it was the PERIOD that hid it. */
+.scene-tree { transform-box: fill-box; transform-origin: 50% 100%; animation: scene-sway 7s ease-in-out infinite alternate; }
 @keyframes scene-sway {
     from { transform: translateX(-16px) rotate(-5deg); }
     to { transform: translateX(16px) rotate(5deg); }
@@ -60,14 +68,14 @@
    a little, the canopy sways further on a longer period — the tree
    BENDS instead of sliding rigidly. Both pivot at their base
    (transform-origin 50% 100%) so the bend point is the trunk top;
-   the two periods (5s vs 6.5s) drift in and out of phase, so the
-   bend is never a metronome. */
-.scene-trunk-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: trunk-sway 5s ease-in-out infinite alternate; }
+   the periods (7s / 5.3s / 9.1s) are incommensurate, so the bend is
+   never a metronome and no two moments repeat within minutes. */
+.scene-trunk-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: trunk-sway 5.3s ease-in-out infinite alternate; }
 @keyframes trunk-sway {
     from { transform: translateX(-3px) rotate(-1deg); }
     to { transform: translateX(3px) rotate(1deg); }
 }
-.scene-canopy-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: canopy-sway 6.5s ease-in-out infinite alternate; }
+.scene-canopy-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: canopy-sway 9.1s ease-in-out infinite alternate; }
 @keyframes canopy-sway {
     from { transform: translateX(-9px) rotate(-3.5deg); }
     to { transform: translateX(9px) rotate(3.5deg); }
@@ -88,7 +96,9 @@
    97%-opaque topbar/sidebar, and the first v3.0.27 attempt (in the
    scene SVG strip) sat behind the dashboard widgets and the login
    form (probe 2026-12-02). The low sun (dawn/dusk) is the same sun
-   in orange, 46px lower in the band. The stars are a separate
+   in orange, at the SAME top as the moon — the proven visible spot
+   (v3.0.28: the old +46px put it behind the dashboard summary row).
+   The stars are a separate
    whole-viewport layer (.backdrop-stars) plus the SVG strip stars. */
 .backdrop-sun { position: absolute; left: 50%; transform: translateX(-50%); width: 64px; height: 64px; opacity: 0.9; pointer-events: none; z-index: 2; }
 .backdrop-sun::before {
@@ -114,9 +124,14 @@
 }
 @keyframes sun-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes sun-pulse { from { opacity: 0.85; transform: scale(1); } to { opacity: 1; transform: scale(1.06); } }
-/* Low sun (dawn/dusk): the same disc in orange, lower in the band —
-   the "low" cue, since the strip's horizon is behind the widgets. */
-.backdrop-sun-low { position: absolute; left: 50%; transform: translateX(-50%); width: 72px; height: 72px; opacity: 0.95; pointer-events: none; z-index: 2; }
+/* Low sun (dawn/dusk): the same disc in orange, at the moon's spot
+   — the "low" cue is the warm horizon sky behind it. v3.0.28: 84px
+   (was 72px) and dimmed to ~0.6 while precipitation falls
+   (.backdrop-sun-low-dim — sunlight through rain, like the moon's
+   .backdrop-moon-dim), so the low sun still shows in rain instead
+   of vanishing entirely. */
+.backdrop-sun-low { position: absolute; left: 50%; transform: translateX(-50%); width: 84px; height: 84px; opacity: 0.95; pointer-events: none; z-index: 2; }
+.backdrop-sun-low-dim { opacity: 0.6; }
 .backdrop-sun-low-core {
     position: absolute; inset: 12px; border-radius: 50%;
     /* Deep orange (v3.0.27 realism round 2): the old core was pale

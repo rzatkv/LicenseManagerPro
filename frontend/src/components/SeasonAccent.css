@@ -41,7 +41,7 @@
 html[data-season="winter"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 15 Q3 8 12 8 Q21 8 21 15 Q21 17 19 17 L5 17 Q3 17 3 15 Z' fill='%23FFFFFF' stroke='%23BFE3F5' stroke-width='1.2'/%3E%3Ccircle cx='7' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='12' cy='20' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='17' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3C/svg%3E"); }
 html[data-season="spring"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23F7A8C4' stroke='%23E87AA5' stroke-width='0.8'%3E%3Cellipse cx='12' cy='5.5' rx='3' ry='4.4'/%3E%3Cellipse cx='18.5' cy='10.5' rx='3' ry='4.4' transform='rotate(72 18.5 10.5)'/%3E%3Cellipse cx='16' cy='18' rx='3' ry='4.4' transform='rotate(144 16 18)'/%3E%3Cellipse cx='8' cy='18' rx='3' ry='4.4' transform='rotate(216 8 18)'/%3E%3Cellipse cx='5.5' cy='10.5' rx='3' ry='4.4' transform='rotate(288 5.5 10.5)'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='2.6' fill='%23FFD94D'/%3E%3C/svg%3E"); }
 html[data-season="summer"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13 3 Q16 5 15.5 8' fill='none' stroke='%237A4A21' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M14 5 Q19 3 20 7 Q16 9 14 5 Z' fill='%2358B368'/%3E%3Ccircle cx='11' cy='14' r='7.5' fill='%23E5484D' stroke='%23C93338' stroke-width='1'/%3E%3Cellipse cx='8.5' cy='11.5' rx='2.2' ry='1.4' fill='%23FF8A8A' transform='rotate(-25 8.5 11.5)'/%3E%3C/svg%3E"); }
-html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0.75 L15 4.9 L20.5 6 L17 9 L19 15.75 L15.5 16.1 L13.5 18.75 L12 19.9 L10.5 18.75 L8.5 16.1 L5 15.75 L7 9 L3.5 6 L9 4.9 Z' fill='%23E8912D' stroke='%23C96F14' stroke-width='0.7'/%3E%3Cpath d='M12 3 L12 19.5 M12 6 L20 6 M12 6 L4 6 M12 10.5 L18.5 15.4 M12 10.5 L5.5 15.4' fill='none' stroke='%23C96F14' stroke-width='0.7' stroke-linecap='round' opacity='0.8'/%3E%3Cpath d='M12 19.9 C12 21.4 12.5 22.9 13.5 24' fill='none' stroke='%237A4A21' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E"); }
+html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'%3E%3Cpath d='M12 1 L15 6.5 L20.5 8 L17 12 L19 21 L15.5 21.5 L13.5 25 L12 26.5 L10.5 25 L8.5 21.5 L5 21 L7 12 L3.5 8 L9 6.5 Z' fill='%23E8912D' stroke='%23C96F14' stroke-width='0.7'/%3E%3Cpath d='M12 4 L12 26 M12 8 L20 8 M12 8 L4 8 M12 14 L18.5 20.5 M12 14 L5.5 20.5' fill='none' stroke='%23C96F14' stroke-width='0.7' stroke-linecap='round' opacity='0.8'/%3E%3Cpath d='M12 26.5 C12 28.5 12.5 30.5 13.5 32' fill='none' stroke='%237A4A21' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E"); }
 
 /* Random scatter slots (v3.0.26): AppBackdrop assigns each host a
    random data-accent-slot 0–5. Each slot is a different edge/corner
@@ -199,18 +199,25 @@ button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.not
 
 /* ---- Living button accents (v3.0.27, user 2026-12-03: the leaves
    on buttons still don't look random and alive enough) ----
-   AppBackdrop cycles random BUTTON hosts: .accent-leaving slides
+   AppBackdrop cycles random BUTTON + NAV-LINK hosts (v3.0.28: the
+   sidebar links are <a> NavLinks, not <button>, so the v3.0.27
+   cycle never touched them): .accent-leaving slides
    the settled mark down off the button (it rotates and fades as it
    falls away); .accent-landing drops a NEW mark in from above at
    its fresh random slot. The cycle repeats at random intervals
    across different buttons, so buttons always look alive — leaves
-   landing, sliding off, new ones landing. Only buttons cycle
-   (cards/widgets stay put). The mark is pointer-events:none and
-   stays on an edge, so it never covers text or blocks clicks.
+   landing, sliding off, new ones landing. Only buttons and nav
+   links cycle (cards/widgets stay put). The mark is
+   pointer-events:none and stays on an edge, so it never covers
+   text or blocks clicks.
    The transform composes with the slot's --accent-transform
    (translateX(-50%) for centre slots, translateX(0) otherwise). */
-button.accent-leaving::before { animation: accent-slide-off 1.2s ease-in forwards; }
-button.accent-landing::before { animation: accent-land 0.8s ease-out; }
+button.accent-leaving::before,
+a.layout-nav-link.accent-leaving::before,
+a.layout-bottomnav-link.accent-leaving::before { animation: accent-slide-off 1.2s ease-in forwards; }
+button.accent-landing::before,
+a.layout-nav-link.accent-landing::before,
+a.layout-bottomnav-link.accent-landing::before { animation: accent-land 0.8s ease-out; }
 @keyframes accent-slide-off {
     0% { opacity: 1; transform: var(--accent-transform, translateX(0)) translateY(0) rotate(0deg); }
     100% { opacity: 0; transform: var(--accent-transform, translateX(0)) translateY(26px) rotate(65deg); }

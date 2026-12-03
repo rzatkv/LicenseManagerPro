@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v328-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.28 is out",
+        "fa": "نسخه ۳٫۰٫۲۸ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Fixes for the seasonal scene, from your live check of v3.0.27: the trees now sway on rhythms that never repeat within minutes, so two screenshots seconds apart finally show different poses — and the whole tree is visible now, canopy tops and branches included, instead of being sliced off at the top. The small mark on buttons and cards is a real lobed maple leaf now, not a five-pointed star. The leaves on buttons are alive and easier to see: the cycle runs faster, moves two or three marks at a time, prefers the buttons you can actually see, and now covers the sidebar links too. At sunrise and sunset the low sun finally shows — a distinct orange disc at the same spot the moon sits at night — even when it is raining (dimmed, not hidden). And the trees and mountains look more like real ones: canopies with varied leaf tones and stronger light and shade, thicker warm-brown branches that fork at the tip, and mountains with jagged rock ridgelines and visible gullies. Plus a hidden check tool: add ?tod=night, ?tod=day, ?tod=sunrise or ?tod=sunset to the address (before the #) to show any time of day at any hour, so the night, day, sunrise and sunset scenes can all be checked whenever you like.",
+        "fa": "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۷: درخت‌ها حالا با ریتم‌هایی تاب می‌خورند که در چند دقیقه تکرار نمی‌شوند، پس دو عکس با چند ثانیه فاصله بالاخره حالت‌های متفاوتی نشان می‌دهند — و کل درخت حالا دیده می‌شود، با تاج و شاخه‌ها، به‌جای اینکه از بالا بریده شود. علامت کوچک روی دکمه‌ها و کارت‌ها حالا یک برگ افرای واقعی با لبه‌های نوک‌تیز است، نه یک ستاره پنج‌پر. برگ‌های روی دکمه‌ها زنده‌اند و راحت‌تر دیده می‌شوند: چرخه سریع‌تر شده، هر بار دو یا سه علامت را جابه‌جا می‌کند، دکمه‌هایی را ترجیح می‌دهد که واقعاً دیده می‌شوند و حالا لینک‌های سایدبار را هم شامل می‌شود. موقع طلوع و غروب خورشید بالاخره خورشید پایین دیده می‌شود — یک قرص نارنجی مشخص در همان جایی که ماه شب‌ها می‌نشیند — حتی وقتی باران می‌بارد (کم‌نور، نه پنهان). و درخت‌ها و کوه‌ها بیشتر شبیه واقعی‌اند: تاج‌هایی با رنگ‌های متنوع برگ و نور و سایه قوی‌تر، شاخه‌های ضخیم قهوه‌ای گرم که در نوک شاخه می‌شوند، و کوه‌هایی با خط‌الراس‌های سنگی ناهموار و شیارهای دیده‌شونده. و یک ابزار پنهان برای بررسی: با افزودن ?tod=night یا ?tod=day یا ?tod=sunrise یا ?tod=sunset به آدرس (قبل از #) هر ساعت از شبانه‌روز را می‌شود نشان داد، پس صحنه‌های شب، روز، طلوع و غروب را هر وقت که بخواهید می‌شود بررسی کرد."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v327-release",
       "title": {
         "en": "LicenseManagerPro v3.0.27 is out",

@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useState} from "react";
 import {useSeasonWeather} from "../utils/useSeasonWeather";
-import {getDayPart, TEHRAN_DEFAULT} from "../utils/weather";
+import {getDayPart, parseTodOverride, TEHRAN_DEFAULT} from "../utils/weather";
 import "./AppBackdrop.css";
 import "./SeasonAccent.css";
 
@@ -55,7 +55,8 @@ import "./SeasonAccent.css";
  *       the widgets and on the login page behind the form (probe
  *       2026-12-02: the "moon pixel" was the widget). The top band
  *       is the one sky region no widget covers. The low sun sits
- *       46px lower in the band at dawn/dusk.
+ *       at the SAME top as the moon (v3.0.28 — the old +46px put it
+ *       behind the dashboard summary row) at dawn/dusk.
  *   (c) SWAY VISIBLE — the v3.0.26 sway ran (getAnimations proves
  *       it) but the dashboard widgets cover all but slivers of the
  *       strip, so ±5px read as nothing in an enlarged crop. Sway is
@@ -225,13 +226,17 @@ const TREE_SHAPES = {
         snow: [[-18, 72, 24, 8], [14, 66, 20, 7], [0, 52, 18, 7], [-38, 112, 18, 6], [36, 110, 18, 6]],
         fruit: [[-18, 118, 5], [20, 126, 5], [4, 146, 5], [-38, 150, 4], [38, 152, 4], [-6, 96, 4]],
         blossom: [[-20, 112, 5], [22, 122, 5], [2, 140, 5], [-36, 146, 4], [36, 148, 4], [-4, 92, 4]],
-        // Foreground branches (v3.0.27): the inner branches are hidden
-        // INSIDE the canopy blobs, so the tree read as a balloon on a
-        // stick. These are drawn AFTER the canopy: they start inside
-        // the foliage and fork out past the silhouette into the sky,
-        // with twigs — the branches the eye expects on a real tree.
-        fore: ["M-12 100 Q-28 78 -42 64", "M10 92 Q26 72 38 58"],
-        foreTwigs: ["M-42 64 Q-50 58 -56 54", "M-42 64 Q-44 54 -42 46", "M38 58 Q46 52 52 48"],
+        // Foreground branches (v3.0.27, shortened + forked v3.0.28):
+        // the inner branches are hidden INSIDE the canopy blobs, so
+        // the tree read as a balloon on a stick. These are drawn AFTER
+        // the canopy: they start inside the foliage and fork out past
+        // the silhouette into the sky, with twigs — the branches the
+        // eye expects on a real tree. v3.0.28: the v3.0.27 fore
+        // branches were LONG thin sticks poking far out at odd angles
+        // (they read as antennas, not branches) — now they are short
+        // stubs that fork at the tip, so they read as a branch tip.
+        fore: ["M-12 100 Q-24 86 -32 76", "M10 92 Q20 80 28 70"],
+        foreTwigs: ["M-32 76 Q-38 70 -42 64", "M-32 76 Q-34 68 -32 60", "M28 70 Q34 64 38 58", "M28 70 Q30 62 28 54"],
     },
     tall: {
         trunk: "M-7 210 Q-8 192 -6 150 Q-5 130 0 122 Q5 130 6 150 Q8 192 7 210 Q0 213 -7 210 Z",
@@ -245,8 +250,8 @@ const TREE_SHAPES = {
         snow: [[-8, 48, 14, 6], [8, 72, 14, 6], [0, 30, 12, 6], [-16, 112, 12, 5], [16, 110, 12, 5]],
         fruit: [[-10, 110, 4], [12, 118, 4], [0, 140, 4], [-16, 130, 4], [16, 132, 4], [0, 80, 4]],
         blossom: [[-10, 105, 4], [12, 112, 4], [0, 135, 4], [-14, 125, 4], [14, 128, 4], [0, 75, 4]],
-        fore: ["M-8 96 Q-18 74 -24 62", "M8 88 Q18 70 22 58"],
-        foreTwigs: ["M-24 62 Q-30 54 -32 46", "M-24 62 Q-26 52 -24 44", "M22 58 Q28 50 30 42"],
+        fore: ["M-8 96 Q-16 82 -20 72", "M8 88 Q16 76 20 66"],
+        foreTwigs: ["M-20 72 Q-25 66 -28 60", "M-20 72 Q-22 64 -20 56", "M20 66 Q25 60 28 54", "M20 66 Q22 58 20 50"],
     },
     round: {
         trunk: "M-8 210 Q-9 192 -7 152 Q-6 136 0 128 Q6 136 7 152 Q9 192 8 210 Q0 214 -8 210 Z",
@@ -260,8 +265,8 @@ const TREE_SHAPES = {
         snow: [[-14, 74, 20, 7], [12, 70, 18, 7], [0, 56, 16, 6], [-28, 116, 15, 6], [28, 116, 15, 6]],
         fruit: [[-16, 120, 5], [18, 124, 5], [0, 142, 5], [-28, 132, 4], [28, 134, 4], [-4, 96, 4]],
         blossom: [[-16, 114, 5], [18, 118, 5], [0, 136, 5], [-26, 128, 4], [26, 130, 4], [-4, 90, 4]],
-        fore: ["M-10 104 Q-24 82 -34 68", "M12 96 Q26 76 36 64"],
-        foreTwigs: ["M-34 68 Q-40 60 -42 52", "M-34 68 Q-36 58 -34 50", "M36 64 Q42 56 44 48"],
+        fore: ["M-10 104 Q-20 90 -26 80", "M12 96 Q22 84 28 74"],
+        foreTwigs: ["M-26 80 Q-31 74 -34 68", "M-26 80 Q-28 72 -26 64", "M28 74 Q33 68 36 62", "M28 74 Q30 66 28 58"],
     },
 };
 
@@ -273,7 +278,15 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
     const blossom = variant === "spring";
     const clipId = `tree-clip-${shape}-${x}`;
     return (
-        <g transform={`translate(${x} 0) scale(${flip ? -s : s} ${s})`}>
+        // v3.0.28: the whole tree is drawn at 0.76× and shifted down
+        // 58 units — the v3.0.27 trees were drawn full-size from y=0,
+        // so the canopy tops and the fore branches were sliced off by
+        // the strip's top edge (the visible SVG band is y≈72–260 at
+        // 1.6× scale); the live check saw only the bottom of the
+        // canopy and the trunk, never the tree's shape. Now every
+        // canopy top and fore branch sits inside the visible band
+        // while the trunk base still lands on the ground.
+        <g transform={`translate(${x} 58) scale(${flip ? -s * 0.76 : s * 0.76} ${s * 0.76})`}>
         {/* Clip: the canopy texture (shade/hi/speckle/snow/fruit/
             blossom) is clipped to the lobes' union, so no texture
             blob pokes past the silhouette — the outline stays the
@@ -302,11 +315,20 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 stick. */}
             <path d="M-3 206 Q-4 182 -2 156" fill="none" stroke="#2E1B0C" strokeWidth="1.1" strokeLinecap="round" opacity="0.45" />
             <path d="M3.5 206 Q4.5 184 2.5 160" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.4" />
+            {/* v3.0.28: a third seam + a sunlit edge stripe on the
+                trunk's left side, so the trunk reads as a round
+                wooden column, not a flat brown stick. */}
+            <path d="M0 208 Q-1 186 0 162" fill="none" stroke="#2E1B0C" strokeWidth="1" strokeLinecap="round" opacity="0.35" />
+            <path d="M-6.5 206 Q-7 186 -5.5 158" fill="none" stroke="#A0714A" strokeWidth="1.6" strokeLinecap="round" opacity="0.5" />
+            {/* Branches (v3.0.28): thicker and warmer brown — the
+                v3.0.27 twigs were 1.4px near-black and read as thin
+                black sticks at odd angles; real branches are brown
+                and taper, not black hairs. */}
             {def.branches.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#4A3018" strokeWidth={i === 0 ? 3 : 2.5} strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#5A3A20" strokeWidth={i === 0 ? 4 : 3.5} strokeLinecap="round" />
             ))}
             {def.twigs.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#4A3018" strokeWidth="1.4" strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#5A3A20" strokeWidth="2" strokeLinecap="round" />
             ))}
             </g>
             <g className="scene-canopy-sway">
@@ -320,29 +342,32 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill={tones[1]} opacity="0.9" filter="url(#canopy-wash)" />
             ))}
             {/* Canopy: irregular blob-path lobes (v3.0.27 realism —
-                see blobPath), all in the SAME base-tone gradient;
-                depth comes from the shade/hi/speckle layers below,
-                clipped to the lobes, so the canopy is one tonal mass
-                with internal leaf texture and a genuinely irregular
-                silhouette. The lobes are displaced by the turbulence
-                filter, so no edge keeps a perfect-curve outline. */}
+                see blobPath). v3.0.28: the lobes now ALTERNATE between
+                two mid tones instead of all sharing one gradient —
+                the v3.0.27 canopy read as one smooth brown blob
+                because every lobe was the same flat colour; the
+                shade/hi/speckle layers below are bigger and stronger
+                now too, so the canopy has internal leaf texture and
+                a genuinely irregular silhouette. The lobes are
+                displaced by the turbulence filter, so no edge keeps
+                a perfect-curve outline. */}
             <g clipPath={`url(#${clipId})`}>
                 <g filter="url(#roughen)">
                     {def.canopyBlobs.map(([cx, cy, rx, ry, seed], i) => (
-                        <path key={i} d={blobPath(cx, cy, rx, ry, seed)} fill="url(#canopy-1)" />
+                        <path key={i} d={blobPath(cx, cy, rx, ry, seed)} fill={`url(#canopy-${1 + (i % 2)})`} />
                     ))}
                 </g>
                 {def.shade.map(([cx, cy, rx, ry], i) => (
-                    <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill={tones[0]} opacity="0.35" filter="url(#soft-blur)" />
+                    <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.4} ry={ry * 1.4} fill={tones[0]} opacity="0.5" filter="url(#soft-blur)" />
                 ))}
                 {def.hi.map(([cx, cy, rx, ry], i) => (
-                    <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill={tones[3]} opacity="0.45" filter="url(#soft-blur)" />
+                    <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.3} ry={ry * 1.3} fill={tones[3]} opacity="0.55" filter="url(#soft-blur)" />
                 ))}
                 {/* Leaf speckle: small dark/light leaf masses scattered
                     over the canopy so no area keeps a smooth, bare
                     surface — the foliage reads as leaves. */}
                 {def.speckle.map(([cx, cy, rx, ry, tone], i) => (
-                    <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill={tones[tone]} opacity="0.4" />
+                    <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.5} ry={ry * 1.5} fill={tones[tone]} opacity="0.55" />
                 ))}
                 {snow && def.snow.map(([cx, cy, rx, ry], i) => (
                     <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill="url(#snow-shade)" opacity="0.95" filter="url(#soft-blur)" />
@@ -357,12 +382,14 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
             {/* Foreground branches (v3.0.27, see TREE_SHAPES.fore):
                 drawn OVER the canopy so real branches fork out of the
                 foliage into the sky — the v3.0.26 tree hid every
-                branch inside the blobs and read as a balloon. */}
+                branch inside the blobs and read as a balloon. v3.0.28:
+                thicker (3px / 1.8px) and warm brown, not thin black
+                sticks. */}
             {def.fore.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#3D2712" strokeWidth="2" strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#5A3A20" strokeWidth="3" strokeLinecap="round" />
             ))}
             {def.foreTwigs.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#3D2712" strokeWidth="1.2" strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#5A3A20" strokeWidth="1.8" strokeLinecap="round" />
             ))}
             </g>
         </g>
@@ -598,12 +625,15 @@ function SeasonScene({season, isNight}) {
                 Weather particles (separate DOM layers) fall in front
                 of all of it. */}
             <g filter="url(#roughen-soft)" opacity="0.45">
-                {/* Far range (v3.0.27 realism): taller, higher peaks
-                    (up to y~84) so the mountains read as MOUNTAINS
-                    behind the trees instead of a low brown fringe —
-                    the v3.0.26 ridges peaked at y~120 and were
-                    mostly hidden behind the hills. */}
-                <path d="M0 168 Q60 118 120 138 T260 130 Q320 92 380 124 T520 128 Q580 96 640 122 T780 118 Q840 84 900 116 T1040 124 Q1100 96 1160 124 T1200 132 L1200 260 L0 260 Z" fill="url(#mtn-far)" />
+                {/* Far range (v3.0.28): genuinely JAGGED — straight
+                    segments between sharp asymmetric peaks and
+                    notches, not smooth Q-curves. The v3.0.27 ridges
+                    were smooth curves + a displacement filter, and
+                    at screen scale they still read as flat layered
+                    triangles; a jagged base path is what reads as
+                    rock. Peaks up to y~84 so the mountains read as
+                    MOUNTAINS behind the trees. */}
+                <path d="M0 168 L60 130 L95 148 L140 108 L185 138 L230 96 L280 132 L330 112 L375 140 L420 100 L470 134 L520 108 L565 142 L610 98 L660 130 L710 110 L755 142 L800 104 L850 136 L900 92 L950 128 L1000 112 L1050 140 L1100 104 L1150 132 L1200 118 L1200 260 L0 260 Z" fill="url(#mtn-far)" />
             </g>
             {/* Haze veil (v3.0.27): a soft pale band between the far
                 and mid ranges — atmospheric perspective, so the far
@@ -611,56 +641,63 @@ function SeasonScene({season, isNight}) {
                 edge. */}
             <rect x="0" y="118" width="1200" height="42" fill="#FFFFFF" opacity="0.13" filter="url(#soft-blur)" />
             <g filter="url(#roughen-soft)">
-                {/* Mid range (v3.0.27): highest summits raised to
-                    y~82–104 so they stand clear of the near range. */}
-                <path d="M0 195 Q35 172 70 150 Q110 118 145 142 Q180 112 215 86 Q240 122 265 152 Q305 132 335 156 Q380 128 425 98 Q455 82 485 118 Q515 142 545 168 Q585 138 625 104 Q655 128 685 156 Q725 136 765 164 Q810 136 855 102 Q885 128 915 156 Q955 138 995 112 Q1035 96 1065 128 Q1105 148 1145 164 Q1172 150 1200 138 L1200 260 L0 260 Z" fill="url(#mtn-mid)" />
+                {/* Mid range (v3.0.28): jagged straight segments like
+                    the far range — sharp summits at (225,84),
+                    (410,82) and (905,96), deep notches between them,
+                    so the skyline is a broken rock ridge, never a
+                    smooth wave. Winter snow caps sit on those three
+                    summits. */}
+                <path d="M0 195 L40 168 L75 142 L110 116 L150 148 L190 104 L225 84 L260 128 L295 152 L335 126 L375 96 L410 82 L445 118 L480 146 L520 168 L560 134 L600 104 L635 126 L675 152 L715 128 L755 100 L790 132 L830 156 L870 118 L905 96 L940 128 L980 150 L1020 116 L1060 96 L1095 130 L1135 152 L1170 136 L1200 148 L1200 260 L0 260 Z" fill="url(#mtn-mid)" />
                 {season === "winter" && (
                     <g filter="url(#soft-blur)">
-                        <path d="M197 106 L215 86 L233 106 L225 99 L215 109 L205 99 Z" fill="url(#snow-shade)" opacity="0.95" />
-                        <path d="M607 124 L625 104 L643 124 L635 117 L625 127 L615 117 Z" fill="url(#snow-shade)" opacity="0.95" />
-                        <path d="M837 122 L855 102 L873 122 L865 115 L855 125 L845 115 Z" fill="url(#snow-shade)" opacity="0.95" />
+                        <path d="M207 104 L225 84 L243 104 L235 97 L225 107 L215 97 Z" fill="url(#snow-shade)" opacity="0.95" />
+                        <path d="M392 102 L410 82 L428 102 L420 95 L410 105 L400 95 Z" fill="url(#snow-shade)" opacity="0.95" />
+                        <path d="M887 116 L905 96 L923 116 L915 109 L905 119 L895 109 Z" fill="url(#snow-shade)" opacity="0.95" />
                     </g>
                 )}
             </g>
             <g filter="url(#roughen-mtn)">
-                {/* Near range (v3.0.26 realism round 2, reworked
-                    v3.0.27 round 2): peaks vary dramatically in
-                    height (one tall summit, low saddles) and two
-                    shoulders are rounded domes, so the skyline is
-                    not a regular sawtooth; the two tallest summits
-                    are ROUNDED and ASYMMETRIC (one shoulder longer),
-                    never symmetric triangles. Soft dark + light
-                    patches on the slopes break the flat fill (scree
-                    / shadowed gullies / sunlit faces). */}
-                <path d="M0 205 Q55 172 110 140 Q140 162 170 185 Q224 138 248 108 Q258 96 268 100 Q288 112 306 140 Q322 158 340 175 Q385 185 430 195 Q478 162 525 128 Q560 162 600 185 Q652 162 705 138 Q748 164 790 190 Q844 144 862 118 Q872 104 884 108 Q904 120 922 146 Q940 164 960 180 Q1012 156 1065 132 Q1100 160 1130 175 Q1165 164 1200 152 L1200 260 L0 260 Z" fill="url(#mtn-near)" />
+                {/* Near range (v3.0.28): jagged straight segments —
+                    one tall sharp summit at (258,96), a second at
+                    (884,106), low saddles and notches between them,
+                    never a symmetric triangle or a smooth wave. The
+                    slope patches are BIGGER and the gullies THICKER
+                    now (v3.0.27's thin streaks and small patches were
+                    invisible at screen scale, so the range read as
+                    one flat tan fill); the patches and gullies are
+                    what give the rock its faces and depth. */}
+                <path d="M0 205 L48 176 L96 142 L128 168 L162 186 L200 156 L238 112 L258 96 L272 108 L292 132 L312 160 L330 176 L372 188 L420 196 L466 166 L512 130 L540 158 L582 184 L632 164 L682 140 L720 162 L758 188 L800 192 L838 148 L862 120 L884 106 L906 124 L928 148 L946 168 L972 182 L1016 158 L1062 134 L1098 158 L1128 176 L1164 166 L1200 154 L1200 260 L0 260 Z" fill="url(#mtn-near)" />
                 <g filter="url(#soft-blur)">
-                    <ellipse cx="310" cy="195" rx="42" ry="16" fill={shade(mountains.near, 0.7)} opacity="0.3" />
-                    <ellipse cx="660" cy="205" rx="52" ry="18" fill={shade(mountains.near, 0.7)} opacity="0.3" />
-                    <ellipse cx="960" cy="192" rx="44" ry="15" fill={shade(mountains.near, 0.7)} opacity="0.3" />
-                    <ellipse cx="450" cy="178" rx="36" ry="12" fill={shade(mountains.near, 1.25)} opacity="0.25" />
-                    <ellipse cx="800" cy="172" rx="30" ry="11" fill={shade(mountains.near, 1.25)} opacity="0.25" />
+                    <ellipse cx="310" cy="195" rx="62" ry="22" fill={shade(mountains.near, 0.7)} opacity="0.4" />
+                    <ellipse cx="660" cy="205" rx="76" ry="24" fill={shade(mountains.near, 0.7)} opacity="0.4" />
+                    <ellipse cx="960" cy="192" rx="64" ry="20" fill={shade(mountains.near, 0.7)} opacity="0.4" />
+                    <ellipse cx="450" cy="178" rx="52" ry="16" fill={shade(mountains.near, 1.25)} opacity="0.3" />
+                    <ellipse cx="800" cy="172" rx="44" ry="15" fill={shade(mountains.near, 1.25)} opacity="0.3" />
                     {/* v3.0.27: more slope texture — a shadowed gully,
                         a sunlit face and a dark shoulder — so the near
                         range is not one flat fill. */}
-                    <ellipse cx="180" cy="200" rx="30" ry="12" fill={shade(mountains.near, 0.68)} opacity="0.32" />
-                    <ellipse cx="560" cy="160" rx="26" ry="10" fill={shade(mountains.near, 1.3)} opacity="0.22" />
-                    <ellipse cx="1090" cy="185" rx="34" ry="13" fill={shade(mountains.near, 0.72)} opacity="0.3" />
+                    <ellipse cx="180" cy="200" rx="44" ry="16" fill={shade(mountains.near, 0.68)} opacity="0.4" />
+                    <ellipse cx="560" cy="160" rx="38" ry="14" fill={shade(mountains.near, 1.3)} opacity="0.3" />
+                    <ellipse cx="1090" cy="185" rx="50" ry="18" fill={shade(mountains.near, 0.72)} opacity="0.4" />
+                    <ellipse cx="120" cy="190" rx="40" ry="14" fill={shade(mountains.near, 0.68)} opacity="0.38" />
+                    <ellipse cx="1000" cy="170" rx="46" ry="15" fill={shade(mountains.near, 1.3)} opacity="0.28" />
                 </g>
-                {/* Gullies (v3.0.27 realism): thin dark streaks running
-                    down from the summits — rock gullies and shadowed
-                    crevices — so the slopes read as rock, not a flat
-                    painted triangle. */}
+                {/* Gullies (v3.0.28 realism): THICK dark streaks
+                    running down from the summits — rock gullies and
+                    shadowed crevices — so the slopes read as rock,
+                    not a flat painted triangle. v3.0.27's 2–3px
+                    streaks were invisible at screen scale. */}
                 <g fill="none" stroke={shade(mountains.near, 0.62)} strokeLinecap="round">
-                    <path d="M265 100 Q258 130 262 160 Q266 185 260 205" strokeWidth="3" opacity="0.28" />
-                    <path d="M525 130 Q520 155 524 180 Q527 198 522 212" strokeWidth="2.5" opacity="0.24" />
-                    <path d="M885 107 Q880 135 884 162 Q887 182 882 198" strokeWidth="3" opacity="0.28" />
-                    <path d="M705 140 Q700 160 704 178" strokeWidth="2" opacity="0.22" />
-                    <path d="M110 142 Q105 165 109 185" strokeWidth="2" opacity="0.2" />
+                    <path d="M258 96 L252 128 L256 158 L250 186 L254 205" strokeWidth="4.5" opacity="0.4" />
+                    <path d="M512 130 L508 156 L512 182 L508 200" strokeWidth="4" opacity="0.35" />
+                    <path d="M884 106 L879 136 L883 164 L878 186" strokeWidth="4.5" opacity="0.4" />
+                    <path d="M682 140 L678 162 L682 180" strokeWidth="3.5" opacity="0.3" />
+                    <path d="M96 142 L92 166 L96 186" strokeWidth="3.5" opacity="0.3" />
                 </g>
                 {season === "winter" && (
                     <g filter="url(#soft-blur)">
-                        <path d="M247 117 L265 98 L283 117 L275 110 L265 120 L255 110 Z" fill="url(#snow-shade)" opacity="0.9" />
-                        <path d="M867 124 L885 105 L903 124 L895 117 L885 127 L875 117 Z" fill="url(#snow-shade)" opacity="0.9" />
+                        <path d="M240 116 L258 96 L276 116 L268 109 L258 119 L248 109 Z" fill="url(#snow-shade)" opacity="0.9" />
+                        <path d="M866 126 L884 106 L902 126 L894 119 L884 129 L874 119 Z" fill="url(#snow-shade)" opacity="0.9" />
                     </g>
                 )}
             </g>
@@ -762,7 +799,12 @@ function AppBackdrop() {
     // hour-range fallback and polar day/night). Night shows the moon,
     // day shows the sun, and the sun sits LOW with a warm sky for
     // ~30–45 min around sunrise/sunset. Applies in every season.
-    const dayPart = getDayPart(location.latitude, location.longitude, now);
+    // Hidden live-check override (?tod=night|day|sunrise|sunset in
+    // the query BEFORE the hash — AutoDS placement): forces the
+    // day-part so all four phases can be checked at any hour.
+    // Absent or invalid → the real clock rules, exactly as before.
+    const todOverride = useMemo(() => parseTodOverride(window.location.search), []);
+    const dayPart = todOverride || getDayPart(location.latitude, location.longitude, now);
     const isNight = dayPart === "night";
     const isDawn = dayPart === "sunrise";
     const isDusk = dayPart === "sunset";
@@ -887,9 +929,13 @@ function AppBackdrop() {
     const precip = showSnow || showRain;
     // Sun and moon (v3.0.27 — the v3.0.26 fixed 19:00–06:00 night is
     // replaced by the computed day-part): the sun shines at DAY when
-    // it is sunny, and sits LOW at dawn/dusk when it is sunny, cloudy
-    // or unknown (a low sun through thin cloud is real; only rain,
-    // snow or storm hides it). The moon renders at night for EVERY
+    // it is sunny, and sits LOW at dawn/dusk for EVERY condition
+    // except storm (a low sun through thin cloud or light rain is
+    // real; only a storm hides it) — dimmed while precipitation
+    // falls, like the moon. The v3.0.27 gate (sunny/cloudy/null
+    // only) hid the sun entirely whenever it rained, so the 07:03
+    // live check at sunrise in rain saw a warm dawn sky and no sun
+    // at all. The moon renders at night for EVERY
     // condition EXCEPT storm, dimmed to ~0.55 while precipitation
     // falls (moonlight through cloud). Stars render with the moon.
     // Condition null (season-only, no weather data) is a clear-ish
@@ -902,7 +948,8 @@ function AppBackdrop() {
     // widget covers, on every page, in both themes, on phones too.
     const showSun =
         (condition === "sunny" && dayPart === "day") ||
-        ((condition === "sunny" || condition === "cloudy" || condition === null) && (isDawn || isDusk));
+        ((isDawn || isDusk) && condition !== "storm");
+    const sunLowDim = (isDawn || isDusk) && precip;
     const showMoon = isNight && condition !== "storm";
     const sunLow = isDawn ? "rise" : isDusk ? "set" : null;
     const storm = condition === "storm";
@@ -956,15 +1003,23 @@ function AppBackdrop() {
 
     // Living button accents (v3.0.27, user 2026-12-03: the leaves on
     // buttons still don't look random/alive enough — «هنوز روی دکمه
-    // ریختن برگ و... تصادفی و واقعی تر نشده»). Every ~6–10s one or
-    // two random BUTTON hosts are picked: the settled mark SLIDES OFF
+    // ریختن برگ و... تصادفی و واقعی تر نشده»). Every ~3–5s two or
+    // three random hosts are picked: the settled mark SLIDES OFF
     // (accent-leaving — slides down + rotates + fades out, see
     // SeasonAccent.css), then a NEW mark lands on a fresh random slot
     // (accent-landing — drops in from above + fades in). The cycle
     // repeats at random intervals across different buttons, so the
     // buttons always look alive — leaves landing, sliding off, new
-    // ones landing. Only buttons cycle (cards/widgets stay put, so
-    // the dashboard doesn't churn); the same mechanism covers the
+    // ones landing. v3.0.28: the v3.0.27 cycle ran at 5–10s with 1–2
+    // buttons and never touched the sidebar nav (NavLinks are <a>,
+    // not <button>) — across a page of many buttons a single mark
+    // moving every ~8s is easy to miss entirely in a 15s look, and
+    // the sidebar never changed at all. So the cycle now runs every
+    // 3–5s, moves 2–3 marks per round, PREFERS hosts actually in
+    // the viewport (an off-screen button cycling is motion nobody
+    // sees), and covers the sidebar/bottom nav links too. Only
+    // buttons + nav links cycle (cards/widgets stay put, so the
+    // dashboard doesn't churn); the same mechanism covers the
     // other seasons' marks (snow cap, blossom, fruit) since they all
     // ride the same ::before. Reduced-motion users get no cycle.
     useEffect(() => {
@@ -974,11 +1029,21 @@ function AppBackdrop() {
         const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
         const cycle = () => {
             if (stopped) return;
-            const buttons = Array.from(document.querySelectorAll("button[data-accent-slot]:not(.accent-leaving):not(.accent-landing)"));
-            if (buttons.length) {
-                const n = 1 + (Math.random() < 0.4 ? 1 : 0);
+            // Buttons AND nav links (sidebar/bottom nav are <a>
+            // NavLinks — the v3.0.27 selector only saw <button>, so
+            // the sidebar marks never moved at all).
+            const all = Array.from(document.querySelectorAll("button[data-accent-slot]:not(.accent-leaving):not(.accent-landing), a.layout-nav-link[data-accent-slot]:not(.accent-leaving):not(.accent-landing), a.layout-bottomnav-link[data-accent-slot]:not(.accent-leaving):not(.accent-landing)"));
+            // Prefer hosts actually on screen — the checker's eye,
+            // and the user's, is on the visible page.
+            const inView = all.filter((el) => {
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && r.bottom > -20 && r.top < window.innerHeight + 20 && r.right > -20 && r.left < window.innerWidth + 20;
+            });
+            const pool = inView.length ? inView : all;
+            if (pool.length) {
+                const n = 2 + (Math.random() < 0.4 ? 1 : 0);
                 for (let k = 0; k < n; k++) {
-                    const el = buttons[Math.floor(Math.random() * buttons.length)];
+                    const el = pool[Math.floor(Math.random() * pool.length)];
                     if (!el || el.classList.contains("accent-leaving")) continue;
                     el.classList.add("accent-leaving");
                     later(() => {
@@ -989,9 +1054,9 @@ function AppBackdrop() {
                     }, 1250);
                 }
             }
-            later(cycle, 5000 + Math.random() * 5000);
+            later(cycle, 3000 + Math.random() * 2000);
         };
-        later(cycle, 4000 + Math.random() * 4000);
+        later(cycle, 2500 + Math.random() * 2500);
         return () => { stopped = true; timers.forEach(clearTimeout); };
     }, []);
 
@@ -999,6 +1064,7 @@ function AppBackdrop() {
         <div
             className={`app-backdrop scene-${season}${condition ? ` weather-${condition}` : " weather-none"}${windy ? " is-windy" : ""}${veryWindy ? " is-very-windy" : ""} daypart-${dayPart}${isNight ? " is-night" : ""}${isDawn ? " is-dawn" : ""}${isDusk ? " is-dusk" : ""}`}
             style={{"--wind-drift": `${windDrift}px`, "--rain-slant": `${rainSlant}deg`}}
+            data-tod-override={todOverride || undefined}
             aria-hidden="true"
         >
             {/* Sky (v3.0.27): the sky colour follows the TIME OF DAY,
@@ -1015,9 +1081,11 @@ function AppBackdrop() {
                 showSun/showMoon comment): the moon and sun are DOM
                 elements centred just below the topbar (or near the
                 top on the login page, which has no topbar). The low
-                sun sits 46px lower in the band — the "low" cue at
-                dawn/dusk, since the strip's horizon is behind the
-                widgets. One body at a time: moon xor sun xor low sun. */}
+                sun sits at the SAME top as the moon — the proven
+                visible spot (v3.0.28: the old +46px put it behind
+                the dashboard summary row, and the rain gate hid it
+                entirely). Its "low" cue is the warm horizon sky
+                behind it. One body at a time: moon xor sun xor low sun. */}
             {showMoon && (
                 <div className={`backdrop-moon${precip ? " backdrop-moon-dim" : ""}`} style={{top: celestialTop}} aria-hidden="true">
                     <span className="backdrop-moon-core">
@@ -1041,7 +1109,7 @@ function AppBackdrop() {
                 </div>
             )}
             {showSun && sunLow && (
-                <div className="backdrop-sun-low" style={{top: celestialTop + 46}} aria-hidden="true">
+                <div className={`backdrop-sun-low${sunLowDim ? " backdrop-sun-low-dim" : ""}`} style={{top: celestialTop}} aria-hidden="true">
                     <span className="backdrop-sun-low-core" />
                 </div>
             )}

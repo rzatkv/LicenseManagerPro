@@ -79,7 +79,7 @@ def test_update_check_newer_available(client, auth_headers, monkeypatch):
     response = client.get("/api/system/update-check", headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
-    assert data["current_version"] == "3.0.27"
+    assert data["current_version"] == "3.0.28"
     assert data["latest_version"] == "3.1.0"
     assert data["update_available"] is True
     assert "3.1.0" in data["release_url"]
@@ -87,11 +87,11 @@ def test_update_check_newer_available(client, auth_headers, monkeypatch):
 
 
 def test_update_check_already_latest(client, auth_headers, monkeypatch):
-    _mock_client(monkeypatch, release={**RELEASE_311, "tag_name": "v3.0.27"})
+    _mock_client(monkeypatch, release={**RELEASE_311, "tag_name": "v3.0.28"})
     response = client.get("/api/system/update-check", headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["update_available"] is False
-    assert response.json()["latest_version"] == "3.0.27"
+    assert response.json()["latest_version"] == "3.0.28"
 
 
 def test_update_check_github_failure(client, auth_headers, monkeypatch):

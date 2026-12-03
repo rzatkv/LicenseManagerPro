@@ -25,6 +25,7 @@ import {
     getSeason,
     getSunTimes,
     normalizeCondition,
+    parseTodOverride,
     resolveWeather,
 } from "../src/utils/weather.js";
 import {gregorianToJdn, jdnToJalali} from "../src/utils/calendar.js";
@@ -167,6 +168,24 @@ check(getDayPart(TEHRAN_DEFAULT.latitude, TEHRAN_DEFAULT.longitude, new Date(teh
 const sydneySun = getSunTimes(SYDNEY_LAT, 151.21, dh(12));
 check(Math.round((sydneySun.sunset - sydneySun.sunrise) / 60000) > 780, true, "Sydney Dec 2 day is long (>13h, southern summer)");
 check(getDayPart(78, 15, new Date(2026, 5, 21, 12)), "day", "78N Jun 21 = polar day");
+
+// --- ?tod= override (v3.0.28, live checks) ----------------------------------
+// Hidden override: the live check could not verify night/day/sunset at
+// 07:00 because the scene follows real time and ?time=/?hour=/?scene=/
+// ?phase= did nothing. The override is read from the query BEFORE the
+// hash (AutoDS placement); anything else is ignored, never the clock.
+check(parseTodOverride("?tod=night"), "night", "?tod=night");
+check(parseTodOverride("?tod=day"), "day", "?tod=day");
+check(parseTodOverride("?tod=sunrise"), "sunrise", "?tod=sunrise");
+check(parseTodOverride("?tod=sunset"), "sunset", "?tod=sunset");
+check(parseTodOverride("?tod=NIGHT"), "night", "?tod=NIGHT (case-insensitive)");
+check(parseTodOverride("?tod=night#/dashboard"), "night", "?tod=night before hash");
+check(parseTodOverride(""), null, "no query = no override");
+check(parseTodOverride("?tod=dusk"), null, "unknown value ignored");
+check(parseTodOverride("?tod="), null, "empty value ignored");
+check(parseTodOverride("?hour=23"), null, "?hour= is not the override");
+check(parseTodOverride("?time=night"), null, "?time= is not the override");
+check(parseTodOverride(null), null, "null = no override");
 check(getDayPart(78, 15, new Date(2026, 11, 21, 12)), "night", "78N Dec 21 = polar night");
 const badSun = getSunTimes(200, 0, dh(12));
 check(badSun.sunrise, null, "invalid latitude -> no sunrise");

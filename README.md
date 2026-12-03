@@ -17,6 +17,20 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.28
+
+Fixes for the seasonal scene, from your live check of v3.0.27:
+
+- **Trees sway on rhythms that never repeat:** the v3.0.27 sway ran, but its periods were near-harmonics of a 10s cycle, so two screenshots ~10s apart landed on the same pose and looked pixel-identical. The whole-tree, trunk and canopy now swing on incommensurate periods (7s / 5.3s / 9.1s), so the combined pose almost never repeats within minutes.
+- **The whole tree is visible now:** the v3.0.27 trees were drawn full-size from the top of the strip, so the canopy tops and the fore branches were sliced off by the strip's top edge — the live check never saw the tree's shape, only the bottom of the canopy and the trunk. Trees are drawn smaller and lower now, so every canopy top and fore branch sits inside the visible band while the trunk base still lands on the ground.
+- **The button mark is a real 🍂 leaf:** the autumn accent was still a five-pointed star polygon — the v3.0.27 leaf shape never reached the CSS accent. It is now the same lobed maple blade as the falling leaves (pointed lobes, palmate veins, stem).
+- **Living button accents, faster and wider:** the cycle runs every 3–5s now (was 5–10s), moves two or three marks per round, prefers buttons actually on screen, and now covers the sidebar and bottom-nav links too — the v3.0.27 cycle only touched `<button>` hosts, so the sidebar marks never moved at all.
+- **The low sun finally shows:** at sunrise and sunset the sun is a distinct orange disc at the same spot the moon sits at night (bigger, 84px) — and it shows in rain too, dimmed instead of hidden. The v3.0.27 gate hid the low sun whenever it rained, and the old +46px position put it behind the dashboard summary row.
+- **Trees and mountains look more real:** canopy lobes now alternate between two leaf tones with bigger, stronger light and shade masses, so the canopy is no longer one smooth brown blob; branches are thicker and warm brown with short forked tips instead of thin black sticks; mountains are jagged rock ridgelines (sharp peaks and notches, not smooth curves) with bigger slope patches and thicker gullies.
+- **Hidden time-of-day check:** add `?tod=night`, `?tod=day`, `?tod=sunrise` or `?tod=sunset` to the address (before the `#`, e.g. `…/LicenseManagerPro/?tod=night#/dashboard`) to show any time of day at any hour, so all four phases can be checked whenever you like. Without it the scene follows the real clock, exactly as before.
+- **Live demo:** https://rzatkv.github.io/LicenseManagerPro/
+- **Version bump:** 3.0.28 everywhere, demo storage key `lmp-demo-db-v35` (unchanged), `smoke_test_328.py`. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.27
 
 The seasonal scene now follows the day and night, and the leaves look like real fallen autumn leaves:

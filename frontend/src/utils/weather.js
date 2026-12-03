@@ -210,6 +210,33 @@ export function getDayPart(latitude, longitude, date = new Date()) {
     return "day";
 }
 
+// --- Time-of-day override (live checks) -------------------------------------
+/**
+ * Hidden time-of-day override for live checks: `?tod=night|day|sunrise|sunset`
+ * in the query string BEFORE the hash (e.g.
+ * …/LicenseManagerPro/?tod=night#/dashboard — the same placement AutoDS
+ * uses, because a query after the hash belongs to the route, not the page).
+ * Returns the day-part or null when absent/invalid. It NEVER changes the
+ * default behaviour: without the override the scene follows the real clock.
+ * Pure function of the search string, so it is unit-testable here.
+ */
+export function parseTodOverride(search) {
+    if (typeof search !== "string" || !search) return null;
+    // location.search never contains the hash, but a full query
+    // string might — strip from "#" onward first so "?tod=night
+    // #/dashboard" still parses as night.
+    const query = search.split("#")[0];
+    if (!query) return null;
+    let params;
+    try {
+        params = new URLSearchParams(query.startsWith("?") ? query : `?${query}`);
+    } catch (e) {
+        return null;
+    }
+    const tod = (params.get("tod") || "").trim().toLowerCase();
+    return tod === "night" || tod === "day" || tod === "sunrise" || tod === "sunset" ? tod : null;
+}
+
 // --- Condition normalisation -----------------------------------------------
 // Condition: 'snow' | 'rain' | 'cloudy' | 'sunny' | 'storm' | null
 // (null = unknown code — the caller falls back to season-only).
