@@ -51,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.30
+  // 1. Seed versions bumped to 3.0.31
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.30", settings.app_version === "3.0.30", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.30", settings.latest_version === "3.0.30", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.31", settings.app_version === "3.0.31", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.31", settings.latest_version === "3.0.31", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.30", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.30/licensemanagerpro-whmcs-3.0.30.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.31", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.31/licensemanagerpro-whmcs-3.0.31.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.30", versions.whmcs && versions.whmcs.local === "3.0.30" && versions.odoo && versions.odoo.latest === "3.0.30", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.31", versions.whmcs && versions.whmcs.local === "3.0.31" && versions.odoo && versions.odoo.latest === "3.0.31", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.30", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.31", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -347,8 +347,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 28 seeded items", Array.isArray(news.items) && news.items.length === 28, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.30 release note, both languages", news.items[0].id === "v330-release" && news.items[0].title.en.includes("3.0.30") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 29 seeded items", Array.isArray(news.items) && news.items.length === 29, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.31 release note, both languages", news.items[0].id === "v331-release" && news.items[0].title.en.includes("3.0.31") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -479,8 +479,6 @@ function check(name, cond, extra) {
   const unassigned = await mockRequest("POST", "/ippanel/numbers/unassign", {number: "+9810001234"});
   check("ippanel number unassign works", unassigned && unassigned.unassigned === true, JSON.stringify(unassigned));
 
-  const tariff = await mockRequest("GET", "/ippanel/users/tariff");
-  check("ippanel tariff returns the demo tariff", tariff && tariff.name === "Standard" && tariff.price_per_sms === 120, JSON.stringify(tariff));
   const exists = await mockRequest("POST", "/ippanel/users/check-exist", {user_name: "demo"});
   check("ippanel check-exist finds the demo user", exists && exists.exists === true, JSON.stringify(exists));
   const notExists = await mockRequest("POST", "/ippanel/users/check-exist", {user_name: "nobody"});
@@ -499,19 +497,21 @@ function check(name, cond, extra) {
   const pkgs = await mockRequest("GET", "/ippanel/packages?page=1&per_page=10");
   check("ippanel packages seeded (2)", pkgs.items && pkgs.items.length === 2 && pkgs.items[0].name === "Starter", JSON.stringify(pkgs && pkgs.total));
 
-  const authLogin = await mockRequest("POST", "/ippanel/auth/login", {username: "demo", password: "secret"});
-  check("ippanel auth login returns a token", authLogin && authLogin.token === "demo-ippanel-token", JSON.stringify(authLogin && authLogin.token));
-  const otpSent = await mockRequest("POST", "/ippanel/auth/send-sms-otp", {token: "demo-ippanel-token"});
-  check("ippanel auth otp returns the demo code", otpSent && otpSent.sent === true && otpSent.demo_code === "123456", JSON.stringify(otpSent));
-  let wrongOtpRejected = false;
-  try { await mockRequest("POST", "/ippanel/auth/confirm-otp", {token: "demo-ippanel-token", otp: "000000"}); } catch (e) { wrongOtpRejected = e.status === 401; }
-  check("ippanel auth wrong otp is rejected", wrongOtpRejected);
-  const otpOk = await mockRequest("POST", "/ippanel/auth/confirm-otp", {token: "demo-ippanel-token", otp: "123456"});
-  check("ippanel auth confirm-otp with the demo code works", otpOk && otpOk.confirmed === true, JSON.stringify(otpOk));
-  const tokenOk = await mockRequest("POST", "/ippanel/auth/check-token", {token: "demo-ippanel-token"});
-  check("ippanel auth check-token validates the demo token", tokenOk && tokenOk.valid === true, JSON.stringify(tokenOk));
-  const tokenBad = await mockRequest("POST", "/ippanel/auth/check-token", {token: "nope"});
-  check("ippanel auth check-token rejects a bad token", tokenBad && tokenBad.valid === false, JSON.stringify(tokenBad));
+  // The account-auth + tariff routes are deleted: the mock must 404 them,
+  // while show + documents keep working (Users "show user" still needs it).
+  let deletedAuthGone = false;
+  try { await mockRequest("POST", "/ippanel/auth/login", {username: "demo", password: "secret"}); } catch (e) { deletedAuthGone = e.status === 404; }
+  check("ippanel deleted auth route is gone (404)", deletedAuthGone);
+  let deletedTariffGone = false;
+  try { await mockRequest("GET", "/ippanel/users/tariff"); } catch (e) { deletedTariffGone = e.status === 404; }
+  check("ippanel deleted tariff route is gone (404)", deletedTariffGone);
+  // Tab strip + documents-only section (no dropdown, no auth/my-info cards).
+  const ippanelSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
+  const ippanelCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Ippanel.css"), "utf8");
+  check("ippanel tab strip replaces the dropdown (overflow chevron, active tab kept visible)",
+    ippanelSrc.includes("IppanelTabStrip") && !ippanelSrc.includes('from "../components/TabDropdown"') && ippanelSrc.includes("ChevronDown") && ippanelSrc.includes("ippanel-tab-overflow") && ippanelSrc.includes("hiddenIds") && ippanelCss.includes(".ippanel-tab {") && ippanelCss.includes("flex-shrink: 0"));
+  check("ippanel account section is documents-only (no auth/my-info/tariff)",
+    ippanelSrc.includes("DocumentsSection") && !ippanelSrc.includes("AccountSection") && !ippanelSrc.includes("/ippanel/auth/") && !ippanelSrc.includes("/ippanel/users/tariff") && !ippanelSrc.includes("ippanel.myInfo") && !ippanelSrc.includes("ippanel.section.account") && ippanelSrc.includes('id: "documents"'));
 
   const ticket = await mockRequest("POST", "/ippanel/tickets", {subject: "Demo ticket", category_id: 1, description: "Demo issue"});
   check("ippanel ticket create works", ticket && ticket.status === "open", JSON.stringify(ticket && ticket.id));
@@ -981,7 +981,7 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.30 everywhere it is asserted", APP_VERSION_VALUE === "3.0.30");
+  check("frontend version is 3.0.31 everywhere it is asserted", APP_VERSION_VALUE === "3.0.31");
 
   // 36. v3.0.25: seasonal/weather background — weather-config mock,
   // test-connection results, weather-current, and the per-admin

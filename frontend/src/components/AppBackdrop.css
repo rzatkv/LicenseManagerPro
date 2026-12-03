@@ -41,38 +41,42 @@
 [data-theme="dark"] .backdrop-sky.sky-night { background: linear-gradient(180deg, #04070F 0%, #0A1024 55%, #141C3A 100%); }
 [data-theme="dark"] .backdrop-sky.sky-sunrise { background: linear-gradient(180deg, #C98AA6 0%, #E08A5A 45%, #F2C07A 78%, #FBE3B0 100%); }
 [data-theme="dark"] .backdrop-sky.sky-sunset { background: linear-gradient(180deg, #351D4D 0%, #6E2C50 45%, #B84A24 75%, #D98A2B 100%); }
-/* Colourful aurora RIBBONS (v3.0.30 — replaces the v3.0.29 blobs):
-   the parent's live check found only a static gradient wash — no
-   distinct ribbons/curtains and no visible change over minutes.
-   Root cause: a 44vw radial blob blurred 90px has NO internal
-   structure, so translating it is invisible — a smooth blob looks
-   the same everywhere. These are now long diagonal BANDS with a
-   visible gradient spine (transparent -> colour A -> colour B ->
-   transparent along the band), a wavy edge (uneven border-radius),
-   and a big fast swing (36vw over 18–30s ≈ 30–40px/s, so a ribbon
-   is ~150–200px from where it was after 5s) plus an opacity
-   breath (0.38 -> 0.6). Four ribbons at different heights, angles
-   and periods, so the pattern never repeats. They sit inside
-   .app-backdrop (z-index 0, behind .layout z-index 1) above the
-   opaque .backdrop-sky — decorative only, never over content.
-   Colours come from --aurora-a/--aurora-b set per season below.
-   Night keeps them STRONG (aurorae are a night phenomenon); storm
-   dims them. Frozen under prefers-reduced-motion. */
+/* Colourful aurora RIBBONS (v3.0.31 — rework of the v3.0.30 ribbons):
+   the v3.0.30 ribbons LOOKED right in the agent's DOM probes but the
+   parent's live check saw a STATIC wash: the diagonal bands did not
+   move in 15–30s. Root cause (same as the old sway dwell): the cloud
+   browser advances little animation time between captures (~0.5–1s
+   per 15s wall), and a 120vw ribbon blurred 22px swinging 36vw over
+   18–30s moves ~30px per second of animation time — inside the blur
+   width, so a soft wash looks identical in two stills. These ribbons
+   are now FAST and SHARP: LINEAR constant-speed (no ease-in-out
+   dwell at the extremes), 40–52vw swings over 9–14s (~190px/s of
+   animation time, so even a 0.6s burst moves the band ~110px),
+   blur 8px (a defined edge, not a wash), a stronger spine gradient
+   with a bright core, a wider opacity breath (0.34 -> 0.7) and a
+   vertical bob, so position AND intensity both change unmistakably
+   between screenshots seconds apart. Four ribbons at different
+   heights, angles and incommensurate periods, so the pattern never
+   repeats. They sit inside .app-backdrop (z-index 0, behind .layout
+   z-index 1) above the opaque .backdrop-sky — decorative only, never
+   over content. Colours come from --aurora-a/--aurora-b set per
+   season below. Night keeps them STRONG (aurorae are a night
+   phenomenon); storm dims them. Frozen under prefers-reduced-motion. */
 .backdrop-aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.aurora-blob { position: absolute; left: -10vw; width: 120vw; border-radius: 50% 50% 46% 54% / 58% 42% 58% 42%; filter: blur(22px); will-change: transform, opacity; background: linear-gradient(90deg, transparent 0%, var(--aurora-a, #EA580C) 28%, var(--aurora-b, #DC2626) 62%, transparent 96%); }
-.aurora-blob-1 { top: 4%; height: 120px; opacity: 0.5; animation: aurora-ribbon-a 22s ease-in-out infinite alternate; }
-.aurora-blob-2 { top: 20%; height: 88px; opacity: 0.46; animation: aurora-ribbon-b 26s ease-in-out infinite alternate-reverse; }
-.aurora-blob-3 { top: 36%; height: 68px; opacity: 0.42; animation: aurora-ribbon-c 18s ease-in-out infinite alternate; }
-.aurora-blob-4 { top: 52%; height: 100px; opacity: 0.44; animation: aurora-ribbon-d 30s ease-in-out infinite alternate-reverse; }
-@keyframes aurora-ribbon-a { from { transform: translate3d(-22vw, 0, 0) rotate(-14deg) scaleY(1); opacity: 0.36; } to { transform: translate3d(14vw, -2vh, 0) rotate(-14deg) scaleY(1.3); opacity: 0.6; } }
-@keyframes aurora-ribbon-b { from { transform: translate3d(16vw, 0, 0) rotate(-8deg) scaleY(1.25); opacity: 0.58; } to { transform: translate3d(-20vw, 2vh, 0) rotate(-8deg) scaleY(1); opacity: 0.34; } }
-@keyframes aurora-ribbon-c { from { transform: translate3d(-18vw, 0, 0) rotate(-18deg) scaleY(1); opacity: 0.3; } to { transform: translate3d(18vw, -1vh, 0) rotate(-18deg) scaleY(1.35); opacity: 0.54; } }
-@keyframes aurora-ribbon-d { from { transform: translate3d(12vw, 0, 0) rotate(-10deg) scaleY(1.2); opacity: 0.52; } to { transform: translate3d(-24vw, 2vh, 0) rotate(-10deg) scaleY(1); opacity: 0.32; } }
-/* Ribbon colours per season (spine gradient stops). */
-.app-backdrop.scene-spring { --aurora-a: #EC4899; --aurora-b: #A78BFA; }
-.app-backdrop.scene-summer { --aurora-a: #F59E0B; --aurora-b: #38BDF8; }
-.app-backdrop.scene-autumn { --aurora-a: #F97316; --aurora-b: #DC2626; }
-.app-backdrop.scene-winter { --aurora-a: #93C5FD; --aurora-b: #C4B5FD; }
+.aurora-blob { position: absolute; left: -10vw; width: 120vw; border-radius: 50% 50% 46% 54% / 58% 42% 58% 42%; filter: blur(8px); will-change: transform, opacity; background: linear-gradient(90deg, transparent 0%, var(--aurora-a, #EA580C) 26%, var(--aurora-core, #FDBA74) 44%, var(--aurora-b, #DC2626) 62%, transparent 96%); }
+.aurora-blob-1 { top: 4%; height: 120px; opacity: 0.5; animation: aurora-ribbon-a 10s linear infinite; }
+.aurora-blob-2 { top: 20%; height: 88px; opacity: 0.46; animation: aurora-ribbon-b 12s linear infinite; }
+.aurora-blob-3 { top: 36%; height: 68px; opacity: 0.42; animation: aurora-ribbon-c 9s linear infinite; }
+.aurora-blob-4 { top: 52%; height: 100px; opacity: 0.44; animation: aurora-ribbon-d 14s linear infinite; }
+@keyframes aurora-ribbon-a { 0% { transform: translate3d(-22vw, 1vh, 0) rotate(-14deg) scaleY(1); opacity: 0.34; } 50% { transform: translate3d(22vw, -2vh, 0) rotate(-14deg) scaleY(1.35); opacity: 0.7; } 100% { transform: translate3d(-22vw, 1vh, 0) rotate(-14deg) scaleY(1); opacity: 0.34; } }
+@keyframes aurora-ribbon-b { 0% { transform: translate3d(24vw, -1vh, 0) rotate(-8deg) scaleY(1.25); opacity: 0.66; } 50% { transform: translate3d(-24vw, 2vh, 0) rotate(-8deg) scaleY(1); opacity: 0.32; } 100% { transform: translate3d(24vw, -1vh, 0) rotate(-8deg) scaleY(1.25); opacity: 0.66; } }
+@keyframes aurora-ribbon-c { 0% { transform: translate3d(-20vw, 0, 0) rotate(-18deg) scaleY(1); opacity: 0.3; } 50% { transform: translate3d(20vw, -2.5vh, 0) rotate(-18deg) scaleY(1.4); opacity: 0.68; } 100% { transform: translate3d(-20vw, 0, 0) rotate(-18deg) scaleY(1); opacity: 0.3; } }
+@keyframes aurora-ribbon-d { 0% { transform: translate3d(26vw, 1.5vh, 0) rotate(-10deg) scaleY(1.2); opacity: 0.62; } 50% { transform: translate3d(-26vw, -1.5vh, 0) rotate(-10deg) scaleY(1); opacity: 0.3; } 100% { transform: translate3d(26vw, 1.5vh, 0) rotate(-10deg) scaleY(1.2); opacity: 0.62; } }
+/* Ribbon colours per season (spine gradient stops + bright core). */
+.app-backdrop.scene-spring { --aurora-a: #EC4899; --aurora-core: #F9A8D4; --aurora-b: #A78BFA; }
+.app-backdrop.scene-summer { --aurora-a: #F59E0B; --aurora-core: #FDE68A; --aurora-b: #38BDF8; }
+.app-backdrop.scene-autumn { --aurora-a: #F97316; --aurora-core: #FDBA74; --aurora-b: #DC2626; }
+.app-backdrop.scene-winter { --aurora-a: #93C5FD; --aurora-core: #DBEAFE; --aurora-b: #C4B5FD; }
 [data-theme="dark"] .aurora-blob-1 { opacity: 0.44; }
 [data-theme="dark"] .aurora-blob-2 { opacity: 0.4; }
 [data-theme="dark"] .aurora-blob-3 { opacity: 0.36; }

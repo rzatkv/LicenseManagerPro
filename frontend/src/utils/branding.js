@@ -47,7 +47,9 @@ export function applySiteName(name) {
 // broken tab icon; the type attribute is only kept for the default
 // SVG so other formats (PNG data URLs, …) are sniffed by content.
 export function applyLogoUrl(url) {
-    const value = url && String(url).trim() ? String(url).trim() : DEFAULT_LOGO_URL;
+    // v3.0.31: absolutize like resolveLogoUrl — a "./"-relative
+    // favicon would 404 the same way after a client-side navigation.
+    const value = absolutizeLogoUrl(url && String(url).trim() ? String(url).trim() : DEFAULT_LOGO_URL);
     if (typeof document === "undefined") return value;
     let link = document.querySelector("link[rel~='icon']");
     if (!link) {
@@ -74,6 +76,40 @@ export function applyLogoUrl(url) {
 // logo_url, then the default. Blank values count as unset. Accepts
 // both camelCase ({logoUrlLight, …}) and snake_case ({logo_url_light,
 // …}) keys, so API payloads and form state work unchanged.
+//
+// v3.0.31 — ROUTE-PROOF logo URLs: a "./"-relative logo (the seed
+// "./logo.svg") resolves against the CURRENT document URL, and the
+// app navigates client-side (e.g. the normal build's catch-all sends
+// /LicenseManagerPro/ -> "/", and every inner page is a different
+// path), so "./logo.svg" silently became /logo.svg and 404'd on the
+// deployed demo in every screenshot. A logo URL is therefore
+// absolutized against the DEPLOYMENT BASE — derived from the running
+// bundle's own <script src>, which never changes with client-side
+// navigation — so the logo loads on every page in both builds.
+// Absolute http(s)/data:/blob: URLs and root-absolute "/..." paths
+// (server uploads) pass through untouched.
+function appBasePath() {
+    try {
+        if (typeof document === "undefined") return "";
+        const scripts = document.getElementsByTagName("script");
+        for (let i = scripts.length - 1; i >= 0; i--) {
+            const src = scripts[i].src || "";
+            const m = src.match(/^(?:https?:\/\/[^/]+)?(.*)\/static\/js\/main\.[^/]+\.js$/);
+            if (m) return (m[1] || "").replace(/\/$/, "");
+        }
+    } catch (e) {}
+    return "";
+}
+export function absolutizeLogoUrl(url) {
+    if (!url) return url;
+    const u = String(url).trim();
+    if (!u) return u;
+    if (/^(https?:|data:|blob:|\/\/)/i.test(u)) return u;
+    if (u.startsWith("/")) return u;
+    const rel = u.replace(/^\.\//, "").replace(/^\/+/, "");
+    const base = appBasePath();
+    return `${base}/${rel}`;
+}
 export function resolveLogoUrl(branding = {}, isDark) {
     const clean = (v) => (v && String(v).trim() ? String(v).trim() : "");
     const light = clean(branding.logoUrlLight ?? branding.logo_url_light);
@@ -81,7 +117,7 @@ export function resolveLogoUrl(branding = {}, isDark) {
     const legacy = clean(branding.logoUrl ?? branding.logo_url);
     const specific = isDark ? dark : light;
     const other = isDark ? light : dark;
-    return specific || other || legacy || DEFAULT_LOGO_URL;
+    return absolutizeLogoUrl(specific || other || legacy || DEFAULT_LOGO_URL);
 }
 
 // Applies the full branding (tab title + favicon) in one call.

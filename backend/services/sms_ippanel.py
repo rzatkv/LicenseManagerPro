@@ -441,60 +441,6 @@ def _clean(values: dict) -> dict:
     return {k: v for k, v in values.items() if v is not None}
 
 
-# --- 1. Authentication (7) — explicit credentials, NOT the stored key ---
-
-def auth_login(username: str, password: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/login — returns data {method, token}."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/login", "ippanel login",
-                        json_body={"username": username, "password": password}, no_auth=True)
-
-
-def auth_send_sms_otp(token: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/send_sms_otp — (re)send the login SMS OTP."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/send_sms_otp", "ippanel send sms otp",
-                        json_body={"token": token}, no_auth=True)
-
-
-def auth_confirm_otp(token: str, otp: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/confirm_otp — confirm OTP, get the final token."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/confirm_otp", "ippanel confirm otp",
-                        json_body={"token": token, "otp": otp}, no_auth=True)
-
-
-def auth_forgot_password(username: str, mobile: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/forgot_password — request a password-reset token."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/forgot_password",
-                        "ippanel forgot password",
-                        json_body={"username": username, "mobile": mobile}, no_auth=True)
-
-
-def auth_change_password_by_token(token: str, otp: str, password: str,
-                                  client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/change_password_by_token — set a new password."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/change_password_by_token",
-                        "ippanel change password",
-                        json_body={"token": token, "otp": otp, "password": password},
-                        no_auth=True)
-
-
-def auth_logout(token: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/logout — invalidate the (login) token."""
-    with _http(client) as http:
-        return _request(http, token, "POST", "/api/acl/auth/logout", "ippanel logout")
-
-
-def auth_check_token(token: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/check_token — validate a token, identify owner."""
-    with _http(client) as http:
-        return _request(http, token, "POST", "/api/acl/auth/check_token",
-                        "ippanel check token")
-
-
 # --- 2a. Sending (16; webservice + pattern already exist above) ---------
 
 def send_generic(api_key: str, sending_type: str, body: dict,
@@ -892,12 +838,6 @@ def create_user(api_key: str, fields: dict, client: httpx.Client | None = None) 
     with _http(client) as http:
         return _request(http, api_key, "POST", "/api/user/create",
                         "ippanel create user", json_body=dict(fields))
-
-
-def get_user_tariff(api_key: str, client: httpx.Client | None = None):
-    with _http(client) as http:
-        return _request(http, api_key, "GET", "/api/user/get_tariff",
-                        "ippanel user tariff")
 
 
 def check_user_exist(api_key: str, user_name: str, client: httpx.Client | None = None) -> dict:

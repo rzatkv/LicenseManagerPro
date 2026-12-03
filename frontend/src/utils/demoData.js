@@ -26,6 +26,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v331-release", title: {en: "LicenseManagerPro v3.0.31 is out", fa: "نسخه ۳٫۰٫۳۱ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two things from your live check of v3.0.30. First, the deployed demo itself: it was serving the wrong build, so sign-in failed for every demo account and the login logo broke — the correct demo build is deployed now and sign-in works again. Second, the scene: the colourful ribbons now drift visibly instead of sitting still, the tree canopies are made of bigger maple leaves with veins you can actually see, the trunks are warmer and curve more naturally, and the mountains have stronger light and shadow faces so the ranges read as separate ridges. In IPPanel, the account section is now just Documents — the login and my-info cards are gone — and the section navigator is a tab row; on small screens the tabs that don't fit sit behind a down-arrow that opens them as a list.", fa: "دو مورد از بررسی زنده شما روی ۳٫۰٫۳۰. اول، خود دمو: بیلد اشتباه روی دمو نصب شده بود، پس ورود با همه حساب‌های دمو ناموفق بود و لوگوی صفحه ورود خراب می‌شد — حالا بیلد درست دمو نصب شده و ورود دوباره کار می‌کند. دوم، صحنه: نوارهای رنگی حالا به‌وضوح حرکت می‌کنند و ثابت نمی‌مانند، تاج درخت‌ها از برگ‌های افرای بزرگ‌تر با رگبرگ‌هایی ساخته شده که واقعاً دیده می‌شوند، تنه‌ها گرم‌ترند و طبیعی‌تر خم می‌شوند، و کوه‌ها سایه و روشن قوی‌تری دارند تا خط‌الراس‌ها جدا از هم دیده شوند. در آی‌پی‌پنل، بخش حساب کاربری حالا فقط مدارک است — کارت‌های ورود و اطلاعات من حذف شدند — و ناوبری بخش‌ها یک نوار تب است؛ در صفحه‌های کوچک، تب‌هایی که جا نمی‌شوند پشت یک فلش رو به پایین قرار می‌گیرند که آن‌ها را به‌صورت لیست باز می‌کند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v330-release", title: {en: "LicenseManagerPro v3.0.30 is out", fa: "نسخه ۳٫۰٫۳۰ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.29. The trees finally sway visibly: the sway now runs at a constant speed instead of easing in and out, so the tree stands in a clearly different pose in screenshots seconds apart — the identical-frames problem is gone. The colourful background animation is now distinct drifting ribbons, not a static wash, and the ribbons visibly move. The small leaf on buttons is a real lobed maple leaf now — an orange blade with dark veins and a stem you can actually see. The sunrise and sunset clouds no longer carry pale discs that looked like extra suns — there is exactly one sun per phase. The mountains are layered ridges now, with a darker foreground ridge, and the login page's rotating headline no longer prints two slides over each other.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۹. درخت‌ها بالاخره به‌وضوح تاب می‌خورند: تاب خوردن حالا با سرعت ثابت انجام می‌شود، به‌جای اینکه آهسته شروع و تمام شود، پس درخت در عکس‌هایی با چند ثانیه فاصله در حالت کاملاً متفاوتی می‌ایستد — مشکل قاب‌های یکسان رفع شد. انیمیشن رنگی پس‌زمینه حالا نوارهای مشخص و در حال حرکت است، نه یک لکه ثابت، و نوارها به‌وضوح جابه‌جا می‌شوند. برگ کوچک روی دکمه‌ها حالا یک برگ افرای واقعی با لبه‌های نوک‌تیز است — یک برگ نارنجی با رگبرگ‌های تیره و ساقه‌ای که واقعاً دیده می‌شود. ابرهای طلوع و غروب دیگر قرص‌های کمرنگی که شبیه خورشیدهای اضافه بودند ندارند — در هر حالت دقیقاً یک خورشید هست. کوه‌ها حالا خط‌الراس‌های لایه‌لایه‌اند، با یک خط‌الراس تیره در جلو، و تیتر چرخان صفحه ورود دیگر دو اسلاید را روی هم چاپ نمی‌کند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v329-release", title: {en: "LicenseManagerPro v3.0.29 is out", fa: "نسخه ۳٫۰٫۲۹ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.28 — plus the colourful background animation is back. The day sun now shines even when it is raining (dimmed through the rain, never hidden), and at sunrise and sunset it sits genuinely low on the horizon, above the page, instead of high at the top. Leaves finally fall in the rain too — visible lobed maple leaves drifting down across the scene alongside the rain — and the leaves on the quick-access buttons are alive again: the cycle now covers those buttons, so a settled leaf slides off and a new one lands. The colourful background animation is back, layered with the seasonal scene the way AutoDS keeps it: soft brand-colour blobs drifting slowly behind the cards, in the season's colours. The trees look closer to your reference image now: canopies made of individual red, orange and yellow maple leaves instead of one smooth wash, darker branches forking out of the foliage, mountains with rock faces, and a puddle at the bottom of the scene mirroring the sky and the trees with floating leaves. Clouds show in every weather now — bright on sunny days, grey-blue in rain — so the sky is never a flat gradient. And the button leaves are bigger, with visible veins and a stem. The light theme is fixed too: one tap on the theme button now flips the whole page between light and dark, instead of changing only the label.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۸ — به‌علاوه بازگشت انیمیشن رنگی پس‌زمینه. خورشید روز حالا حتی وقتی باران می‌بارد می‌تابد (از میان باران کم‌نور، نه پنهان)، و موقع طلوع و غروب واقعاً پایین در افق می‌نشیند، بالای صفحه، به‌جای اینکه بالا در مرکز باشد. برگ‌ها بالاخره در باران هم می‌ریزند — برگ‌های افرای قابل‌مشاهده که در کنار باران روی صحنه پایین می‌آیند — و برگ‌های روی دکمه‌های دسترسی سریع دوباره زنده‌اند: چرخه حالا آن دکمه‌ها را هم شامل می‌شود، پس برگ نشسته سر می‌خورد و می‌افتد و برگ تازه‌ای می‌نشیند. انیمیشن رنگی پس‌زمینه برگشته، لایه‌لایه با صحنه فصلی، همان‌طور که AutoDS آن را نگه می‌دارد: لکه‌های نرم رنگ برند که به‌آرامی پشت کارت‌ها حرکت می‌کنند، با رنگ‌های فصل. درخت‌ها حالا به عکس مرجع شما نزدیک‌ترند: تاج‌هایی از برگ‌های افرای قرمز و نارنجی و زرد به‌جای یک سطح صاف، شاخه‌های تیره‌تر که از میان برگ‌ها شاخه می‌شوند، کوه‌هایی با سطوح سنگی، و یک برکه کوچک در پایین صحنه که آسمان و درخت‌ها را با برگ‌های شناور بازتاب می‌دهد. ابرها حالا در هر هوایی دیده می‌شوند — در روزهای آفتابی روشن، در باران خاکستری‌آبی — پس آسمان دیگر یک گرادیان صاف نیست. و برگ‌های روی دکمه‌ها بزرگ‌تر شده‌اند با رگبرگ‌ها و ساقه‌ای دیده‌شونده. تم روشن هم درست شد: یک ضربه روی دکمه تم حالا کل صفحه را بین روشن و تیره جابه‌جا می‌کند، به‌جای اینکه فقط برچسب عوض شود."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v328-release", title: {en: "LicenseManagerPro v3.0.28 is out", fa: "نسخه ۳٫۰٫۲۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.27: the trees now sway on rhythms that never repeat within minutes, so two screenshots seconds apart finally show different poses \\u2014 and the whole tree is visible now, canopy tops and branches included, instead of being sliced off at the top. The small mark on buttons and cards is a real lobed maple leaf now, not a five-pointed star. The leaves on buttons are alive and easier to see: the cycle runs faster, moves two or three marks at a time, prefers the buttons you can actually see, and now covers the sidebar links too. At sunrise and sunset the low sun finally shows \\u2014 a distinct orange disc at the same spot the moon sits at night \\u2014 even when it is raining (dimmed, not hidden). And the trees and mountains look more like real ones: canopies with varied leaf tones and stronger light and shade, thicker warm-brown branches that fork at the tip, and mountains with jagged rock ridgelines and visible gullies. Plus a hidden check tool: add ?tod=night, ?tod=day, ?tod=sunrise or ?tod=sunset to the address (before the #) to show any time of day at any hour, so the night, day, sunrise and sunset scenes can all be checked whenever you like.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۷: درخت‌ها حالا با ریتم‌هایی تاب می‌خورند که در چند دقیقه تکرار نمی‌شوند، پس دو عکس با چند ثانیه فاصله بالاخره حالت‌های متفاوتی نشان می‌دهند \\u2014 و کل درخت حالا دیده می‌شود، با تاج و شاخه‌ها، به‌جای اینکه از بالا بریده شود. علامت کوچک روی دکمه‌ها و کارت‌ها حالا یک برگ افرای واقعی با لبه‌های نوک‌تیز است، نه یک ستاره پنج‌پر. برگ‌های روی دکمه‌ها زنده‌اند و راحت‌تر دیده می‌شوند: چرخه سریع‌تر شده، هر بار دو یا سه علامت را جابه‌جا می‌کند، دکمه‌هایی را ترجیح می‌دهد که واقعاً دیده می‌شوند و حالا لینک‌های سایدبار را هم شامل می‌شود. موقع طلوع و غروب خورشید بالاخره خورشید پایین دیده می‌شود \\u2014 یک قرص نارنجی مشخص در همان جایی که ماه شب‌ها می‌نشیند \\u2014 حتی وقتی باران می‌بارد (کم‌نور، نه پنهان). و درخت‌ها و کوه‌ها بیشتر شبیه واقعی‌اند: تاج‌هایی با رنگ‌های متنوع برگ و نور و سایه قوی‌تر، شاخه‌های ضخیم قهوه‌ای گرم که در نوک شاخه می‌شوند، و کوه‌هایی با خط‌الراس‌های سنگی ناهموار و شیارهای دیده‌شونده. و یک ابزار پنهان برای بررسی: با افزودن ?tod=night یا ?tod=day یا ?tod=sunrise یا ?tod=sunset به آدرس (قبل از #) هر ساعت از شبانه‌روز را می‌شود نشان داد، پس صحنه‌های شب، روز، طلوع و غروب را هر وقت که بخواهید می‌شود بررسی کرد."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -388,7 +389,6 @@ function seed() {
             users: [
                 {id: 1, user_name: "demo", name_family: "Demo User", mobile_number: "+989121234567", email: "demo@demo.com", company: "Demo Co", status: "active", created_at: isoDaysAgo(30)},
             ],
-            tariff: {name: "Standard", price_per_sms: 120, currency: "rial", discount: 0},
             documents: [
                 {id: 1, title: "National ID card", status: "approved"},
                 {id: 2, title: "Business licence", status: "pending"},
@@ -3011,40 +3011,8 @@ export async function mockRequest(method, endpoint, body) {
         const IP_GENDERS = [{id: 1, title: "Male"}, {id: 2, title: "Female"}];
         const IP_JOB_CATEGORIES = [{id: 1, title: "IT & Software"}, {id: 2, title: "Healthcare"}, {id: 3, title: "Education"}];
         const IP_JOB_SUB = {1: [{id: 11, title: "Developer"}, {id: 12, title: "DevOps"}], 2: [{id: 21, title: "Doctor"}, {id: 22, title: "Nurse"}], 3: [{id: 31, title: "Teacher"}]};
-        const DEMO_IPPANEL_TOKEN = "demo-ippanel-token";
         const rest = parts.slice(1);
 
-        // Auth (credentials in the body, not the stored key).
-        if (method === "POST" && barePath === "/ippanel/auth/login") {
-            if (!body || !body.username || !body.password) fail(400, "username and password are required");
-            return {token: DEMO_IPPANEL_TOKEN, user: {username: body.username}, expires_at: isoDaysFromNow(1)};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/send-sms-otp") {
-            if (!body || !body.token) fail(400, "token is required");
-            return {sent: true, demo_code: DEMO_2FA_CODE};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/confirm-otp") {
-            if (!body || !body.token || !body.otp) fail(400, "token and otp are required");
-            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
-            return {token: DEMO_IPPANEL_TOKEN, confirmed: true};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/forgot-password") {
-            if (!body || !body.username || !body.mobile) fail(400, "username and mobile are required");
-            return {sent: true, demo_code: DEMO_2FA_CODE};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/change-password") {
-            if (!body || !body.token || !body.otp || !body.password) fail(400, "token, otp and password are required");
-            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
-            return {changed: true};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/logout") {
-            if (!body || !body.token) fail(400, "token is required");
-            return {logged_out: true};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/check-token") {
-            if (!body || !body.token) fail(400, "token is required");
-            return {valid: body.token === DEMO_IPPANEL_TOKEN, username: body.token === DEMO_IPPANEL_TOKEN ? "demo" : null};
-        }
 
         // Send lookups.
         if (method === "GET" && barePath === "/ippanel/send/provinces") return IP_PROVINCES;
@@ -3230,7 +3198,6 @@ export async function mockRequest(method, endpoint, body) {
             save();
             return user;
         }
-        if (method === "GET" && barePath === "/ippanel/users/tariff") return {...ipState().tariff};
         if (method === "POST" && barePath === "/ippanel/users/check-exist") {
             if (!body || !body.user_name) fail(400, "user_name is required");
             return {exists: ipState().users.some((u) => u.user_name === body.user_name), user_name: body.user_name};

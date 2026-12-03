@@ -2,9 +2,8 @@
 
 Every endpoint requires panel auth (``get_current_user``) and reads the
 IPPanel ``api_key`` from the stored SMS settings; if no key is
-configured the route raises 400 "IPPanel is not configured". The auth
-routes (login / OTP / forgot-password / logout / check-token) take
-credentials in the request body instead of the stored key.
+configured the route raises 400 "IPPanel is not configured". There is
+no separate account-auth UI: every call uses the stored key.
 
 Credit is NOT duplicated here — GET /api/sms/balance stays the credit
 endpoint (Edge: GET /api/payment/credit/mine).
@@ -52,35 +51,6 @@ async def _read_upload(file: UploadFile):
 
 
 # --- request models (router-local, following routers/sms.py style) ------
-
-class AuthLoginRequest(BaseModel):
-    username: str
-    password: str
-
-
-class AuthOtpRequest(BaseModel):
-    token: str
-
-
-class AuthConfirmOtpRequest(BaseModel):
-    token: str
-    otp: str
-
-
-class AuthForgotRequest(BaseModel):
-    username: str
-    mobile: str
-
-
-class AuthChangePasswordRequest(BaseModel):
-    token: str
-    otp: str
-    password: str
-
-
-class AuthTokenRequest(BaseModel):
-    token: str
-
 
 class SendRequest(BaseModel):
     model_config = {"extra": "allow"}
@@ -268,51 +238,6 @@ class DraftUpdateRequest(BaseModel):
 
 class DraftDeleteRequest(BaseModel):
     draft_ids: list
-
-
-# --- 1. Authentication (credentials in the body, not the stored key) ----
-
-@router.post("/auth/login")
-def ippanel_login(payload: AuthLoginRequest,
-                  _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_login(payload.username, payload.password))
-
-
-@router.post("/auth/send-sms-otp")
-def ippanel_send_sms_otp(payload: AuthOtpRequest,
-                         _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_send_sms_otp(payload.token))
-
-
-@router.post("/auth/confirm-otp")
-def ippanel_confirm_otp(payload: AuthConfirmOtpRequest,
-                        _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_confirm_otp(payload.token, payload.otp))
-
-
-@router.post("/auth/forgot-password")
-def ippanel_forgot_password(payload: AuthForgotRequest,
-                            _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_forgot_password(payload.username, payload.mobile))
-
-
-@router.post("/auth/change-password")
-def ippanel_change_password(payload: AuthChangePasswordRequest,
-                            _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_change_password_by_token(
-        payload.token, payload.otp, payload.password))
-
-
-@router.post("/auth/logout")
-def ippanel_logout(payload: AuthTokenRequest,
-                   _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_logout(payload.token))
-
-
-@router.post("/auth/check-token")
-def ippanel_check_token(payload: AuthTokenRequest,
-                        _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_check_token(payload.token))
 
 
 # --- 2a. Sending ----------------------------------------------------------
@@ -589,12 +514,6 @@ def ippanel_create_user(payload: UserCreateRequest, db: Session = Depends(get_db
     key = _api_key(db)
     fields = {**payload.model_dump(exclude_none=True), **(payload.model_extra or {})}
     return _wrap(lambda: ippanel.create_user(key, fields))
-
-
-@router.get("/users/tariff")
-def ippanel_user_tariff(db: Session = Depends(get_db),
-                        _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.get_user_tariff(_api_key(db)))
 
 
 @router.post("/users/check-exist")

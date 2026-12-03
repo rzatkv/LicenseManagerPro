@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v331-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.31 is out",
+        "fa": "نسخه ۳٫۰٫۳۱ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Two things from your live check of v3.0.30. First, the deployed demo itself: it was serving the wrong build, so sign-in failed for every demo account and the login logo broke — the correct demo build is deployed now and sign-in works again. Second, the scene: the colourful ribbons now drift visibly instead of sitting still, the tree canopies are made of bigger maple leaves with veins you can actually see, the trunks are warmer and curve more naturally, and the mountains have stronger light and shadow faces so the ranges read as separate ridges. In IPPanel, the account section is now just Documents — the login and my-info cards are gone — and the section navigator is a tab row; on small screens the tabs that don't fit sit behind a down-arrow that opens them as a list.",
+        "fa": "دو مورد از بررسی زنده شما روی ۳٫۰٫۳۰. اول، خود دمو: بیلد اشتباه روی دمو نصب شده بود، پس ورود با همه حساب‌های دمو ناموفق بود و لوگوی صفحه ورود خراب می‌شد — حالا بیلد درست دمو نصب شده و ورود دوباره کار می‌کند. دوم، صحنه: نوارهای رنگی حالا به‌وضوح حرکت می‌کنند و ثابت نمی‌مانند، تاج درخت‌ها از برگ‌های افرای بزرگ‌تر با رگبرگ‌هایی ساخته شده که واقعاً دیده می‌شوند، تنه‌ها گرم‌ترند و طبیعی‌تر خم می‌شوند، و کوه‌ها سایه و روشن قوی‌تری دارند تا خط‌الراس‌ها جدا از هم دیده شوند. در آی‌پی‌پنل، بخش حساب کاربری حالا فقط مدارک است — کارت‌های ورود و اطلاعات من حذف شدند — و ناوبری بخش‌ها یک نوار تب است؛ در صفحه‌های کوچک، تب‌هایی که جا نمی‌شوند پشت یک فلش رو به پایین قرار می‌گیرند که آن‌ها را به‌صورت لیست باز می‌کند."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v330-release",
       "title": {
         "en": "LicenseManagerPro v3.0.30 is out",
