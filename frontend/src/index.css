@@ -754,14 +754,20 @@ pre::-webkit-scrollbar-track { background: transparent; }
    removed (they are dead: theme.js sets both dataset.preset and the
    inline variables in the same effect). */
 
-/* Animated theme switch: theme.js adds this class to <html> for ~450ms
-   while the variables change, so surfaces cross-fade instead of snapping.
-   The sun/moon toggle icons are excluded: their own transform/opacity
-   cross-fade (ThemeToggle.css) must survive the window. With reduced
-   motion the transition is off entirely. */
-.theme-animating, .theme-animating *:not(.theme-toggle-sun):not(.theme-toggle-moon):not(.theme-toggle-auto) {
-    transition: background-color 0.4s ease, border-color 0.4s ease, color 0.4s ease !important;
-}
-@media (prefers-reduced-motion: reduce) {
-    .theme-animating, .theme-animating * { transition: none !important; }
-}
+/* Theme switch (v3.0.29): theme.js flips the theme SYNCHRONOUSLY in
+   applyThemeDom, WITH TRANSITIONS OFF (.theme-switching below) —
+   that is deliberate, not a missing animation. A background-color /
+   color / border-color transition on an element whose colours come
+   from :root custom properties FREEZES it at the old theme's value
+   in Chromium when the variables change (probe-verified 2026-12-03:
+   body, sidebar, topbar, cards, buttons and inputs all stayed dark
+   navy 2s after a light flip; a transition-less element followed
+   instantly). The v3.0.4 .theme-animating 450ms class dance ADDED a
+   transition during the switch and made it worse; the first v3.0.29
+   attempt (permanent 0.4s transitions on the chrome) froze the same
+   way and was removed. The flip is an instant snap with transitions
+   off for one frame; hover and micro-interaction transitions are
+   untouched. Reduced motion needs no extra rule here: the global
+   kill-switch at the end of this file already zeroes all
+   transitions/animations. */
+.theme-switching, .theme-switching * { transition: none !important; }

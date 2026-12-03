@@ -17,6 +17,21 @@ It runs in demo mode: every API call is answered by an in-browser mock (`fronten
 
 ---
 
+## What's new in v3.0.29
+
+Fixes for the seasonal scene, from your live check of v3.0.28 — plus the colourful background animation is back:
+
+- **The day sun shines in the rain now:** the v3.0.28 gate hid the day sun whenever it rained, so the live check found a pale blue day sky and no sun disc anywhere. The sun now shows in every weather except storm, dimmed through rain and snow instead of hidden — day means sun.
+- **The low sun is genuinely low now:** at sunrise and sunset the disc sat high at the top centre, in the same spot as the moon. It now renders above the page, low on the horizon in the bottom-right corner, instead of high at the top.
+- **Leaves finally fall in the rain:** the old rule stopped leaves falling while precipitation fell — and since it is raining in Tehran, no leaves fell at all in LMP while AutoDS's leaves did fall. Leaves (20 now, bigger) and petals fall alongside rain and snow, like AutoDS.
+- **The colourful background animation is back:** AutoDS still has its previous colourful animation and it makes that theme much more beautiful; LMP's was removed in v3.0.25. Four soft brand-colour blobs drift slowly behind the cards again, in the season's colours, layered with the seasonal scene the way AutoDS keeps both — and they sit behind the page now, so they can never paint over buttons or text the way the old ones did.
+- **Trees closer to your reference image:** canopies are now a mosaic of individual red, orange and yellow maple leaves instead of one smooth wash; darker branches fork out of the foliage; mountains have rock faces; and a puddle sits at the bottom of the scene, mirroring the sky and the trees with floating leaves.
+- **Clouds in every weather:** the v3.0.28 sky was a flat gradient in every phase — no clouds at all. Clouds now show in every condition: bright on sunny days, grey-blue in rain, dark in storm, dimmed at night.
+- **Button leaves are alive again, and bigger:** the cycle never touched the quick-access buttons — they are links, not buttons, so the old selector missed them entirely and the row never changed. It covers them now, so a settled leaf slides off and a new one lands. The marks are bigger (20px on buttons) with visible veins and a stem.
+- **Light theme actually lightens the page:** toggling to light flipped the button label but the cards, sidebar and topbar stayed dark navy — the theme change lagged the tap by ~1.5s and one tap from dark landed on "auto", which resolves to dark on a dark system. The theme now applies at tap time and flips instantly (a colour transition on these surfaces freezes them at the old theme in Chromium, so there is deliberately no cross-fade), and the quick toggle flips straight between light and dark ("auto" stays in Settings → Theme).
+- **Live demo:** https://rzatkv.github.io/LicenseManagerPro/
+- **Version bump:** 3.0.29 everywhere, demo storage key `lmp-demo-db-v35` (unchanged), `smoke_test_329.py`. Older releases are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What's new in v3.0.28
 
 Fixes for the seasonal scene, from your live check of v3.0.27:

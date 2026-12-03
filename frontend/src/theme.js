@@ -335,6 +335,46 @@ function resolve(mode) {
   return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+/** Apply a theme to <html> SYNCHRONOUSLY (v3.0.29): dataset.theme /
+ * dataset.preset + the preset's inline variables, in one step. The
+ * theme.js apply effect used to be the ONLY place that did this, so a
+ * toggle click only changed the DOM after React re-rendered the whole
+ * app and the effect ran — the live check measured the chrome still on
+ * the OLD theme ~1.5s after the toggle ("label flipped, chrome stayed
+ * dark navy"). setMode/cycle/setPreset/setCustom call this FIRST, so
+ * the visible theme flips at click time; the apply effect then
+ * re-applies the identical values (idempotent) and persists.
+ * The flip snaps instantly WITH TRANSITIONS OFF — deliberate, not a
+ * missing animation. Freeze-check (v3.0.29, probe-verified
+ * 2026-12-03): a background-color/color/border-color TRANSITION on
+ * an element whose colours come from :root custom properties FREEZES
+ * that element at the OLD theme's value in Chromium when the
+ * variables change — body, sidebar, topbar, cards, buttons and
+ * inputs ALL stayed dark navy 2s after a light flip, while a
+ * transition-less test div followed instantly (and with
+ * transition:none on the sidebar it followed instantly too). The old
+ * .theme-animating 450ms class dance (v3.0.4) made it worse, not
+ * better: it ADDED a transition during the switch. So .theme-switching
+ * (index.css: transition none !important on everything) is added, a
+ * reflow is forced, the theme is applied, and the class is dropped
+ * 50ms later (after the frame with transitions off has painted — no
+ * value changes at removal time, so no transition can trigger).
+ * Hover and micro-interaction transitions are untouched: they only
+ * ever animate fixed values, never a variable change. Every call
+ * re-adds the class before changing values, so rapid successive
+ * calls are safe. */
+function applyThemeDom(mode, preset, custom) {
+  const root = document.documentElement;
+  root.classList.add("theme-switching");
+  void root.offsetWidth; // force reflow while transitions are off
+  const r = resolve(mode);
+  root.dataset.theme = r;
+  root.dataset.preset = preset;
+  applyPresetVars(root, preset, r, custom);
+  setTimeout(() => root.classList.remove("theme-switching"), 50);
+  return r;
+}
+
 export function ThemeProvider({children}) {
   const [mode, setModeState] = useState(initialMode);
   const [preset, setPresetState] = useState(initialPreset);
@@ -439,25 +479,20 @@ export function ThemeProvider({children}) {
   }, [syncFromServer]);
 
   // Apply mode + preset to <html>, persist locally and to the backend.
+  // v3.0.29: the DOM application is synchronous in setMode/cycle/
+  // setPreset/setCustom (applyThemeDom) so the visible theme flips at
+  // click time; this effect re-applies the identical values
+  // (idempotent) and owns persistence. The old .theme-animating
+  // 450ms class dance is GONE — and the first v3.0.29 attempt
+  // (PERMANENT 0.4s transitions on the chrome) was REMOVED again
+  // after the probe proved it: a background-color transition on an
+  // element whose colours come from :root custom properties FREEZES
+  // it at the old theme in Chromium (see applyThemeDom). The flip
+  // is an instant snap with transitions off (.theme-switching),
+  // which the probe verified follows immediately.
   useEffect(() => {
-    const root = document.documentElement;
-    // Smooth animated transition between themes (v3.0.4): the class
-    // MUST be added (and a reflow forced) BEFORE the variables change
-    // — adding it after setting dataset.theme/preset in the same frame
-    // meant the transition was never live when the values changed, so
-    // the switch snapped instantly. Skipped entirely when the user
-    // prefers reduced motion.
-    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!reduceMotion) {
-      root.classList.add("theme-animating");
-      void root.offsetWidth; // force reflow: transition is live before the values change
-    }
-    const r = resolve(mode);
+    const r = applyThemeDom(mode, preset, custom);
     setResolved(r);
-    root.dataset.theme = r;
-    root.dataset.preset = preset;
-    const timer = setTimeout(() => root.classList.remove("theme-animating"), 450);
-    applyPresetVars(root, preset, r, custom);
     try {
       localStorage.setItem(THEME_KEY, mode);
       localStorage.setItem(PRESET_KEY, preset);
@@ -477,7 +512,6 @@ export function ThemeProvider({children}) {
         .then(() => clearThemeDirty())
         .catch(() => { markThemeDirty(); });
     }
-    return () => clearTimeout(timer);
   }, [mode, preset, custom]);
 
   useEffect(() => {
@@ -485,24 +519,14 @@ export function ThemeProvider({children}) {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => {
       if (mode === "auto") {
-        const root = document.documentElement;
-        // Same animated switch as the main effect (v3.0.4): class +
-        // reflow BEFORE the value changes, so an OS theme change
-        // cross-fades instead of snapping.
-        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (!reduceMotion) {
-          root.classList.add("theme-animating");
-          void root.offsetWidth;
-          setTimeout(() => root.classList.remove("theme-animating"), 450);
-        }
-        const r = resolve("auto");
-        setResolved(r);
-        root.dataset.theme = r;
+        // v3.0.29: same synchronous application as the setters (no
+        // .theme-animating class dance — see the apply effect above).
         // v3.0.5: preset colours are inline styles now, so an OS theme
         // change must re-apply the current preset's variant for the new
         // resolved mode (the old [data-preset] CSS rules did this
         // automatically; inline styles do not).
-        applyPresetVars(root, preset, r, custom);
+        const r = applyThemeDom("auto", preset, custom);
+        setResolved(r);
       }
     };
     if (mq.addEventListener) mq.addEventListener("change", onChange);
@@ -517,14 +541,29 @@ export function ThemeProvider({children}) {
   // the sync started, and — while the server theme has not loaded
   // yet — as dirty (no PUT can confirm it yet, so the next sync must
   // not let the stale server value win).
-  const setMode = useCallback((m) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); setModeState(m); }, []);
+  // v3.0.29: every setter applies the theme to the DOM SYNCHRONOUSLY
+  // first (applyThemeDom), so the visible theme flips at click time
+  // instead of after React's re-render + the apply effect (~1.5s lag
+  // measured by the v3.0.29 probe). The setters read the CURRENT
+  // values from themeRef (kept in sync by the apply effect), never
+  // from a stale closure.
+  const setMode = useCallback((m) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); try { applyThemeDom(m, themeRef.current.preset, themeRef.current.custom); } catch (e) {} setModeState(m); }, []);
+  // The quick toggle is a LIGHT ↔ DARK switch (v3.0.29): one tap
+  // always flips the VISIBLE theme. The old 3-cycle (light → dark →
+  // auto) stranded dark-OS users: from dark, one tap landed on "auto",
+  // which resolves to dark on their system — the label flipped but the
+  // chrome stayed dark navy, exactly the v3.0.28 live-check report.
+  // "auto" stays available in Settings → Theme (segmented picker).
   const cycle = useCallback(() => {
     themeChangedRef.current = true;
     if (!serverReadyRef.current) markThemeDirty();
-    setModeState((prev) => (prev === "light" ? "dark" : prev === "dark" ? "auto" : "light"));
+    const cur = themeRef.current;
+    const next = resolve(cur.mode) === "dark" ? "light" : "dark";
+    try { applyThemeDom(next, cur.preset, cur.custom); } catch (e) {}
+    setModeState(next);
   }, []);
-  const setPreset = useCallback((p) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); setPresetState(p); }, []);
-  const setCustom = useCallback((c) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); setCustomState((prev) => ({...prev, ...c})); }, []);
+  const setPreset = useCallback((p) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); try { applyThemeDom(themeRef.current.mode, p, themeRef.current.custom); } catch (e) {} setPresetState(p); }, []);
+  const setCustom = useCallback((c) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); const next = {...themeRef.current.custom, ...c}; try { applyThemeDom(themeRef.current.mode, themeRef.current.preset, next); } catch (e) {} setCustomState((prev) => ({...prev, ...c})); }, []);
 
   return (
     <ThemeContext.Provider value={{mode, resolved, setMode, cycle, preset, setPreset, custom, setCustom}}>

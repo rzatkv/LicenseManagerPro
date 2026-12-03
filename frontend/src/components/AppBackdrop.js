@@ -114,6 +114,26 @@ import "./SeasonAccent.css";
  *       depth from the shade/hi/speckle layers; stronger turbulence
  *       displacement (24 / 14); mountain slopes are bowed curves,
  *       not straight triangle edges.
+ *
+ * v3.0.29 (user 2026-12-03 + live check 09:02, all 4 phases × both
+ * themes, live rain): the v3.0.28 scene failed on realism vs his
+ * reference image (autumn maple scene, ~/workspace/seasonal-scene-
+ * reference/ — StockCake CC0): blob canopies on straight trunks,
+ * flat tan mountains, NO clouds in any phase, NO puddle, day sun
+ * missing in rain, low sun high at the top centre, button-leaf cycle
+ * static, NO falling leaves at all in rain, and the colourful aurora
+ * animation GONE (removed v3.0.25). This round: leaf-cluster
+ * canopies (a mosaic of individual lobed maple leaves in
+ * red/orange/yellow, like the reference — canopyLeaves()), more
+ * forking fore branches, rock-facet mountains, clouds in EVERY
+ * condition, a reflective puddle with floating leaves + glints, day
+ * sun shown DIMMED in rain, the low sun rendered ABOVE the content
+ * genuinely LOW on the horizon (.backdrop-sun-low-ontop), leaves /
+ * petals falling alongside precipitation (the !precip gate was the
+ * reason NO leaves fell in rain), the cycle covering the
+ * quick-access <a className="action-btn"> links, and the aurora
+ * blobs RESTORED inside the backdrop (behind .layout, so the
+ * v3.0.25 paint-over bug cannot recur).
  */
 
 function mulberry32(seed) {
@@ -235,8 +255,8 @@ const TREE_SHAPES = {
         // branches were LONG thin sticks poking far out at odd angles
         // (they read as antennas, not branches) — now they are short
         // stubs that fork at the tip, so they read as a branch tip.
-        fore: ["M-12 100 Q-24 86 -32 76", "M10 92 Q20 80 28 70"],
-        foreTwigs: ["M-32 76 Q-38 70 -42 64", "M-32 76 Q-34 68 -32 60", "M28 70 Q34 64 38 58", "M28 70 Q30 62 28 54"],
+        fore: ["M-12 100 Q-24 86 -32 76", "M10 92 Q20 80 28 70", "M-2 118 Q-10 100 -6 82"],
+        foreTwigs: ["M-32 76 Q-38 70 -42 64", "M-32 76 Q-34 68 -32 60", "M28 70 Q34 64 38 58", "M28 70 Q30 62 28 54", "M-6 82 Q-12 74 -14 66", "M-6 82 Q-2 74 0 66"],
     },
     tall: {
         trunk: "M-7 210 Q-8 192 -6 150 Q-5 130 0 122 Q5 130 6 150 Q8 192 7 210 Q0 213 -7 210 Z",
@@ -250,8 +270,8 @@ const TREE_SHAPES = {
         snow: [[-8, 48, 14, 6], [8, 72, 14, 6], [0, 30, 12, 6], [-16, 112, 12, 5], [16, 110, 12, 5]],
         fruit: [[-10, 110, 4], [12, 118, 4], [0, 140, 4], [-16, 130, 4], [16, 132, 4], [0, 80, 4]],
         blossom: [[-10, 105, 4], [12, 112, 4], [0, 135, 4], [-14, 125, 4], [14, 128, 4], [0, 75, 4]],
-        fore: ["M-8 96 Q-16 82 -20 72", "M8 88 Q16 76 20 66"],
-        foreTwigs: ["M-20 72 Q-25 66 -28 60", "M-20 72 Q-22 64 -20 56", "M20 66 Q25 60 28 54", "M20 66 Q22 58 20 50"],
+        fore: ["M-8 96 Q-16 82 -20 72", "M8 88 Q16 76 20 66", "M0 110 Q-6 94 -4 78"],
+        foreTwigs: ["M-20 72 Q-25 66 -28 60", "M-20 72 Q-22 64 -20 56", "M20 66 Q25 60 28 54", "M20 66 Q22 58 20 50", "M-4 78 Q-9 70 -11 62", "M-4 78 Q0 70 2 62"],
     },
     round: {
         trunk: "M-8 210 Q-9 192 -7 152 Q-6 136 0 128 Q6 136 7 152 Q9 192 8 210 Q0 214 -8 210 Z",
@@ -265,10 +285,48 @@ const TREE_SHAPES = {
         snow: [[-14, 74, 20, 7], [12, 70, 18, 7], [0, 56, 16, 6], [-28, 116, 15, 6], [28, 116, 15, 6]],
         fruit: [[-16, 120, 5], [18, 124, 5], [0, 142, 5], [-28, 132, 4], [28, 134, 4], [-4, 96, 4]],
         blossom: [[-16, 114, 5], [18, 118, 5], [0, 136, 5], [-26, 128, 4], [26, 130, 4], [-4, 90, 4]],
-        fore: ["M-10 104 Q-20 90 -26 80", "M12 96 Q22 84 28 74"],
-        foreTwigs: ["M-26 80 Q-31 74 -34 68", "M-26 80 Q-28 72 -26 64", "M28 74 Q33 68 36 62", "M28 74 Q30 66 28 58"],
+        fore: ["M-10 104 Q-20 90 -26 80", "M12 96 Q22 84 28 74", "M2 116 Q-4 100 0 84"],
+        foreTwigs: ["M-26 80 Q-31 74 -34 68", "M-26 80 Q-28 72 -26 64", "M28 74 Q33 68 36 62", "M28 74 Q30 66 28 58", "M0 84 Q-5 76 -7 68", "M0 84 Q4 76 6 68"],
     },
 };
+
+// Leaf-cluster canopy (v3.0.29, user reference image): in the
+// reference the canopy is NOT a smooth wash — it is a mosaic of
+// individual lobed maple leaves in red/orange/yellow, with sky gaps
+// between leaf clusters. canopyLeaves() samples seeded points
+// inside each canopy blob's ellipse and returns [x, y, rotation,
+// scale, toneIndex] for tiny lobed-leaf paths (LEAF_BLADES[0]) in
+// the season's leaf tones. The leaves are rendered inside the
+// Tree's clipped group, so none poke past the silhouette. Seeded
+// (mulberry32), so every tree keeps the same leaves across renders.
+const CANOPY_LEAF_TONES = {
+    winter: ["#27573F", "#2F6A4C", "#3F8261"],
+    spring: ["#C97E9E", "#DDA0B8", "#EFB9CB"],
+    summer: ["#2E7A44", "#3C9953", "#55AC67"],
+    autumn: ["#B83A26", "#C0392B", "#D08A3E", "#BC6A28", "#DFAF5E", "#E8912D"],
+};
+function canopyLeaves(shape, season) {
+    const def = TREE_SHAPES[shape];
+    const tones = CANOPY_LEAF_TONES[season];
+    const rnd = mulberry32(shape.length * 977 + season.length * 131 + def.canopyBlobs.length * 17 + 20290329);
+    const leaves = [];
+    for (const [cx, cy, rx, ry] of def.canopyBlobs) {
+        // ~10 leaves per lobe, seeded inside its ellipse (sqrt keeps
+        // the distribution even instead of clustering at the centre).
+        for (let k = 0; k < 10; k++) {
+            const a = rnd() * Math.PI * 2;
+            const r = Math.sqrt(rnd()) * 0.86;
+            leaves.push([
+                cx + Math.cos(a) * rx * r,
+                cy + Math.sin(a) * ry * r,
+                Math.floor(rnd() * 360),
+                0.22 + rnd() * 0.22,
+                Math.floor(rnd() * tones.length),
+            ]);
+        }
+    }
+    return leaves;
+}
 
 function Tree({x, s, shape, flip, variant, swayDelay}) {
     const def = TREE_SHAPES[shape];
@@ -369,6 +427,16 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 {def.speckle.map(([cx, cy, rx, ry, tone], i) => (
                     <ellipse key={i} cx={cx} cy={cy} rx={rx * 1.5} ry={ry * 1.5} fill={tones[tone]} opacity="0.55" />
                 ))}
+                {/* Leaf-cluster canopy (v3.0.29, user reference image):
+                    the canopy is a mosaic of individual lobed maple
+                    leaves in red/orange/yellow (autumn), not a smooth
+                    wash — tiny lobed-leaf paths scattered across the
+                    lobes, clipped to the silhouette. */}
+                {canopyLeaves(shape, variant).map(([lx, ly, rot, sc, tone], i) => (
+                    <g key={`leaf-${i}`} transform={`translate(${lx} ${ly}) rotate(${rot}) scale(${sc})`}>
+                        <path d={LEAF_BLADES[0]} transform="translate(-12 -16)" fill={CANOPY_LEAF_TONES[variant][tone]} opacity="0.85" />
+                    </g>
+                ))}
                 {snow && def.snow.map(([cx, cy, rx, ry], i) => (
                     <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill="url(#snow-shade)" opacity="0.95" filter="url(#soft-blur)" />
                 ))}
@@ -384,12 +452,14 @@ function Tree({x, s, shape, flip, variant, swayDelay}) {
                 foliage into the sky — the v3.0.26 tree hid every
                 branch inside the blobs and read as a balloon. v3.0.28:
                 thicker (3px / 1.8px) and warm brown, not thin black
-                sticks. */}
+                sticks. v3.0.29: darker still (#3A2412 — in the
+                reference the branches are near-black against the
+                leaves) and a third forking branch per shape. */}
             {def.fore.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#5A3A20" strokeWidth="3" strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#3A2412" strokeWidth="3.2" strokeLinecap="round" />
             ))}
             {def.foreTwigs.map((d, i) => (
-                <path key={i} d={d} fill="none" stroke="#5A3A20" strokeWidth="1.8" strokeLinecap="round" />
+                <path key={i} d={d} fill="none" stroke="#3A2412" strokeWidth="1.8" strokeLinecap="round" />
             ))}
             </g>
         </g>
@@ -579,6 +649,15 @@ function SeasonScene({season, isNight}) {
                     <stop offset="0%" stopColor={shade(ground, 1.18)} />
                     <stop offset="100%" stopColor={shade(ground, 0.88)} />
                 </linearGradient>
+                {/* Puddle (v3.0.29, user reference image): a still
+                    foreground pool at the very bottom of the scene
+                    mirroring the sky — pale sky reflection by day,
+                    dark navy at night — deepening toward the bottom
+                    edge. */}
+                <linearGradient id="puddle-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={isNight ? "#2A3550" : "#C9DCE9"} />
+                    <stop offset="100%" stopColor={isNight ? "#0A1024" : "#8A7A5C"} />
+                </linearGradient>
                 <radialGradient id="snow-shade" cx="35%" cy="30%" r="80%">
                     <stop offset="0%" stopColor="#FFFFFF" />
                     <stop offset="70%" stopColor="#F2F6FB" />
@@ -682,17 +761,37 @@ function SeasonScene({season, isNight}) {
                     <ellipse cx="120" cy="190" rx="40" ry="14" fill={shade(mountains.near, 0.68)} opacity="0.38" />
                     <ellipse cx="1000" cy="170" rx="46" ry="15" fill={shade(mountains.near, 1.3)} opacity="0.28" />
                 </g>
+                {/* Rock facets (v3.0.29, user reference): large soft
+                    polygons — sunlit faces on one side of each
+                    summit, shadowed faces on the other — so the near
+                    range reads as faceted rock, not a flat tan fill.
+                    v3.0.29 fix-up: the first version blurred them
+                    (soft-blur) at 0.28–0.4 opacity and they washed
+                    out entirely in the day screenshot — now crisper
+                    (no extra blur; the parent roughen-mtn filter
+                    already breaks the edges) and stronger, 0.5–0.6
+                    opacity, so the faces read at screen scale. */}
+                <g>
+                    <polygon points="258,96 292,132 312,160 272,158 250,128" fill={shade(mountains.near, 1.3)} opacity="0.55" />
+                    <polygon points="258,96 238,112 200,156 240,160 252,128" fill={shade(mountains.near, 0.68)} opacity="0.6" />
+                    <polygon points="884,106 928,148 946,168 906,170 883,136" fill={shade(mountains.near, 1.28)} opacity="0.5" />
+                    <polygon points="884,106 862,120 838,148 872,156 883,136" fill={shade(mountains.near, 0.66)} opacity="0.55" />
+                    <polygon points="512,130 540,158 582,184 540,186 512,160" fill={shade(mountains.near, 1.25)} opacity="0.5" />
+                </g>
                 {/* Gullies (v3.0.28 realism): THICK dark streaks
                     running down from the summits — rock gullies and
                     shadowed crevices — so the slopes read as rock,
                     not a flat painted triangle. v3.0.27's 2–3px
-                    streaks were invisible at screen scale. */}
-                <g fill="none" stroke={shade(mountains.near, 0.62)} strokeLinecap="round">
-                    <path d="M258 96 L252 128 L256 158 L250 186 L254 205" strokeWidth="4.5" opacity="0.4" />
-                    <path d="M512 130 L508 156 L512 182 L508 200" strokeWidth="4" opacity="0.35" />
-                    <path d="M884 106 L879 136 L883 164 L878 186" strokeWidth="4.5" opacity="0.4" />
-                    <path d="M682 140 L678 162 L682 180" strokeWidth="3.5" opacity="0.3" />
-                    <path d="M96 142 L92 166 L96 186" strokeWidth="3.5" opacity="0.3" />
+                    streaks were invisible at screen scale. v3.0.29:
+                    wider still and stronger (0.5–0.55 opacity,
+                    5.5–7px), and blurred only lightly, so they read
+                    as soft shadowed crevices, not drawn lines. */}
+                <g fill="none" stroke={shade(mountains.near, 0.62)} strokeLinecap="round" filter="url(#soft-blur)">
+                    <path d="M258 96 L252 128 L256 158 L250 186 L254 205" strokeWidth="7" opacity="0.55" />
+                    <path d="M512 130 L508 156 L512 182 L508 200" strokeWidth="6" opacity="0.5" />
+                    <path d="M884 106 L879 136 L883 164 L878 186" strokeWidth="7" opacity="0.55" />
+                    <path d="M682 140 L678 162 L682 180" strokeWidth="5.5" opacity="0.5" />
+                    <path d="M96 142 L92 166 L96 186" strokeWidth="5.5" opacity="0.5" />
                 </g>
                 {season === "winter" && (
                     <g filter="url(#soft-blur)">
@@ -741,6 +840,47 @@ function SeasonScene({season, isNight}) {
             {season === "autumn" && fallen.map(([x, y], i) => (
                 <ellipse key={i} cx={x} cy={y} rx="4" ry="2.4" fill={LEAF_COLORS[i % LEAF_COLORS.length]} opacity="0.85" transform={`rotate(${i * 37 % 60 - 30} ${x} ${y})`} />
             ))}
+            {/* Puddle (v3.0.29, user reference image): a still
+                foreground pool at the very bottom of the scene
+                mirroring the sky and the tree silhouettes, with
+                floating leaves in autumn, petals in spring, and
+                bright sun glints on the water — the reference's
+                puddle mirrors the whole maple scene. It sits on the
+                front ground (after it in paint order) at the strip's
+                bottom edge, where the dashboard's widget gaps show
+                it. */}
+            <g className="scene-puddle">
+                <ellipse cx="600" cy="256" rx="620" ry="12" fill="url(#puddle-grad)" opacity="0.9" />
+                {/* Mirrored tree silhouettes: dark blurred vertical
+                    streaks under the biggest trees, flipped like a
+                    reflection, with soft warm canopy-colour blobs. */}
+                <g filter="url(#soft-blur)" opacity="0.5">
+                    <rect x="296" y="244" width="8" height="12" fill="#2E1B0C" />
+                    <rect x="636" y="244" width="9" height="12" fill="#2E1B0C" />
+                    <rect x="996" y="244" width="8" height="12" fill="#2E1B0C" />
+                    <ellipse cx="300" cy="254" rx="16" ry="5" fill="#2E1B0C" />
+                    <ellipse cx="640" cy="254" rx="18" ry="5" fill="#2E1B0C" />
+                    <ellipse cx="1000" cy="254" rx="16" ry="5" fill="#2E1B0C" />
+                </g>
+                <g filter="url(#soft-blur)" opacity="0.45">
+                    <ellipse cx="300" cy="255" rx="34" ry="4.5" fill={tones[1]} />
+                    <ellipse cx="640" cy="255" rx="40" ry="4.5" fill={tones[2]} />
+                    <ellipse cx="1000" cy="255" rx="34" ry="4.5" fill={tones[1]} />
+                </g>
+                {/* Floating leaves (autumn) / petals (spring) on the water. */}
+                {season === "autumn" && [[180, 253, 24, 0], [420, 255, -18, 1], [760, 253, 40, 2], [1080, 254, -30, 0]].map(([x, y, rot, tone], i) => (
+                    <g key={i} transform={`translate(${x} ${y}) rotate(${rot})`}>
+                        <path d={LEAF_BLADES[0]} transform="translate(-12 -16) scale(0.3)" fill={LEAF_COLORS[tone % LEAF_COLORS.length]} opacity="0.9" />
+                    </g>
+                ))}
+                {season === "spring" && [[200, 253], [500, 255], [820, 253], [1060, 254]].map(([x, y], i) => (
+                    <ellipse key={i} cx={x} cy={y} rx="4" ry="2.4" fill={PETAL_COLORS[i % PETAL_COLORS.length]} opacity="0.9" />
+                ))}
+                {/* Sun glints on the water. */}
+                <circle cx="520" cy="254" r="2.4" fill="#FFFFFF" opacity="0.85" />
+                <circle cx="880" cy="255" r="1.8" fill="#FFFFFF" opacity="0.7" />
+                <circle cx="140" cy="255" r="1.6" fill="#FFFFFF" opacity="0.6" />
+            </g>
             {season === "winter" && (<>
                 <Snowman x={210} s={0.9} />
                 <Snowman x={920} s={0.7} />
@@ -859,15 +999,17 @@ function AppBackdrop() {
     // leaves drift down in autumn, petals in spring — gentle, decorative,
     // transform/opacity only, tumbling slowly as they fall. v3.0.26:
     // fall is 6–9s (was 10–16s) so the motion is visible within 5s,
-    // and the tumble is quicker too. SUPPRESSED while precipitation
-    // falls (see showLeaves/showPetals below) — falling leaves in
-    // snowfall was the contradiction the live check caught.
+    // and the tumble is quicker too. v3.0.29: 20 leaves (was 14),
+    // 12–18px (was 10–16px) — the user reported NO leaves fall at
+    // all in LMP while AutoDS's leaves DO fall, and the live check
+    // could not see them either; more + bigger leaves make the
+    // shower unmistakable.
     const fallingLeaves = useMemo(() => {
         const rnd = mulberry32(20251206);
-        return Array.from({length: 14}, (_, i) => ({
+        return Array.from({length: 20}, (_, i) => ({
             id: i,
             x: rnd() * 100,
-            size: 10 + rnd() * 6,
+            size: 12 + rnd() * 6,
             dur: 6 + rnd() * 3,
             delay: -rnd() * 9,
             sway: 14 + rnd() * 30,
@@ -880,10 +1022,10 @@ function AppBackdrop() {
 
     const fallingPetals = useMemo(() => {
         const rnd = mulberry32(20251207);
-        return Array.from({length: 14}, (_, i) => ({
+        return Array.from({length: 16}, (_, i) => ({
             id: i,
             x: rnd() * 100,
-            size: 8 + rnd() * 5,
+            size: 10 + rnd() * 5,
             dur: 6 + rnd() * 3,
             delay: -rnd() * 9,
             sway: 12 + rnd() * 26,
@@ -924,40 +1066,55 @@ function AppBackdrop() {
 
     const showSnow = condition === "snow";
     const showRain = condition === "rain" || condition === "storm";
-    const showClouds = condition === "cloudy" || condition === "storm";
-    // Precipitation, for the moon-dim + leaf-suppression rules below.
+    // Clouds in EVERY condition (v3.0.29): the v3.0.28 live check
+    // found NO clouds visible in any phase — a flat gradient sky.
+    // A real sky has clouds even on a sunny day; rain without clouds
+    // reads as a flat gradient. Sunny = bright puffs, rain =
+    // grey-blue (.backdrop-clouds-rain), storm = dark slate.
+    const showClouds = true;
+    // Precipitation, for the moon-dim + sun-dim rules below.
     const precip = showSnow || showRain;
     // Sun and moon (v3.0.27 — the v3.0.26 fixed 19:00–06:00 night is
-    // replaced by the computed day-part): the sun shines at DAY when
-    // it is sunny, and sits LOW at dawn/dusk for EVERY condition
-    // except storm (a low sun through thin cloud or light rain is
-    // real; only a storm hides it) — dimmed while precipitation
-    // falls, like the moon. The v3.0.27 gate (sunny/cloudy/null
-    // only) hid the sun entirely whenever it rained, so the 07:03
-    // live check at sunrise in rain saw a warm dawn sky and no sun
-    // at all. The moon renders at night for EVERY
+    // replaced by the computed day-part): the sun shines at DAY and
+    // sits LOW at dawn/dusk for EVERY condition except storm — the
+    // v3.0.28 gate (sunny && day) hid the day sun entirely whenever
+    // it rained, so the live check saw a pale blue day sky and NO
+    // sun at all. His spec is unconditional: day = sun. The sun is
+    // now DIMMED while precipitation falls (sunDayDim / sunLowDim),
+    // like the moon — sunlight through rain, never fully hidden
+    // (storm is the only exception, and it only dims the low sun's
+    // gate, never the moon's). The moon renders at night for EVERY
     // condition EXCEPT storm, dimmed to ~0.55 while precipitation
     // falls (moonlight through cloud). Stars render with the moon.
     // Condition null (season-only, no weather data) is a clear-ish
     // sky, so the sun/moon show there too. WHERE they render: the
-    // top band, as DOM elements just below the topbar — the first
-    // v3.0.27 attempt put them in the scene SVG strip, but on the
-    // dashboard those spots sit behind the widgets and on the login
-    // page behind the form (probe 2026-12-02: moon pixel was the
-    // widget, not the moon). The top band is the one sky region no
-    // widget covers, on every page, in both themes, on phones too.
+    // moon and the DAY sun are DOM elements in the top band, just
+    // below the topbar — the first v3.0.27 attempt put them in the
+    // scene SVG strip, but on the dashboard those spots sit behind
+    // the widgets and on the login page behind the form (probe
+    // 2026-12-02: moon pixel was the widget, not the moon). The top
+    // band is the one sky region no widget covers, on every page,
+    // in both themes, on phones too. The LOW sun (dawn/dusk) is
+    // different: it must sit genuinely LOW on the horizon, so it
+    // renders ABOVE the content as a fixed sibling of the backdrop
+    // (.backdrop-sun-low-ontop, see below) — the top band is the
+    // WRONG place for it (the v3.0.28 live check: disc high at
+    // top centre, same spot as the moon, not low on the horizon).
     const showSun =
-        (condition === "sunny" && dayPart === "day") ||
-        ((isDawn || isDusk) && condition !== "storm");
+        (dayPart === "day" || isDawn || isDusk) && condition !== "storm";
+    const sunDayDim = dayPart === "day" && precip;
     const sunLowDim = (isDawn || isDusk) && precip;
     const showMoon = isNight && condition !== "storm";
     const sunLow = isDawn ? "rise" : isDusk ? "set" : null;
     const storm = condition === "storm";
-    // Falling leaves (autumn) / petals (spring) are suppressed while
-    // precipitation falls — leaves may stay on the ground/trees, they
-    // just don't fall through snow or rain.
-    const showLeaves = season === "autumn" && !precip;
-    const showPetals = season === "spring" && !precip;
+    // Falling leaves (autumn) / petals (spring) fall ALONGSIDE
+    // precipitation (v3.0.29): the old !precip gate was the reason
+    // the user saw NO leaves at all in LMP while AutoDS's leaves DO
+    // fall in rain — it is raining live in Tehran, so the layer was
+    // mounted but empty. Leaves falling through rain is what he
+    // asked for, like AutoDS.
+    const showLeaves = season === "autumn";
+    const showPetals = season === "spring";
 
     // The season drives the GLOBAL ambient accents (SeasonAccent.css):
     // it lives on <html> so the ::before rules can see it from anywhere
@@ -1017,11 +1174,14 @@ function AppBackdrop() {
     // the sidebar never changed at all. So the cycle now runs every
     // 3–5s, moves 2–3 marks per round, PREFERS hosts actually in
     // the viewport (an off-screen button cycling is motion nobody
-    // sees), and covers the sidebar/bottom nav links too. Only
-    // buttons + nav links cycle (cards/widgets stay put, so the
-    // dashboard doesn't churn); the same mechanism covers the
-    // other seasons' marks (snow cap, blossom, fruit) since they all
-    // ride the same ::before. Reduced-motion users get no cycle.
+    // sees), and covers the sidebar/bottom nav links too. v3.0.29:
+    // it also covers the quick-access <a className="action-btn">
+    // links — the v3.0.28 selector missed them entirely. Only
+    // buttons + nav links + action-btn links cycle (cards/widgets
+    // stay put, so the dashboard doesn't churn); the same mechanism
+    // covers the other seasons' marks (snow cap, blossom, fruit)
+    // since they all ride the same ::before. Reduced-motion users
+    // get no cycle.
     useEffect(() => {
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
         let stopped = false;
@@ -1029,10 +1189,15 @@ function AppBackdrop() {
         const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
         const cycle = () => {
             if (stopped) return;
-            // Buttons AND nav links (sidebar/bottom nav are <a>
-            // NavLinks — the v3.0.27 selector only saw <button>, so
-            // the sidebar marks never moved at all).
-            const all = Array.from(document.querySelectorAll("button[data-accent-slot]:not(.accent-leaving):not(.accent-landing), a.layout-nav-link[data-accent-slot]:not(.accent-leaving):not(.accent-landing), a.layout-bottomnav-link[data-accent-slot]:not(.accent-leaving):not(.accent-landing)"));
+            // Buttons AND nav links AND quick-access links (sidebar/
+            // bottom nav are <a> NavLinks — the v3.0.27 selector only
+            // saw <button>, so the sidebar marks never moved at all;
+            // v3.0.29: the dashboard's quick-access buttons are <a
+            // className="action-btn"> links, NOT <button> — the
+            // v3.0.28 selector never covered them, so the quick-access
+            // row never cycled at all and the 09:02 live check's
+            // 15s/30s pixel comparison found 0 changed pixels).
+            const all = Array.from(document.querySelectorAll("button[data-accent-slot]:not(.accent-leaving):not(.accent-landing), a.layout-nav-link[data-accent-slot]:not(.accent-leaving):not(.accent-landing), a.layout-bottomnav-link[data-accent-slot]:not(.accent-leaving):not(.accent-landing), a.action-btn[data-accent-slot]:not(.accent-leaving):not(.accent-landing)"));
             // Prefer hosts actually on screen — the checker's eye,
             // and the user's, is on the visible page.
             const inView = all.filter((el) => {
@@ -1061,6 +1226,7 @@ function AppBackdrop() {
     }, []);
 
     return (
+        <>
         <div
             className={`app-backdrop scene-${season}${condition ? ` weather-${condition}` : " weather-none"}${windy ? " is-windy" : ""}${veryWindy ? " is-very-windy" : ""} daypart-${dayPart}${isNight ? " is-night" : ""}${isDawn ? " is-dawn" : ""}${isDusk ? " is-dusk" : ""}`}
             style={{"--wind-drift": `${windDrift}px`, "--rain-slant": `${rainSlant}deg`}}
@@ -1074,18 +1240,37 @@ function AppBackdrop() {
                 daytime sky at 23:00 and the moon vanished in it).
                 Dawn is pink-orange, dusk purple-orange, day blue. */}
             <div className={`backdrop-sky sky-${dayPart}`} aria-hidden="true" />
+            {/* Colourful aurora blobs (v3.0.29 — RESTORED, user
+                2026-12-03: AutoDS still has its previous colourful
+                background animation and it makes that theme much more
+                beautiful; LMP's was removed in v3.0.25). Four soft
+                brand-colour blobs drifting slowly behind the glass
+                cards, per-season colours (AutoDS's palette for blobs
+                1–3 + a violet 4th, as in LMP v3.0.18), incommensurate
+                drift periods so the pattern never repeats. They live
+                INSIDE .app-backdrop (fixed, z-index 0) and ABOVE the
+                opaque .backdrop-sky div, so they tint the sky — and
+                they can NEVER paint over content the way the v3.0.17
+                blobs did, because .layout is now position:relative +
+                z-index:1 (Layout.css): the whole backdrop sits
+                behind all content. */}
+            <div className="backdrop-aurora" aria-hidden="true">
+                <span className="aurora-blob aurora-blob-1" />
+                <span className="aurora-blob aurora-blob-2" />
+                <span className="aurora-blob aurora-blob-3" />
+                <span className="aurora-blob aurora-blob-4" />
+            </div>
             {showMoon && (
                 <div className="backdrop-stars" />
             )}
             {/* Celestial bodies in the top band (v3.0.27 — see the
-                showSun/showMoon comment): the moon and sun are DOM
-                elements centred just below the topbar (or near the
-                top on the login page, which has no topbar). The low
-                sun sits at the SAME top as the moon — the proven
-                visible spot (v3.0.28: the old +46px put it behind
-                the dashboard summary row, and the rain gate hid it
-                entirely). Its "low" cue is the warm horizon sky
-                behind it. One body at a time: moon xor sun xor low sun. */}
+                showSun/showMoon comment): the moon and the DAY sun
+                are DOM elements centred just below the topbar (or
+                near the top on the login page, which has no topbar).
+                The LOW sun does NOT live here any more (v3.0.29):
+                it renders ABOVE the content, genuinely low on the
+                horizon, as a fixed sibling of this div (see below).
+                One body at a time: moon xor day sun xor low sun. */}
             {showMoon && (
                 <div className={`backdrop-moon${precip ? " backdrop-moon-dim" : ""}`} style={{top: celestialTop}} aria-hidden="true">
                     <span className="backdrop-moon-core">
@@ -1103,18 +1288,13 @@ function AppBackdrop() {
                 </div>
             )}
             {showSun && dayPart === "day" && (
-                <div className="backdrop-sun" style={{top: celestialTop}} aria-hidden="true">
+                <div className={`backdrop-sun${sunDayDim ? " backdrop-sun-dim" : ""}`} style={{top: celestialTop}} aria-hidden="true">
                     <span className="backdrop-sun-rays" />
                     <span className="backdrop-sun-core" />
                 </div>
             )}
-            {showSun && sunLow && (
-                <div className={`backdrop-sun-low${sunLowDim ? " backdrop-sun-low-dim" : ""}`} style={{top: celestialTop}} aria-hidden="true">
-                    <span className="backdrop-sun-low-core" />
-                </div>
-            )}
             {showClouds && (
-                <div className={`backdrop-clouds${storm ? " backdrop-clouds-storm" : ""}`}>
+                <div className={`backdrop-clouds${storm ? " backdrop-clouds-storm" : ""}${showRain && !storm ? " backdrop-clouds-rain" : ""}`}>
                     {clouds.map((c) => (
                         <span
                             key={c.id}
@@ -1187,6 +1367,27 @@ function AppBackdrop() {
                 </div>
             )}
         </div>
+        {/* Low sun ABOVE the content (v3.0.29): dawn/dusk means the
+            sun sits LOW on the horizon, and the top band is the
+            wrong place for it — the v3.0.28 live check found the
+            disc HIGH at top centre, same spot as the moon. This
+            element is a FIXED sibling of the backdrop (z-index 2,
+            above .layout z-index 1 — the same layer the moon/sun
+            use inside the backdrop), in the BOTTOM-RIGHT corner:
+            the first v3.0.29 position (left 78%, just below the
+            scene strip's top) was low and visible on the login page
+            but covered two words of the dashboard's news text at
+            scroll-top, so it moved to the corner, which is empty on
+            both pages (see AppBackdrop.css). It stays dimmed while
+            precipitation falls (sunLowDim) and hidden in storm
+            (showSun gate). Modals/toasts (z-900) still paint above
+            it. On phones it sits above the bottom nav. */}
+        {showSun && sunLow && (
+            <div className={`backdrop-sun-low-ontop${sunLowDim ? " backdrop-sun-low-dim" : ""}`} aria-hidden="true">
+                <span className="backdrop-sun-low-core" />
+            </div>
+        )}
+        </>
     );
 }
 

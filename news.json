@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v329-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.29 is out",
+        "fa": "نسخه ۳٫۰٫۲۹ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Fixes for the seasonal scene, from your live check of v3.0.28 — plus the colourful background animation is back. The day sun now shines even when it is raining (dimmed through the rain, never hidden), and at sunrise and sunset it sits genuinely low on the horizon, above the page, instead of high at the top. Leaves finally fall in the rain too — visible lobed maple leaves drifting down across the scene alongside the rain — and the leaves on the quick-access buttons are alive again: the cycle now covers those buttons, so a settled leaf slides off and a new one lands. The colourful background animation is back, layered with the seasonal scene the way AutoDS keeps it: soft brand-colour blobs drifting slowly behind the cards, in the season's colours. The trees look closer to your reference image now: canopies made of individual red, orange and yellow maple leaves instead of one smooth wash, darker branches forking out of the foliage, mountains with rock faces, and a puddle at the bottom of the scene mirroring the sky and the trees with floating leaves. Clouds show in every weather now — bright on sunny days, grey-blue in rain — so the sky is never a flat gradient. And the button leaves are bigger, with visible veins and a stem. The light theme is fixed too: one tap on the theme button now flips the whole page between light and dark, instead of changing only the label.",
+        "fa": "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۸ — به‌علاوه بازگشت انیمیشن رنگی پس‌زمینه. خورشید روز حالا حتی وقتی باران می‌بارد می‌تابد (از میان باران کم‌نور، نه پنهان)، و موقع طلوع و غروب واقعاً پایین در افق می‌نشیند، بالای صفحه، به‌جای اینکه بالا در مرکز باشد. برگ‌ها بالاخره در باران هم می‌ریزند — برگ‌های افرای قابل‌مشاهده که در کنار باران روی صحنه پایین می‌آیند — و برگ‌های روی دکمه‌های دسترسی سریع دوباره زنده‌اند: چرخه حالا آن دکمه‌ها را هم شامل می‌شود، پس برگ نشسته سر می‌خورد و می‌افتد و برگ تازه‌ای می‌نشیند. انیمیشن رنگی پس‌زمینه برگشته، لایه‌لایه با صحنه فصلی، همان‌طور که AutoDS آن را نگه می‌دارد: لکه‌های نرم رنگ برند که به‌آرامی پشت کارت‌ها حرکت می‌کنند، با رنگ‌های فصل. درخت‌ها حالا به عکس مرجع شما نزدیک‌ترند: تاج‌هایی از برگ‌های افرای قرمز و نارنجی و زرد به‌جای یک سطح صاف، شاخه‌های تیره‌تر که از میان برگ‌ها شاخه می‌شوند، کوه‌هایی با سطوح سنگی، و یک برکه کوچک در پایین صحنه که آسمان و درخت‌ها را با برگ‌های شناور بازتاب می‌دهد. ابرها حالا در هر هوایی دیده می‌شوند — در روزهای آفتابی روشن، در باران خاکستری‌آبی — پس آسمان دیگر یک گرادیان صاف نیست. و برگ‌های روی دکمه‌ها بزرگ‌تر شده‌اند با رگبرگ‌ها و ساقه‌ای دیده‌شونده. تم روشن هم درست شد: یک ضربه روی دکمه تم حالا کل صفحه را بین روشن و تیره جابه‌جا می‌کند، به‌جای اینکه فقط برچسب عوض شود."
+      },
+      "date": "2026-12-03",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v328-release",
       "title": {
         "en": "LicenseManagerPro v3.0.28 is out",

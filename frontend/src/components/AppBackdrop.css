@@ -11,6 +11,11 @@
    ANIMATION RULE: transform/opacity ONLY — never width/height/top/left/
    margin/padding — so the scene can never shift layout or jank. All
    particles are pointer-events:none and aria-hidden (see the JSX).
+   v3.0.29: the colourful aurora blobs are RESTORED (see the
+   .backdrop-aurora rules) — inside this backdrop, behind .layout,
+   so the v3.0.25 paint-over bug cannot recur; the low sun moved
+   ABOVE the content (.backdrop-sun-low-ontop); clouds render in
+   every condition; the day sun is dimmed in rain, never hidden.
    MOTION (v3.0.27): the v3.0.26 values (±3.5deg + ±5px, 4s) RAN —
    getAnimations() and computed transforms proved it on the local
    build — but the dashboard widgets cover all but slivers of the
@@ -36,6 +41,50 @@
 [data-theme="dark"] .backdrop-sky.sky-night { background: linear-gradient(180deg, #04070F 0%, #0A1024 55%, #141C3A 100%); }
 [data-theme="dark"] .backdrop-sky.sky-sunrise { background: linear-gradient(180deg, #C98AA6 0%, #E08A5A 45%, #F2C07A 78%, #FBE3B0 100%); }
 [data-theme="dark"] .backdrop-sky.sky-sunset { background: linear-gradient(180deg, #351D4D 0%, #6E2C50 45%, #B84A24 75%, #D98A2B 100%); }
+/* Colourful aurora blobs (v3.0.29 — RESTORED, user 2026-12-03:
+   AutoDS still has its previous colourful background animation
+   and it makes that theme much more beautiful; LMP's was removed
+   in v3.0.25). Four soft brand-colour blobs drifting slowly BEHIND
+   the glass cards, tinting the sky. Per-season colours (AutoDS's
+   palette for blobs 1–3 + a violet 4th, as in LMP v3.0.18).
+   Incommensurate drift periods (17s/23s/19s/27s) so the pattern
+   never repeats. They sit inside .app-backdrop (z-index 0, behind
+   .layout z-index 1) and above the opaque .backdrop-sky — the
+   v3.0.25 audit bug (blobs painting over content) cannot recur:
+   the whole backdrop is behind all content now. Dimmed at night
+   and in storm, frozen under prefers-reduced-motion. */
+.backdrop-aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.aurora-blob { position: absolute; border-radius: 50%; filter: blur(90px); will-change: transform; }
+.aurora-blob-1 { width: 44vw; height: 44vw; min-width: 320px; min-height: 320px; top: -12%; left: 24%; opacity: 0.26; background: #EA580C; animation: aurora-drift-a 17s ease-in-out infinite alternate; }
+.aurora-blob-2 { width: 38vw; height: 38vw; min-width: 300px; min-height: 300px; bottom: -18%; left: 42%; opacity: 0.24; background: #B45309; animation: aurora-drift-b 23s ease-in-out infinite alternate-reverse; }
+.aurora-blob-3 { width: 26vw; height: 26vw; min-width: 220px; min-height: 220px; top: 45%; left: 26%; opacity: 0.2; background: #DC2626; animation: aurora-drift-c 19s ease-in-out infinite alternate; }
+.aurora-blob-4 { width: 30vw; height: 30vw; min-width: 240px; min-height: 240px; top: 8%; right: -6%; opacity: 0.18; background: #7B6CFF; animation: aurora-drift-d 27s ease-in-out infinite alternate-reverse; }
+@keyframes aurora-drift-a { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(10vw, -7vh, 0) scale(1.25); } }
+@keyframes aurora-drift-b { from { transform: translate3d(0, 0, 0) scale(1.1); } to { transform: translate3d(-8vw, 6vh, 0) scale(0.95); } }
+@keyframes aurora-drift-c { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(6vw, -5vh, 0) scale(1.2); } }
+@keyframes aurora-drift-d { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-6vw, 8vh, 0) scale(1.15); } }
+.app-backdrop.scene-spring .aurora-blob-1 { background: #EC4899; }
+.app-backdrop.scene-spring .aurora-blob-2 { background: #A78BFA; }
+.app-backdrop.scene-spring .aurora-blob-3 { background: #86EFAC; }
+.app-backdrop.scene-spring .aurora-blob-4 { background: #F472B6; }
+.app-backdrop.scene-summer .aurora-blob-1 { background: #F59E0B; }
+.app-backdrop.scene-summer .aurora-blob-2 { background: #38BDF8; }
+.app-backdrop.scene-summer .aurora-blob-3 { background: #FBBF24; }
+.app-backdrop.scene-summer .aurora-blob-4 { background: #34D399; }
+.app-backdrop.scene-autumn .aurora-blob-1 { background: #EA580C; }
+.app-backdrop.scene-autumn .aurora-blob-2 { background: #B45309; }
+.app-backdrop.scene-autumn .aurora-blob-3 { background: #DC2626; }
+.app-backdrop.scene-autumn .aurora-blob-4 { background: #7B6CFF; }
+.app-backdrop.scene-winter .aurora-blob-1 { background: #93C5FD; }
+.app-backdrop.scene-winter .aurora-blob-2 { background: #C4B5FD; }
+.app-backdrop.scene-winter .aurora-blob-3 { background: #E0E7FF; }
+.app-backdrop.scene-winter .aurora-blob-4 { background: #7DD3FC; }
+[data-theme="dark"] .aurora-blob-1 { opacity: 0.2; }
+[data-theme="dark"] .aurora-blob-2 { opacity: 0.18; }
+[data-theme="dark"] .aurora-blob-3 { opacity: 0.15; }
+[data-theme="dark"] .aurora-blob-4 { opacity: 0.13; }
+.app-backdrop.is-night .aurora-blob { opacity: 0.15; }
+.app-backdrop.weather-storm .aurora-blob { opacity: 0.12; }
 .app-backdrop-scene {
     position: absolute; left: 0; right: 0; bottom: 0;
     width: 100%; height: min(38vh, 300px);
@@ -101,6 +150,12 @@
    The stars are a separate
    whole-viewport layer (.backdrop-stars) plus the SVG strip stars. */
 .backdrop-sun { position: absolute; left: 50%; transform: translateX(-50%); width: 64px; height: 64px; opacity: 0.9; pointer-events: none; z-index: 2; }
+/* v3.0.29: the day sun is DIMMED to ~0.65 while precipitation
+   falls (sunlight through rain), never fully hidden — the v3.0.28
+   gate hid it entirely in rain and the live check found no sun
+   disc anywhere. This rule must stay AFTER .backdrop-sun (same
+   specificity, later wins). */
+.backdrop-sun-dim { opacity: 0.65; }
 .backdrop-sun::before {
     content: ""; position: absolute; inset: -6px; border-radius: 50%;
     background: repeating-conic-gradient(from 12deg, rgba(255, 196, 66, 0.12) 0deg 5deg, transparent 5deg 31deg);
@@ -124,13 +179,32 @@
 }
 @keyframes sun-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes sun-pulse { from { opacity: 0.85; transform: scale(1); } to { opacity: 1; transform: scale(1.06); } }
-/* Low sun (dawn/dusk): the same disc in orange, at the moon's spot
-   — the "low" cue is the warm horizon sky behind it. v3.0.28: 84px
-   (was 72px) and dimmed to ~0.6 while precipitation falls
+/* Low sun (dawn/dusk) ABOVE the content (v3.0.29): the same disc
+   in orange, but genuinely LOW on the horizon — the v3.0.28
+   version sat at the moon's spot (top centre) and the live check
+   failed it for not being low. .backdrop-sun-low-ontop is a FIXED
+   sibling of .app-backdrop (AppBackdrop.js renders it outside the
+   backdrop div), in the BOTTOM-RIGHT corner (right 24px, bottom
+   16px): the first v3.0.29 position (left 78%, just below the scene
+   strip's top) was low and visible on the login page but covered
+   two words of the dashboard's news text at scroll-top — the
+   bottom-right corner is empty on BOTH pages (the news widget's
+   bottom-right is blank dark background; the login page's
+   bottom-right is tree trunk + ground + puddle, no text, no
+   controls). It sits ON the horizon (the viewport's bottom edge),
+   like a sun touching the horizon at dawn/dusk. z-index 2 paints
+   it above .layout (z-index 1), the same layer the moon/day sun use
+   inside the backdrop; modals and toasts (z-900) still paint above
+   it. On phones it sits ABOVE the bottom nav (bottom 76px), so it
+   never covers a nav link. Dimmed to ~0.6 while precipitation falls
    (.backdrop-sun-low-dim — sunlight through rain, like the moon's
    .backdrop-moon-dim), so the low sun still shows in rain instead
-   of vanishing entirely. */
-.backdrop-sun-low { position: absolute; left: 50%; transform: translateX(-50%); width: 84px; height: 84px; opacity: 0.95; pointer-events: none; z-index: 2; }
+   of vanishing entirely. The old .backdrop-sun-low (inside the
+   backdrop, top band) is gone. */
+.backdrop-sun-low-ontop { position: fixed; right: 24px; bottom: 16px; width: 72px; height: 72px; opacity: 0.95; pointer-events: none; z-index: 2; }
+@media (max-width: 768px) {
+    .backdrop-sun-low-ontop { right: 16px; bottom: 76px; width: 64px; height: 64px; }
+}
 .backdrop-sun-low-dim { opacity: 0.6; }
 .backdrop-sun-low-core {
     position: absolute; inset: 12px; border-radius: 50%;
@@ -240,6 +314,22 @@
     box-shadow: inset 0 -10px 14px rgba(2, 6, 23, 0.5), inset 0 6px 10px rgba(148, 163, 184, 0.25);
 }
 .backdrop-clouds-storm .backdrop-cloud::before, .backdrop-clouds-storm .backdrop-cloud::after { background: inherit; }
+/* Rain clouds (v3.0.29): grey-blue and heavy — rain without clouds
+   read as a flat gradient sky in the v3.0.28 live check. Clouds now
+   render in EVERY condition (showClouds = true), so the rain needs
+   its own cloud treatment between sunny-white and storm-slate. */
+.backdrop-clouds-rain .backdrop-cloud {
+    background:
+        radial-gradient(ellipse 46px 30px at 30% 42%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 54px 38px at 52% 28%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 44px 28px at 74% 44%, rgba(148, 163, 184, 0.95), rgba(148, 163, 184, 0) 72%),
+        radial-gradient(ellipse 98px 30px at 50% 70%, rgba(100, 116, 139, 0.92), rgba(71, 85, 105, 0.85) 75%, rgba(71, 85, 105, 0) 100%);
+    box-shadow: inset 0 -10px 14px rgba(30, 41, 59, 0.45), inset 0 6px 10px rgba(226, 232, 240, 0.3);
+}
+.backdrop-clouds-rain .backdrop-cloud::before, .backdrop-clouds-rain .backdrop-cloud::after { background: inherit; }
+/* Night clouds (v3.0.29): moonlit clouds — dimmed so they read
+   against the dark navy sky instead of glowing white. */
+.app-backdrop.is-night .backdrop-cloud { opacity: 0.55; }
 
 /* Snow: 48 flakes falling with the wind (horizontal drift comes from
    --wind-drift, set on .app-backdrop from windDirectionDeg/speed) and a
@@ -375,8 +465,8 @@
    falling/drifting/spinning particles (matches the old backdrop's
    kill-switch, extended to every new animation) ---- */
 @media (prefers-reduced-motion: reduce) {
-    .scene-tree, .scene-trunk-sway, .scene-canopy-sway, .scene-stars, .backdrop-sun-core, .backdrop-sun-rays, .backdrop-sun::before, .backdrop-sun-low-core, .backdrop-cloud,
+    .scene-tree, .scene-trunk-sway, .scene-canopy-sway, .scene-stars, .backdrop-sun-core, .backdrop-sun-rays, .backdrop-sun::before, .backdrop-sun-low-core, .backdrop-cloud, .aurora-blob,
     .snowflake, .snowflake i, .falling-leaf, .falling-leaf i,
     .falling-petal, .falling-petal i, .raindrop, .wind-streak,
-    button.accent-leaving::before, button.accent-landing::before { animation: none; }
+    button.accent-leaving::before, button.accent-landing::before, a.action-btn.accent-leaving::before, a.action-btn.accent-landing::before { animation: none; }
 }

@@ -7,7 +7,9 @@
    useSeasonWeather (astronomical boundaries — Dec 2 is autumn), and
    each rule below paints one small seasonal SVG (snow cap / blossom /
    fruit / leaf) via a ::before pseudo-element on the common surface
-   classes. The marks are small (11–22px), sit half-hanging off an
+   classes. The marks are small (14–24px, v3.0.29 — was 11–22px: the
+   v3.0.28 live check found the 15px autumn leaf had NO veins or
+   distinct stem discernible at 3x–6x), sit half-hanging off an
    edge so they read as settled ON the surface, are
    pointer-events:none (never block clicks), and stay on an edge —
    never in the middle of the element — so they never cover a label.
@@ -41,7 +43,13 @@
 html[data-season="winter"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 15 Q3 8 12 8 Q21 8 21 15 Q21 17 19 17 L5 17 Q3 17 3 15 Z' fill='%23FFFFFF' stroke='%23BFE3F5' stroke-width='1.2'/%3E%3Ccircle cx='7' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='12' cy='20' r='1.6' fill='%23DFF2FB'/%3E%3Ccircle cx='17' cy='19' r='1.6' fill='%23DFF2FB'/%3E%3C/svg%3E"); }
 html[data-season="spring"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23F7A8C4' stroke='%23E87AA5' stroke-width='0.8'%3E%3Cellipse cx='12' cy='5.5' rx='3' ry='4.4'/%3E%3Cellipse cx='18.5' cy='10.5' rx='3' ry='4.4' transform='rotate(72 18.5 10.5)'/%3E%3Cellipse cx='16' cy='18' rx='3' ry='4.4' transform='rotate(144 16 18)'/%3E%3Cellipse cx='8' cy='18' rx='3' ry='4.4' transform='rotate(216 8 18)'/%3E%3Cellipse cx='5.5' cy='10.5' rx='3' ry='4.4' transform='rotate(288 5.5 10.5)'/%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='2.6' fill='%23FFD94D'/%3E%3C/svg%3E"); }
 html[data-season="summer"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13 3 Q16 5 15.5 8' fill='none' stroke='%237A4A21' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M14 5 Q19 3 20 7 Q16 9 14 5 Z' fill='%2358B368'/%3E%3Ccircle cx='11' cy='14' r='7.5' fill='%23E5484D' stroke='%23C93338' stroke-width='1'/%3E%3Cellipse cx='8.5' cy='11.5' rx='2.2' ry='1.4' fill='%23FF8A8A' transform='rotate(-25 8.5 11.5)'/%3E%3C/svg%3E"); }
-html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'%3E%3Cpath d='M12 1 L15 6.5 L20.5 8 L17 12 L19 21 L15.5 21.5 L13.5 25 L12 26.5 L10.5 25 L8.5 21.5 L5 21 L7 12 L3.5 8 L9 6.5 Z' fill='%23E8912D' stroke='%23C96F14' stroke-width='0.7'/%3E%3Cpath d='M12 4 L12 26 M12 8 L20 8 M12 8 L4 8 M12 14 L18.5 20.5 M12 14 L5.5 20.5' fill='none' stroke='%23C96F14' stroke-width='0.7' stroke-linecap='round' opacity='0.8'/%3E%3Cpath d='M12 26.5 C12 28.5 12.5 30.5 13.5 32' fill='none' stroke='%237A4A21' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E"); }
+html[data-season="autumn"] { --season-accent-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'%3E%3Cpath d='M12 1 L15 6.5 L20.5 8 L17 12 L19 21 L15.5 21.5 L13.5 25 L12 26.5 L10.5 25 L8.5 21.5 L5 21 L7 12 L3.5 8 L9 6.5 Z' fill='%23E8912D' stroke='%23A85A24' stroke-width='1'/%3E%3Cpath d='M12 4 L12 26' fill='none' stroke='%23A85A24' stroke-width='1.5' stroke-linecap='round' opacity='0.9'/%3E%3Cpath d='M12 8 L20 8 M12 8 L4 8 M12 14 L18.5 20.5 M12 14 L5.5 20.5' fill='none' stroke='%23A85A24' stroke-width='1.1' stroke-linecap='round' opacity='0.85'/%3E%3Cpath d='M12 26.5 C12 28.5 12.5 30.5 13.5 32' fill='none' stroke='%237A4A21' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
+/* v3.0.29: the autumn leaf's veins (0.7px) and stem (1.1px) were
+   invisible at 15px in the v3.0.28 live check — solid orange fill
+   only. The midrib is now 1.5px, the side veins 1.1px, the stem
+   1.8px, all in a darker vein brown (#A85A24) for contrast against
+   the orange fill, and the marks are bigger (Tier 2: 20px) so the
+   veins + stem are discernible. */
 
 /* Random scatter slots (v3.0.26): AppBackdrop assigns each host a
    random data-accent-slot 0–5. Each slot is a different edge/corner
@@ -106,7 +114,8 @@ button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(
     transform: var(--accent-transform, none);
 }
 
-/* Tier 1 — surfaces (cards, widgets, login form, modals): 22px mark.
+/* Tier 1 — surfaces (cards, widgets, login form, modals): 24px mark
+   (v3.0.29, was 22px — see the header note).
    The host carries its tier's overhang/inset variables so the slot
    rules above can place the mark on any edge. */
 .glass-card:not(.social-panel):not(.summary-box),
@@ -117,22 +126,23 @@ button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(
 .dashboard-block::before,
 .login-form::before,
 .modal-card::before {
-    width: 22px; height: 22px;
+    width: 24px; height: 24px;
 }
 /* .summary-box carries NO mark (see the exclusions above — its label
    starts at the top edge). Its .summary-icon child is accented
    instead (Tier 3 below). */
-/* Tier 2 — buttons and button-like links: 15px mark. */
+/* Tier 2 — buttons and button-like links: 20px mark (v3.0.29, was
+   15px — the 15px autumn leaf showed no veins or stem). */
 button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close),
 .action-btn,
 .layout-nav-link { --accent-overhang: 7px; --accent-inset: -3px; }
 button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
 .action-btn::before,
 .layout-nav-link::before {
-    width: 15px; height: 15px;
+    width: 20px; height: 20px;
 }
-/* Tier 2 small — tiny controls get an 11px mark so it never swallows
-   the control. These selectors repeat the exclusion chain AND the
+/* Tier 2 small — tiny controls get a 14px mark (v3.0.29, was 11px)
+   so it never swallows the control. These selectors repeat the
    class, so their specificity (0,4,2)+ beats Tier 2's (0,3,2) — a
    bare `button.btn-icon::before` (0,1,2) would LOSE to it and the
    11px size would never apply (the 15px Tier 2 size would win).
@@ -150,7 +160,7 @@ button.widget-switch:not(.slider-dot):not(.profile-password-trigger):not(.notif-
 button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
 .pagination button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
 .layout-bottomnav-link::before {
-    width: 11px; height: 11px;
+    width: 14px; height: 14px;
 }
 
 /* .social-panel and .profile-password-trigger already spend ::before
@@ -175,7 +185,7 @@ button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.not
     background-repeat: no-repeat;
     background-position: center;
     filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
-    width: 22px; height: 22px;
+    width: 24px; height: 24px;
     top: var(--accent-top, calc(-1 * var(--accent-overhang, 0px)));
     bottom: var(--accent-bottom, auto);
     inset-inline-end: var(--accent-end, var(--accent-inset, 10px));
@@ -183,18 +193,18 @@ button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.not
     left: var(--accent-left, auto);
     transform: var(--accent-transform, none);
 }
-.profile-password-trigger::after { width: 15px; height: 15px; }
+.profile-password-trigger::after { width: 20px; height: 20px; }
 
-/* Tier 3 — icon containers: 12px mark. The mark sits at the icon's
-   edge, and the label that follows starts after the flex gap, so it
-   never reaches the text. */
+/* Tier 3 — icon containers: 14px mark (v3.0.29, was 12px). The mark
+   sits at the icon's edge, and the label that follows starts after
+   the flex gap, so it never reaches the text. */
 .summary-icon,
 .chart-title-icon,
 .layout-nav-icon { --accent-overhang: 5px; --accent-inset: -3px; }
 .summary-icon::before,
 .chart-title-icon::before,
 .layout-nav-icon::before {
-    width: 12px; height: 12px;
+    width: 14px; height: 14px;
 }
 
 /* ---- Living button accents (v3.0.27, user 2026-12-03: the leaves
@@ -206,18 +216,23 @@ button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.not
    falls away); .accent-landing drops a NEW mark in from above at
    its fresh random slot. The cycle repeats at random intervals
    across different buttons, so buttons always look alive — leaves
-   landing, sliding off, new ones landing. Only buttons and nav
-   links cycle (cards/widgets stay put). The mark is
+   landing, sliding off, new ones landing. v3.0.29: the cycle also
+   covers the quick-access <a className="action-btn"> links — the
+   v3.0.28 selector missed them entirely, so the dashboard's
+   quick-access row never cycled. Only buttons and nav links cycle
+   (cards/widgets stay put). The mark is
    pointer-events:none and stays on an edge, so it never covers
    text or blocks clicks.
    The transform composes with the slot's --accent-transform
    (translateX(-50%) for centre slots, translateX(0) otherwise). */
 button.accent-leaving::before,
 a.layout-nav-link.accent-leaving::before,
-a.layout-bottomnav-link.accent-leaving::before { animation: accent-slide-off 1.2s ease-in forwards; }
+a.layout-bottomnav-link.accent-leaving::before,
+a.action-btn.accent-leaving::before { animation: accent-slide-off 1.2s ease-in forwards; }
 button.accent-landing::before,
 a.layout-nav-link.accent-landing::before,
-a.layout-bottomnav-link.accent-landing::before { animation: accent-land 0.8s ease-out; }
+a.layout-bottomnav-link.accent-landing::before,
+a.action-btn.accent-landing::before { animation: accent-land 0.8s ease-out; }
 @keyframes accent-slide-off {
     0% { opacity: 1; transform: var(--accent-transform, translateX(0)) translateY(0) rotate(0deg); }
     100% { opacity: 0; transform: var(--accent-transform, translateX(0)) translateY(26px) rotate(65deg); }
