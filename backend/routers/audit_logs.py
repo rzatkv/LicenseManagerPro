@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session
 from database import escape_like, get_db
 from models import AuditLog
 from schemas import AuditLogResponse
+from utils.key_redaction import live_license_keys, redact_details
 from utils.pagination import Pagination, paginate_query, pagination_params
-from utils.permissions import require_permission
+from utils.permissions import require_permission, user_can_see_license_keys
 
 router = APIRouter()
 
@@ -35,9 +36,18 @@ def list_audit_logs(
     channel: str | None = Query(default=None),
     page: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
-    _current_user=Depends(require_permission("audit:read")),
+    current_user=Depends(require_permission("audit:read")),
 ):
-    """List audit rows, newest first."""
+    """List audit rows, newest first.
+
+    M8 remainder (v3.0.38): audit details carry license keys
+    ({"key": ...} on license.create/update/renew/reissue, plus rendered
+    channel text). A caller who holds audit:read but is a viewer-role
+    account (e.g. a custom role granting audit:read to the viewer slug)
+    gets the keys redacted server-side: structured key fields become
+    None and free text has the keys replaced with "Hidden". Admin,
+    manager and support keep the full details, unchanged.
+    """
     query = db.query(AuditLog)
     if entity is not None:
         query = query.filter(AuditLog.entity == entity)
@@ -58,7 +68,16 @@ def list_audit_logs(
                 detail=f"Unknown channel: {channel!r} (expected one of {sorted(prefixes)})",
             )
         query = query.filter(AuditLog.action.like(f"{prefixes[channel]}%", escape="\\"))
-    return paginate_query(query.order_by(AuditLog.id.desc()), response, page)
+    rows = paginate_query(query.order_by(AuditLog.id.desc()), response, page)
+    if user_can_see_license_keys(current_user):
+        return rows
+    keys = live_license_keys(db)
+    redacted = []
+    for row in rows:
+        data = AuditLogResponse.model_validate(row).model_dump()
+        data["details"] = redact_details(data.get("details"), keys)
+        redacted.append(data)
+    return redacted
 
 
 @router.delete("/{log_id}", response_model=dict)

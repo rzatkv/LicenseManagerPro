@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v338-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.38 is out",
+        "fa": "نسخه ۳٫۰٫۳۸ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Two fixes from the v3.0.37 live check: the viewer and support consoles are now completely clean — the panel no longer calls admin-only endpoints for roles that cannot use them, and permission denials stay silent instead of logging errors; and license keys are now hidden from viewers everywhere, not just in the license list — notification messages and the audit log mask keys for viewers too, while admin, manager and support still see the full keys. Also: the demo mock now mirrors the real backend's permissions exactly.",
+        "fa": "دو رفع از بررسی زنده نسخه ۳٫۰٫۳۷: کنسول بیننده و پشتیبان حالا کاملاً تمیز است — پنل دیگر درخواست‌های مخصوص ادمین را برای نقش‌هایی که به آن‌ها دسترسی ندارند نمی‌فرستد و رد دسترسی‌ها بی‌صدا می‌ماند به‌جای ثبت خطا؛ و کلیدهای لایسنس حالا همه‌جا از بیننده پنهان‌اند، نه فقط در فهرست لایسنس‌ها — پیام‌های اعلان و سوابق حسابرسی هم برای بیننده کلیدها را می‌پوشانند، در حالی که ادمین، مدیر و پشتیبان همچنان کلید کامل را می‌بینند. همچنین: دموی نمایشی حالا دقیقاً رفتار مجوزهای سامانه واقعی را تکرار می‌کند."
+      },
+      "date": "2026-12-04",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v337-release",
       "title": {
         "en": "LicenseManagerPro v3.0.37 is out",

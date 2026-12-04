@@ -11,22 +11,37 @@ from models import Notification, User
 from schemas import MessageResponse, NotificationResponse, NotificationsListResponse
 from services import notifications as notification_service
 from utils.auth import get_current_user
+from utils.key_redaction import live_license_keys, redact_text
 from utils.pagination import Pagination, pagination_params
+from utils.permissions import user_can_see_license_keys
 
 router = APIRouter()
 
 
-def _serialize(row: Notification) -> dict:
+def _serialize(row: Notification, keys: list[str] | None = None) -> dict:
+    """M8 remainder (v3.0.38): when `keys` is given, the caller is a
+    viewer — every live license key embedded in the title/message (e.g.
+    "License <key> for ... was created") is replaced with "Hidden"
+    server-side, so the real key never leaves the server. Callers who
+    can see keys pass keys=None and get the message untouched."""
     return {
         "id": row.id,
         "user_id": row.user_id,
-        "title": row.title,
-        "message": row.message,
+        "title": redact_text(row.title, keys) if keys is not None else row.title,
+        "message": redact_text(row.message, keys) if keys is not None else row.message,
         "type": row.type,
         "link": row.link,
         "is_read": row.is_read,
         "created_at": row.created_at,
     }
+
+
+def _redact_keys_for(db: Session, current_user: User) -> list[str] | None:
+    """Live keys to redact for this caller, or None when they may see
+    full keys (admin/manager/support)."""
+    if user_can_see_license_keys(current_user):
+        return None
+    return live_license_keys(db)
 
 
 @router.get("", response_model=NotificationsListResponse)
@@ -46,10 +61,11 @@ def list_notifications(
         .all()
     )
     response.headers["X-Total-Count"] = str(total)
+    keys = _redact_keys_for(db, current_user)
     return {
         "total": total,
         "unread": unread,
-        "notifications": [_serialize(r) for r in rows],
+        "notifications": [_serialize(r, keys) for r in rows],
     }
 
 
@@ -71,7 +87,7 @@ def mark_read(
     row.is_read = True
     db.commit()
     db.refresh(row)
-    return _serialize(row)
+    return _serialize(row, _redact_keys_for(db, current_user))
 
 
 @router.post("/read-all", response_model=MessageResponse)

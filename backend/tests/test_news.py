@@ -11,14 +11,14 @@ def test_news_returns_seeded_items(client):
     assert response.status_code == 200
     data = response.json()
     assert isinstance(data["items"], list)
-    # The frontend agent owns news.json: v3.0.37 prepends a
-    # "v337-release" item (mirroring v322) — 35 items if it only
-    # prepends, 34 if it rotates the oldest one out. Either way the
+    # The frontend agent owns news.json: v3.0.38 prepends a
+    # "v338-release" item (mirroring v322) — 36 items if it only
+    # prepends, 35 if it rotates the oldest one out. Either way the
     # first item is the new release.
     assert len(data["items"]) >= 20
     first = data["items"][0]
-    assert first["id"] == "v337-release"
-    assert "3.0.37" in first["title"]["en"]
+    assert first["id"] == "v338-release"
+    assert "3.0.38" in first["title"]["en"]
     assert first["title"]["fa"]
     assert first["body"]["en"] and first["body"]["fa"]
     assert first["date"] == "2026-12-04"

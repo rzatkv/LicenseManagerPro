@@ -855,6 +855,18 @@ function Dashboard() {
     const fetchSmsBalance = useCallback(async (refresh = false) => {
         setSmsBalanceLoading(true);
         try {
+            // v3.0.38 (Item 1): /sms/balance needs sms:read, which only
+            // the admin holds among the builtin roles (manager, support
+            // and viewer are all denied, backend and demo alike) — so
+            // do not make a call that is certain to fail; degrade
+            // straight to the "unavailable" state the widget already
+            // renders. The gate sits here so the mount fetch, the
+            // 5-minute auto-refresh and the per-widget refresh all
+            // share it.
+            if (getCurrentRole() !== "admin") {
+                setSmsBalance({available: false, error: "unavailable"});
+                return;
+            }
             const data = await get(refresh ? "/sms/balance?refresh=1" : "/sms/balance");
             setSmsBalance(data || {available: false, error: "unavailable"});
         } catch (err) {

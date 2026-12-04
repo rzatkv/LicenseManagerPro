@@ -30,6 +30,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v338-release", title: {en: "LicenseManagerPro v3.0.38 is out", fa: "نسخه ۳٫۰٫۳۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two fixes from the v3.0.37 live check: the viewer and support consoles are now completely clean — the panel no longer calls admin-only endpoints for roles that cannot use them, and permission denials stay silent instead of logging errors; and license keys are now hidden from viewers everywhere, not just in the license list — notification messages and the audit log mask keys for viewers too, while admin, manager and support still see the full keys. Also: the demo mock now mirrors the real backend's permissions exactly.", fa: "دو رفع از بررسی زنده نسخه ۳٫۰٫۳۷: کنسول بیننده و پشتیبان حالا کاملاً تمیز است — پنل دیگر درخواست‌های مخصوص ادمین را برای نقش‌هایی که به آن‌ها دسترسی ندارند نمی‌فرستد و رد دسترسی‌ها بی‌صدا می‌ماند به‌جای ثبت خطا؛ و کلیدهای لایسنس حالا همه‌جا از بیننده پنهان‌اند، نه فقط در فهرست لایسنس‌ها — پیام‌های اعلان و سوابق حسابرسی هم برای بیننده کلیدها را می‌پوشانند، در حالی که ادمین، مدیر و پشتیبان همچنان کلید کامل را می‌بینند. همچنین: دموی نمایشی حالا دقیقاً رفتار مجوزهای سامانه واقعی را تکرار می‌کند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v337-release", title: {en: "LicenseManagerPro v3.0.37 is out", fa: "نسخه ۳٫۰٫۳۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Eleven open issues fixed in one round: dashboard widget move buttons now follow the real grid layout instead of list position, the v3.0.19 news item shows real Persian text instead of literal escape codes, the news widget shows a loading state instead of flashing empty, the login page loads correctly when the panel is served under a subpath, the social login panel fits narrow phones, the header avatar falls back to initials when its image fails, chart controls now sit inside their chart cards, the dashboard title stays readable on dark nights, clouds look like real cumulus and mountains read as layered ridges, and the Calendar Events edit flow is verified end to end. Also new: only the viewer role is hidden from license keys — admin, manager and support still see them, so support can resolve customer issues.", fa: "یازده مشکل باز در یک نسخه رفع شد: دکمه‌های جابه‌جایی ویجت‌های داشبورد حالا طبق چیدمان واقعی جدول عمل می‌کنند نه موقعیت در فهرست، خبر نسخه ۳٫۰٫۱۹ با حروف واقعی فارسی نمایش داده می‌شود به‌جای کدهای اسکیپ، ویجت اخبار هنگام بارگذاری حالت بارگذاری نشان می‌دهد به‌جای خالی چشمک زدن، صفحه ورود وقتی پنل زیر یک زیرمسیر سرو می‌شود درست بارگذاری می‌شود، پنل ورود اجتماعی در گوشی‌های باریک جا می‌شود، آواتار سربرگ هنگام خرابی تصویر به حروف اول نام برمی‌گردد، کنترل‌های نمودار حالا داخل کارت نمودار خودشان‌اند، تیتر داشبورد در شب‌های تیره خوانا می‌ماند، ابرها شبیه کومولوس واقعی‌اند و کوه‌ها مثل رشته‌کوه‌های لایه‌ای دیده می‌شوند، و ویرایش رویدادهای تقویم از ابتدا تا انتها بررسی شد. همچنین: فقط نقش بیننده کلیدهای لایسنس را نمی‌بیند — بقیه نقش‌ها مثل قبل می‌بینند تا پشتیبانی بتواند مشکلات مشتری را حل کند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v336-release", title: {en: "LicenseManagerPro v3.0.36 is out", fa: "نسخه ۳٫۰٫۳۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every part of the background animation can now be turned on or off, per admin, in a new Settings > Animation tab: the seasonal scene, tree sway, aurora, clouds, sun, moon and stars, snow, rain, falling leaves and petals, wind streaks, the seasonal marks on cards and buttons, the living marks that slide off and land again, and the login page orbs and rotating headline. Everything stays on by default, and a change applies immediately — no save button, no reload. Phones also get a lighter scene now: fewer snowflakes, raindrops, leaves and petals, two clouds instead of four, and no wind streaks, so the animation stays smooth on small screens.", fa: "حالا هر بخش از انیمیشن پس‌زمینه را می‌توان برای هر مدیر جداگانه روشن یا خاموش کرد، در تب جدید تنظیمات > انیمیشن: صحنه فصلی، تاب خوردن درخت‌ها، شفق قطبی، ابرها، خورشید و ماه و ستاره‌ها، برف، باران، برگ‌ها و گلبرگ‌های ریزان، رگه‌های باد، نشان‌های فصلی روی کارت‌ها و دکمه‌ها، نشان‌های زنده‌ای که سر می‌خورند و دوباره می‌نشینند، و گوی‌ها و تیتر چرخان صفحه ورود. همه بخش‌ها به‌صورت پیش‌فرض روشن‌اند و تغییر بلافاصله اعمال می‌شود — بدون دکمه ذخیره و بدون بارگذاری دوباره. گوشی‌ها هم حالا صحنه سبک‌تری دارند: دانه‌های برف و قطره‌های باران و برگ‌ها و گلبرگ‌های کمتر، دو ابر به‌جای چهار ابر و بدون رگه باد، تا انیمیشن روی صفحه‌های کوچک روان بماند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v335-release", title: {en: "LicenseManagerPro v3.0.35 is out", fa: "نسخه ۳٫۰٫۳۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every date field now opens a calendar picker with a Shamsi, Gregorian and Hijri switch, default Shamsi: the calendar-events date, the IPPanel birth date, and the IPPanel send time (date picker plus a time field). Whatever you pick is still stored as a Gregorian date, exactly as before. And every date shown in the panel now follows your own new Display calendar setting in Settings > General — Shamsi, Gregorian or Hijri — instead of the old site-wide calendar; the header calendar popover shares the same setting, so it can never disagree with the rest of the panel.", fa: "همه فیلدهای تاریخ حالا یک تقویم باز می‌کنند با امکان جابه‌جایی بین شمسی، میلادی و قمری، پیش‌فرض شمسی: تاریخ رویدادهای تقویم، تاریخ تولد در آی‌پی‌پنل و زمان ارسال (تقویم تاریخ به‌همراه فیلد ساعت). هر چیزی که انتخاب کنید هنوز مثل قبل به‌صورت تاریخ میلادی ذخیره می‌شود. و همه تاریخ‌های نمایش داده‌شده در پنل حالا از تنظیم جدید «تقویم نمایشی» خودتان در تنظیمات > عمومی پیروی می‌کنند — شمسی، میلادی یا قمری — به‌جای تقویم سراسری قدیمی سایت؛ تقویم بالای صفحه هم همان تنظیم را دارد، پس هیچ‌وقت با بقیه پنل اختلاف ندارد."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -593,6 +594,20 @@ function requireRole(allowed) {
     }
 }
 
+// v3.0.38 (Item 1): permission check mirroring the real backend's
+// require_permission() — the demo roles carry the same permission
+// sets as the backend seed (db.roles), so a mock endpoint guarded by
+// a permission behaves exactly like the real route for every role,
+// builtin or custom. Admin ("*") passes everything.
+function requirePermission(permission) {
+    const user = currentUser();
+    const role = (db.roles || []).find((r) => r.slug === user.role);
+    const perms = (role && role.permissions) || [];
+    if (!perms.includes("*") && !perms.includes(permission)) {
+        fail(403, `Role '${user.role}' is not allowed to perform this action`);
+    }
+}
+
 // M8 (v3.0.37, user decision 2026-12-04): admin, manager AND support
 // see full license keys; ONLY the viewer role (بیننده) must not see
 // them. Mirrors the real backend (serialize_license(hide_key=True)):
@@ -600,6 +615,43 @@ function requireRole(allowed) {
 // viewer never receives a key to render, copy or search for.
 function hideLicenseKeyForViewer(license) {
     return currentUser().role === "viewer" ? {...license, key: null} : license;
+}
+
+// M8 remainder (v3.0.38): notification messages embed the key in free
+// text ("License <key> for ... was created") and audit rows carry it in
+// their details ({"key": ...}, {"license_key": ...}, rendered channel
+// text). Mirrors the real backend (utils/key_redaction.py): structured
+// key fields become null — the frontend renders them as Hidden/پنهان
+// — and free text has every live license key replaced with "Hidden".
+// Exact-match against the live keys only, so no other dashed token is
+// ever touched. Applied at read time, in this demo "API" layer, so the
+// stored rows keep the real key exactly like the real backend's DB.
+function redactLicenseKeysFromText(text) {
+    if (typeof text !== "string" || currentUser().role !== "viewer") return text;
+    let out = text;
+    for (const lic of db.licenses || []) {
+        if (lic.key) out = out.split(lic.key).join("Hidden");
+    }
+    return out;
+}
+
+function redactLicenseKeysFromDetails(details) {
+    if (currentUser().role !== "viewer") return details;
+    if (Array.isArray(details)) return details.map(redactLicenseKeysFromDetails);
+    if (details && typeof details === "object") {
+        const out = {};
+        for (const [field, value] of Object.entries(details)) {
+            out[field] = (field === "key" || field === "license_key") ? null : redactLicenseKeysFromDetails(value);
+        }
+        return out;
+    }
+    if (typeof details === "string") return redactLicenseKeysFromText(details);
+    return details;
+}
+
+function redactNotificationForViewer(note) {
+    if (currentUser().role !== "viewer") return note;
+    return {...note, title: redactLicenseKeysFromText(note.title), message: redactLicenseKeysFromText(note.message)};
 }
 
 // ---- CAPTCHA (v3.0, mirrors backend/services/captcha.py) -----------------
@@ -1595,11 +1647,15 @@ export async function mockRequest(method, endpoint, body) {
         );
         if (method === "GET" && parts.length === 1) {
             const sorted = [...visible].sort((a, b) => (a.is_read - b.is_read) || (new Date(b.created_at) - new Date(a.created_at)));
-            const paged = paginate(sorted, query);
+            // M8 remainder (v3.0.38): a viewer reads the messages with
+            // every live license key replaced by "Hidden", server-side
+            // (demo layer) — the stored rows keep the real key.
+            const redacted = sorted.map(redactNotificationForViewer);
+            const paged = paginate(redacted, query);
             if (Array.isArray(paged)) {
                 return {notifications: paged, total: paged.length, unread: paged.filter((n) => !n.is_read).length};
             }
-            return {notifications: paged.items, total: paged.total, unread: sorted.filter((n) => !n.is_read).length};
+            return {notifications: paged.items, total: paged.total, unread: redacted.filter((n) => !n.is_read).length};
         }
         if (method === "POST" && parts.length === 2 && parts[1] === "read-all") {
             let count = 0;
@@ -1615,7 +1671,9 @@ export async function mockRequest(method, endpoint, body) {
             if (!note) fail(404, "Notification not found");
             note.is_read = true;
             save();
-            return {...note};
+            // M8 remainder (v3.0.38): the returned row is redacted for
+            // a viewer, same as the list.
+            return redactNotificationForViewer({...note});
         }
     }
 
@@ -2775,6 +2833,11 @@ export async function mockRequest(method, endpoint, body) {
             if (!(channel in prefixes)) fail(400, `Unknown channel: ${channel}`);
             list = list.filter((l) => (l.action || "").startsWith(prefixes[channel]));
         }
+        // M8 remainder (v3.0.38): mirror the backend — a viewer-role
+        // caller who reaches this endpoint gets key fields nulled and
+        // free text redacted in the details (the gate above 403s the
+        // builtin viewer today; this is the stripping itself).
+        list = list.map((l) => ({...l, details: redactLicenseKeysFromDetails(l.details)}));
         return paginate(list, query);
     }
     // v3.0: single delete + clear-all (admin only).
@@ -2801,9 +2864,13 @@ export async function mockRequest(method, endpoint, body) {
     }
     // v3.0: service status (demo — simulated from configuration: a service
     // with credentials configured shows connected; the demo has no live
-    // network, so nothing is really probed).
+    // network, so nothing is really probed). v3.0.38 (Item 1): guarded
+    // by dashboard:read like the real backend (every builtin role
+    // holds it) - the old requireRole(["admin"]) denied viewer,
+    // support and manager here while the real route allows them, so
+    // the dashboard logged a console error for those roles on every visit.
     if (method === "GET" && barePath === "/system/service-status") {
-        requireRole(["admin"]);
+        requirePermission("dashboard:read");
         const emailCfg = emailConfig();
         const smsCfg = smsConfig();
         const tgCfg = telegramConfig();
@@ -2820,9 +2887,10 @@ export async function mockRequest(method, endpoint, body) {
     // balance is a fixed demo number, marked demo:true; no real SMS is
     // ever sent from the demo). Both the bare path and the /api-prefixed
     // path are accepted: Dashboard calls /sms/balance, Settings calls
-    // /api/sms/test.
+    // /api/sms/test. v3.0.38 (Item 1): guarded by sms:read like the
+    // real backend — only the admin holds it among the builtin roles.
     if (method === "GET" && barePath === "/sms/balance") {
-        requireRole(["admin"]);
+        requirePermission("sms:read");
         const cfg = smsConfig();
         const ip = cfg.providers.ippanel || {};
         const base = {provider: "ippanel", configured: Boolean((ip.api_key || "").trim()), active: cfg.active_provider === "ippanel", available: false, credit: null, unit: "rial", checked_at: null, cached: false, error: null, demo: true};
@@ -2855,9 +2923,11 @@ export async function mockRequest(method, endpoint, body) {
         return {sent, provider: cfg.active_provider || "", mode, event};
     }
     // v3.0: sending stats — per-day, per-channel sent/failed counts
-    // aggregated from the demo audit-log channel stream.
+    // aggregated from the demo audit-log channel stream. v3.0.38
+    // (Item 1): guarded by dashboard:read like the real backend
+    // (every builtin role holds it) — see /system/service-status.
     if (method === "GET" && barePath === "/system/sending-stats") {
-        requireRole(["admin"]);
+        requirePermission("dashboard:read");
         const days = Math.min(90, Math.max(1, Number(query.get("days")) || 14));
         const dates = [];
         const today = new Date();
