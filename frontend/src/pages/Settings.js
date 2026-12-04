@@ -3,6 +3,7 @@ import {useSearchParams, Link} from "react-router-dom";
 import {get, put, post, postForm, del} from "../utils/api";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
+import {useAnimationSettings, ANIMATION_PART_KEYS} from "../animationSettings";
 import {useTheme, THEME_PRESETS, DEFAULT_CUSTOM} from "../theme";
 import {useToast} from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
@@ -22,7 +23,7 @@ import "../styles/Settings.css";
 // "advanced" tab (generic key/value table + add-setting form + delete
 // buttons) is GONE: settings are predefined, never created or deleted,
 // and version / last-updated are not shown here at all (About only).
-const TABS = ["general", "language", "languages", "theme", "widgets", "weather", "security", "sms", "email", "telegram", "google", "github"];
+const TABS = ["general", "language", "languages", "theme", "widgets", "weather", "animation", "security", "sms", "email", "telegram", "google", "github"];
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
@@ -266,6 +267,34 @@ function DisplayCalendarSection() {
                     >
                         {t(`calendar.system.${s}`)}
                     </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+// Animation parts (v3.0.36, animation-settings round): the per-admin
+// `animation_parts` preference — one toggle per backdrop/login
+// animation part, all on by default. Each toggle applies immediately
+// (PUT /api/users/me/preferences + the localStorage fallback
+// `lmp.animation.parts`, via the animation-settings provider), like
+// the display-calendar switch — no save button.
+function AnimationSettingsSection() {
+    const {t} = useLanguage();
+    const {animationParts, setAnimationParts} = useAnimationSettings();
+    return (
+        <div className="glass-card settings-section" data-testid="animation-settings-section">
+            <h3>{t("settings.animation.title")}</h3>
+            <p className="hint">{t("settings.animation.hint")}</p>
+            <div className="security-toggles">
+                {ANIMATION_PART_KEYS.map((key) => (
+                    <ToggleSwitch
+                        key={key}
+                        checked={animationParts[key] !== false}
+                        onChange={(v) => setAnimationParts({...animationParts, [key]: v})}
+                        label={t(`settings.animation.${key}`)}
+                        hint={t(`settings.animation.${key}Hint`)}
+                    />
                 ))}
             </div>
         </div>
@@ -1566,6 +1595,10 @@ function Settings() {
                         <button type="button" onClick={handleSaveWeather} disabled={saving || !weatherLoaded}>{t("settings.weather.save")}</button>
                     </div>
                 </>
+            )}
+
+            {tab === "animation" && (
+                <AnimationSettingsSection />
             )}
 
             {tab === "security" && (

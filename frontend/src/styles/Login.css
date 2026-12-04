@@ -253,8 +253,18 @@
     .login-hero-logo { width: 64px; height: 64px; margin-bottom: 12px; }
     .login-hero-slides { min-height: 72px; }
     .login-hero-slide { font-size: 19px; }
-    .login-orb-1 { width: 260px; height: 260px; }
-    .login-orb-2 { width: 220px; height: 220px; }
+    /* v3.0.36 PHONE LIGHTENING: the three orbs are 200–420px discs
+       with filter: blur(60px) drifting over the animated scene —
+       the most expensive thing on the login page, and the seasonal
+       scene already carries the page (see the header note: "If they
+       still muddy the scene, delete this block outright"). On
+       phones they are hidden outright; desktop keeps them. The
+       old phone rules only shrank them (260px/220px) and kept the
+       60px blur + drift. */
+    .login-orbs { display: none; }
+    /* v3.0.36: the login glass re-blurs 20px over the moving scene
+       every frame — 8px on phones, still frosted, far cheaper. */
+    .login-form, .social-panel { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 }
 
 /* Reduced motion: still frame, no drift, no entrance animation. */

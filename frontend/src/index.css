@@ -743,6 +743,15 @@ pre::-webkit-scrollbar-track { background: transparent; }
     .search-wrap { width: 100%; }
     .search-wrap .search-input { max-width: none; flex: 1; min-width: 0; }
     .toolbar .search-wrap { flex: 1 1 100%; }
+    /* v3.0.36 PHONE LIGHTENING: every persistent glass surface is a
+       20px backdrop-blur over the animated scene, re-blurred every
+       frame the scene moves. 8px on phones — still frosted, far
+       cheaper. Modals and toasts keep 20px: they are transient and
+       sit above a dimmed backdrop, not the moving scene. */
+    table, .container, .glass-card, .empty-state {
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+    }
 }
 
 /* ------------------------------------------------------------------ v3.0.5

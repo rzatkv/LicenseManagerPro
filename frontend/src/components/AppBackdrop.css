@@ -530,3 +530,62 @@
     .falling-petal, .falling-petal i, .raindrop, .wind-streak,
     button.accent-leaving::before, button.accent-landing::before, a.action-btn.accent-leaving::before, a.action-btn.accent-landing::before { animation: none; }
 }
+
+/* ---- v3.0.36 PHONE LIGHTENING (CSS-only) ----
+   The scene lags on phones: four aurora curtains each repainting a
+   full-height band with an animated clip-path + hue-rotate + blur,
+   48 snowflakes / 36 raindrops / 20 leaves / 16 petals all animating
+   at once, rotating conic-gradient sun rays, and 20px backdrop-blur
+   glass re-blurred over the moving scene every frame. On phones
+   (max-width: 768px — the project's mobile breakpoint, as in
+   Login.css / index.css) the scene is thinned, never removed, so it
+   stays recognizable: sky, sun/moon, 2 aurora curtains, 2 clouds,
+   half the particles, the scene strip.
+   SWAY IS UNTOUCHED: .scene-tree keeps its single rotation-only
+   animation, its transform-origin (50% 100% of the whole-tree box)
+   and its JS-driven --sway-deg amplitude — no translate, no drift,
+   no detachment. The sway animation is transform-only and cheap;
+   thinning it would risk the v3.0.32 fix, so it is left exactly
+   as-is. The day-part scene filters, Shamsi season mapping and
+   pointer-events:none on every decorative layer are likewise
+   untouched. Particle COUNTS are set in AppBackdrop.js (see the
+   JS follow-up in the round report); the :nth-child(2n) rules below
+   only hide every second already-rendered particle via CSS. */
+@media (max-width: 768px) {
+    /* Aurora: 4 curtains -> 2 (blobs 3 + 4 hidden). The billow
+       animation (per-frame clip-path + hue-rotate + blur repaint)
+       is killed — the two remaining curtains keep only the sweep,
+       which is transform-only, slowed ~2x (19s -> 38s, 25s -> 50s)
+       so the phone does half the compositor work it did. Blur
+       6px -> 3px on the survivors. */
+    .aurora-blob-3, .aurora-blob-4 { display: none; }
+    .aurora-blob-1 { animation-name: aurora-sweep-1; animation-duration: 38s; }
+    .aurora-blob-2 { animation-name: aurora-sweep-2; animation-duration: 50s; }
+    .aurora-blob { filter: blur(3px); }
+    /* Clouds: 4 -> 2 (3rd + 4th hidden), and the 1.4px blur that
+       softens every cloud is dropped — the drift itself is
+       transform-only and stays. */
+    .backdrop-clouds .backdrop-cloud:nth-child(3),
+    .backdrop-clouds .backdrop-cloud:nth-child(4) { display: none; }
+    .backdrop-cloud { filter: none; }
+    /* Particles, halved via CSS (JS still renders the full set —
+       see the JS follow-up): snow 48 -> 24, rain 36 -> 18,
+       leaves 20 -> 10, petals 16 -> 8. The fall/sway/tumble
+       animations are transform-only and stay, so the shower still
+       reads. The per-flake glow (box-shadow on every flake) is
+       dropped — plain white dots read the same at phone size. */
+    .backdrop-snow .snowflake:nth-child(2n),
+    .backdrop-rain .raindrop:nth-child(2n),
+    .backdrop-leaves .falling-leaf:nth-child(2n),
+    .backdrop-petals .falling-petal:nth-child(2n) { display: none; }
+    .backdrop-snow .snowflake i { box-shadow: none; }
+    /* Wind streaks: decorative full-width fast translates — hidden
+       outright on phones. */
+    .backdrop-wind { display: none; }
+    /* Sun: the rotating conic-gradient rays (::before + .rays) and
+       the pulsing glow (scale on a blurred disc) are repaint-heavy
+       and invisible at phone size — frozen. The static disc, glow
+       and moon stay exactly as they are. */
+    .backdrop-sun::before, .backdrop-sun-rays, .backdrop-sun-core,
+    .backdrop-sun-low-core { animation: none; }
+}

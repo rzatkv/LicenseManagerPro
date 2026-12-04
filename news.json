@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v336-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.36 is out",
+        "fa": "نسخه ۳٫۰٫۳۶ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Every part of the background animation can now be turned on or off, per admin, in a new Settings > Animation tab: the seasonal scene, tree sway, aurora, clouds, sun, moon and stars, snow, rain, falling leaves and petals, wind streaks, the seasonal marks on cards and buttons, the living marks that slide off and land again, and the login page orbs and rotating headline. Everything stays on by default, and a change applies immediately — no save button, no reload. Phones also get a lighter scene now: fewer snowflakes, raindrops, leaves and petals, two clouds instead of four, and no wind streaks, so the animation stays smooth on small screens.",
+        "fa": "حالا هر بخش از انیمیشن پس‌زمینه را می‌توان برای هر مدیر جداگانه روشن یا خاموش کرد، در تب جدید تنظیمات > انیمیشن: صحنه فصلی، تاب خوردن درخت‌ها، شفق قطبی، ابرها، خورشید و ماه و ستاره‌ها، برف، باران، برگ‌ها و گلبرگ‌های ریزان، رگه‌های باد، نشان‌های فصلی روی کارت‌ها و دکمه‌ها، نشان‌های زنده‌ای که سر می‌خورند و دوباره می‌نشینند، و گوی‌ها و تیتر چرخان صفحه ورود. همه بخش‌ها به‌صورت پیش‌فرض روشن‌اند و تغییر بلافاصله اعمال می‌شود — بدون دکمه ذخیره و بدون بارگذاری دوباره. گوشی‌ها هم حالا صحنه سبک‌تری دارند: دانه‌های برف و قطره‌های باران و برگ‌ها و گلبرگ‌های کمتر، دو ابر به‌جای چهار ابر و بدون رگه باد، تا انیمیشن روی صفحه‌های کوچک روان بماند."
+      },
+      "date": "2026-12-04",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v335-release",
       "title": {
         "en": "LicenseManagerPro v3.0.35 is out",

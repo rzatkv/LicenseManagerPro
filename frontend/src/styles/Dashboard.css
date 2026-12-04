@@ -679,3 +679,19 @@
 .widget-size-l .action-btn { padding: 14px 24px; font-size: 16px; }
 .widget-size-s .highlights-slider { padding-top: 0; }
 .widget-size-l .highlights-slider { padding: 20px 8px 0; }
+
+/* v3.0.36 PHONE LIGHTENING: the dashboard is the page with the most
+   glass on screen at once — summary boxes, chart cards, the
+   highlights slider, news items, widget-controls cards and every
+   .dashboard-block are all 20px backdrop-blur over the animated
+   scene, re-blurred every frame the scene moves. 8px on phones
+   (max-width: 768px) — still frosted, far cheaper. The refresh
+   spin (.widget-refresh-btn.spinning svg) is user-triggered and
+   transform-only, so it is left alone. */
+@media (max-width: 768px) {
+    .summary-box, .chart-card, .highlights-slider, .news-item,
+    .widget-controls-card, .dashboard-block {
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+    }
+}

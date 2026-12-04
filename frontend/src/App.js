@@ -27,6 +27,7 @@ import {ToastProvider} from "./components/Toast";
 import {LanguageProvider} from "./i18n";
 import {ThemeProvider} from "./theme";
 import {CalendarSystemProvider} from "./calendarSystem";
+import {AnimationSettingsProvider} from "./animationSettings";
 import {isAuthenticated, getCurrentRole} from "./utils/auth";
 import {DEMO_MODE} from "./config";
 
@@ -45,6 +46,7 @@ function App() {
     return (
         <ThemeProvider>
             <CalendarSystemProvider>
+            <AnimationSettingsProvider>
             <AppBackdrop />
             <LanguageProvider>
                 <ToastProvider>
@@ -89,6 +91,7 @@ function App() {
                 </Router>
                 </ToastProvider>
             </LanguageProvider>
+            </AnimationSettingsProvider>
             </CalendarSystemProvider>
         </ThemeProvider>
     );

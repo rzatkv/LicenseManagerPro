@@ -28,6 +28,14 @@ const versionSrc = fs.readFileSync(path.join(__dirname, "..", "src", "version.js
 const versionMatch = versionSrc.match(/APP_VERSION = "([^"]+)"/);
 const APP_VERSION_VALUE = versionMatch ? versionMatch[1] : "unknown";
 src = src.replace(/^import \{APP_VERSION\} from "\.\.\/version";.*$/m, `const APP_VERSION = ${JSON.stringify(APP_VERSION_VALUE)};`);
+// v3.0.36: demoData imports the shared all-true animation-parts
+// default — resolve it from animationSettings.js (single source of
+// truth) instead of hard-coding it here.
+const animSrc = fs.readFileSync(path.join(__dirname, "..", "src", "animationSettings.js"), "utf8");
+const animKeysMatch = animSrc.match(/ANIMATION_PART_KEYS = \[([\s\S]*?)\];/);
+const animKeys = animKeysMatch ? [...animKeysMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+const animDefaults = Object.fromEntries(animKeys.map((k) => [k, true]));
+src = src.replace(/^import \{DEFAULT_ANIMATION_PARTS\} from "\.\.\/animationSettings";.*$/m, `const DEFAULT_ANIMATION_PARTS = ${JSON.stringify(animDefaults)};`);
 src = src.replace(/^export \{DEMO_MODE\};.*$/m, "");
 src = src.replace(/^export const /gm, "const ");
 src = src.replace(/^export async function /gm, "async function ");
@@ -51,10 +59,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.35
+  // 1. Seed versions bumped to 3.0.36
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.35", settings.app_version === "3.0.35", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.35", settings.latest_version === "3.0.35", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.36", settings.app_version === "3.0.36", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.36", settings.latest_version === "3.0.36", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -216,13 +224,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.35", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.35/licensemanagerpro-whmcs-3.0.35.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.36", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.36/licensemanagerpro-whmcs-3.0.36.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.35", versions.whmcs && versions.whmcs.local === "3.0.35" && versions.odoo && versions.odoo.latest === "3.0.35", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.36", versions.whmcs && versions.whmcs.local === "3.0.36" && versions.odoo && versions.odoo.latest === "3.0.36", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.35", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.36", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -350,6 +358,21 @@ function check(name, cond, extra) {
   try { await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "shamsi"}); } catch (e) { calBad = e.status === 400; }
   check("calendar_system PUT rejects an unknown system", calBad);
   await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "jalali"});
+  // v3.0.36: per-admin animation parts (animation_parts) — the
+  // backdrop, the login page and Settings > Animation share it.
+  const animSeed = await mockRequest("GET", "/users/me/preferences");
+  check("animation_parts seeds all 14 parts on", animSeed.preferences && animSeed.preferences.animation_parts && Object.keys(animSeed.preferences.animation_parts).length === 14 && Object.values(animSeed.preferences.animation_parts).every((v) => v === true), JSON.stringify(animSeed.preferences && animSeed.preferences.animation_parts));
+  const animSaved = await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {snow: false, aurora: false}});
+  check("animation_parts PUT persists a partial dict", animSaved.preferences && animSaved.preferences.animation_parts && animSaved.preferences.animation_parts.snow === false && animSaved.preferences.animation_parts.aurora === false, JSON.stringify(animSaved.preferences));
+  const animRead = await mockRequest("GET", "/users/me/preferences");
+  check("animation_parts round-trips", animRead.preferences && animRead.preferences.animation_parts && animRead.preferences.animation_parts.snow === false, JSON.stringify(animRead.preferences));
+  let animBadKey = false;
+  try { await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {fog: true}}); } catch (e) { animBadKey = e.status === 400; }
+  check("animation_parts PUT rejects an unknown key", animBadKey);
+  let animBadValue = false;
+  try { await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {snow: "off"}}); } catch (e) { animBadValue = e.status === 400; }
+  check("animation_parts PUT rejects a non-bool value", animBadValue);
+  await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: animDefaults});
   const actTrend = await mockRequest("GET", "/dashboard/activations-trend?days=14");
   check("activations trend returns 14 points", actTrend.points && actTrend.points.length === 14, JSON.stringify(actTrend.points && actTrend.points.length));
   const whStats = await mockRequest("GET", "/dashboard/webhook-stats");
@@ -359,8 +382,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 33 seeded items", Array.isArray(news.items) && news.items.length === 33, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.35 release note, both languages", news.items[0].id === "v335-release" && news.items[0].title.en.includes("3.0.35") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 34 seeded items", Array.isArray(news.items) && news.items.length === 34, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.36 release note, both languages", news.items[0].id === "v336-release" && news.items[0].title.en.includes("3.0.36") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -773,13 +796,13 @@ function check(name, cond, extra) {
   // season probe (probe-season-scene.cjs).
   const backdropJs = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
   check("backdrop renders the seasonal scene + flowing aurora curtains inside it", backdropJs.includes("SeasonScene") && backdropJs.includes("useSeasonWeather") && backdropJs.includes("backdrop-aurora") && backdropJs.includes("aurora-blob-4") && backdropCss.includes(".aurora-blob") && backdropCss.includes("@keyframes aurora-sweep-1") && backdropCss.includes("@keyframes aurora-billow-1"));
-  check("aurora renders only at night (isNight gate)", backdropJs.includes("{isNight && (") && backdropJs.includes("backdrop-aurora"));
+  check("aurora renders only at night (isNight gate) and only when its animation part is on", backdropJs.includes("{isNight && parts.aurora && (") && backdropJs.includes("backdrop-aurora"));
   check("aurora sweep is fast and wide (19/25/31/37s, ±24vw) so 12s of motion is obvious", backdropCss.includes("translate3d(-24vw, 0, 0)") && backdropCss.includes("19s linear infinite") && backdropCss.includes("25s linear infinite") && backdropCss.includes("31s linear infinite") && backdropCss.includes("37s linear infinite"));
   check("aurora bands are narrow with real dark gaps between them (<=18vw wide)", backdropCss.includes("width: 16vw") && backdropCss.includes("width: 14vw") && backdropCss.includes("width: 18vw") && backdropCss.includes("width: 13vw"));
   check("aurora billow changes hem + opacity + hue, not just position", backdropCss.includes("aurora-billow-1") && backdropCss.includes("hue-rotate(-18deg)") && backdropCss.includes("hue-rotate(28deg)") && backdropCss.includes("background-position: 260px 0, 0 0"));
   check("aurora colours are green/teal/blue, not orange/red", backdropCss.includes("#34D399") && backdropCss.includes("#2DD4BF") && backdropCss.includes("#38BDF8") && !backdropCss.includes("#F97316"));
   check("clouds are tiered cumulus (dome peak inside the box, puffs fade before the edges, shaded underside), not a flat slab", (() => { const m = backdropCss.match(/\.backdrop-cloud \{[^}]*\}/); return !!m && m[0].includes("width: 230px") && m[0].includes("height: 132px") && m[0].includes("--dome-x") && m[0].includes("ellipse 72px 42px") && m[0].includes("ellipse 128px 26px") && !m[0].includes("linear-gradient"); })());
-  check("backdrop has visible weather particles (48 snow / 36 rain)", backdropJs.includes("length: 48") && backdropJs.includes("length: 36") && backdropCss.includes("@keyframes particle-fall"));
+  check("backdrop has visible weather particles (48 snow / 36 rain desktop, capped on phones)", backdropJs.includes("length: isPhone ? 24 : 48") && backdropJs.includes("length: isPhone ? 24 : 36") && backdropJs.includes("length: isPhone ? 16 : 20") && backdropJs.includes("length: isPhone ? 12 : 16") && backdropJs.includes("length: isPhone ? 2 : 4") && backdropJs.includes("length: isPhone ? 0 : 6") && backdropCss.includes("@keyframes particle-fall"));
   check("backdrop scene has mountains + natural trees + snowmen", backdropJs.includes("mountains") && backdropJs.includes("TREE_SHAPES") && backdropJs.includes("Snowman"));
   check("login orbs drift visibly (200px, 10-12s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("11s ease-in-out") && loginCss.includes("12s ease-in-out") && loginCss.includes("10s ease-in-out"));
 
@@ -1008,7 +1031,7 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.35 everywhere it is asserted", APP_VERSION_VALUE === "3.0.35");
+  check("frontend version is 3.0.36 everywhere it is asserted", APP_VERSION_VALUE === "3.0.36");
 
   // v3.0.35: universal 3-system date picker — integration wiring.
   const calendarSystemSrc = fs.readFileSync(path.join(__dirname, "..", "src", "calendarSystem.js"), "utf8");
@@ -1020,6 +1043,16 @@ function check(name, cond, extra) {
   check("calendar events page wires the DatePicker with the display system", calendarEventsSrc.includes('testId="calendar-events-date"') && calendarEventsSrc.includes("initialSystem={calendarSystem}") && !calendarEventsSrc.includes('type="date"'));
   check("IPPanel wires the DatePicker for birth date and send time", ippanelSrc.includes('testId="ippanel-birth-date"') && ippanelSrc.includes('testId="ippanel-send-date"') && ippanelSrc.includes('data-testid="ippanel-send-time"') && !ippanelSrc.includes('type="datetime-local"') && !ippanelSrc.includes('type="date"'));
   check("license list renders dates in the display system", licenseListSrc.includes("formatDateInSystem(license.created_at, calendarSystem, lang)") && licenseListSrc.includes("formatDateInSystem(editing.expires_at, calendarSystem, lang)") && !licenseListSrc.includes("formatDate("));
+
+  // v3.0.36: animation settings — per-admin animation_parts.
+  const animationSettingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "animationSettings.js"), "utf8");
+  const backdropSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
+  check("animation provider reads server animation_parts with the lmp.animation.parts fallback", animationSettingsSrc.includes('get("/users/me/preferences")') && animationSettingsSrc.includes('put("/users/me/preferences", {key: ANIMATION_PARTS_KEY') && animationSettingsSrc.includes("lmp.animation.parts") && animationSettingsSrc.includes("DEFAULT_ANIMATION_PARTS"));
+  check("Settings has an Animation tab with one toggle per part, no save button", settingsPageSrc.includes('"animation"') && settingsPageSrc.includes('tab === "animation"') && settingsPageSrc.includes("AnimationSettingsSection") && settingsPageSrc.includes('data-testid="animation-settings-section"') && settingsPageSrc.includes("ANIMATION_PART_KEYS"));
+  check("animation i18n keys exist in en + fa", translationsSrc.includes('"settings.tabs.animation": "Animation"') && translationsSrc.includes('"settings.tabs.animation": "انیمیشن"') && translationsSrc.includes('"settings.animation.title": "Animation"') && translationsSrc.includes('"settings.animation.title": "انیمیشن"') && translationsSrc.includes('"settings.animation.scene": "Seasonal scene"') && translationsSrc.includes('"settings.animation.scene": "صحنه فصلی"'));
+  check("AppBackdrop gates every part on its animation flag", backdropSrc.includes("parts.aurora") && backdropSrc.includes("parts.clouds") && backdropSrc.includes("parts.sunMoon") && backdropSrc.includes("parts.scene") && backdropSrc.includes("parts.snow") && backdropSrc.includes("parts.rain") && backdropSrc.includes("parts.leaves") && backdropSrc.includes("parts.petals") && backdropSrc.includes("parts.wind") && backdropSrc.includes("parts.sway") && backdropSrc.includes("parts.accents") && backdropSrc.includes("parts.accentCycle"));
+  check("Login gates its orbs and hero rotation on the animation flags", loginSrc.includes("animationParts.loginOrbs") && loginSrc.includes("animationParts.loginHero"));
+  check("App wires the AnimationSettingsProvider around the backdrop", appSrc.includes("AnimationSettingsProvider") && appSrc.includes("<AppBackdrop />"));
 
   // 36. v3.0.25: seasonal/weather background — weather-config mock,
   // test-connection results, weather-current, and the per-admin

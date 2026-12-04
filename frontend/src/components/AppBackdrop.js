@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useState} from "react";
 import {useSeasonWeather} from "../utils/useSeasonWeather";
+import {useAnimationSettings} from "../animationSettings";
 import {getDayPart, parseTodOverride, parseWindOverride, TEHRAN_DEFAULT} from "../utils/weather";
 import "./AppBackdrop.css";
 import "./SeasonAccent.css";
@@ -1234,6 +1235,17 @@ function AppBackdrop() {
         ? Math.max(-24, Math.min(24, (windDrift / 120) * 24))
         : 5;
 
+    // Phone lightening (v3.0.36, JS half — the CSS agent owns the
+    // other half): particle counts are capped on phones (matchMedia
+    // at memo time, before the particle memos below). The CSS hides
+    // every 2nd snow/rain/leaf/petal node, the 3rd/4th cloud and
+    // all wind streaks, so the JS caps are set so the VISIBLE counts
+    // match the brief: 12 snow / 12 rain / 8 leaves / 6 petals /
+    // 2 clouds / 0 wind streaks. Desktop counts are unchanged.
+    // prefers-reduced-motion is untouched (the CSS kill-switch
+    // still applies).
+    const isPhone = useMemo(() => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 768px)").matches, []);
+
     // Visibility is a requirement, not a garnish (the sibling AutoDS
     // build's live check measured its snow at 9/16480 sky pixels
     // changing in 5s — a faint dusting). Snow is 48 flakes, 5–12px,
@@ -1241,7 +1253,7 @@ function AppBackdrop() {
     // clearly felt in both themes, still transform/opacity only.
     const snowflakes = useMemo(() => {
         const rnd = mulberry32(20251202);
-        return Array.from({length: 48}, (_, i) => ({
+        return Array.from({length: isPhone ? 24 : 48}, (_, i) => ({
             id: i,
             x: rnd() * 100,
             size: 5 + rnd() * 7,
@@ -1251,11 +1263,11 @@ function AppBackdrop() {
             swayDur: 2.4 + rnd() * 2.4,
             opacity: 0.7 + rnd() * 0.3,
         }));
-    }, []);
+    }, [isPhone]);
 
     const raindrops = useMemo(() => {
         const rnd = mulberry32(20251203);
-        return Array.from({length: 36}, (_, i) => ({
+        return Array.from({length: isPhone ? 24 : 36}, (_, i) => ({
             id: i,
             x: rnd() * 100,
             dur: 0.7 + rnd() * 0.5,
@@ -1263,7 +1275,7 @@ function AppBackdrop() {
             len: 16 + rnd() * 14,
             opacity: 0.5 + rnd() * 0.4,
         }));
-    }, []);
+    }, [isPhone]);
 
     // Seasonal falling motion (in addition to the weather particles):
     // leaves drift down in autumn, petals in spring — gentle, decorative,
@@ -1276,7 +1288,7 @@ function AppBackdrop() {
     // shower unmistakable.
     const fallingLeaves = useMemo(() => {
         const rnd = mulberry32(20251206);
-        return Array.from({length: 20}, (_, i) => ({
+        return Array.from({length: isPhone ? 16 : 20}, (_, i) => ({
             id: i,
             x: rnd() * 100,
             size: 12 + rnd() * 6,
@@ -1288,11 +1300,11 @@ function AppBackdrop() {
             variant: i % LEAF_BLADES.length,
             opacity: 0.8 + rnd() * 0.2,
         }));
-    }, []);
+    }, [isPhone]);
 
     const fallingPetals = useMemo(() => {
         const rnd = mulberry32(20251207);
-        return Array.from({length: 16}, (_, i) => ({
+        return Array.from({length: isPhone ? 12 : 16}, (_, i) => ({
             id: i,
             x: rnd() * 100,
             size: 10 + rnd() * 5,
@@ -1304,11 +1316,11 @@ function AppBackdrop() {
             variant: i % PETAL_BLADES.length,
             opacity: 0.8 + rnd() * 0.2,
         }));
-    }, []);
+    }, [isPhone]);
 
     const clouds = useMemo(() => {
         const rnd = mulberry32(20251204);
-        return Array.from({length: 4}, (_, i) => ({
+        return Array.from({length: isPhone ? 2 : 4}, (_, i) => ({
             id: i,
             top: 4 + rnd() * 22,
             scale: 0.6 + rnd() * 0.6,
@@ -1320,11 +1332,11 @@ function AppBackdrop() {
             delay: -rnd() * 30,
             drift: 140 + rnd() * 80,
         }));
-    }, []);
+    }, [isPhone]);
 
     const windStreaks = useMemo(() => {
         const rnd = mulberry32(20251205);
-        return Array.from({length: 6}, (_, i) => ({
+        return Array.from({length: isPhone ? 0 : 6}, (_, i) => ({
             id: i,
             top: 8 + rnd() * 55,
             dur: 1.1 + rnd() * 0.9,
@@ -1332,7 +1344,14 @@ function AppBackdrop() {
             len: 60 + rnd() * 90,
             opacity: 0.18 + rnd() * 0.2,
         }));
-    }, []);
+    }, [isPhone]);
+
+    // Animation parts (v3.0.36, animation-settings round): one
+    // boolean per part from the AnimationSettingsProvider (server
+    // preference wins, then localStorage `lmp.animation.parts`,
+    // then all on). Every show* gate below is ANDed with its flag;
+    // outside the provider the hook degrades to the stored value.
+    const {animationParts: parts} = useAnimationSettings();
 
     const showSnow = condition === "snow";
     const showRain = condition === "rain" || condition === "storm";
@@ -1342,8 +1361,10 @@ function AppBackdrop() {
     // reads as a flat gradient. Sunny = bright puffs, rain =
     // grey-blue (.backdrop-clouds-rain), storm = dark slate.
     const showClouds = true;
-    // Precipitation, for the moon-dim + sun-dim rules below.
-    const precip = showSnow || showRain;
+    // Precipitation, for the moon-dim + sun-dim rules below — ANDed
+    // with the parts, so a part turned off stops dimming too (no
+    // dimming for precipitation nobody can see).
+    const precip = (showSnow && parts.snow) || (showRain && parts.rain);
     // Sun and moon (v3.0.27 — the v3.0.26 fixed 19:00–06:00 night is
     // replaced by the computed day-part): the sun shines at DAY and
     // sits LOW at dawn/dusk for EVERY condition except storm — the
@@ -1413,7 +1434,16 @@ function AppBackdrop() {
     // that edge, so it cannot cover text. Selector must match the
     // host list in SeasonAccent.css (including the ::after hosts
     // .social-panel / .profile-password-trigger).
+    // v3.0.36: gated on parts.accents IN JS (the slot-assignment
+    // effect itself — the cleaner host, since the CSS only renders
+    // a mark where a slot exists). With accents off, every slot
+    // already assigned is stripped, so no settled mark survives
+    // the toggle; with them back on, slots are assigned fresh.
     useEffect(() => {
+        if (!parts.accents) {
+            document.querySelectorAll("[data-accent-slot]").forEach((el) => el.removeAttribute("data-accent-slot"));
+            return undefined;
+        }
         const HOSTS = ".glass-card:not(.social-panel):not(.summary-box), .dashboard-block, .login-form, .modal-card, button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close), .action-btn, .layout-nav-link, .layout-bottomnav-link, .summary-icon, .chart-title-icon, .layout-nav-icon, .social-panel, .profile-password-trigger";
         const assignSlots = (root) => {
             if (!root || root.nodeType !== 1) return;
@@ -1434,7 +1464,7 @@ function AppBackdrop() {
         });
         obs.observe(document.body, {childList: true, subtree: true});
         return () => obs.disconnect();
-    }, []);
+    }, [parts.accents]);
 
     // Living button accents (v3.0.27, user 2026-12-03: the leaves on
     // buttons still don't look random/alive enough — «هنوز روی دکمه
@@ -1460,7 +1490,10 @@ function AppBackdrop() {
     // covers the other seasons' marks (snow cap, blossom, fruit)
     // since they all ride the same ::before. Reduced-motion users
     // get no cycle.
+    // v3.0.36: the whole cycle effect is skipped when
+    // parts.accentCycle is off (static marks, if on, stay put).
     useEffect(() => {
+        if (!parts.accentCycle) return undefined;
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
         let stopped = false;
         const timers = [];
@@ -1501,13 +1534,19 @@ function AppBackdrop() {
         };
         later(cycle, 2500 + Math.random() * 2500);
         return () => { stopped = true; timers.forEach(clearTimeout); };
-    }, []);
+    }, [parts.accentCycle]);
 
     return (
         <>
+        {/* v3.0.36: sway off renders the trees static — the
+            scene-sway keyframes rotate ±var(--sway-deg), so a
+            0deg amplitude is a static tree with the animation
+            still running at zero amplitude. The transform-origin
+            (50% 100%, trunk base) is untouched, and no translate
+            is reintroduced — the sway rule stands. */}
         <div
             className={`app-backdrop scene-${season}${condition ? ` weather-${condition}` : " weather-none"}${windy ? " is-windy" : ""}${veryWindy ? " is-very-windy" : ""} daypart-${dayPart}${isNight ? " is-night" : ""}${isDawn ? " is-dawn" : ""}${isDusk ? " is-dusk" : ""}`}
-            style={{"--wind-drift": `${windDrift}px`, "--rain-slant": `${rainSlant}deg`, "--sway-deg": `${swayDeg}deg`}}
+            style={{"--wind-drift": `${windDrift}px`, "--rain-slant": `${rainSlant}deg`, "--sway-deg": parts.sway ? `${swayDeg}deg` : "0deg"}}
             data-tod-override={todOverride || undefined}
             data-wind-kmh={windSpeed}
             aria-hidden="true"
@@ -1535,7 +1574,7 @@ function AppBackdrop() {
                 .layout is now position:relative + z-index:1
                 (Layout.css): the whole backdrop sits behind all
                 content. */}
-            {isNight && (
+            {isNight && parts.aurora && (
             <div className="backdrop-aurora" aria-hidden="true">
                 <span className="aurora-blob aurora-blob-1" />
                 <span className="aurora-blob aurora-blob-2" />
@@ -1543,7 +1582,7 @@ function AppBackdrop() {
                 <span className="aurora-blob aurora-blob-4" />
             </div>
             )}
-            {showMoon && (
+            {showMoon && parts.sunMoon && (
                 <div className="backdrop-stars" />
             )}
             {/* Celestial bodies in the top band (v3.0.27 — see the
@@ -1554,7 +1593,7 @@ function AppBackdrop() {
                 it renders ABOVE the content, genuinely low on the
                 horizon, as a fixed sibling of this div (see below).
                 One body at a time: moon xor day sun xor low sun. */}
-            {showMoon && (
+            {showMoon && parts.sunMoon && (
                 <div className={`backdrop-moon${precip ? " backdrop-moon-dim" : ""}`} style={{top: celestialTop}} aria-hidden="true">
                     <span className="backdrop-moon-core">
                         {/* Real craters (v3.0.27 realism, user 2026-12-03):
@@ -1570,13 +1609,13 @@ function AppBackdrop() {
                     </span>
                 </div>
             )}
-            {showSun && dayPart === "day" && (
+            {showSun && dayPart === "day" && parts.sunMoon && (
                 <div className={`backdrop-sun${sunDayDim ? " backdrop-sun-dim" : ""}`} style={{top: celestialTop}} aria-hidden="true">
                     <span className="backdrop-sun-rays" />
                     <span className="backdrop-sun-core" />
                 </div>
             )}
-            {showClouds && (
+            {showClouds && parts.clouds && (
                 <div className={`backdrop-clouds${storm ? " backdrop-clouds-storm" : ""}${showRain && !storm ? " backdrop-clouds-rain" : ""}`}>
                     {clouds.map((c) => (
                         <span
@@ -1587,8 +1626,11 @@ function AppBackdrop() {
                     ))}
                 </div>
             )}
-            <SeasonScene season={season} isNight={isNight} />
-            {showLeaves && (
+            {/* v3.0.36: the whole scene strip (incl. its SVG stars)
+                goes with parts.scene; the DOM stars above are gated
+                separately by parts.sunMoon. */}
+            {parts.scene && <SeasonScene season={season} isNight={isNight} />}
+            {showLeaves && parts.leaves && (
                 <div className="backdrop-leaves">
                     {fallingLeaves.map((f) => (
                         <span
@@ -1601,7 +1643,7 @@ function AppBackdrop() {
                     ))}
                 </div>
             )}
-            {showPetals && (
+            {showPetals && parts.petals && (
                 <div className="backdrop-petals">
                     {fallingPetals.map((f) => (
                         <span
@@ -1614,7 +1656,7 @@ function AppBackdrop() {
                     ))}
                 </div>
             )}
-            {showSnow && (
+            {showSnow && parts.snow && (
                 <div className="backdrop-snow">
                     {snowflakes.map((f) => (
                         <span
@@ -1627,7 +1669,7 @@ function AppBackdrop() {
                     ))}
                 </div>
             )}
-            {showRain && (
+            {showRain && parts.rain && (
                 <div className={`backdrop-rain${storm ? " backdrop-rain-storm" : ""}`}>
                     {raindrops.map((d) => (
                         <span
@@ -1638,7 +1680,7 @@ function AppBackdrop() {
                     ))}
                 </div>
             )}
-            {veryWindy && (
+            {veryWindy && parts.wind && (
                 <div className="backdrop-wind">
                     {windStreaks.map((w) => (
                         <span
@@ -1665,7 +1707,7 @@ function AppBackdrop() {
             precipitation falls (sunLowDim) and hidden in storm
             (showSun gate). Modals/toasts (z-900) still paint above
             it. On phones it sits above the bottom nav. */}
-        {showSun && sunLow && (
+        {showSun && sunLow && parts.sunMoon && (
             <div className={`backdrop-sun-low-ontop${sunLowDim ? " backdrop-sun-low-dim" : ""}`} aria-hidden="true">
                 <span className="backdrop-sun-low-core" />
             </div>

@@ -249,3 +249,36 @@ a.action-btn.accent-landing::before { animation: accent-land 0.8s ease-out; }
     60% { opacity: 1; }
     100% { opacity: 1; transform: var(--accent-transform, translateX(0)) translateY(0) rotate(0deg); }
 }
+
+/* v3.0.36 PHONE LIGHTENING: the living-accent cycle (a mark sliding
+   off one button and a new one landing on another, at random
+   intervals) wakes the compositor constantly for a decoration. On
+   phones the cycle is frozen — the settled seasonal marks stay on
+   every button/card exactly as placed, just no longer cycling.
+   The marks themselves are static ::before images, untouched. */
+@media (max-width: 768px) {
+    button.accent-leaving::before,
+    a.layout-nav-link.accent-leaving::before,
+    a.layout-bottomnav-link.accent-leaving::before,
+    a.action-btn.accent-leaving::before,
+    button.accent-landing::before,
+    a.layout-nav-link.accent-landing::before,
+    a.layout-bottomnav-link.accent-landing::before,
+    a.action-btn.accent-landing::before { animation: none; }
+}
+
+/* v3.0.36 REDUCED MOTION (same-file kill-switch for this file's own
+   keyframes — AppBackdrop.css already kills these selectors too, and
+   index.css has a global kill-switch; this one stands on its own so
+   the accent cycle respects reduced motion even if those files are
+   ever split out). */
+@media (prefers-reduced-motion: reduce) {
+    button.accent-leaving::before,
+    a.layout-nav-link.accent-leaving::before,
+    a.layout-bottomnav-link.accent-leaving::before,
+    a.action-btn.accent-leaving::before,
+    button.accent-landing::before,
+    a.layout-nav-link.accent-landing::before,
+    a.layout-bottomnav-link.accent-landing::before,
+    a.action-btn.accent-landing::before { animation: none; }
+}

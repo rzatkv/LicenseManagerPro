@@ -266,3 +266,15 @@
   .layout-topbar { padding: 10px 12px; gap: 8px; }
   .layout-topbar-right { gap: 4px; }
 }
+
+/* v3.0.36 PHONE LIGHTENING: the sidebar (drawer), topbar and bottom
+   nav are 20px backdrop-blur glass sitting directly over the
+   animated scene — the browser re-blurs them every frame the scene
+   moves. 8px on phones (max-width: 768px): still frosted, far
+   cheaper. Desktop keeps 20px. */
+@media (max-width: 768px) {
+  .layout-sidebar, .layout-topbar, .layout-bottomnav {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+}

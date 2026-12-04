@@ -2,6 +2,10 @@ import {DEMO_MODE} from "../config";
 // v3.0.5: single version constant (frontend/src/version.js) — the demo
 // and the real app can never disagree about the version again.
 import {APP_VERSION} from "../version";
+// v3.0.36: the all-true animation-parts default, shared with the
+// provider and AppBackdrop — the demo seed stores it verbatim so a
+// fresh demo DB has every part on, like the real backend default.
+import {DEFAULT_ANIMATION_PARTS} from "../animationSettings";
 
 /**
  * Demo backend: an in-browser mock of the real FastAPI API (v2.3).
@@ -26,6 +30,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v336-release", title: {en: "LicenseManagerPro v3.0.36 is out", fa: "نسخه ۳٫۰٫۳۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every part of the background animation can now be turned on or off, per admin, in a new Settings > Animation tab: the seasonal scene, tree sway, aurora, clouds, sun, moon and stars, snow, rain, falling leaves and petals, wind streaks, the seasonal marks on cards and buttons, the living marks that slide off and land again, and the login page orbs and rotating headline. Everything stays on by default, and a change applies immediately — no save button, no reload. Phones also get a lighter scene now: fewer snowflakes, raindrops, leaves and petals, two clouds instead of four, and no wind streaks, so the animation stays smooth on small screens.", fa: "حالا هر بخش از انیمیشن پس‌زمینه را می‌توان برای هر مدیر جداگانه روشن یا خاموش کرد، در تب جدید تنظیمات > انیمیشن: صحنه فصلی، تاب خوردن درخت‌ها، شفق قطبی، ابرها، خورشید و ماه و ستاره‌ها، برف، باران، برگ‌ها و گلبرگ‌های ریزان، رگه‌های باد، نشان‌های فصلی روی کارت‌ها و دکمه‌ها، نشان‌های زنده‌ای که سر می‌خورند و دوباره می‌نشینند، و گوی‌ها و تیتر چرخان صفحه ورود. همه بخش‌ها به‌صورت پیش‌فرض روشن‌اند و تغییر بلافاصله اعمال می‌شود — بدون دکمه ذخیره و بدون بارگذاری دوباره. گوشی‌ها هم حالا صحنه سبک‌تری دارند: دانه‌های برف و قطره‌های باران و برگ‌ها و گلبرگ‌های کمتر، دو ابر به‌جای چهار ابر و بدون رگه باد، تا انیمیشن روی صفحه‌های کوچک روان بماند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v335-release", title: {en: "LicenseManagerPro v3.0.35 is out", fa: "نسخه ۳٫۰٫۳۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every date field now opens a calendar picker with a Shamsi, Gregorian and Hijri switch, default Shamsi: the calendar-events date, the IPPanel birth date, and the IPPanel send time (date picker plus a time field). Whatever you pick is still stored as a Gregorian date, exactly as before. And every date shown in the panel now follows your own new Display calendar setting in Settings > General — Shamsi, Gregorian or Hijri — instead of the old site-wide calendar; the header calendar popover shares the same setting, so it can never disagree with the rest of the panel.", fa: "همه فیلدهای تاریخ حالا یک تقویم باز می‌کنند با امکان جابه‌جایی بین شمسی، میلادی و قمری، پیش‌فرض شمسی: تاریخ رویدادهای تقویم، تاریخ تولد در آی‌پی‌پنل و زمان ارسال (تقویم تاریخ به‌همراه فیلد ساعت). هر چیزی که انتخاب کنید هنوز مثل قبل به‌صورت تاریخ میلادی ذخیره می‌شود. و همه تاریخ‌های نمایش داده‌شده در پنل حالا از تنظیم جدید «تقویم نمایشی» خودتان در تنظیمات > عمومی پیروی می‌کنند — شمسی، میلادی یا قمری — به‌جای تقویم سراسری قدیمی سایت؛ تقویم بالای صفحه هم همان تنظیم را دارد، پس هیچ‌وقت با بقیه پنل اختلاف ندارد."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v334-release", title: {en: "LicenseManagerPro v3.0.34 is out", fa: "نسخه ۳٫۰٫۳۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Faster aurora, from your live check of v3.0.33. The aurora moved, but too slowly: on a desktop screen two screenshots 12 seconds apart showed the bands in almost the same places. Now the curtains sweep about twice as fast and are narrower, with real dark gaps between them, so 12 seconds of motion is obvious — the bands clearly change position and shape in green, teal and blue, still only at night. Nothing else in the scene changed: the clouds, trees, sun and everything else stay as they were.", fa: "شفق سریع‌تر، از بررسی زنده شما روی ۳٫۰٫۳۳. شفق حرکت می‌کرد ولی خیلی کند بود: روی صفحه دسکتاپ دو عکس با ۱۲ ثانیه فاصله نوارها را تقریباً سر جایشان نشان می‌داد. حالا پرده‌ها حدود دو برابر سریع‌تر جابه‌جا می‌شوند و باریک‌ترند، با فاصله‌های تیره واقعی بینشان، پس حرکت ۱۲ ثانیه‌ای واضح است — نوارها به‌روشنی جای و شکلشان را با رنگ‌های سبز و فیروزه‌ای و آبی عوض می‌کنند، هنوز فقط شب. بقیه صحنه تغییری نکرده: ابرها، درخت‌ها، خورشید و بقیه چیزها همان‌طور که بودند مانده‌اند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v333-release", title: {en: "LicenseManagerPro v3.0.33 is out", fa: "نسخه ۳٫۰٫۳۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the scene, from your live check of v3.0.32. The aurora finally moves the way you can see it: the curtains sweep widely across the night sky in green, teal and blue, their hems rise and fall, they brighten and fade, and their colour drifts — two screenshots seconds apart now show a clearly different sky. And the aurora only appears at night now, as it should; the day, sunrise and sunset skies are clear of it. The clouds are real cumulus now: tall tiered puffs with a towering dome, sunlit tops and shaded undersides, not flat pills. The tree trunks curve more visibly too, and the far mountains have taller summits and deeper saddles instead of a row of similar triangles.", fa: "اصلاح‌های صحنه، از بررسی زنده شما روی ۳٫۰٫۳۲. شفق قطبی بالاخره جوری حرکت می‌کند که دیده می‌شود: پرده‌ها در آسمان شب با رنگ‌های سبز و فیروزه‌ای و آبی به‌طور گسترده جابه‌جا می‌شوند، لبه‌هایشان بالا و پایین می‌روند، روشن و کم‌نور می‌شوند و رنگشان جابه‌جا می‌شود — پس دو عکس با چند ثانیه فاصله آسمان کاملاً متفاوتی نشان می‌دهند. و شفق حالا فقط شب دیده می‌شود، همان‌طور که باید باشد؛ آسمان روز و طلوع و غروب از آن خالی است. ابرها هم حالا ابرهای واقعی پف‌دارند: توده‌های لایه‌لایه با گنبدی بلند، بالای روشن و زیر سایه‌دار، نه قرص‌های تخت. تنه درخت‌ها هم خمیدگی‌شان بیشتر دیده می‌شود و کوه‌های دور قله‌های بلندتر و دره‌های عمیق‌تری دارند، به‌جای ردیفی از مثلث‌های شبیه هم."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -193,7 +198,11 @@ function seed() {
         // jalali | gregorian | hijri, default jalali) — the same key
         // the real backend stores per admin; the header popover, the
         // date-field picker and Settings > General all read it.
-        preferences: {1: {calendar_system: "jalali"}},
+        // v3.0.36: the demo admin's animation parts (animation_parts,
+        // one bool per part, all true by default) — the same key the
+        // real backend stores per admin; AppBackdrop, the login page
+        // and Settings > Animation all read it.
+        preferences: {1: {calendar_system: "jalali", animation_parts: {...DEFAULT_ANIMATION_PARTS}}},
         // Global license-security config (v2.3): the strict default.
         licenseSecurity: {strictness: "strict", enforce_domain_lock: true, enforce_ip_lock: true, enforce_install_path_lock: true, enforce_activation_limit: true, missing_lock_behavior: "deny"},
         // Weather config (v3.0.25, seasonal background): default city
@@ -2008,6 +2017,18 @@ export async function mockRequest(method, endpoint, body) {
                 // gregorian | hijri; anything else is a 400.
                 if (body.key === "calendar_system" || body.key === "calendar") {
                     if (!["jalali", "gregorian", "hijri"].includes(body.value)) fail(400, "calendar_system must be jalali, gregorian or hijri");
+                }
+                // v3.0.36: same validation as the backend — the
+                // animation parts are a flat dict, known keys only,
+                // bool values only; anything else is a 400.
+                if (body.key === "animation_parts") {
+                    const known = ["scene", "sway", "aurora", "clouds", "sunMoon", "snow", "rain", "leaves", "petals", "wind", "accents", "accentCycle", "loginOrbs", "loginHero"];
+                    const v = body.value;
+                    if (!v || typeof v !== "object" || Array.isArray(v)) fail(400, "animation_parts must be an object");
+                    for (const [k, flag] of Object.entries(v)) {
+                        if (!known.includes(k)) fail(400, `unknown animation part: ${k}`);
+                        if (typeof flag !== "boolean") fail(400, `animation_parts.${k} must be a boolean`);
+                    }
                 }
                 // v3.0 per-admin themes: same validation as the backend —
                 // unknown preset/mode or a non-hex custom colour is a 400.

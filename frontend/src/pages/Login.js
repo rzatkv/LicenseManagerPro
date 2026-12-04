@@ -5,6 +5,7 @@ import {get, post} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
+import {useAnimationSettings} from "../animationSettings";
 import {isPhoneIdentifier, startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
 import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
 import "../styles/SocialButtons.css";
@@ -18,6 +19,11 @@ import {LogIn, ShieldCheck} from "lucide-react";
 function Login() {
     const {t, lang} = useLanguage();
     const {resolved} = useTheme();
+    // Animation parts (v3.0.36): the login orbs and the hero
+    // rotation follow the per-admin `animation_parts` preference
+    // (server wins, then localStorage, then all on — the hook
+    // degrades to the stored value outside the provider).
+    const {animationParts} = useAnimationSettings();
     const isDark = resolved === "dark";
     const [identifier, setIdentifier] = useState(DEMO_MODE ? "demo@demo.com" : "");
     const [password, setPassword] = useState(DEMO_MODE ? "demo1234" : "");
@@ -83,16 +89,19 @@ function Login() {
     // smooth crossfade. Pure CSS/JS animation — no video asset, so the
     // demo bundle stays small and the offline demo keeps working.
     // Auto-advance pauses on hover/focus and is disabled entirely when
-    // the user prefers reduced motion.
+    // the user prefers reduced motion. v3.0.36: also disabled when
+    // the admin turned the login hero off — the first slide stays
+    // static instead of rotating.
     const heroSlides = ["login.hero.1", "login.hero.2", "login.hero.3", "login.hero.4"];
     const [slide, setSlide] = useState(0);
     const [heroPaused, setHeroPaused] = useState(false);
     useEffect(() => {
         if (heroPaused) return undefined;
+        if (!animationParts.loginHero) return undefined;
         if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
         const id = setInterval(() => setSlide((s) => (s + 1) % heroSlides.length), 5000);
         return () => clearInterval(id);
-    }, [heroPaused, heroSlides.length]);
+    }, [heroPaused, heroSlides.length, animationParts.loginHero]);
 
     // Branding: the public endpoint (v3.0.17) — GET /settings needs
     // auth, so before login it fails quietly and only the defaults
@@ -491,12 +500,15 @@ function Login() {
 
     return (
         <div className="login-container">
-            {/* Floating gradient orbs (decorative, GPU-friendly drift). */}
+            {/* Floating gradient orbs (decorative, GPU-friendly drift).
+                v3.0.36: hidden when the admin turned login orbs off. */}
+            {animationParts.loginOrbs && (
             <div className="login-orbs" aria-hidden="true">
                 <span className="login-orb login-orb-1" />
                 <span className="login-orb login-orb-2" />
                 <span className="login-orb login-orb-3" />
             </div>
+            )}
             {/* Same controls as the app header (ThemeToggle + LanguageMenu):
                 the old native <select> pair looked nothing like the header
                 and its wide pills overlapped the hero logo on short phone

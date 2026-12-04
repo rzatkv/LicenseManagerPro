@@ -95,6 +95,74 @@ def resolve_calendar_system(db: Session, user_id: int) -> str:
     return DEFAULT_CALENDAR_SYSTEM
 
 
+# Animation-parts preference (v3.0.36, animation-settings round):
+# one boolean per backdrop/login animation part — all default ON
+# (true) when unset. Stored as a flat dict in the generic
+# user_settings key/value table (no new column — a preference key
+# is a data row, exactly like "theme" and "calendar_system").
+# Partial dicts are accepted on PUT; missing keys read back as
+# true (see resolve_animation_parts). The frontend gates each
+# part with `showX && parts.<key>`; the login page gates its orbs
+# and hero rotation the same way. The frontend shares the same
+# key list and all-true default (frontend/src/animationSettings.js
+# DEFAULT_ANIMATION_PARTS) — keep the two in sync.
+ANIMATION_PARTS_KEY = "animation_parts"
+ANIMATION_PART_KEYS = (
+    "scene", "sway", "aurora", "clouds", "sunMoon",
+    "snow", "rain", "leaves", "petals", "wind",
+    "accents", "accentCycle", "loginOrbs", "loginHero",
+)
+DEFAULT_ANIMATION_PARTS = {key: True for key in ANIMATION_PART_KEYS}
+
+
+def _validate_animation_parts_preference(value):
+    """400 unless `value` is a dict whose keys are all known
+    animation parts and whose values are all bools. A partial dict
+    is fine — missing keys default to true on read."""
+    if not isinstance(value, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="animation_parts must be an object",
+        )
+    for key, flag in value.items():
+        if key not in ANIMATION_PART_KEYS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"unknown animation part: {key}",
+            )
+        if not isinstance(flag, bool):
+            raise HTTPException(
+                status_code=400,
+                detail=f"animation_parts.{key} must be a boolean",
+            )
+
+
+def resolve_animation_parts(db: Session, user_id: int) -> dict:
+    """Effective animation parts for one admin: the stored
+    `animation_parts` dict merged over the all-true defaults (a
+    partial dict leaves the missing parts on), else all on. A
+    malformed stored row is ignored. The frontend applies the
+    same fallback when the key is absent from GET /me/preferences
+    (GET returns the stored dict verbatim — merging happens here
+    and in the frontend provider, never on write)."""
+    merged = dict(DEFAULT_ANIMATION_PARTS)
+    row = (
+        db.query(UserSetting)
+        .filter(UserSetting.user_id == user_id, UserSetting.key == ANIMATION_PARTS_KEY)
+        .first()
+    )
+    if row is not None:
+        try:
+            value = json.loads(row.value or "null")
+        except (ValueError, TypeError):
+            value = None
+        if isinstance(value, dict):
+            for key, flag in value.items():
+                if key in ANIMATION_PART_KEYS and isinstance(flag, bool):
+                    merged[key] = flag
+    return merged
+
+
 def _validate_theme_preference(value):
     """400 unless `value` is a well-formed theme dict."""
     if not isinstance(value, dict):
@@ -152,6 +220,9 @@ def get_my_preferences(
     who picked a system in the header popover before v3.0.35 keeps
     it. An absent "calendar_system" means the default "jalali" (see
     resolve_calendar_system); the key is only present once stored.
+    The "animation_parts" key is returned verbatim when stored (see
+    resolve_animation_parts for the all-true merge on read); absent
+    means every part is on.
     """
     prefs = {}
     for row in db.query(UserSetting).filter(UserSetting.user_id == current_user.id).all():
@@ -177,6 +248,8 @@ def put_my_preference(
         _validate_theme_preference(request.value)
     elif request.key in (CALENDAR_SYSTEM_KEY, LEGACY_CALENDAR_SYSTEM_KEY):
         _validate_calendar_system_preference(request.value)
+    elif request.key == ANIMATION_PARTS_KEY:
+        _validate_animation_parts_preference(request.value)
     row = (
         db.query(UserSetting)
         .filter(
