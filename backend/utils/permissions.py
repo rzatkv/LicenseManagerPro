@@ -171,6 +171,24 @@ def user_has_permission(user, perm: str) -> bool:
     return "*" in perms or perm in perms
 
 
+def user_can_see_license_keys(user) -> bool:
+    """M8 (v3.0.37, user decision 2026-12-04): admin, manager AND
+    support see full license keys — support needs them to resolve
+    customer issues. ONLY the viewer role (بیننده, the read-only role)
+    must NOT see license keys. A custom role counts as viewer only
+    when its linked Role row is the built-in viewer row (slug
+    "viewer"); the legacy role string is checked the same way. The
+    legacy pre-v2.0 "user" role is support-equivalent, so it sees
+    keys."""
+
+    if getattr(user, "role", None) == "viewer":
+        return False
+    role_row = getattr(user, "role_row", None)
+    if role_row is not None and getattr(role_row, "slug", None) == "viewer":
+        return False
+    return True
+
+
 def require_permission(perm: str):
     """FastAPI dependency factory: the current user must hold `perm`."""
 

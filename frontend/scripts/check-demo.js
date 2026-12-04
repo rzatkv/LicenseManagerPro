@@ -59,10 +59,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.36
+  // 1. Seed versions bumped to 3.0.37
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.36", settings.app_version === "3.0.36", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.36", settings.latest_version === "3.0.36", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.37", settings.app_version === "3.0.37", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.37", settings.latest_version === "3.0.37", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -224,13 +224,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.36", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.36/licensemanagerpro-whmcs-3.0.36.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.37", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.37/licensemanagerpro-whmcs-3.0.37.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.36", versions.whmcs && versions.whmcs.local === "3.0.36" && versions.odoo && versions.odoo.latest === "3.0.36", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.37", versions.whmcs && versions.whmcs.local === "3.0.37" && versions.odoo && versions.odoo.latest === "3.0.37", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.36", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.37", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -382,8 +382,8 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 34 seeded items", Array.isArray(news.items) && news.items.length === 34, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.36 release note, both languages", news.items[0].id === "v336-release" && news.items[0].title.en.includes("3.0.36") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 35 seeded items", Array.isArray(news.items) && news.items.length === 35, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.37 release note, both languages", news.items[0].id === "v337-release" && news.items[0].title.en.includes("3.0.37") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -801,7 +801,7 @@ function check(name, cond, extra) {
   check("aurora bands are narrow with real dark gaps between them (<=18vw wide)", backdropCss.includes("width: 16vw") && backdropCss.includes("width: 14vw") && backdropCss.includes("width: 18vw") && backdropCss.includes("width: 13vw"));
   check("aurora billow changes hem + opacity + hue, not just position", backdropCss.includes("aurora-billow-1") && backdropCss.includes("hue-rotate(-18deg)") && backdropCss.includes("hue-rotate(28deg)") && backdropCss.includes("background-position: 260px 0, 0 0"));
   check("aurora colours are green/teal/blue, not orange/red", backdropCss.includes("#34D399") && backdropCss.includes("#2DD4BF") && backdropCss.includes("#38BDF8") && !backdropCss.includes("#F97316"));
-  check("clouds are tiered cumulus (dome peak inside the box, puffs fade before the edges, shaded underside), not a flat slab", (() => { const m = backdropCss.match(/\.backdrop-cloud \{[^}]*\}/); return !!m && m[0].includes("width: 230px") && m[0].includes("height: 132px") && m[0].includes("--dome-x") && m[0].includes("ellipse 72px 42px") && m[0].includes("ellipse 128px 26px") && !m[0].includes("linear-gradient"); })());
+  check("clouds are tiered cumulus (dome peak inside the box, puffs fade before the edges, shaded underside), not a flat slab", (() => { const m = backdropCss.match(/\.backdrop-cloud \{[^}]*\}/); return !!m && m[0].includes("width: 230px") && m[0].includes("height: 132px") && m[0].includes("--dome-x") && m[0].includes("ellipse 64px 50px") && m[0].includes("ellipse 100px 22px") && !m[0].includes("linear-gradient"); })());
   check("backdrop has visible weather particles (48 snow / 36 rain desktop, capped on phones)", backdropJs.includes("length: isPhone ? 24 : 48") && backdropJs.includes("length: isPhone ? 24 : 36") && backdropJs.includes("length: isPhone ? 16 : 20") && backdropJs.includes("length: isPhone ? 12 : 16") && backdropJs.includes("length: isPhone ? 2 : 4") && backdropJs.includes("length: isPhone ? 0 : 6") && backdropCss.includes("@keyframes particle-fall"));
   check("backdrop scene has mountains + natural trees + snowmen", backdropJs.includes("mountains") && backdropJs.includes("TREE_SHAPES") && backdropJs.includes("Snowman"));
   check("login orbs drift visibly (200px, 10-12s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("11s ease-in-out") && loginCss.includes("12s ease-in-out") && loginCss.includes("10s ease-in-out"));
@@ -845,7 +845,7 @@ function check(name, cond, extra) {
   // logos on both pages — the login page can no longer use the
   // authed /settings for branding.
   check("branding util applies the logo URL to the favicon link", brandingSrc.includes("applyLogoUrl") && brandingSrc.includes("link[rel~='icon']") && brandingSrc.includes('DEFAULT_LOGO_URL = "./logo.svg"'));
-  check("branding util falls back to the default favicon on a bad logo", brandingSrc.includes("brandingFallback") && brandingSrc.includes("link.href = DEFAULT_LOGO_URL"));
+  check("branding util falls back to the default favicon on a bad logo", brandingSrc.includes("brandingFallback") && brandingSrc.includes("link.href = absolutizeLogoUrl(DEFAULT_LOGO_URL)"));
   check("branding util applies title + favicon in one call", brandingSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark, lang)"));
   const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8");
   check("Layout reads branding from the public endpoint", layoutSrc.includes('get("/auth/branding")'));
@@ -1031,7 +1031,7 @@ function check(name, cond, extra) {
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.36 everywhere it is asserted", APP_VERSION_VALUE === "3.0.36");
+  check("frontend version is 3.0.37 everywhere it is asserted", APP_VERSION_VALUE === "3.0.37");
 
   // v3.0.35: universal 3-system date picker — integration wiring.
   const calendarSystemSrc = fs.readFileSync(path.join(__dirname, "..", "src", "calendarSystem.js"), "utf8");

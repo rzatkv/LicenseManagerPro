@@ -19,7 +19,7 @@ import {
 import {DEMO_MODE} from "../config";
 import {APP_VERSION} from "../version";
 import {get, post, put} from "../utils/api";
-import {getCurrentUser} from "../utils/auth";
+import {getCurrentUser, getCurrentRole} from "../utils/auth";
 import {refreshCurrentUser} from "../utils/auth";
 import {formatDateInSystem, formatDateTimeInSystem, formatDayShortInSystem, formatMonthShortInSystem} from "../utils/format";
 import {useCalendarSystem} from "../calendarSystem";
@@ -128,7 +128,7 @@ const emptyChart = (height, message) => (
     <div className="chart-empty" style={{height}}><span>{message}</span></div>
 );
 
-function DonutChart({data, title, t, size = "M", type = "donut", icon, action}) {
+function DonutChart({data, title, t, size = "M", type = "donut", icon, action, controls}) {
     const total = Object.values(data).reduce((a, b) => a + b, 0);
     const entries = Object.entries(data).filter(([, v]) => v > 0).map(([key, value]) => ({key, value}));
     const donutPx = DONUT_SIZE[size] || 180;
@@ -179,12 +179,16 @@ function DonutChart({data, title, t, size = "M", type = "donut", icon, action}) 
                     </ul>
                 </div>
             )}
+            {/* v3.0.37: the type/range controls live INSIDE this card
+                (chart-controls footer) — never as a detached card
+                below it. */}
+            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
 
 /** Bar / line / area chart of values per label (Recharts, v3.0.4). */
-function BarChart({data, title, color, size = "M", type = "bar", icon, action}) {
+function BarChart({data, title, color, size = "M", type = "bar", icon, action, controls}) {
     const height = BAR_HEIGHT[size] || 190;
     const donutPx = DONUT_SIZE[size] || 180;
     return (
@@ -251,12 +255,14 @@ function BarChart({data, title, color, size = "M", type = "bar", icon, action}) 
                     )}
                 </ResponsiveContainer>
             )}
+            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
+            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
 
 /** 14-day line / area / bar chart of licenses created per day (Recharts, v3.0.4). */
-function TrendChart({points, title, lang, size = "M", type = "line", icon, widgetId = "trend", action}) {
+function TrendChart({points, title, lang, size = "M", type = "line", icon, widgetId = "trend", action, controls}) {
     const {calendarSystem} = useCalendarSystem();
     const height = CHART_HEIGHT[size] || 200;
     const gradId = `trend-fill-${widgetId}`;
@@ -303,6 +309,8 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
                     )}
                 </ResponsiveContainer>
             )}
+            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
+            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
@@ -310,12 +318,13 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
 /** Webhook delivery stats widget (v2.3, Recharts line variant v3.0.4):
  * overall success rate + a row per event; the "line" type draws the
  * per-event success rate as a line chart instead of bars. */
-function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, action}) {
+function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, action, controls}) {
     const height = WEBHOOK_HEIGHT[size] || 150;
     if (!stats) return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
             {emptyChart(height, "—")}
+            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
     const events = Object.entries(stats.by_event || {}).sort((a, b) => b[1].total - a[1].total);
@@ -362,19 +371,24 @@ function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, ac
                     </RBarChart>
                 </ResponsiveContainer>
             )}
+            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
+            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
 
 /** Sending activity chart (v3.0, Recharts v3.0.4): per-day sent (green)
  * + failed (red) bars / lines / areas for one channel (or all). */
-function SendingChart({series, title, t, size = "M", type = "bar", icon, action}) {
+function SendingChart({series, title, t, size = "M", type = "bar", icon, action, topControls, controls}) {
     const height = CHART_HEIGHT[size] || 200;
     const total = series.reduce((a, d) => a + d.sent + d.failed, 0);
     const interval = Math.max(0, Math.ceil(series.length / 7) - 1);
     return (
         <div className="chart-card chart-card-wide">
             <ChartTitle icon={icon} title={title} action={action} />
+            {/* v3.0.37: the channel switcher lives INSIDE this card too,
+                as a top strip — never a detached card above it. */}
+            {topControls ? <div className="chart-controls chart-controls-top">{topControls}</div> : null}
             {total === 0 ? emptyChart(height, t("dashboard.sendingNoData")) : (
                 <ResponsiveContainer width="100%" height={height}>
                     {type === "line" ? (
@@ -425,6 +439,8 @@ function SendingChart({series, title, t, size = "M", type = "bar", icon, action}
                 {" · "}
                 <span className="legend-dot" style={{background: "var(--danger)"}} /> {t("dashboard.sendingFailed")}
             </p>
+            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
+            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
@@ -568,10 +584,21 @@ function readLayout(key) {
 // only when the widget would otherwise sit alone in a holey row.
 // Iterate to a fixpoint because widening one widget shifts the
 // rest; the loop is bounded and converges in practice in 1-2 passes.
-function computeFillRowIds(visibleIds, sizes, cols) {
+// v3.0.37: the same simulation is now the single source of truth
+// for the move buttons too (see moveTarget below). The buttons used
+// to do list-index math (up = pos >= cols), which assumes one widget
+// per cell; with S/M/L spans the widget at list position 2 (news,
+// the 4th block counting the pinned summary) already sits in visual
+// row 2, so its up button was wrongly disabled — and down was
+// wrongly disabled for blocks above the last row, while left/right
+// stayed enabled on full-row widgets. Placement is computed from
+// the same simulation the CSS grid uses, so enablement and targets
+// always match what is on screen. Returns {placement, fillRowIds}
+// where placement maps each id to {row, col, span} of the FINAL
+// (fixpoint) simulation.
+function computeGridPlacement(visibleIds, sizes, cols) {
     const spanOf = (id, extra) => (extra.has(id) ? cols : sizes[id] === "L" ? cols : sizes[id] === "M" ? Math.min(2, cols) : 1);
-    let extra = new Set();
-    for (let iter = 0; iter < 5; iter++) {
+    const place = (extra) => {
         const rows = [];
         const pos = {};
         for (const id of visibleIds) {
@@ -582,23 +609,29 @@ function computeFillRowIds(visibleIds, sizes, cols) {
                 for (let c = 0; c + span <= cols; c++) {
                     if (rows[r].slice(c, c + span).every((v) => !v)) {
                         for (let k = 0; k < span; k++) rows[r][c + k] = true;
-                        pos[id] = {row: r, span};
+                        pos[id] = {row: r, col: c, span};
                         placed = true;
                         break;
                     }
                 }
             }
         }
+        return {rows, pos};
+    };
+    let extra = new Set();
+    for (let iter = 0; iter < 5; iter++) {
+        const {rows, pos} = place(extra);
         const next = new Set(extra);
         rows.forEach((cells, r) => {
             if (!cells.some((v) => !v)) return; // row full, no hole
             const inRow = Object.entries(pos).filter(([, p]) => p.row === r);
             if (inRow.length === 1) next.add(inRow[0][0]);
         });
-        if (next.size === extra.size) return extra;
+        if (next.size === extra.size) return {placement: pos, fillRowIds: extra};
         extra = next;
     }
-    return extra;
+    const {pos} = place(extra);
+    return {placement: pos, fillRowIds: extra};
 }
 
 // v3.0.4: one lucide icon per dashboard element (the single icon
@@ -632,6 +665,10 @@ function Dashboard() {
     const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const reduceMotion = useReducedMotion();
+    // M8 (v3.0.37): only the viewer role must not see license keys —
+    // the expiring/recent-license widgets hide the key (and its copy
+    // button) for viewers; the backend also strips it server-side.
+    const canSeeKeys = getCurrentRole() !== "viewer";
     const [summary, setSummary] = useState(null);
     const [licenses, setLicenses] = useState([]);
     const [apiKeys, setApiKeys] = useState([]);
@@ -648,6 +685,14 @@ function Dashboard() {
     // Panel news (v3.0.5): items from GET /api/news (the repo-root
     // news.json). Never breaks the dashboard when the call fails.
     const [newsItems, setNewsItems] = useState([]);
+    // v3.0.37: the news widget must not show "no news" while the
+    // fetch is still in flight — the initial [] rendered the empty
+    // state on every slow load (the transient 0-items-on-reload seen
+    // once in v3.0.34: the grid renders as soon as the mock data
+    // lands, while the GitHub news fetch can still be pending for
+    // seconds). Loading shows a loading line; the empty state only
+    // shows once the fetch has settled with zero items.
+    const [newsLoading, setNewsLoading] = useState(true);
     // Customizable widgets (v2.3): order, size (S/M/L), chart range,
     // chart type and visibility persist per user (localStorage first,
     // backend too).
@@ -658,9 +703,8 @@ function Dashboard() {
     // would clobber the server layout with local defaults.
     const layoutServerReadyRef = useRef(false);
     const [customizing, setCustomizing] = useState(false);
-    // v3.0.22: viewport column count, reactive (the lone-widget
-    // fill-row simulation needs the live column count, not the
-    // click-time value gridColumns() returns).
+    // v3.0.22: viewport column count, reactive (the fill-row
+    // simulation and the move buttons need the live column count).
     const [viewportCols, setViewportCols] = useState(() => (typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1));
     useEffect(() => {
         const onResize = () => setViewportCols(typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1);
@@ -711,8 +755,10 @@ function Dashboard() {
     // is pinned above the grid and never appears here.
     const gridBlocks = useMemo(() => layout.order.filter((id) => id !== "summary" && !layout.hidden[id]), [layout]);
     // v3.0.22: widgets that would sit alone in a holey row render
-    // full-width (see computeFillRowIds) — stored sizes untouched.
-    const fillRowIds = useMemo(() => computeFillRowIds(gridBlocks, layout.sizes, viewportCols), [gridBlocks, layout.sizes, viewportCols]);
+    // full-width (see computeGridPlacement) — stored sizes untouched.
+    // The same placement drives the move buttons (v3.0.37).
+    const gridPlacement = useMemo(() => computeGridPlacement(gridBlocks, layout.sizes, viewportCols), [gridBlocks, layout.sizes, viewportCols]);
+    const fillRowIds = gridPlacement.fillRowIds;
 
     // Load the logged-in admin's layout on mount and whenever the auth
     // state changes (login as another admin, logout): the local
@@ -938,32 +984,37 @@ function Dashboard() {
     // The API route needs no auth for a public repo (60 req/hour per
     // IP); a 403/429 falls through to the raw route, never an error.
     const fetchNews = useCallback(async () => {
-        if (DEMO_MODE) {
-            const urls = [
-                "https://api.github.com/repos/rzatkv/LicenseManagerPro/contents/news.json",
-                "https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json",
-            ];
-            for (const url of urls) {
-                try {
-                    const ctrl = new AbortController();
-                    const timer = setTimeout(() => ctrl.abort(), 4000);
-                    const res = await fetch(url, {
-                        signal: ctrl.signal,
-                        cache: "no-store",
-                        headers: url.includes("api.github.com") ? {Accept: "application/vnd.github.raw"} : {},
-                    });
-                    clearTimeout(timer);
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data && Array.isArray(data.items)) { setNewsItems(data.items); return; }
-                    }
-                } catch (e) { /* next route, then the mock */ }
-            }
-        }
+        setNewsLoading(true);
         try {
-            const data = await get("/news");
-            if (data && Array.isArray(data.items)) setNewsItems(data.items);
-        } catch (e) { /* news must never break the dashboard */ }
+            if (DEMO_MODE) {
+                const urls = [
+                    "https://api.github.com/repos/rzatkv/LicenseManagerPro/contents/news.json",
+                    "https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json",
+                ];
+                for (const url of urls) {
+                    try {
+                        const ctrl = new AbortController();
+                        const timer = setTimeout(() => ctrl.abort(), 4000);
+                        const res = await fetch(url, {
+                            signal: ctrl.signal,
+                            cache: "no-store",
+                            headers: url.includes("api.github.com") ? {Accept: "application/vnd.github.raw"} : {},
+                        });
+                        clearTimeout(timer);
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (data && Array.isArray(data.items)) { setNewsItems(data.items); return; }
+                        }
+                    } catch (e) { /* next route, then the mock */ }
+                }
+            }
+            try {
+                const data = await get("/news");
+                if (data && Array.isArray(data.items)) setNewsItems(data.items);
+            } catch (e) { /* news must never break the dashboard */ }
+        } finally {
+            setNewsLoading(false);
+        }
     }, []);
     useEffect(() => { fetchNews(); }, [fetchNews]);
 
@@ -1296,44 +1347,61 @@ function Dashboard() {
     // operates on (the summary is pinned above the grid, hidden blocks
     // are not on screen).
     const gridBlockIds = () => layout.order.filter((x) => x !== "summary" && !layout.hidden[x]);
-    // Grid columns at click time (same breakpoints as Dashboard.css):
-    // 1 column below 1024px, 2 at >=1024px, 3 at >=1440px.
-    const gridColumns = () => (typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1);
     // Four-directional move (v3.0.11, user 2026-11-28 09:03): ←/→ swap
     // with the adjacent block in the row, ↑/↓ with the block one row
-    // above/below (offset = column count). Edge moves are no-ops; the
-    // buttons disable themselves there (see moveEnabled).
-    const moveBlock = (id, dir) => {
+    // above/below. Edge moves are no-ops; the buttons disable
+    // themselves there (see moveEnabled).
+    // v3.0.37: the target comes from the VISUAL grid placement
+    // (computeGridPlacement), never from list positions — with S/M/L
+    // spans a list offset says nothing about the row a widget sits
+    // in, which is exactly why up was wrongly disabled on the 4th
+    // block (news) and down on blocks above the last row, while
+    // left/right stayed enabled on full-row widgets. ↑/↓ take the
+    // block in the row above/below covering this block's left column
+    // (falling back to that row's last/first block if the rows do not
+    // fully cover the column); ←/→ take the immediate neighbour in
+    // the same row, and stay disabled when the widget spans the row.
+    const moveTarget = (id, dir) => {
         const ids = gridBlockIds();
-        const pos = ids.indexOf(id);
-        if (pos < 0) return;
-        const cols = gridColumns();
-        let target = -1;
-        if (dir === "left" && pos % cols !== 0) target = pos - 1;
-        if (dir === "right" && (pos + 1) % cols !== 0 && pos + 1 < ids.length) target = pos + 1;
-        if (dir === "up" && pos >= cols) target = pos - cols;
-        if (dir === "down" && pos + cols < ids.length) target = pos + cols;
-        if (target < 0) return;
+        const p = gridPlacement.placement[id];
+        if (!p) return null;
+        const covering = (row, col) => ids.find((x) => {
+            const q = gridPlacement.placement[x];
+            return q && q.row === row && col >= q.col && col < q.col + q.span;
+        });
+        const inRow = (row) => ids.filter((x) => gridPlacement.placement[x] && gridPlacement.placement[x].row === row);
+        if (dir === "up") {
+            if (p.row === 0) return null;
+            return covering(p.row - 1, p.col) || inRow(p.row - 1).pop() || null;
+        }
+        if (dir === "down") {
+            const maxRow = Math.max(...ids.map((x) => (gridPlacement.placement[x] ? gridPlacement.placement[x].row : 0)));
+            if (p.row >= maxRow) return null;
+            return covering(p.row + 1, p.col) || inRow(p.row + 1)[0] || null;
+        }
+        if (dir === "left") {
+            if (p.col === 0) return null;
+            return covering(p.row, p.col - 1) || null;
+        }
+        if (dir === "right") {
+            if (p.col + p.span >= viewportCols) return null;
+            return covering(p.row, p.col + p.span) || null;
+        }
+        return null;
+    };
+    const moveBlock = (id, dir) => {
+        const target = moveTarget(id, dir);
+        if (!target) return;
         setLayout((prev) => {
             const order = [...prev.order];
-            const a = order.indexOf(ids[pos]);
-            const b = order.indexOf(ids[target]);
+            const a = order.indexOf(id);
+            const b = order.indexOf(target);
             if (a < 0 || b < 0) return prev;
             [order[a], order[b]] = [order[b], order[a]];
             return {...prev, order};
         });
     };
-    const moveEnabled = (id, dir) => {
-        const ids = gridBlockIds();
-        const pos = ids.indexOf(id);
-        if (pos < 0) return false;
-        const cols = gridColumns();
-        if (dir === "left") return pos % cols !== 0;
-        if (dir === "right") return (pos + 1) % cols !== 0 && pos + 1 < ids.length;
-        if (dir === "up") return pos >= cols;
-        if (dir === "down") return pos + cols < ids.length;
-        return false;
-    };
+    const moveEnabled = (id, dir) => moveTarget(id, dir) !== null;
     // v3.0.20: pointer-based widget drag (user 2026-12-01 — the
     // admin still could not arrange widgets with the mouse).
     // Root causes, all probe-measured: (1) the old HTML5 drag-and-drop
@@ -1527,8 +1595,11 @@ function Dashboard() {
         );
     };
 
-    // One widget card, with its own range control directly underneath the
-    // chart (v3.0: per-chart ranges, independent, persisted in the layout).
+    // One widget card, with its own type/range controls in a footer
+    // INSIDE the chart card (v3.0.37 — they used to render as a
+    // detached raised card below the chart; the controls prop of each
+    // chart component carries them now). Per-chart ranges, independent,
+    // persisted in the layout (v3.0).
     const renderWidget = (id, index) => {
         const size = layout.sizes[id] || "M";
         const chartType = layout.types[id] || DEFAULT_TYPES[id];
@@ -1536,10 +1607,12 @@ function Dashboard() {
         // in place. The state lives in the layout like size/order/type,
         // so it persists per admin (localStorage + /users/me/preferences)
         // and survives a reload.
-        // v3.0.12: the size/reorder bar (blockControls) and the
-        // chart-type/range controls all live INSIDE the collapsible
-        // body, each in a raised card — collapsing the widget hides
-        // them with it. Only refresh + collapse stay in the header.
+        // v3.0.12: the size/reorder bar (blockControls) lives INSIDE
+        // the collapsible body, in a raised card — collapsing the
+        // widget hides it with it. v3.0.37: the chart-type/range
+        // controls moved INTO the chart card itself (the controls
+        // prop, .chart-controls footer) — no detached card below the
+        // chart. Only refresh + collapse stay in the header.
         // v3.0.9: the chevron + toggle live in the shared collapseBtnFor
         // helper above (sections use it too).
         const collapsed = isCollapsed(id);
@@ -1593,54 +1666,32 @@ function Dashboard() {
                 {blockControls(id)}
                 {id === "trend" && (
                     <>
-                        <TrendChart points={trend} title={`${t("dashboard.trendTitle")} · ${layout.ranges.trend} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.trend} widgetId="trend" action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("trend")}
-                        {rangeControl("trend", RANGE_OPTIONS, "common.days")}
-                        </div>
+                        <TrendChart points={trend} title={`${t("dashboard.trendTitle")} · ${layout.ranges.trend} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.trend} widgetId="trend" action={headerAction} controls={<>{typeControl("trend")}{rangeControl("trend", RANGE_OPTIONS, "common.days")}</>} />
                     </>
                 )}
                 {id === "status" && (
                     <>
-                        <DonutChart data={statusCounts} title={t("dashboard.byStatus")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.status} action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("status")}
-                        </div>
+                        <DonutChart data={statusCounts} title={t("dashboard.byStatus")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.status} action={headerAction} controls={<>{typeControl("status")}</>} />
                     </>
                 )}
                 {id === "perMonth" && (
                     <>
-                        <BarChart data={perMonth} title={t("dashboard.createdPerMonth")} color="var(--accent)" size={size} type={chartType} icon={WIDGET_ICONS.perMonth} action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("perMonth")}
-                        {rangeControl("perMonth", MONTH_OPTIONS, "common.months")}
-                        </div>
+                        <BarChart data={perMonth} title={t("dashboard.createdPerMonth")} color="var(--accent)" size={size} type={chartType} icon={WIDGET_ICONS.perMonth} action={headerAction} controls={<>{typeControl("perMonth")}{rangeControl("perMonth", MONTH_OPTIONS, "common.months")}</>} />
                     </>
                 )}
                 {id === "byProduct" && (
                     <>
-                        <BarChart data={byProduct} title={t("dashboard.byProduct")} color="var(--success)" size={size} type={chartType} icon={WIDGET_ICONS.byProduct} action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("byProduct")}
-                        {rangeControl("byProduct", RANGE_OPTIONS, "common.days")}
-                        </div>
+                        <BarChart data={byProduct} title={t("dashboard.byProduct")} color="var(--success)" size={size} type={chartType} icon={WIDGET_ICONS.byProduct} action={headerAction} controls={<>{typeControl("byProduct")}{rangeControl("byProduct", RANGE_OPTIONS, "common.days")}</>} />
                     </>
                 )}
                 {id === "activations" && (
                     <>
-                        <TrendChart points={activations} title={`${t("dashboard.activationsTrend")} · ${layout.ranges.activations} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.activations} widgetId="activations" action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("activations")}
-                        {rangeControl("activations", RANGE_OPTIONS, "common.days")}
-                        </div>
+                        <TrendChart points={activations} title={`${t("dashboard.activationsTrend")} · ${layout.ranges.activations} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.activations} widgetId="activations" action={headerAction} controls={<>{typeControl("activations")}{rangeControl("activations", RANGE_OPTIONS, "common.days")}</>} />
                     </>
                 )}
                 {id === "webhooks" && (
                     <>
-                        <WebhookStatsWidget stats={webhookStats} title={t("dashboard.webhookStats")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.webhooks} action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("webhooks")}
-                        </div>
+                        <WebhookStatsWidget stats={webhookStats} title={t("dashboard.webhookStats")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.webhooks} action={headerAction} controls={<>{typeControl("webhooks")}</>} />
                     </>
                 )}
                 {/* v3.0.1: Services and Sending are real widgets now — they
@@ -1724,23 +1775,6 @@ function Dashboard() {
                 )}
                 {id === "sending" && (
                     <div className="sending-tab">
-                        {/* v3.0.12: the channel switcher is a body control —
-                            it gets its own raised card like type/range. */}
-                        <div className="widget-controls-card">
-                        <div className="chart-channel-row" role="group" aria-label={t("dashboard.sendingChannel")}>
-                            {["total", "email", "sms", "telegram"].map((ch) => (
-                                <button
-                                    key={ch}
-                                    type="button"
-                                    className={sendingChannel === ch ? "chart-range-btn active" : "chart-range-btn"}
-                                    aria-pressed={sendingChannel === ch}
-                                    onClick={() => setSendingChannel(ch)}
-                                >
-                                    {t(`dashboard.sendingChannel.${ch}`)}
-                                </button>
-                            ))}
-                        </div>
-                        </div>
                         {sendingLoading && !sendingStats ? (
                             <SkeletonCard lines={4} />
                         ) : (
@@ -1753,24 +1787,39 @@ function Dashboard() {
                                     type={chartType}
                                     icon={WIDGET_ICONS.sending}
                                     action={headerAction}
+                                    topControls={(
+                                        <div className="chart-channel-row" role="group" aria-label={t("dashboard.sendingChannel")}>
+                                            {["total", "email", "sms", "telegram"].map((ch) => (
+                                                <button
+                                                    key={ch}
+                                                    type="button"
+                                                    className={sendingChannel === ch ? "chart-range-btn active" : "chart-range-btn"}
+                                                    aria-pressed={sendingChannel === ch}
+                                                    onClick={() => setSendingChannel(ch)}
+                                                >
+                                                    {t(`dashboard.sendingChannel.${ch}`)}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                    controls={<>
+                                    {typeControl("sending")}
+                                    <div className="chart-range" role="group" aria-label={t("dashboard.range")}>
+                                        <span className="chart-range-label">{t("dashboard.range")}</span>
+                                        {RANGE_OPTIONS.map((d) => (
+                                            <button
+                                                key={d}
+                                                type="button"
+                                                className={layout.ranges.sending === d ? "chart-range-btn active" : "chart-range-btn"}
+                                                aria-pressed={layout.ranges.sending === d}
+                                                onClick={() => setLayout((prev) => ({...prev, ranges: {...prev.ranges, sending: d}}))}
+                                            >
+                                                {d} {t("common.days")}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    </>}
                                 />
-                                <div className="widget-controls-card">
-                                {typeControl("sending")}
-                                <div className="chart-range" role="group" aria-label={t("dashboard.range")}>
-                                    <span className="chart-range-label">{t("dashboard.range")}</span>
-                                    {RANGE_OPTIONS.map((d) => (
-                                        <button
-                                            key={d}
-                                            type="button"
-                                            className={layout.ranges.sending === d ? "chart-range-btn active" : "chart-range-btn"}
-                                            aria-pressed={layout.ranges.sending === d}
-                                            onClick={() => setLayout((prev) => ({...prev, ranges: {...prev.ranges, sending: d}}))}
-                                        >
-                                            {d} {t("common.days")}
-                                        </button>
-                                    ))}
-                                </div>
-                                </div>
                             </>
                         )}
                     </div>
@@ -1799,8 +1848,10 @@ function Dashboard() {
         const collapsed = isCollapsed(id);
         const collapseBtn = collapseBtnFor(id, "section-collapse-btn");
         // Header count badge for the blocks that have a meaningful
-        // count (the 4 tables + news).
-        const countFor = {expiring: expiringSoon.length, recentLicenses: recentLicenses.length, recentApiKeys: recentApiKeys.length, recentUsers: recentUsers.length, news: newsItems.length};
+        // count (the 4 tables + news). The news badge hides while the
+        // news fetch is still loading (v3.0.37: a 0 badge during load
+        // is the same transient-0 the widget fix removes).
+        const countFor = {expiring: expiringSoon.length, recentLicenses: recentLicenses.length, recentApiKeys: recentApiKeys.length, recentUsers: recentUsers.length, news: newsLoading ? undefined : newsItems.length};
         const count = countFor[id];
         const iconFor = {actions: <Zap size={16} />, highlights: <Sparkles size={16} />, news: SECTION_ICONS.news, expiring: SECTION_ICONS.expiring, recentLicenses: SECTION_ICONS.recentLicenses, recentApiKeys: SECTION_ICONS.recentApiKeys, recentUsers: SECTION_ICONS.recentUsers};
         const emptyIconFor = {expiring: <CalendarClock size={28} />, recentLicenses: <FileText size={28} />, recentApiKeys: <KeyRound size={28} />, recentUsers: <Users size={28} />};
@@ -1856,7 +1907,9 @@ function Dashboard() {
                 )}
                 {id === "news" && (
                     <>
-                    {newsItems.length === 0 ? (
+                    {newsLoading ? (
+                        <p className="dashboard-empty table-empty"><Newspaper size={28} />{t("common.loading")}</p>
+                    ) : newsItems.length === 0 ? (
                         <p className="dashboard-empty table-empty"><Newspaper size={28} />{t("news.empty")}</p>
                     ) : (
                         <ul className="news-list">
@@ -1892,7 +1945,7 @@ function Dashboard() {
                                 return (
                                 <tr key={lic.id}>
                                     <td className="col-product rich-product">{lic.product}</td>
-                                    <td><span className="key-cell-wrap"><span className="key-cell">{lic.key}</span><CopyButton text={lic.key} /></span></td>
+                                    <td><span className="key-cell-wrap">{canSeeKeys && lic.key ? (<><span className="key-cell">{lic.key}</span><CopyButton text={lic.key} /></>) : (<span className="key-cell">{t("licenses.keyHidden")}</span>)}</span></td>
                                     <td className="nowrap"><span className={`days-chip${left <= 7 ? " days-urgent" : " days-soon"}`}>{left} {t("common.days")}</span></td>
                                     <td><button className="rich-renew-btn" onClick={() => handleRenew(lic.id)}>{t("common.renew")}</button></td>
                                 </tr>
@@ -1916,7 +1969,7 @@ function Dashboard() {
                             <tbody>{recentLicenses.map((lic) => (
                                 <tr key={lic.id}>
                                     <td className="col-product rich-product">{lic.product}</td>
-                                    <td><span className="key-cell-wrap"><span className="key-cell">{lic.key}</span><CopyButton text={lic.key} /></span></td>
+                                    <td><span className="key-cell-wrap">{canSeeKeys && lic.key ? (<><span className="key-cell">{lic.key}</span><CopyButton text={lic.key} /></>) : (<span className="key-cell">{t("licenses.keyHidden")}</span>)}</span></td>
                                     <td><span className={`status-pill status-${lic.status}`}>{t(`common.${lic.status}`) !== `common.${lic.status}` ? t(`common.${lic.status}`) : lic.status}</span></td>
                                     <td className="col-created nowrap">{formatDateInSystem(lic.created_at, calendarSystem, lang)}</td>
                                 </tr>

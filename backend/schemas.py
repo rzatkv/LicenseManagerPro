@@ -497,7 +497,9 @@ class LicenseResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    key: str
+    # M8 (v3.0.37): null for viewer-role accounts — the key is stripped
+    # server-side (see serialize_license(hide_key=True)).
+    key: str | None = None
     product: str
     product_id: int | None = None
     billing_cycle: str | None = None

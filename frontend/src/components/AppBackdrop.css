@@ -309,35 +309,43 @@
         radial-gradient(1.5px 1.5px at 88% 38%, rgba(255, 255, 255, 0.6), transparent);
 }
 
-/* Clouds: volumetric cumulus (v3.0.33 rewrite of the v3.0.27–v3.0.32
-   8-puff cloud): the old cloud still read as a flat pill at login
-   scale in the parent's v3.0.32 live check. Why: the silhouette was
-   a horizontal slab — 176px wide, 78px tall, puffs in a flat row,
-   all the same white, with a WIDE flat base ellipse (118×32) that
-   levelled the bottom into a straight edge. The v3.0.33 cloud is
-   TALLER than it is flat (230×132) and TIERED, not rowed: a tall
-   central dome towers above two high satellites, mid puffs step
-   down on both sides, and the underside is a SHADED grey-blue base
-   (darker toward the bottom) instead of a white slab — plus a
-   top-light/bottom-shade overlay so the puffs read as 3D volumes
-   with sunlit tops and shadowed bellies. The dome's horizontal
-   position varies per cloud (--dome-x, set by :nth-child) so the
-   four clouds are not the same stamp. Kept modest in size so they
-   read as weather, not a white band. v3.0.26 drift (140–220px over
-   26–36s, ~12px/s) is unchanged. */
+/* Clouds: volumetric cumulus (v3.0.37 rewrite of the v3.0.33
+   7-puff cloud): the old cloud still read as a soft blurry smudge
+   in the live check. Why: every puff faded from the centre with NO
+   solid core (0.98 -> 0 at 72%), and a 1.4px blur over the whole
+   cloud melted the puffs into one out-of-focus blob with a grey
+   smudge underneath. The v3.0.37 cloud gives every puff a SOLID
+   core (full colour to 55%, fading to transparent at 80%) and drops
+   the blur entirely — the puffs read as individual cauliflower
+   lobes with a lumpy outline, and the 55%->80% fade is the only
+   softness. The puffs are BIG and overlap by half or more, so the
+   union is ONE solid cumulus mass: a first attempt with small
+   separated puffs read as ping-pong balls, and detached top bumps
+   floated as separate balls, so the dome is taller/asymmetric
+   instead and the satellites are pulled in. The shaded grey-blue
+   base is narrowed so it hides under the mass instead of showing
+   as a separate smudge. Colour is via CSS vars (--cloud-hi /
+   --cloud-mid / --cloud-base + their transparent twins), so the
+   storm/rain/dawn/dusk/dark variants below only override colours,
+   never geometry. The dome's horizontal position varies per cloud
+   (--dome-x, set by :nth-child) so the four clouds are not the same
+   stamp. v3.0.26 drift (140–220px over 26–36s, ~12px/s) is
+   unchanged. */
 .backdrop-cloud {
+    --cloud-hi: #ffffff; --cloud-hi-0: rgba(255, 255, 255, 0);
+    --cloud-mid: #f2f7fc; --cloud-mid-0: rgba(242, 247, 252, 0);
+    --cloud-base: rgba(148, 163, 184, 0.55); --cloud-base-0: rgba(148, 163, 184, 0);
     position: absolute; top: var(--cloud-top, 10%); left: 12%;
     width: 230px; height: 132px;
     background:
-        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0) 72%),
-        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(148, 163, 184, 0.55) 0 45%, rgba(148, 163, 184, 0) 100%);
-    filter: blur(1.4px);
+        radial-gradient(ellipse 64px 50px at var(--dome-x, 52%) 38%, var(--cloud-hi) 0 55%, var(--cloud-hi-0) 80%),
+        radial-gradient(ellipse 48px 38px at 30% 44%, var(--cloud-hi) 0 55%, var(--cloud-hi-0) 80%),
+        radial-gradient(ellipse 50px 40px at 74% 42%, var(--cloud-hi) 0 55%, var(--cloud-hi-0) 80%),
+        radial-gradient(ellipse 40px 32px at 14% 62%, var(--cloud-mid) 0 55%, var(--cloud-mid-0) 80%),
+        radial-gradient(ellipse 40px 32px at 86% 60%, var(--cloud-mid) 0 55%, var(--cloud-mid-0) 80%),
+        radial-gradient(ellipse 46px 34px at 32% 70%, var(--cloud-mid) 0 55%, var(--cloud-mid-0) 80%),
+        radial-gradient(ellipse 46px 34px at 66% 68%, var(--cloud-mid) 0 55%, var(--cloud-mid-0) 80%),
+        radial-gradient(ellipse 100px 22px at 50% 88%, var(--cloud-base) 0 45%, var(--cloud-base-0) 100%);
     transform: scale(var(--cloud-scale, 1));
     animation: cloud-drift var(--cloud-dur, 70s) ease-in-out infinite alternate;
     animation-delay: var(--cloud-delay, 0s);
@@ -349,32 +357,20 @@
     from { transform: scale(var(--cloud-scale, 1)) translateX(calc(-1 * var(--cloud-drift, 80px))) translateY(0); }
     to { transform: scale(var(--cloud-scale, 1)) translateX(var(--cloud-drift, 80px)) translateY(-6px); }
 }
-/* Storm clouds are dark and heavy — same tiered volume, slate gradient. */
+/* Storm clouds are dark and heavy — same tiered volume, slate colours. */
 .backdrop-clouds-storm .backdrop-cloud {
-    background:
-        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(100, 116, 139, 0.98), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(100, 116, 139, 0.96), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(100, 116, 139, 0.96), rgba(100, 116, 139, 0) 72%),
-        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(30, 41, 59, 0.9) 0 45%, rgba(30, 41, 59, 0) 100%);
+    --cloud-hi: #64748b; --cloud-hi-0: rgba(100, 116, 139, 0);
+    --cloud-mid: #5b6b80; --cloud-mid-0: rgba(91, 107, 128, 0);
+    --cloud-base: rgba(15, 23, 42, 0.9); --cloud-base-0: rgba(15, 23, 42, 0);
 }
 /* Rain clouds (v3.0.29): grey-blue and heavy — rain without clouds
    read as a flat gradient sky in the v3.0.28 live check. Clouds now
    render in EVERY condition (showClouds = true), so the rain needs
    its own cloud treatment between sunny-white and storm-slate. */
 .backdrop-clouds-rain .backdrop-cloud {
-    background:
-        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(148, 163, 184, 0.98), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(148, 163, 184, 0.96), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(148, 163, 184, 0.96), rgba(148, 163, 184, 0) 72%),
-        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(71, 85, 105, 0.6) 0 45%, rgba(71, 85, 105, 0) 100%);
+    --cloud-hi: #94a3b8; --cloud-hi-0: rgba(148, 163, 184, 0);
+    --cloud-mid: #8ba0b8; --cloud-mid-0: rgba(139, 160, 184, 0);
+    --cloud-base: rgba(71, 85, 105, 0.6); --cloud-base-0: rgba(71, 85, 105, 0);
 }
 /* Night clouds (v3.0.29): moonlit clouds — dimmed so they read
    against the dark navy sky instead of glowing white. */
@@ -480,15 +476,9 @@
 .app-backdrop.is-dawn .app-backdrop-scene { filter: sepia(0.3) saturate(1.15) brightness(0.96); }
 .app-backdrop.is-dusk .app-backdrop-scene { filter: sepia(0.3) saturate(1.15) brightness(0.96); }
 .app-backdrop.is-dawn .backdrop-cloud, .app-backdrop.is-dusk .backdrop-cloud {
-    background:
-        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
-        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
-        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
-        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(255, 224, 178, 0.98), rgba(255, 224, 178, 0) 72%),
-        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(255, 200, 150, 0.98), rgba(255, 200, 150, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(255, 224, 178, 0.96), rgba(255, 224, 178, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(255, 200, 150, 0.96), rgba(255, 200, 150, 0) 72%),
-        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(255, 150, 100, 0.55) 0 45%, rgba(255, 150, 100, 0) 100%);
+    --cloud-hi: #ffc896; --cloud-hi-0: rgba(255, 200, 150, 0);
+    --cloud-mid: #ffe0b2; --cloud-mid-0: rgba(255, 224, 178, 0);
+    --cloud-base: rgba(255, 150, 100, 0.55); --cloud-base-0: rgba(255, 150, 100, 0);
 }
 
 /* ---- dark theme: dim the scene slightly, but snow/rain must still
@@ -499,26 +489,14 @@
 [data-theme="dark"] .snowflake i { box-shadow: 0 0 8px rgba(255, 255, 255, 1); }
 [data-theme="dark"] .raindrop { background: linear-gradient(to bottom, rgba(190, 215, 255, 0), rgba(190, 215, 255, 0.95)); }
 [data-theme="dark"] .backdrop-cloud {
-    background:
-        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(226, 232, 240, 0.78), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(226, 232, 240, 0.72), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(226, 232, 240, 0.72), rgba(226, 232, 240, 0) 72%),
-        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(148, 163, 184, 0.5) 0 45%, rgba(148, 163, 184, 0) 100%);
+    --cloud-hi: rgba(226, 232, 240, 0.78); --cloud-hi-0: rgba(226, 232, 240, 0);
+    --cloud-mid: rgba(226, 232, 240, 0.72); --cloud-mid-0: rgba(226, 232, 240, 0);
+    --cloud-base: rgba(148, 163, 184, 0.5); --cloud-base-0: rgba(148, 163, 184, 0);
 }
 [data-theme="dark"] .backdrop-clouds-storm .backdrop-cloud {
-    background:
-        radial-gradient(ellipse 72px 42px at var(--dome-x, 50%) 36%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 44px 32px at 24% 40%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 46px 34px at 76% 38%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 48px 38px at 20% 60%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 50px 40px at 80% 58%, rgba(71, 85, 105, 0.98), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 34% 66%, rgba(71, 85, 105, 0.95), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 52px 38px at 66% 64%, rgba(71, 85, 105, 0.95), rgba(71, 85, 105, 0) 72%),
-        radial-gradient(ellipse 128px 26px at 50% 86%, rgba(15, 23, 42, 0.9) 0 45%, rgba(15, 23, 42, 0) 100%);
+    --cloud-hi: #475569; --cloud-hi-0: rgba(71, 85, 105, 0);
+    --cloud-mid: #475569; --cloud-mid-0: rgba(71, 85, 105, 0);
+    --cloud-base: rgba(15, 23, 42, 0.9); --cloud-base-0: rgba(15, 23, 42, 0);
 }
 
 /* ---- reduced motion: the scene is a still frame — no sway, no
@@ -562,9 +540,11 @@
     .aurora-blob-1 { animation-name: aurora-sweep-1; animation-duration: 38s; }
     .aurora-blob-2 { animation-name: aurora-sweep-2; animation-duration: 50s; }
     .aurora-blob { filter: blur(3px); }
-    /* Clouds: 4 -> 2 (3rd + 4th hidden), and the 1.4px blur that
-       softens every cloud is dropped — the drift itself is
-       transform-only and stays. */
+    /* Clouds: 4 -> 2 (3rd + 4th hidden). The drift itself is
+       transform-only and stays. (v3.0.37: the desktop cloud no
+       longer has a blur filter at all — the 1.4px blur that this
+       rule used to drop is gone — so there is nothing to drop here
+       any more; the rule stays as a no-op guard.) */
     .backdrop-clouds .backdrop-cloud:nth-child(3),
     .backdrop-clouds .backdrop-cloud:nth-child(4) { display: none; }
     .backdrop-cloud { filter: none; }

@@ -1,6 +1,7 @@
 import React, {useState, useEffect, useCallback} from "react";
 import {useSearchParams} from "react-router-dom";
 import {get, getList, post, put, del} from "../utils/api";
+import {getCurrentRole} from "../utils/auth";
 import {formatDateInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
@@ -48,6 +49,12 @@ function LicenseList() {
     const {t, lang} = useLanguage();
     const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
+    // M8 (v3.0.37, user decision 2026-12-04): admin, manager AND
+    // support see full license keys; ONLY the viewer role (بیننده)
+    // must not see them. The backend also strips the key server-side
+    // (key=null), so this is a display gate on top of that — a viewer
+    // never gets a key to copy or reveal here.
+    const canSeeKeys = getCurrentRole() !== "viewer";
     const [licenses, setLicenses] = useState([]);
     const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
@@ -519,7 +526,11 @@ function LicenseList() {
                     <tr key={license.id} className="stagger-item" style={{animationDelay: `${i * 40}ms`}}>
                         <td className="col-id">{license.id}</td>
                         <td className="key-cell">
-                            <span className="key-cell-text">{license.key}</span> <CopyButton text={license.key} />
+                            {canSeeKeys && license.key ? (
+                                <><span className="key-cell-text">{license.key}</span> <CopyButton text={license.key} /></>
+                            ) : (
+                                <span className="key-cell-text">{t("licenses.keyHidden")}</span>
+                            )}
                         </td>
                         <td className="col-product">{license.product}</td>
                         <td className="col-cycle">{license.billing_cycle ? <span className="badge">{t(`cycle.${license.billing_cycle}`)}</span> : "-"}</td>
@@ -555,7 +566,7 @@ function LicenseList() {
             <Modal open={editing !== null} title={editing ? `${t("licenses.edit")} #${editing.id}` : ""} onClose={() => { setEditing(null); setEditForm(null); }}>
                 {editing && editForm && (
                 <form className="license-edit-form" onSubmit={handleEditSave}>
-                    <p><strong>{t("licenses.key")}:</strong> {editing.key} <CopyButton text={editing.key} /></p>
+                    <p><strong>{t("licenses.key")}:</strong> {canSeeKeys && editing.key ? (<>{editing.key} <CopyButton text={editing.key} /></>) : t("licenses.keyHidden")}</p>
                     {editForm.product_id ? (
                         <label className="field-label">
                             <span>{t("licenses.product")}</span>
@@ -628,7 +639,7 @@ function LicenseList() {
             </Modal>
             <Modal open={!!selected} title={selected ? `${t("licenses.licenseDetail")} #${selected.id}` : ""} onClose={() => { setSelected(null); setValidateResult(null); }}>
                 {selected && (<>
-                    <p><strong>{t("licenses.key")}:</strong> {selected.key} <CopyButton text={selected.key} /></p>
+                    <p><strong>{t("licenses.key")}:</strong> {canSeeKeys && selected.key ? (<>{selected.key} <CopyButton text={selected.key} /></>) : t("licenses.keyHidden")}</p>
                     <p><strong>{t("licenses.product")}:</strong> {selected.product}</p>
                     <p><strong>{t("licenses.billingCycle")}:</strong> {selected.billing_cycle ? t(`cycle.${selected.billing_cycle}`) : "-"}</p>
                     <p><strong>{t("licenses.owner")}:</strong> {selected.owner_email || "-"}</p>
@@ -656,6 +667,7 @@ function LicenseList() {
                             </ul>
                         )}
                     </div>
+                    {canSeeKeys && (
                     <div className="validate-form">
                         <h4>{t("licenses.validateWith")}</h4>
                         <input type="text" placeholder={t("licenses.domain")} value={validateDomain} onChange={(e) => setValidateDomain(e.target.value)} />
@@ -663,6 +675,7 @@ function LicenseList() {
                         <input type="text" placeholder={t("licenses.installPath")} value={validatePath} onChange={(e) => setValidatePath(e.target.value)} />
                         <button onClick={() => handleValidate(selected)}>{t("common.validate")}</button>
                     </div>
+                    )}
                     <div className="row-actions modal-actions">
                         <button onClick={() => { const lic = selected; setSelected(null); handleEdit(lic); }}>{t("licenses.edit")}</button>
                         <button onClick={() => handleRenew(selected.id)}>{t("licenses.renewCycle")}</button>

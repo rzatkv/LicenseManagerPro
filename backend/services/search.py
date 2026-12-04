@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from database import escape_like
 from models import License, Product, User
-from utils.permissions import user_has_permission
+from utils.permissions import user_can_see_license_keys, user_has_permission
 
 LIMIT = 5
 
@@ -52,12 +52,15 @@ def search_all(db: Session, q: str, current_user: User) -> dict:
             .limit(LIMIT)
             .all()
         )
+    # M8 (v3.0.37): the search title is the license key — a viewer
+    # must never see it, so the product name stands in instead.
+    show_keys = user_can_see_license_keys(current_user)
     return {
         "licenses": [
             {
                 "type": "license",
                 "id": lic.id,
-                "title": lic.key,
+                "title": lic.key if show_keys else lic.product,
                 "subtitle": lic.product,
                 "link": "/licenses",
             }

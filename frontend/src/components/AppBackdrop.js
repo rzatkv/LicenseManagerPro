@@ -253,6 +253,47 @@ import "./SeasonAccent.css";
  *       re-fit to the new curve.
  *   (d) MOUNTAINS — far-range peak heights now vary a lot (y98–156)
  *       instead of every peak sitting at y112–152.
+ *
+ * v3.0.37 item 10 (scene realism — clouds + mountains, this file +
+ * AppBackdrop.css):
+ *   (a) CLOUDS (CSS only): the v3.0.33 cloud still read as a soft
+ *       blurry smudge in the live check — seven radial puffs fading
+ *       from the centre with NO solid core, plus a 1.4px blur over
+ *       the whole cloud, melted every puff into one out-of-focus
+ *       blob with a grey smudge underneath. The rewrite (see
+ *       AppBackdrop.css) gives every puff a SOLID core (to 55%,
+ *       fading to transparent at 80%) and drops the blur entirely,
+ *       so the puffs read as individual cauliflower lobes; the puffs
+ *       are bigger and overlap by half or more, so the union is ONE
+ *       solid cumulus mass with a lumpy outline (the first attempt
+ *       with small separated puffs read as ping-pong balls). Colour
+ *       is now via CSS vars (--cloud-hi/--cloud-mid/--cloud-base),
+ *       so the storm/rain/dawn/dusk/dark variants only override
+ *       colours, not geometry.
+ *   (b) MOUNTAINS — the v3.0.26–v3.0.33 ranges still read as a row
+ *       of identical tan pyramids: every peak a symmetric triangle
+ *       with straight edges, and the big hard light/shadow facet
+ *       polygons (light 1.8 / shadow 0.3) made each peak a 3D paper
+ *       pyramid. Geometry rebuilt from a static-page iteration
+ *       (scene-geo-test.html, geo1–geo4, viewed): FAR is now a
+ *       soft ROLLING ridge (smooth Q curves, low relief — distant
+ *       ranges are soft); MID is lower than the near summits and
+ *       rolling with two rocky notches (its old sharp peaks poked
+ *       ABOVE the near range and read as the main triangles); NEAR
+ *       is two BROAD massifs — a long rise to a short jagged rocky
+ *       crest (small notches, not a sawtooth) and a rounded dome —
+ *       with a DEEP saddle between them so the mid range shows
+ *       through, shaded only by soft blurred washes + diagonal
+ *       gullies (the hard facet polygons are GONE — a second
+ *       iteration proved an all-round version reads as sand dunes,
+ *       so the crest notches + gullies carry the rock read). The
+ *       foreground ridge is gentle rolling bumps, not a zigzag.
+ *       Winter snow caps moved to the new summits (235,96) + the
+ *       dome top; the mid range has no sharp summits left, so its
+ *       pointy caps are gone (winter mid is already grey-blue).
+ *       roughen-mtn displacement 36 -> 24 (the 36-scale wobble
+ *       softened the crest into dunes). Still a flat illustration,
+ *       not a photo — reported honestly.
  */
 
 function mulberry32(seed) {
@@ -891,14 +932,14 @@ function SeasonScene({season, isNight}) {
                     <feTurbulence type="fractalNoise" baseFrequency="0.008 0.014" numOctaves="2" seed="11" result="n" />
                     <feDisplacementMap in="SourceGraphic" in2="n" scale="20" />
                 </filter>
-                {/* Mountain displacement (v3.0.27 realism round 2):
-                    broader, stronger turbulence than roughen-soft, so
-                    the near range's straight ridge edges wobble into
-                    uneven rock — the v3.0.27 login screenshot still
-                    read the near peaks as clean brown triangles. */}
+                {/* Mountain displacement (v3.0.37 realism): 24, not
+                    36 — the v3.0.27 36-scale wobble softened the near
+                    crest into dunes in the geo iteration; 24 keeps
+                    the jagged crest crisp while still breaking the
+                    straight ridge edges into uneven rock. */}
                 <filter id="roughen-mtn" x="-20%" y="-20%" width="140%" height="140%">
-                    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.01" numOctaves="3" seed="23" result="n" />
-                    <feDisplacementMap in="SourceGraphic" in2="n" scale="36" />
+                    <feTurbulence type="fractalNoise" baseFrequency="0.008 0.013" numOctaves="3" seed="23" result="n" />
+                    <feDisplacementMap in="SourceGraphic" in2="n" scale="24" />
                 </filter>
                 <filter id="soft-blur" x="-20%" y="-20%" width="140%" height="140%">
                     <feGaussianBlur stdDeviation="1.6" />
@@ -917,19 +958,12 @@ function SeasonScene({season, isNight}) {
                 Weather particles (separate DOM layers) fall in front
                 of all of it. */}
             <g filter="url(#roughen-soft)" opacity="0.35">
-                {/* Far range (v3.0.28): genuinely JAGGED — straight
-                    segments between sharp asymmetric peaks and
-                    notches, not smooth Q-curves. The v3.0.27 ridges
-                    were smooth curves + a displacement filter, and
-                    at screen scale they still read as flat layered
-                    triangles; a jagged base path is what reads as
-                    rock. Peaks up to y~84 so the mountains read as
-                    MOUNTAINS behind the trees. v3.0.33: peak heights
-                    now VARY a lot (y98–156) — the v3.0.32 far range
-                    kept every peak at y112–152, so it still read as
-                    a row of similar triangles; tall summits and deep
-                    saddles break the triangle rhythm. */}
-                <path d="M0 170 L45 128 L80 156 L120 108 L160 148 L200 102 L240 142 L280 118 L320 150 L360 100 L400 138 L440 122 L480 152 L520 98 L560 140 L600 124 L640 154 L680 106 L720 144 L760 120 L800 152 L840 104 L880 142 L920 126 L960 150 L1000 110 L1040 144 L1080 120 L1120 148 L1160 112 L1200 138 L1200 260 L0 260 Z" fill={mountains.far} />
+                {/* Far range (v3.0.37): a soft ROLLING ridge — smooth
+                    Q curves, low relief, rounded crests. Distant
+                    ranges ARE soft (atmospheric perspective); the
+                    v3.0.28–v3.0.33 jagged zigzag made even the far
+                    range read as triangles. Peaks y128–174. */}
+                <path d="M0 172 Q45 152 95 160 Q140 168 185 146 Q230 128 275 148 Q320 168 365 154 Q410 140 455 158 Q500 174 545 158 Q590 142 635 156 Q680 170 725 152 Q770 136 815 154 Q860 170 905 152 Q950 138 995 156 Q1040 172 1085 154 Q1130 140 1170 156 Q1190 164 1200 160 L1200 260 L0 260 Z" fill={mountains.far} />
             </g>
             {/* Haze veil (v3.0.27): a soft pale band between the far
                 and mid ranges — atmospheric perspective, so the far
@@ -937,37 +971,16 @@ function SeasonScene({season, isNight}) {
                 edge. */}
             <rect x="0" y="118" width="1200" height="42" fill="#FFFFFF" opacity="0.13" filter="url(#soft-blur)" />
             <g filter="url(#roughen-soft)">
-                {/* Mid range (v3.0.28): jagged straight segments like
-                    the far range — sharp summits at (225,84),
-                    (410,82) and (905,96), deep notches between them,
-                    so the skyline is a broken rock ridge, never a
-                    smooth wave. Winter snow caps sit on those three
-                    summits. */}
-                <path d="M0 195 L35 172 L70 146 L105 122 L130 142 L165 108 L195 128 L225 84 L255 118 L280 146 L315 124 L350 100 L375 122 L410 82 L440 112 L465 140 L500 162 L530 136 L565 108 L600 128 L630 150 L665 124 L700 102 L730 128 L760 152 L795 126 L830 100 L860 130 L890 152 L905 96 L935 122 L965 148 L1000 122 L1030 98 L1060 124 L1090 146 L1120 128 L1150 148 L1180 134 L1200 146 L1200 260 L0 260 Z" fill={mountains.mid} />
-                {/* Mid-range facets (v3.0.30): flat sunlit/shadow faces
-                    on the three summits — the mid range was one flat
-                    gradient fill with no faces at all. v3.0.31:
-                    stronger (0.7–0.75 opacity, harder light/shadow
-                    steps) — the v3.0.30 faces washed out in the day
-                    screenshot and the range still read as flat tan. */}
-                <g>
-                    <polygon points="225,84 260,128 295,152 250,150 235,120" fill={shade(mountains.mid, 1.7)} opacity="0.85" />
-                    <polygon points="225,84 190,104 150,148 200,150 215,118" fill={shade(mountains.mid, 0.32)} opacity="0.85" />
-                    <polygon points="410,82 445,118 480,146 430,148 420,116" fill={shade(mountains.mid, 1.7)} opacity="0.85" />
-                    <polygon points="905,96 940,128 980,150 930,150 915,124" fill={shade(mountains.mid, 1.7)} opacity="0.85" />
-                </g>
-                {/* Ridge crest (v3.0.32): a dark jagged line along the
-                    mid range's top edge — a rocky crest, not a smooth
-                    triangle edge. Follows the same peaks as the range
-                    path above. */}
-                <polyline points="0,195 35,172 70,146 105,122 130,142 165,108 195,128 225,84 255,118 280,146 315,124 350,100 375,122 410,82 440,112 465,140 500,162 530,136 565,108 600,128 630,150 665,124 700,102 730,128 760,152 795,126 830,100 860,130 890,152 905,96 935,122 965,148 1000,122 1030,98 1060,124 1090,146 1120,128 1150,148 1180,134 1200,146" fill="none" stroke={shade(mountains.mid, 0.5)} strokeWidth="1.8" strokeLinejoin="round" opacity="0.4" />
-                {season === "winter" && (
-                    <g filter="url(#soft-blur)">
-                        <path d="M207 104 L225 84 L243 104 L235 97 L225 107 L215 97 Z" fill="url(#snow-shade)" opacity="0.95" />
-                        <path d="M392 102 L410 82 L428 102 L420 95 L410 105 L400 95 Z" fill="url(#snow-shade)" opacity="0.95" />
-                        <path d="M887 116 L905 96 L923 116 L915 109 L905 119 L895 109 Z" fill="url(#snow-shade)" opacity="0.95" />
-                    </g>
-                )}
+                {/* Mid range (v3.0.37): LOWER than the near summits
+                    (skyline y140–166) and rolling with two rocky
+                    notches — no sharp summits at all. The old mid
+                    peaks (225,84), (410,82), (905,96) poked ABOVE
+                    the near range and read as the main triangles, so
+                    the old facet polygons, ridge-crest polyline and
+                    pointy winter snow caps are all GONE with them
+                    (winter mid is already grey-blue; it needs no
+                    caps). */}
+                <path d="M0 188 L70 172 Q120 158 170 166 L230 152 Q280 142 330 154 L400 162 Q450 150 500 160 L560 148 Q620 140 680 152 L740 162 Q800 152 860 160 L920 150 Q980 142 1040 154 L1100 162 Q1150 154 1200 158 L1200 260 L0 260 Z" fill={mountains.mid} />
             </g>
             {/* Second haze veil (v3.0.32): a soft pale band between
                 the mid and near ranges, like the far/mid veil above —
@@ -975,85 +988,45 @@ function SeasonScene({season, isNight}) {
                 mid and near merge into one flat triangle row. */}
             <rect x="0" y="150" width="1200" height="30" fill="#FFFFFF" opacity="0.1" filter="url(#soft-blur)" />
             <g filter="url(#roughen-mtn)">
-                {/* Near range (v3.0.28): jagged straight segments —
-                    one tall sharp summit at (258,96), a second at
-                    (884,106), low saddles and notches between them,
-                    never a symmetric triangle or a smooth wave. The
-                    slope patches are BIGGER and the gullies THICKER
-                    now (v3.0.27's thin streaks and small patches were
-                    invisible at screen scale, so the range read as
-                    one flat tan fill); the patches and gullies are
-                    what give the rock its faces and depth. */}
-                <path d="M0 205 L40 178 L80 150 L110 168 L140 142 L170 160 L200 132 L230 108 L258 96 L275 116 L295 140 L315 162 L335 178 L370 190 L405 198 L440 176 L470 152 L500 132 L512 130 L535 154 L560 178 L590 186 L620 168 L655 146 L682 140 L710 160 L740 180 L770 190 L800 192 L825 168 L850 142 L862 120 L884 106 L900 124 L920 146 L940 166 L960 180 L990 168 L1020 146 L1050 132 L1062 134 L1090 156 L1120 172 L1150 180 L1180 170 L1200 154 L1200 260 L0 260 Z" fill={mountains.near} />
+                {/* Near range (v3.0.37): TWO BROAD massifs, not a row
+                    of pyramids — a long rise to a short JAGGED rocky
+                    crest (peaks (205,104) + (235,96) with a notch
+                    between, not a sawtooth), a DEEP saddle
+                    (y192–196) so the mid range shows through, then a
+                    rounded dome (Q 700,128). Shaded ONLY by soft
+                    blurred washes + diagonal gullies: the v3.0.30–
+                    v3.0.32 hard facet polygons (light 1.8 / shadow
+                    0.3, 100+ units) were what made each peak a 3D
+                    paper pyramid, and the v3.0.32 crest polyline
+                    floated detached under the displacement filter —
+                    both are gone. A geo-iteration proved the
+                    all-round version reads as sand dunes, so the
+                    crest notches + gullies carry the rock read. */}
+                <path d="M0 214 L60 184 L130 154 L180 128 L205 104 L218 116 L235 96 L252 112 L270 124 L300 150 L330 158 L360 168 L430 192 L500 196 L580 172 L650 146 Q700 128 750 136 L800 152 L880 168 L960 178 L1040 182 L1200 176 L1200 260 L0 260 Z" fill={mountains.near} />
                 <g filter="url(#soft-blur)">
-                    <ellipse cx="310" cy="195" rx="62" ry="22" fill={shade(mountains.near, 0.7)} opacity="0.4" />
-                    <ellipse cx="660" cy="205" rx="76" ry="24" fill={shade(mountains.near, 0.7)} opacity="0.4" />
-                    <ellipse cx="960" cy="192" rx="64" ry="20" fill={shade(mountains.near, 0.7)} opacity="0.4" />
-                    <ellipse cx="450" cy="178" rx="52" ry="16" fill={shade(mountains.near, 1.25)} opacity="0.3" />
-                    <ellipse cx="800" cy="172" rx="44" ry="15" fill={shade(mountains.near, 1.25)} opacity="0.3" />
-                    {/* v3.0.27: more slope texture — a shadowed gully,
-                        a sunlit face and a dark shoulder — so the near
-                        range is not one flat fill. */}
-                    <ellipse cx="180" cy="200" rx="44" ry="16" fill={shade(mountains.near, 0.68)} opacity="0.4" />
-                    <ellipse cx="560" cy="160" rx="38" ry="14" fill={shade(mountains.near, 1.3)} opacity="0.3" />
-                    <ellipse cx="1090" cy="185" rx="50" ry="18" fill={shade(mountains.near, 0.72)} opacity="0.4" />
-                    <ellipse cx="120" cy="190" rx="40" ry="14" fill={shade(mountains.near, 0.68)} opacity="0.38" />
-                    <ellipse cx="1000" cy="170" rx="46" ry="15" fill={shade(mountains.near, 1.3)} opacity="0.28" />
+                    <ellipse cx="130" cy="175" rx="110" ry="28" fill={shade(mountains.near, 1.55)} opacity="0.35" />
+                    <ellipse cx="640" cy="168" rx="90" ry="24" fill={shade(mountains.near, 1.55)} opacity="0.3" />
+                    <ellipse cx="330" cy="175" rx="80" ry="22" fill={shade(mountains.near, 0.6)} opacity="0.4" />
+                    <ellipse cx="900" cy="185" rx="90" ry="20" fill={shade(mountains.near, 0.6)} opacity="0.35" />
                 </g>
-                {/* Rock facets (v3.0.30, user reference): LARGE flat
-                    polygons — sunlit faces on one side of each
-                    summit, shadowed faces on the other — so the near
-                    range reads as faceted rock, not a flat tan fill.
-                    v3.0.29's faces were blurred at 0.28–0.4 opacity
-                    and washed out in the day screenshot; these are
-                    bigger, sharper (no extra blur) and stronger
-                    (0.6–0.7 opacity, harder light/shadow steps), so
-                    the faces read at screen scale. v3.0.31: stronger
-                    still (0.8 opacity, light 1.55 / shadow 0.45) —
-                    the v3.0.30 faces still washed out and the range
-                    read as flat tan triangles in the live check. */}
-                <g>
-                    <polygon points="258,96 292,132 312,160 330,176 272,180 250,128" fill={shade(mountains.near, 1.8)} opacity="0.9" />
-                    <polygon points="258,96 238,112 200,156 210,180 252,176 252,128" fill={shade(mountains.near, 0.3)} opacity="0.9" />
-                    <polygon points="884,106 928,148 946,168 972,182 906,186 883,136" fill={shade(mountains.near, 1.8)} opacity="0.9" />
-                    <polygon points="884,106 862,120 838,148 830,178 872,172 883,136" fill={shade(mountains.near, 0.3)} opacity="0.9" />
-                    <polygon points="512,130 540,158 582,184 600,196 540,196 512,160" fill={shade(mountains.near, 1.8)} opacity="0.9" />
-                    <polygon points="512,130 466,166 420,196 480,196 512,160" fill={shade(mountains.near, 0.3)} opacity="0.9" />
-                    <polygon points="682,140 720,162 758,188 720,192 682,168" fill={shade(mountains.near, 1.7)} opacity="0.85" />
-                    <polygon points="140,142 168,168 190,186 150,188 138,164" fill={shade(mountains.near, 1.8)} opacity="0.85" />
-                    <polygon points="140,142 118,160 96,182 132,186 140,164" fill={shade(mountains.near, 0.3)} opacity="0.85" />
-                    <polygon points="1020,146 1048,170 1070,186 1032,188 1018,166" fill={shade(mountains.near, 1.8)} opacity="0.85" />
-                    <polygon points="1020,146 998,164 976,182 1010,186 1018,166" fill={shade(mountains.near, 0.3)} opacity="0.85" />
-                </g>
-                {/* Ridge crest (v3.0.32): a dark jagged line along the
-                    near range's top edge — a rocky crest, not a smooth
-                    triangle edge. Follows the same peaks as the range
-                    path above. */}
-                <polyline points="0,205 40,178 80,150 110,168 140,142 170,160 200,132 230,108 258,96 275,116 295,140 315,162 335,178 370,190 405,198 440,176 470,152 500,132 512,130 535,154 560,178 590,186 620,168 655,146 682,140 710,160 740,180 770,190 800,192 825,168 850,142 862,120 884,106 900,124 920,146 940,166 960,180 990,168 1020,146 1050,132 1062,134 1090,156 1120,172 1150,180 1180,170 1200,154" fill="none" stroke={shade(mountains.near, 0.5)} strokeWidth="2" strokeLinejoin="round" opacity="0.45" />
-                {/* Gullies (v3.0.28 realism): THICK dark streaks
-                    running down from the summits — rock gullies and
-                    shadowed crevices — so the slopes read as rock,
-                    not a flat painted triangle. v3.0.27's 2–3px
-                    streaks were invisible at screen scale. v3.0.29:
-                    wider still and stronger (0.5–0.55 opacity,
-                    5.5–7px), and blurred only lightly, so they read
-                    as soft shadowed crevices, not drawn lines. */}
+                {/* Gullies (v3.0.37): DIAGONAL streaks down the steep
+                    faces from just below the crest — never vertical
+                    lines from the apex, which reinforced the pyramid. */}
                 <g fill="none" stroke={shade(mountains.near, 0.62)} strokeLinecap="round" filter="url(#soft-blur)">
-                    <path d="M258 96 L252 128 L256 158 L250 186 L254 205" strokeWidth="7" opacity="0.65" />
-                    <path d="M512 130 L508 156 L512 182 L508 200" strokeWidth="6" opacity="0.6" />
-                    <path d="M884 106 L879 136 L883 164 L878 186" strokeWidth="7" opacity="0.65" />
-                    <path d="M682 140 L678 162 L682 180" strokeWidth="5.5" opacity="0.6" />
-                    <path d="M96 142 L92 166 L96 186" strokeWidth="5.5" opacity="0.6" />
+                    <path d="M225 108 L200 148 L185 185" strokeWidth="8" opacity="0.7" />
+                    <path d="M255 114 L275 150 L290 182" strokeWidth="7" opacity="0.65" />
+                    <path d="M720 134 L700 165 L690 192" strokeWidth="7" opacity="0.65" />
+                    <path d="M150 150 L130 180 L120 205" strokeWidth="6" opacity="0.6" />
+                    <path d="M620 155 L600 182 L595 205" strokeWidth="6" opacity="0.6" />
                 </g>
-                {/* Foreground ridge (v3.0.30): a darker, lower, jagged
-                    ridge overlapping the near range's foot — a second
-                    receding layer, so the mountains read as layered
-                    ridges instead of one flat triangle row. */}
-                <path d="M0 196 L60 172 L120 186 L180 168 L240 182 L300 166 L360 180 L420 168 L480 182 L540 168 L600 180 L660 166 L720 180 L780 168 L840 182 L900 168 L960 180 L1020 166 L1080 180 L1140 170 L1200 182 L1200 260 L0 260 Z" fill={shade(mountains.near, 0.58)} opacity="0.85" />
+                {/* Foreground foothill (v3.0.37): gentle rolling
+                    bumps, not the old zigzag — a dark receding layer
+                    at the near range's foot. */}
+                <path d="M0 216 Q80 196 160 206 Q240 216 320 200 Q400 188 480 202 Q560 214 640 200 Q720 188 800 202 Q880 214 960 200 Q1040 190 1120 202 Q1170 210 1200 204 L1200 260 L0 260 Z" fill={shade(mountains.near, 0.58)} opacity="0.9" />
                 {season === "winter" && (
                     <g filter="url(#soft-blur)">
-                        <path d="M240 116 L258 96 L276 116 L268 109 L258 119 L248 109 Z" fill="url(#snow-shade)" opacity="0.9" />
-                        <path d="M866 126 L884 106 L902 126 L894 119 L884 129 L874 119 Z" fill="url(#snow-shade)" opacity="0.9" />
+                        <path d="M217 116 L235 96 L253 116 L245 109 L235 119 L225 109 Z" fill="url(#snow-shade)" opacity="0.9" />
+                        <path d="M688 146 L706 130 L726 132 L748 136 L762 148 L740 142 L710 146 Z" fill="url(#snow-shade)" opacity="0.9" />
                     </g>
                 )}
             </g>

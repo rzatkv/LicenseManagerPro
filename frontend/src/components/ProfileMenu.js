@@ -26,6 +26,22 @@ function ProfileMenu() {
     return () => window.removeEventListener("lmp-user-change", refresh);
   }, []);
 
+  // Avatar failure fallback (v3.0.37): the <img> used to render
+  // unconditionally whenever avatar_url was set, with no onError and
+  // no validation — a 404, an unreachable host, a corrupt data URL,
+  // or a CSP-blocked external URL (the page CSP allows images only
+  // from 'self', data:, blob: and telegram.org) left a broken-image
+  // glyph in the header, intermittently, with no fallback at all.
+  // A URL that is not a loadable image scheme never becomes an <img>;
+  // a loadable URL that fails to load flips to the initials, and a
+  // new URL resets the failure so a fixed avatar shows again.
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const avatarSrc = user ? user.avatar_url : null;
+  useEffect(() => { setAvatarFailed(false); }, [avatarSrc]);
+  const avatarLoadable = typeof avatarSrc === "string" && avatarSrc.length > 0 &&
+    /^(data:image\/[a-z]+;|blob:|https?:\/\/)/i.test(avatarSrc);
+  const showAvatar = avatarLoadable && !avatarFailed;
+
   // Dismiss on outside tap / Escape (v3.0.6 shared hook; the old copy
   // listened even while closed).
   useDismissOnOutsideOrEscape(rootRef, () => setOpen(false), {enabled: open});
@@ -53,8 +69,8 @@ function ProfileMenu() {
         aria-label={name}
         title={name}
       >
-        {user.avatar_url ? (
-          <img className="profile-menu-avatar" src={user.avatar_url} alt="" />
+        {showAvatar ? (
+          <img key={avatarSrc} className="profile-menu-avatar" src={avatarSrc} alt="" onError={() => setAvatarFailed(true)} />
         ) : (
           <span className="profile-menu-avatar profile-menu-initials" aria-hidden="true">{initials}</span>
         )}
@@ -62,8 +78,8 @@ function ProfileMenu() {
       {menuVisible && (
         <div className={`profile-menu-dropdown${menuClosing ? " dropdown-closing" : ""}`} role="menu">
           <div className="profile-menu-head">
-            {user.avatar_url ? (
-              <img className="profile-menu-avatar" src={user.avatar_url} alt="" />
+            {showAvatar ? (
+              <img key={avatarSrc} className="profile-menu-avatar" src={avatarSrc} alt="" onError={() => setAvatarFailed(true)} />
             ) : (
               <span className="profile-menu-avatar profile-menu-initials" aria-hidden="true">{initials}</span>
             )}

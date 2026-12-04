@@ -62,7 +62,15 @@ export function applyLogoUrl(url) {
         if (link.dataset.brandingFallback) return;
         link.dataset.brandingFallback = "1";
         link.setAttribute("type", "image/svg+xml");
-        link.href = DEFAULT_LOGO_URL;
+        // v3.0.37: the fallback MUST be absolutized too. The old code
+        // wrote the raw relative "./logo.svg" here; after a
+        // client-side Navigate the document URL can be the slash-less
+        // mount ("/LicenseManagerPro"), against which "./logo.svg"
+        // resolves to the host root ("/logo.svg") and 404s — measured
+        // live: every unknown-path redirect produced one host-root
+        // /logo.svg 404. absolutizeLogoUrl pins it to the deployment
+        // base, so the fallback loads on every page in both builds.
+        link.href = absolutizeLogoUrl(DEFAULT_LOGO_URL);
     };
     if (value === DEFAULT_LOGO_URL) link.setAttribute("type", "image/svg+xml");
     else link.removeAttribute("type");
@@ -88,7 +96,26 @@ export function applyLogoUrl(url) {
 // navigation — so the logo loads on every page in both builds.
 // Absolute http(s)/data:/blob: URLs and root-absolute "/..." paths
 // (server uploads) pass through untouched.
+// v3.0.37 — CACHE the deployment base at first computation. The base
+// is read off the bundle <script src>, but that src is a RELATIVE
+// "./static/js/..." URL: the browser re-resolves it against the
+// CURRENT document URL, and a client-side Navigate to "/" under a
+// basename lands on the SLASH-LESS mount ("/LicenseManagerPro"),
+// against which the script src resolves to the host root — measured
+// live: after one unknown-path redirect the script srcs read
+// "/static/js/main.*.js", the base came back "", and every logo +
+// the favicon resolved to "/logo.svg" (404). The first computation
+// happens at the first render, when the URL is still the ENTRY URL
+// (servers 301 a slash-less directory URL to the slashed one, so
+// the entry URL always carries the mount), so caching it once makes
+// every later resolution immune to client-side navigation.
+let cachedAppBasePath = null;
 function appBasePath() {
+    if (cachedAppBasePath !== null) return cachedAppBasePath;
+    cachedAppBasePath = computeAppBasePath();
+    return cachedAppBasePath;
+}
+function computeAppBasePath() {
     try {
         if (typeof document === "undefined") return "";
         const scripts = document.getElementsByTagName("script");

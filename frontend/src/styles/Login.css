@@ -267,6 +267,26 @@
     .login-form, .social-panel { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 }
 
+/* v3.0.37 — very narrow phones (250px): two measured breaks.
+   (1) The form H1 is the unbreakable site name: at 250px en it
+   measured 237px wide inside a 168px content box, so the form
+   scrolled to 261px and the layout to 278px — the title spilled
+   ~35px past the glass card on each side. 22px fits it (~163px)
+   and overflow-wrap:anywhere contains a longer custom site name.
+   (2) The social panel's own box fit (172px), but every button
+   label wrapped to two lines ("Continue with / Google"): icon +
+   gap + label need ~180px in a 172px content box. Tighter panel
+   padding + smaller button text/gap/icon keep each label on one
+   line (content 190px vs ~171px needed). fa labels already fit
+   and are unaffected. */
+@media (max-width: 360px) {
+    .login-form h1 { font-size: 22px; overflow-wrap: anywhere; }
+    .social-panel { padding: 20px 14px 18px; }
+    .social-divider { font-size: 14px; margin-bottom: 14px; }
+    .social-btn { font-size: 13px; gap: 8px; min-height: 44px; white-space: nowrap; }
+    .social-btn svg { width: 18px; height: 18px; }
+}
+
 /* Reduced motion: still frame, no drift, no entrance animation. */
 @media (prefers-reduced-motion: reduce) {
     .login-hero-slides { transition: none; }

@@ -30,6 +30,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v337-release", title: {en: "LicenseManagerPro v3.0.37 is out", fa: "نسخه ۳٫۰٫۳۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Eleven open issues fixed in one round: dashboard widget move buttons now follow the real grid layout instead of list position, the v3.0.19 news item shows real Persian text instead of literal escape codes, the news widget shows a loading state instead of flashing empty, the login page loads correctly when the panel is served under a subpath, the social login panel fits narrow phones, the header avatar falls back to initials when its image fails, chart controls now sit inside their chart cards, the dashboard title stays readable on dark nights, clouds look like real cumulus and mountains read as layered ridges, and the Calendar Events edit flow is verified end to end. Also new: only the viewer role is hidden from license keys — admin, manager and support still see them, so support can resolve customer issues.", fa: "یازده مشکل باز در یک نسخه رفع شد: دکمه‌های جابه‌جایی ویجت‌های داشبورد حالا طبق چیدمان واقعی جدول عمل می‌کنند نه موقعیت در فهرست، خبر نسخه ۳٫۰٫۱۹ با حروف واقعی فارسی نمایش داده می‌شود به‌جای کدهای اسکیپ، ویجت اخبار هنگام بارگذاری حالت بارگذاری نشان می‌دهد به‌جای خالی چشمک زدن، صفحه ورود وقتی پنل زیر یک زیرمسیر سرو می‌شود درست بارگذاری می‌شود، پنل ورود اجتماعی در گوشی‌های باریک جا می‌شود، آواتار سربرگ هنگام خرابی تصویر به حروف اول نام برمی‌گردد، کنترل‌های نمودار حالا داخل کارت نمودار خودشان‌اند، تیتر داشبورد در شب‌های تیره خوانا می‌ماند، ابرها شبیه کومولوس واقعی‌اند و کوه‌ها مثل رشته‌کوه‌های لایه‌ای دیده می‌شوند، و ویرایش رویدادهای تقویم از ابتدا تا انتها بررسی شد. همچنین: فقط نقش بیننده کلیدهای لایسنس را نمی‌بیند — بقیه نقش‌ها مثل قبل می‌بینند تا پشتیبانی بتواند مشکلات مشتری را حل کند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v336-release", title: {en: "LicenseManagerPro v3.0.36 is out", fa: "نسخه ۳٫۰٫۳۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every part of the background animation can now be turned on or off, per admin, in a new Settings > Animation tab: the seasonal scene, tree sway, aurora, clouds, sun, moon and stars, snow, rain, falling leaves and petals, wind streaks, the seasonal marks on cards and buttons, the living marks that slide off and land again, and the login page orbs and rotating headline. Everything stays on by default, and a change applies immediately — no save button, no reload. Phones also get a lighter scene now: fewer snowflakes, raindrops, leaves and petals, two clouds instead of four, and no wind streaks, so the animation stays smooth on small screens.", fa: "حالا هر بخش از انیمیشن پس‌زمینه را می‌توان برای هر مدیر جداگانه روشن یا خاموش کرد، در تب جدید تنظیمات > انیمیشن: صحنه فصلی، تاب خوردن درخت‌ها، شفق قطبی، ابرها، خورشید و ماه و ستاره‌ها، برف، باران، برگ‌ها و گلبرگ‌های ریزان، رگه‌های باد، نشان‌های فصلی روی کارت‌ها و دکمه‌ها، نشان‌های زنده‌ای که سر می‌خورند و دوباره می‌نشینند، و گوی‌ها و تیتر چرخان صفحه ورود. همه بخش‌ها به‌صورت پیش‌فرض روشن‌اند و تغییر بلافاصله اعمال می‌شود — بدون دکمه ذخیره و بدون بارگذاری دوباره. گوشی‌ها هم حالا صحنه سبک‌تری دارند: دانه‌های برف و قطره‌های باران و برگ‌ها و گلبرگ‌های کمتر، دو ابر به‌جای چهار ابر و بدون رگه باد، تا انیمیشن روی صفحه‌های کوچک روان بماند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v335-release", title: {en: "LicenseManagerPro v3.0.35 is out", fa: "نسخه ۳٫۰٫۳۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every date field now opens a calendar picker with a Shamsi, Gregorian and Hijri switch, default Shamsi: the calendar-events date, the IPPanel birth date, and the IPPanel send time (date picker plus a time field). Whatever you pick is still stored as a Gregorian date, exactly as before. And every date shown in the panel now follows your own new Display calendar setting in Settings > General — Shamsi, Gregorian or Hijri — instead of the old site-wide calendar; the header calendar popover shares the same setting, so it can never disagree with the rest of the panel.", fa: "همه فیلدهای تاریخ حالا یک تقویم باز می‌کنند با امکان جابه‌جایی بین شمسی، میلادی و قمری، پیش‌فرض شمسی: تاریخ رویدادهای تقویم، تاریخ تولد در آی‌پی‌پنل و زمان ارسال (تقویم تاریخ به‌همراه فیلد ساعت). هر چیزی که انتخاب کنید هنوز مثل قبل به‌صورت تاریخ میلادی ذخیره می‌شود. و همه تاریخ‌های نمایش داده‌شده در پنل حالا از تنظیم جدید «تقویم نمایشی» خودتان در تنظیمات > عمومی پیروی می‌کنند — شمسی، میلادی یا قمری — به‌جای تقویم سراسری قدیمی سایت؛ تقویم بالای صفحه هم همان تنظیم را دارد، پس هیچ‌وقت با بقیه پنل اختلاف ندارد."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v334-release", title: {en: "LicenseManagerPro v3.0.34 is out", fa: "نسخه ۳٫۰٫۳۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Faster aurora, from your live check of v3.0.33. The aurora moved, but too slowly: on a desktop screen two screenshots 12 seconds apart showed the bands in almost the same places. Now the curtains sweep about twice as fast and are narrower, with real dark gaps between them, so 12 seconds of motion is obvious — the bands clearly change position and shape in green, teal and blue, still only at night. Nothing else in the scene changed: the clouds, trees, sun and everything else stay as they were.", fa: "شفق سریع‌تر، از بررسی زنده شما روی ۳٫۰٫۳۳. شفق حرکت می‌کرد ولی خیلی کند بود: روی صفحه دسکتاپ دو عکس با ۱۲ ثانیه فاصله نوارها را تقریباً سر جایشان نشان می‌داد. حالا پرده‌ها حدود دو برابر سریع‌تر جابه‌جا می‌شوند و باریک‌ترند، با فاصله‌های تیره واقعی بینشان، پس حرکت ۱۲ ثانیه‌ای واضح است — نوارها به‌روشنی جای و شکلشان را با رنگ‌های سبز و فیروزه‌ای و آبی عوض می‌کنند، هنوز فقط شب. بقیه صحنه تغییری نکرده: ابرها، درخت‌ها، خورشید و بقیه چیزها همان‌طور که بودند مانده‌اند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -590,6 +591,15 @@ function requireRole(allowed) {
     if (!allowed.includes(role)) {
         fail(403, `Role '${role}' is not allowed to perform this action`);
     }
+}
+
+// M8 (v3.0.37, user decision 2026-12-04): admin, manager AND support
+// see full license keys; ONLY the viewer role (بیننده) must not see
+// them. Mirrors the real backend (serialize_license(hide_key=True)):
+// the key is stripped to null here, in the demo "API" layer, so a
+// viewer never receives a key to render, copy or search for.
+function hideLicenseKeyForViewer(license) {
+    return currentUser().role === "viewer" ? {...license, key: null} : license;
 }
 
 // ---- CAPTCHA (v3.0, mirrors backend/services/captcha.py) -----------------
@@ -1661,6 +1671,8 @@ export async function mockRequest(method, endpoint, body) {
             if (filter === "daily") list = list.filter((l) => new Date(l.created_at) >= startOfToday);
             if (filter === "weekly") list = list.filter((l) => new Date(l.created_at) >= startOfWeek);
             if (filter === "monthly") list = list.filter((l) => new Date(l.created_at) >= startOfMonth);
+            // M8 (v3.0.37): viewer gets no keys, server-side (demo layer).
+            list = list.map(hideLicenseKeyForViewer);
             return paginate(list, query);
         }
         if (method === "POST" && parts.length === 1) {
@@ -1725,7 +1737,7 @@ export async function mockRequest(method, endpoint, body) {
             const id = Number(parts[1]);
             const license = db.licenses.find((l) => l.id === id);
             if (!license) fail(404, "License not found");
-            if (method === "GET") return withEffectiveStatus(license);
+            if (method === "GET") return hideLicenseKeyForViewer(withEffectiveStatus(license));
             if (method === "PUT") {
                 requireRole(ADMIN_MANAGER_SUPPORT);
                 if (body && body.notes && db.settings.product_notes_enabled === "off") {
@@ -2170,7 +2182,9 @@ export async function mockRequest(method, endpoint, body) {
         const licenses = db.licenses
             .filter((l) => matches(l.key) || matches(l.product) || matches(l.owner_email))
             .slice(0, 5)
-            .map((l) => ({type: "license", id: l.id, title: l.key, subtitle: l.product, link: "/licenses"}));
+            // M8 (v3.0.37): the search title is the license key — a
+            // viewer sees the product name instead, never the key.
+            .map((l) => ({type: "license", id: l.id, title: currentUser().role === "viewer" ? l.product : l.key, subtitle: l.product, link: "/licenses"}));
         const products = db.products
             .filter((p) => matches(p.name) || matches(p.slug))
             .slice(0, 5)

@@ -35,7 +35,7 @@ from services.audit import log_audit
 from utils.auth import get_current_user
 from utils.module_auth import require_actor
 from utils.pagination import Pagination, paginate_list, pagination_params
-from utils.permissions import require_permission
+from utils.permissions import require_permission, user_can_see_license_keys
 from utils.rate_limit import rate_limit_validate
 
 router = APIRouter()
@@ -59,10 +59,18 @@ def list_licenses(
     db: Session = Depends(get_db),
     actor=Depends(require_actor(jwt_perm=None, module_scope="licenses:read")),
 ):
-    """List licenses, optionally filtered by status/time/search."""
+    """List licenses, optionally filtered by status/time/search.
+
+    M8 (v3.0.37): a viewer-role JWT user gets every key stripped
+    server-side (key=None); module API keys keep the full key — the
+    modules need it to provision.
+    """
+    hide_key = actor["kind"] == "user" and not user_can_see_license_keys(actor["user"])
     licenses = license_service.list_licenses(db, filter_=filter, status=status, search=search)
     return paginate_list(
-        [license_service.serialize_license(lic) for lic in licenses], response, page
+        [license_service.serialize_license(lic, hide_key=hide_key) for lic in licenses],
+        response,
+        page,
     )
 
 
@@ -158,8 +166,11 @@ def get_license(
     db: Session = Depends(get_db),
     actor=Depends(require_actor(jwt_perm=None, module_scope="licenses:read")),
 ):
+    # M8 (v3.0.37): viewer-role JWT users never see the key (see the
+    # list endpoint); module API keys keep the full key.
+    hide_key = actor["kind"] == "user" and not user_can_see_license_keys(actor["user"])
     license_ = license_service.get_license(license_id, db)
-    return license_service.serialize_license(license_)
+    return license_service.serialize_license(license_, hide_key=hide_key)
 
 
 @router.put("/{license_id}", response_model=LicenseResponse)

@@ -87,11 +87,15 @@ def generate_license_key(product: Product | None = None) -> str:
     return "-".join(chunks)
 
 
-def serialize_license(license_: License) -> dict:
-    """License as a plain dict, with the derived (effective) status."""
+def serialize_license(license_: License, hide_key: bool = False) -> dict:
+    """License as a plain dict, with the derived (effective) status.
+
+    M8 (v3.0.37): with hide_key=True the key is returned as None —
+    the real key never leaves the server for viewer-role accounts.
+    """
     return {
         "id": license_.id,
-        "key": license_.key,
+        "key": None if hide_key else license_.key,
         "product": license_.product,
         "product_id": license_.product_id,
         "billing_cycle": license_.billing_cycle,
