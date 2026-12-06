@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 import config
 from database import get_db, utcnow
-from models import User
+from models import User, UserSession
 from schemas import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -37,7 +37,9 @@ from schemas import (
 from services import twofa as twofa_service
 from services import users as user_service
 from services import captcha as captcha_service
+from services import sessions as session_service
 from services.audit import log_audit
+from services.sessions import hash_token
 from services.settings import bruteforce_limits
 from utils.auth import (
     DUMMY_PASSWORD_HASH,
@@ -98,6 +100,15 @@ def _optional_user(
         return None
     user = db.query(User).filter(User.id == int(user_id)).first()
     if user is None or not user.is_active:
+        return None
+    # v3.0.39: a token whose session row is missing or revoked behaves
+    # like no token (same as a 2FA temp token above).
+    row = (
+        db.query(UserSession)
+        .filter(UserSession.token_hash == hash_token(credentials.credentials))
+        .first()
+    )
+    if row is None or row.user_id != user.id or row.revoked_at is not None:
         return None
     return user
 
@@ -189,6 +200,10 @@ def login(
     token = create_access_token(
         {"sub": str(user.id), "email": user.email, "role": user.role}
     )
+    # v3.0.39: a real access token opens an active session. (The 2FA
+    # branch above returns before this point, so a temp token never
+    # creates one.)
+    session_service.create_session(db, user, token, http_request)
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -411,6 +426,8 @@ def verify_2fa_login(
     token = create_access_token(
         {"sub": str(user.id), "email": user.email, "role": user.role}
     )
+    # v3.0.39: the completed 2FA login opens an active session.
+    session_service.create_session(db, user, token, http_request)
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -644,7 +661,7 @@ def twofa_resend_login(
 # fetched but never used for matching.
 
 
-def _issue_jwt(db: Session, user: User, via: str) -> dict:
+def _issue_jwt(db: Session, user: User, via: str, http_request: Request | None = None) -> dict:
     """A normal JWT for a user who just proved themselves via a
     social provider or an SMS code (no password, no extra 2FA step
     after the possession proof)."""
@@ -654,6 +671,8 @@ def _issue_jwt(db: Session, user: User, via: str) -> dict:
     token = create_access_token(
         {"sub": str(user.id), "email": user.email, "role": user.role}
     )
+    # v3.0.39: a real access token opens an active session.
+    session_service.create_session(db, user, token, http_request)
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -771,6 +790,7 @@ def _verify_telegram_payload(request: TelegramLoginRequest, db: Session) -> dict
 @router.post("/telegram", response_model=TokenResponse)
 def telegram_login(
     request: TelegramLoginRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_auth),
 ):
@@ -788,7 +808,7 @@ def telegram_login(
             detail="No account is linked to this Telegram account",
         )
     _require_active(user)
-    return _issue_jwt(db, user, "telegram")
+    return _issue_jwt(db, user, "telegram", http_request)
 
 
 @router.post("/telegram/link", response_model=LinkedResponse)
@@ -836,6 +856,7 @@ def _oauth_credentials(db: Session, provider: str) -> tuple[str, str]:
 @router.post("/google", response_model=TokenResponse)
 def google_login(
     request: SocialCodeRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_auth),
 ):
@@ -856,7 +877,7 @@ def google_login(
             status_code=404, detail="No account is linked to this Google account"
         )
     _require_active(user)
-    return _issue_jwt(db, user, "google")
+    return _issue_jwt(db, user, "google", http_request)
 
 
 @router.post("/google/link", response_model=LinkedResponse)
@@ -897,6 +918,7 @@ def google_unlink(
 @router.post("/github", response_model=TokenResponse)
 def github_login(
     request: SocialCodeRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_auth),
 ):
@@ -918,7 +940,7 @@ def github_login(
             status_code=404, detail="No account is linked to this GitHub account"
         )
     _require_active(user)
-    return _issue_jwt(db, user, "github")
+    return _issue_jwt(db, user, "github", http_request)
 
 
 @router.post("/github/link", response_model=LinkedResponse)
@@ -994,6 +1016,7 @@ def phone_request_code(
 @router.post("/phone/verify", response_model=TokenResponse)
 def phone_verify(
     request: PhoneVerifyRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_2fa),
 ):
@@ -1018,4 +1041,4 @@ def phone_verify(
     if not twofa_delivery_service.verify_code(db, user, request.code):
         raise HTTPException(status_code=401, detail="Invalid verification code")
     _require_active(user)
-    return _issue_jwt(db, user, "phone")
+    return _issue_jwt(db, user, "phone", http_request)

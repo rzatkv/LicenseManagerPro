@@ -1,6 +1,19 @@
 {
   "items": [
     {
+      "id": "v339-release",
+      "title": {
+        "en": "LicenseManagerPro v3.0.39 is out",
+        "fa": "نسخه ۳٫۰٫۳۹ لایسنس منیجر پرو منتشر شد"
+      },
+      "body": {
+        "en": "Telegram-style active sessions, on both sides: your Profile now lists every device signed in to your account — device, platform, IP, location, login and last-active time — with the current one marked 'This device', and you can end any session, or all the others at once (ending the current one signs you out). Admins get a new Sessions page with every user's sessions, a filter by user, and the power to end any session or all of one user's sessions; every termination is audit-logged. Sessions are stored server-side by token hash only — never the raw token — and the location is never guessed: it stays empty when it cannot be determined.",
+        "fa": "نشست‌های فعال به سبک تلگرام، در هر دو سمت: پروفایل شما حالا همه دستگاه‌هایی را که به حساب شما وارد شده‌اند نشان می‌دهد — دستگاه، سیستم‌عامل، آی‌پی، مکان، زمان ورود و آخرین فعالیت — با علامت «این دستگاه» روی نشست جاری، و می‌توانید هر نشست را یا همه نشست‌های دیگر را یک‌جا پایان دهید (پایان‌دادن به نشست جاری شما را خارج می‌کند). مدیران هم صفحه جدید نشست‌ها را دارند با همه نشست‌های کاربران، فیلتر بر اساس کاربر و امکان پایان‌دادن به هر نشست یا همه نشست‌های یک کاربر؛ هر پایان‌دادن در سوابق حسابرسی ثبت می‌شود. نشست‌ها فقط با هش توکن روی سرور ذخیره می‌شوند — هرگز خود توکن — و مکان هرگز حدس زده نمی‌شود: وقتی مشخص نباشد خالی می‌ماند."
+      },
+      "date": "2026-12-06",
+      "link": "https://github.com/rzatkv/LicenseManagerPro/releases"
+    },
+    {
       "id": "v338-release",
       "title": {
         "en": "LicenseManagerPro v3.0.38 is out",

@@ -1,0 +1,56 @@
+/* Active sessions (v3.0.39, admin page): same container/table pattern
+   as AuditLogs — flex column filling the content region, the table
+   takes the leftover height and scrolls inside itself. */
+.admin-sessions-container { padding: 20px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.admin-sessions-container h1 { flex-shrink: 0; }
+.admin-sessions-container .toolbar { flex-shrink: 0; }
+.admin-sessions-container .table-wrap { flex: 1; min-height: 0; min-width: 0; max-height: none; }
+.admin-sessions-container h1 { text-align: center; margin-bottom: 20px; }
+.admin-sessions-container .toolbar { justify-content: center; }
+
+/* User cell: display name over the (LTR) email. break-word (not
+   anywhere) so a long email breaks at its @ / . first — "demo@de
+   mo.com" mid-word breaks read as a typo. */
+.admin-session-user { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.admin-session-name { font-weight: 700; color: var(--text); overflow-wrap: break-word; }
+.admin-session-email { font-size: 13px; color: var(--muted); overflow-wrap: break-word; }
+
+/* Icon buttons inside the table must keep their 32px size (same guard
+   as AuditLogs/Products). The eye opens the details popup; the two
+   terminates are .row-action-extra, so only the eye stays in the row
+   at ≤640px and the terminates live in the popup. */
+.admin-sessions-container table .row-actions .icon-btn { padding: 0; width: 32px; height: 32px; }
+.admin-sessions-container table .row-actions .icon-btn svg { display: block; }
+.admin-sessions-container table .view-btn { background: var(--success); color: var(--on-accent); border: none; }
+.admin-sessions-container table .delete-btn { background: var(--danger); color: var(--on-accent); border: none; }
+
+/* Tablet portrait (≤1024px): the full 7-column table squeezes the
+   User cell until names and emails break mid-word ("Demo Manage r",
+   "demo@de mo.com" — seen live at 886px). Location, login and
+   last-active join the details popup here; User + Device + IP +
+   Actions keep breathing room. */
+@media (max-width: 1024px) {
+  .admin-sessions-container table th:nth-child(4),
+  .admin-sessions-container table td:nth-child(4),
+  .admin-sessions-container table th:nth-child(5),
+  .admin-sessions-container table td:nth-child(5),
+  .admin-sessions-container table th:nth-child(6),
+  .admin-sessions-container table td:nth-child(6) { display: none; }
+}
+
+/* Phone-range consistency (same pattern as AuditLogs): the WHOLE phone
+   range (≤640px) shows exactly User + Device + Actions. IP, location,
+   login and last-active join the details popup, so the Actions column
+   (56px, eye only) is always visible without swiping the table sideways. */
+@media (max-width: 640px) {
+  .admin-sessions-container { padding: 12px; }
+  .admin-sessions-container table th:nth-child(3),
+  .admin-sessions-container table td:nth-child(3),
+  .admin-sessions-container table th:nth-child(4),
+  .admin-sessions-container table td:nth-child(4),
+  .admin-sessions-container table th:nth-child(5),
+  .admin-sessions-container table td:nth-child(5),
+  .admin-sessions-container table th:nth-child(6),
+  .admin-sessions-container table td:nth-child(6) { display: none; }
+  .admin-sessions-container table th:nth-child(7) { width: 56px; font-size: 12px; padding-inline: 4px; }
+}

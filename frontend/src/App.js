@@ -19,6 +19,7 @@ import Notifications from "./pages/Notifications";
 import CalendarEvents from "./pages/CalendarEvents";
 import Ippanel from "./pages/Ippanel";
 import Roles from "./pages/Roles";
+import AdminSessions from "./pages/AdminSessions";
 import Profile from "./pages/Profile";
 import Layout from "./components/Layout";
 import AppBackdrop from "./components/AppBackdrop";
@@ -56,7 +57,7 @@ const Router = DEMO_MODE ? HashRouter : BrowserRouter;
 // segment is always a route (or absent), so the basename stays "".
 const KNOWN_FIRST_SEGMENTS = new Set([
     "dashboard", "products", "product-groups", "licenses", "api-keys",
-    "users", "roles", "profile", "audit-logs", "languages", "docs",
+    "users", "roles", "admin-sessions", "profile", "audit-logs", "languages", "docs",
     "settings", "about", "blacklist", "downloads", "notifications",
     "calendar-events", "ippanel", "admins", "reset-password", "login",
     "auth",
@@ -105,6 +106,7 @@ function App() {
                             <Route path="/api-keys" element={<APIKeyList/>}/>
                             <Route path="/users" element={<UserManagement/>}/>
                             <Route path="/roles" element={<AdminRoute><Roles/></AdminRoute>}/>
+                            <Route path="/admin-sessions" element={<AdminRoute><AdminSessions/></AdminRoute>}/>
                             <Route path="/profile" element={<Profile/>}/>
                             <Route path="/audit-logs" element={<AuditLogs/>}/>
                             <Route path="/languages" element={<Navigate to="/settings?tab=languages" replace />} />

@@ -17,6 +17,7 @@ import {
   LayoutDashboard, Package, Lock, KeyRound, Users, ShieldCheck, Globe,
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
+  MonitorSmartphone,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -41,6 +42,7 @@ const ICONS = {
   ippanel: <MessageSquare size={18} />,
   addons: <Puzzle size={18} />,
   calendarEvents: <CalendarDays size={18} />,
+  sessions: <MonitorSmartphone size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
@@ -178,10 +180,11 @@ function Layout() {
       {to: "/products", label: t("nav.products"), icon: ICONS.products, show: true},
       {to: "/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
     ]},
-    {id: "access", label: t("nav.groupAccess"), icon: ICONS.apikeys, routes: ["/api-keys", "/users", "/roles", "/blacklist"], items: [
+    {id: "access", label: t("nav.groupAccess"), icon: ICONS.apikeys, routes: ["/api-keys", "/users", "/roles", "/admin-sessions", "/blacklist"], items: [
       {to: "/api-keys", label: t("nav.apiKeys"), icon: ICONS.apikeys, show: true},
       {to: "/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
       {to: "/roles", label: t("nav.roles"), icon: ICONS.roles, show: canManageUsers},
+      {to: "/admin-sessions", label: t("nav.sessions"), icon: ICONS.sessions, show: canManageUsers},
       {to: "/blacklist", label: t("nav.blacklist"), icon: ICONS.blacklist, show: canManageUsers},
     ]},
     {id: "resources", label: t("nav.groupResources"), icon: ICONS.downloads, routes: ["/downloads", "/docs"], items: [

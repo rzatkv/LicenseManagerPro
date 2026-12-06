@@ -30,6 +30,7 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
+    {id: "v339-release", title: {en: "LicenseManagerPro v3.0.39 is out", fa: "نسخه ۳٫۰٫۳۹ لایسنس منیجر پرو منتشر شد"}, body: {en: "Telegram-style active sessions, on both sides: your Profile now lists every device signed in to your account — device, platform, IP, location, login and last-active time — with the current one marked 'This device', and you can end any session, or all the others at once (ending the current one signs you out). Admins get a new Sessions page with every user's sessions, a filter by user, and the power to end any session or all of one user's sessions; every termination is audit-logged. Sessions are stored server-side by token hash only — never the raw token — and the location is never guessed: it stays empty when it cannot be determined.", fa: "نشست‌های فعال به سبک تلگرام، در هر دو سمت: پروفایل شما حالا همه دستگاه‌هایی را که به حساب شما وارد شده‌اند نشان می‌دهد — دستگاه، سیستم‌عامل، آی‌پی، مکان، زمان ورود و آخرین فعالیت — با علامت «این دستگاه» روی نشست جاری، و می‌توانید هر نشست را یا همه نشست‌های دیگر را یک‌جا پایان دهید (پایان‌دادن به نشست جاری شما را خارج می‌کند). مدیران هم صفحه جدید نشست‌ها را دارند با همه نشست‌های کاربران، فیلتر بر اساس کاربر و امکان پایان‌دادن به هر نشست یا همه نشست‌های یک کاربر؛ هر پایان‌دادن در سوابق حسابرسی ثبت می‌شود. نشست‌ها فقط با هش توکن روی سرور ذخیره می‌شوند — هرگز خود توکن — و مکان هرگز حدس زده نمی‌شود: وقتی مشخص نباشد خالی می‌ماند."}, date: "2026-12-06", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v338-release", title: {en: "LicenseManagerPro v3.0.38 is out", fa: "نسخه ۳٫۰٫۳۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two fixes from the v3.0.37 live check: the viewer and support consoles are now completely clean — the panel no longer calls admin-only endpoints for roles that cannot use them, and permission denials stay silent instead of logging errors; and license keys are now hidden from viewers everywhere, not just in the license list — notification messages and the audit log mask keys for viewers too, while admin, manager and support still see the full keys. Also: the demo mock now mirrors the real backend's permissions exactly.", fa: "دو رفع از بررسی زنده نسخه ۳٫۰٫۳۷: کنسول بیننده و پشتیبان حالا کاملاً تمیز است — پنل دیگر درخواست‌های مخصوص ادمین را برای نقش‌هایی که به آن‌ها دسترسی ندارند نمی‌فرستد و رد دسترسی‌ها بی‌صدا می‌ماند به‌جای ثبت خطا؛ و کلیدهای لایسنس حالا همه‌جا از بیننده پنهان‌اند، نه فقط در فهرست لایسنس‌ها — پیام‌های اعلان و سوابق حسابرسی هم برای بیننده کلیدها را می‌پوشانند، در حالی که ادمین، مدیر و پشتیبان همچنان کلید کامل را می‌بینند. همچنین: دموی نمایشی حالا دقیقاً رفتار مجوزهای سامانه واقعی را تکرار می‌کند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v337-release", title: {en: "LicenseManagerPro v3.0.37 is out", fa: "نسخه ۳٫۰٫۳۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Eleven open issues fixed in one round: dashboard widget move buttons now follow the real grid layout instead of list position, the v3.0.19 news item shows real Persian text instead of literal escape codes, the news widget shows a loading state instead of flashing empty, the login page loads correctly when the panel is served under a subpath, the social login panel fits narrow phones, the header avatar falls back to initials when its image fails, chart controls now sit inside their chart cards, the dashboard title stays readable on dark nights, clouds look like real cumulus and mountains read as layered ridges, and the Calendar Events edit flow is verified end to end. Also new: only the viewer role is hidden from license keys — admin, manager and support still see them, so support can resolve customer issues.", fa: "یازده مشکل باز در یک نسخه رفع شد: دکمه‌های جابه‌جایی ویجت‌های داشبورد حالا طبق چیدمان واقعی جدول عمل می‌کنند نه موقعیت در فهرست، خبر نسخه ۳٫۰٫۱۹ با حروف واقعی فارسی نمایش داده می‌شود به‌جای کدهای اسکیپ، ویجت اخبار هنگام بارگذاری حالت بارگذاری نشان می‌دهد به‌جای خالی چشمک زدن، صفحه ورود وقتی پنل زیر یک زیرمسیر سرو می‌شود درست بارگذاری می‌شود، پنل ورود اجتماعی در گوشی‌های باریک جا می‌شود، آواتار سربرگ هنگام خرابی تصویر به حروف اول نام برمی‌گردد، کنترل‌های نمودار حالا داخل کارت نمودار خودشان‌اند، تیتر داشبورد در شب‌های تیره خوانا می‌ماند، ابرها شبیه کومولوس واقعی‌اند و کوه‌ها مثل رشته‌کوه‌های لایه‌ای دیده می‌شوند، و ویرایش رویدادهای تقویم از ابتدا تا انتها بررسی شد. همچنین: فقط نقش بیننده کلیدهای لایسنس را نمی‌بیند — بقیه نقش‌ها مثل قبل می‌بینند تا پشتیبانی بتواند مشکلات مشتری را حل کند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v336-release", title: {en: "LicenseManagerPro v3.0.36 is out", fa: "نسخه ۳٫۰٫۳۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every part of the background animation can now be turned on or off, per admin, in a new Settings > Animation tab: the seasonal scene, tree sway, aurora, clouds, sun, moon and stars, snow, rain, falling leaves and petals, wind streaks, the seasonal marks on cards and buttons, the living marks that slide off and land again, and the login page orbs and rotating headline. Everything stays on by default, and a change applies immediately — no save button, no reload. Phones also get a lighter scene now: fewer snowflakes, raindrops, leaves and petals, two clouds instead of four, and no wind streaks, so the animation stays smooth on small screens.", fa: "حالا هر بخش از انیمیشن پس‌زمینه را می‌توان برای هر مدیر جداگانه روشن یا خاموش کرد، در تب جدید تنظیمات > انیمیشن: صحنه فصلی، تاب خوردن درخت‌ها، شفق قطبی، ابرها، خورشید و ماه و ستاره‌ها، برف، باران، برگ‌ها و گلبرگ‌های ریزان، رگه‌های باد، نشان‌های فصلی روی کارت‌ها و دکمه‌ها، نشان‌های زنده‌ای که سر می‌خورند و دوباره می‌نشینند، و گوی‌ها و تیتر چرخان صفحه ورود. همه بخش‌ها به‌صورت پیش‌فرض روشن‌اند و تغییر بلافاصله اعمال می‌شود — بدون دکمه ذخیره و بدون بارگذاری دوباره. گوشی‌ها هم حالا صحنه سبک‌تری دارند: دانه‌های برف و قطره‌های باران و برگ‌ها و گلبرگ‌های کمتر، دو ابر به‌جای چهار ابر و بدون رگه باد، تا انیمیشن روی صفحه‌های کوچک روان بماند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -112,6 +113,35 @@ const isoDaysAgo = (days) => {
     return d.toISOString();
 };
 
+const isoHoursAgo = (hours) => new Date(Date.now() - hours * 3600 * 1000).toISOString();
+const isoMinutesAgo = (minutes) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
+
+// Active sessions (v3.0.39): the demo's signed-in devices. `current`
+// marks the session the demo user is browsing in — the mock returns
+// it as is_current, and terminating it logs the user out, exactly
+// like the real backend. One current session per demo user, so a
+// login switch keeps the "this device" badge truthful. Location is
+// null when unknown (the UI then shows the IP only, never a fake
+// place). No tokens are stored here — the API never returns them.
+function seedSessions() {
+    const chromeWindows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    const safariIPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
+    const firefoxLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+    const chromeAndroid = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const edgeWindows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+    const safariMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15";
+    return [
+        {id: 1, user_id: 1, user_agent: chromeWindows, ip: "185.10.20.30", location: "Tehran, Iran", created_at: isoDaysAgo(2), last_active_at: isoMinutesAgo(5), current: true},
+        {id: 2, user_id: 1, user_agent: safariIPhone, ip: "5.160.40.12", location: "Tehran, Iran", created_at: isoDaysAgo(5), last_active_at: isoHoursAgo(2), current: false},
+        {id: 3, user_id: 1, user_agent: firefoxLinux, ip: "91.98.22.7", location: null, created_at: isoDaysAgo(12), last_active_at: isoDaysAgo(1), current: false},
+        {id: 4, user_id: 1, user_agent: chromeAndroid, ip: "185.10.20.31", location: null, created_at: isoDaysAgo(20), last_active_at: isoDaysAgo(3), current: false},
+        {id: 5, user_id: 2, user_agent: chromeWindows, ip: "78.38.90.4", location: "Isfahan, Iran", created_at: isoDaysAgo(1), last_active_at: isoMinutesAgo(30), current: true},
+        {id: 6, user_id: 2, user_agent: edgeWindows, ip: "78.38.90.5", location: null, created_at: isoDaysAgo(8), last_active_at: isoDaysAgo(6), current: false},
+        {id: 7, user_id: 3, user_agent: safariMac, ip: "94.182.11.90", location: "Shiraz, Iran", created_at: isoDaysAgo(3), last_active_at: isoHoursAgo(4), current: true},
+        {id: 8, user_id: 4, user_agent: chromeAndroid, ip: "2.189.44.15", location: null, created_at: isoDaysAgo(6), last_active_at: isoDaysAgo(2), current: true},
+    ];
+}
+
 // Add whole calendar months (same rule as the backend: Jan 31 + 1 month -> Feb 28).
 function addMonths(date, months) {
     const d = new Date(date);
@@ -183,6 +213,9 @@ function seed() {
             {id: 4, email: "viewer@demo.com", role: "viewer", role_id: 4, display_name: "Demo Viewer", avatar_url: null, phone: null, totp_enabled: false, last_login_at: null, is_active: true, created_at: isoDaysAgo(3)},
         ],
         currentUserId: 1,
+        // Active sessions (v3.0.39) — see seedSessions() above.
+        sessions: seedSessions(),
+        nextSessionId: 9,
         // v3.0.16: demo passwords (change/forgot password rotate
         // them). Only the admin has one stored (demo1234); other
         // demo users accept any password, as before.
@@ -457,6 +490,9 @@ function loadDb() {
                 // v3.0.23: backfill the calendar-events collection for
                 // demo DBs saved before v3.0.23.
                 if (!parsed.calendarEvents) { parsed.calendarEvents = []; parsed.nextCalendarEventId = 1; }
+                // v3.0.39: backfill the active-sessions collection for
+                // demo DBs saved before v3.0.39.
+                if (!parsed.sessions) { parsed.sessions = fresh.sessions; parsed.nextSessionId = fresh.nextSessionId; }
                 if (!parsed.activations) { parsed.activations = []; parsed.nextActivationId = 1; }
                 // v2.3 collections: backfill when a pre-v2.3 DB is loaded.
                 if (!parsed.roles) { parsed.roles = fresh.roles; parsed.nextRoleId = fresh.nextRoleId; }
@@ -2817,6 +2853,79 @@ export async function mockRequest(method, endpoint, body) {
             windDirectionDeg: live.windDirectionDeg,
             source: "live",
         };
+    }
+
+    // ---- Active sessions (v3.0.39, Telegram-style Devices) ----------
+    // Mirrors the real backend contract exactly: /sessions/me returns
+    // the caller's own sessions with is_current on the browsing one
+    // (current first); /sessions/admin is admin-only and carries the
+    // owner's name/email per row. Terminating the current session
+    // removes it — the frontend then logs the user out. All deletes
+    // answer {deleted: count} (single deletes: 1). The mock keeps the
+    // collection in the demo DB, so a terminated session stays gone
+    // across reloads until the demo data is reset.
+    const demoSessions = () => {
+        if (!db.sessions) { const fresh = seed(); db.sessions = fresh.sessions; db.nextSessionId = fresh.nextSessionId; }
+        return db.sessions;
+    };
+    const mySessionView = (s) => ({id: s.id, user_agent: s.user_agent, ip: s.ip, location: s.location, created_at: s.created_at, last_active_at: s.last_active_at, is_current: !!s.current});
+    const adminSessionView = (s) => {
+        const u = db.users.find((x) => x.id === s.user_id) || {};
+        return {id: s.id, user_id: s.user_id, user_email: u.email || "", user_name: u.display_name || u.email || "", user_agent: s.user_agent, ip: s.ip, location: s.location, created_at: s.created_at, last_active_at: s.last_active_at};
+    };
+    if (parts[0] === "sessions" && parts[1] === "me" && method === "GET" && parts.length === 2) {
+        const me = currentUser();
+        const list = demoSessions()
+            .filter((s) => s.user_id === me.id)
+            .map(mySessionView)
+            .sort((a, b) => (b.is_current - a.is_current) || (new Date(b.last_active_at) - new Date(a.last_active_at)));
+        return {sessions: list};
+    }
+    if (parts[0] === "sessions" && parts[1] === "me" && method === "DELETE" && parts.length === 3 && parts[2] === "others") {
+        const me = currentUser();
+        const before = demoSessions().length;
+        db.sessions = demoSessions().filter((s) => !(s.user_id === me.id && !s.current));
+        const deleted = before - db.sessions.length;
+        save();
+        return {deleted};
+    }
+    if (parts[0] === "sessions" && parts[1] === "me" && method === "DELETE" && parts.length === 3) {
+        const me = currentUser();
+        const id = Number(parts[2]);
+        const found = demoSessions().find((s) => s.id === id && s.user_id === me.id);
+        if (!found) fail(404, `Session ${id} not found`);
+        db.sessions = demoSessions().filter((s) => s.id !== id);
+        save();
+        return {deleted: 1};
+    }
+    if (parts[0] === "sessions" && parts[1] === "admin" && method === "GET" && parts.length === 2) {
+        requireRole(["admin"]);
+        const q = (query.get("search") || "").trim().toLowerCase();
+        let list = demoSessions().map(adminSessionView);
+        if (q) {
+            list = list.filter((s) => (s.user_email || "").toLowerCase().includes(q) || (s.user_name || "").toLowerCase().includes(q));
+        }
+        list.sort((a, b) => new Date(b.last_active_at) - new Date(a.last_active_at));
+        return {sessions: list};
+    }
+    if (parts[0] === "sessions" && parts[1] === "admin" && parts[2] === "user" && method === "DELETE" && parts.length === 4) {
+        requireRole(["admin"]);
+        const userId = Number(parts[3]);
+        const before = demoSessions().length;
+        db.sessions = demoSessions().filter((s) => s.user_id !== userId);
+        const deleted = before - db.sessions.length;
+        if (!deleted) fail(404, `No sessions found for user ${userId}`);
+        save();
+        return {deleted};
+    }
+    if (parts[0] === "sessions" && parts[1] === "admin" && method === "DELETE" && parts.length === 3) {
+        requireRole(["admin"]);
+        const id = Number(parts[2]);
+        const before = demoSessions().length;
+        db.sessions = demoSessions().filter((s) => s.id !== id);
+        if (db.sessions.length === before) fail(404, `Session ${id} not found`);
+        save();
+        return {deleted: 1};
     }
 
     // ---- Audit logs ---------------------------------------------------------

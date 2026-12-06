@@ -1,8 +1,10 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
-import {get, post, put} from "../utils/api";
+import {useNavigate} from "react-router-dom";
+import {get, post, put, listMySessions, terminateSession, terminateOtherSessions} from "../utils/api";
 import {DEMO_MODE} from "../config";
-import {updateCurrentUser} from "../utils/auth";
+import {updateCurrentUser, logout} from "../utils/auth";
 import {formatDateTimeInSystem} from "../utils/format";
+import {parseUserAgent} from "../utils/sessionDevice";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
@@ -11,6 +13,7 @@ import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIco
 import "../styles/SocialButtons.css";
 import CopyButton from "../components/CopyButton";
 import Modal from "../components/Modal";
+import ConfirmModal from "../components/ConfirmModal";
 import CityPicker, {TEHRAN_LOCATION} from "../components/CityPicker";
 import {reverseGeocode, matchDetectedLocation, formatLocationLocalized} from "../utils/locations";
 import "../styles/Profile.css";
@@ -79,6 +82,7 @@ function Profile() {
     const {t, lang} = useLanguage();
     const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
+    const navigate = useNavigate();
     const [me, setMe] = useState(null);
     const [loading, setLoading] = useState(true);
     const [displayName, setDisplayName] = useState("");
@@ -161,6 +165,14 @@ function Profile() {
     const [savingWeather, setSavingWeather] = useState(false);
     const [detectingWeather, setDetectingWeather] = useState(false);
 
+    // Active sessions (v3.0.39, Telegram-style Devices): the user's
+    // own signed-in devices. `confirmEnd` is null, "others", or
+    // {id, isCurrent} for a single session.
+    const [sessions, setSessions] = useState([]);
+    const [sessionsLoading, setSessionsLoading] = useState(true);
+    const [busySessionId, setBusySessionId] = useState(null);
+    const [confirmEnd, setConfirmEnd] = useState(null);
+
     const fetchSocialLinks = useCallback(async () => {
         try {
             setSocialLinks(await get("/auth/social-links"));
@@ -229,13 +241,67 @@ function Profile() {
         }
     }, []);
 
+    const fetchMySessions = useCallback(async (quiet) => {
+        if (!quiet) setSessionsLoading(true);
+        try {
+            const data = await listMySessions();
+            const list = Array.isArray(data && data.sessions) ? [...data.sessions] : [];
+            // Current session first, then most recently active.
+            list.sort((a, b) => ((b.is_current ? 1 : 0) - (a.is_current ? 1 : 0))
+                || (new Date(b.last_active_at || 0) - new Date(a.last_active_at || 0)));
+            setSessions(list);
+        } catch (err) {
+            toast.error(err.message || t("common.failedFetch"));
+            setSessions([]);
+        } finally {
+            setSessionsLoading(false);
+        }
+    }, [toast, t]);
+
+    // Terminating the CURRENT session signs the user out here too:
+    // the token is cleared and the app goes back to the login page.
+    const handleEndSession = async (id, isCurrent) => {
+        setBusySessionId(id);
+        try {
+            await terminateSession(id);
+            if (isCurrent) {
+                logout();
+                navigate("/");
+                return;
+            }
+            toast.success(t("sessions.terminated"));
+            await fetchMySessions(true);
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setBusySessionId(null);
+        }
+    };
+
+    const handleEndOthers = async () => {
+        setBusySessionId("others");
+        try {
+            const data = await terminateOtherSessions();
+            const count = data && typeof data.deleted === "number" ? data.deleted : null;
+            toast.success(count != null
+                ? t("sessions.othersTerminated").replace("{count}", String(count))
+                : t("sessions.terminated"));
+            await fetchMySessions(true);
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setBusySessionId(null);
+        }
+    };
+
     useEffect(() => {
         fetchMe();
         fetchTwofaStatus();
         fetchSocialLinks();
         fetchSocialConfig();
         fetchWeatherLocation();
-    }, [fetchMe, fetchTwofaStatus, fetchSocialLinks, fetchSocialConfig, fetchWeatherLocation]);
+        fetchMySessions();
+    }, [fetchMe, fetchTwofaStatus, fetchSocialLinks, fetchSocialConfig, fetchWeatherLocation, fetchMySessions]);
 
     // Weather location save (v3.0.25): the picker value goes to the
     // per-admin preference; clearing it (null) means "use the Settings
@@ -1019,6 +1085,61 @@ function Profile() {
                                 )}
                             </div>
                         </section>
+                        {/* Active sessions (v3.0.39): Telegram Settings ->
+                            Devices style — current session first with the
+                            "this device" badge; a location shows only
+                            when the API returned one, else the IP alone. */}
+                        <section className="glass-card profile-card" aria-label={t("sessions.title")}>
+                            <h2>{t("sessions.title")}</h2>
+                            <p className="hint">{t("sessions.hint")}</p>
+                            {sessionsLoading ? (
+                                <p className="profile-loading">{t("common.loading")}</p>
+                            ) : sessions.length === 0 ? (
+                                <p className="profile-loading">{t("sessions.noSessions")}</p>
+                            ) : (
+                                <ul className="session-list">
+                                    {sessions.map((s) => {
+                                        const dev = parseUserAgent(s.user_agent, lang);
+                                        return (
+                                            <li key={s.id} className="session-row">
+                                                <div className="session-main">
+                                                    <span className="session-device">
+                                                        {dev.device}
+                                                        {s.is_current && (
+                                                            <span className="twofa-badge twofa-badge-on">{t("sessions.thisDevice")}</span>
+                                                        )}
+                                                    </span>
+                                                    <span className="session-meta" dir="ltr">
+                                                        {s.ip}{s.location ? ` · ${s.location}` : ""}
+                                                    </span>
+                                                    <span className="session-meta">
+                                                        {t("sessions.loginAt")}: {s.created_at ? formatDateTimeInSystem(s.created_at, calendarSystem, lang) : "—"}
+                                                    </span>
+                                                    <span className="session-meta">
+                                                        {t("sessions.lastActive")}: {s.last_active_at ? formatDateTimeInSystem(s.last_active_at, calendarSystem, lang) : "—"}
+                                                    </span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    className="btn-ghost"
+                                                    onClick={() => setConfirmEnd({id: s.id, isCurrent: !!s.is_current})}
+                                                    disabled={busySessionId === s.id}
+                                                >
+                                                    {t("sessions.endSession")}
+                                                </button>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            )}
+                            {sessions.length > 1 && (
+                                <div className="form-row">
+                                    <button type="button" className="btn-danger" onClick={() => setConfirmEnd("others")} disabled={busySessionId === "others"}>
+                                        {t("sessions.endOthers")}
+                                    </button>
+                                </div>
+                            )}
+                        </section>
                     </div>
                 </div>
             )}
@@ -1068,6 +1189,27 @@ function Profile() {
                     </div>
                 </div>
             </Modal>
+            {/* Active sessions (v3.0.39): one confirm covers both ends —
+                a single session (current-session wording when it is this
+                device) and "all other sessions". */}
+            <ConfirmModal
+                open={confirmEnd !== null}
+                message={
+                    confirmEnd === "others"
+                        ? t("sessions.endOthersConfirm")
+                        : confirmEnd && confirmEnd.isCurrent
+                            ? t("sessions.endCurrentConfirm")
+                            : t("sessions.endSessionConfirm")
+                }
+                confirmLabel={t("sessions.endSession")}
+                onConfirm={() => {
+                    const target = confirmEnd;
+                    setConfirmEnd(null);
+                    if (target === "others") handleEndOthers();
+                    else if (target) handleEndSession(target.id, target.isCurrent);
+                }}
+                onCancel={() => setConfirmEnd(null)}
+            />
         </div>
     );
 }

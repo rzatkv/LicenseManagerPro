@@ -145,6 +145,22 @@ export const postForm = async (endpoint, formData) => {
 };
 
 /**
+ * Active sessions (v3.0.39, Telegram Settings -> Devices style).
+ * The backend never returns tokens; the UI shows device/IP/location
+ * only. All six functions follow the request() pattern above (demo
+ * branch included).
+ */
+export const listMySessions = () => get("/sessions/me");
+export const terminateSession = (id) => del(`/sessions/me/${encodeURIComponent(id)}`);
+export const terminateOtherSessions = () => del("/sessions/me/others");
+export const listAdminSessions = (search) => {
+    const q = search && String(search).trim() ? `?search=${encodeURIComponent(String(search).trim())}` : "";
+    return get(`/sessions/admin${q}`);
+};
+export const terminateAdminSession = (id) => del(`/sessions/admin/${encodeURIComponent(id)}`);
+export const terminateUserSessions = (userId) => del(`/sessions/admin/user/${encodeURIComponent(userId)}`);
+
+/**
  * Paginated list fetch: GET path?skip=&limit= (+ any query already in path).
  * Returns {items, total}. In real mode the total comes from the
  * X-Total-Count response header and the body stays a JSON array; in demo
