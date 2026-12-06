@@ -1465,8 +1465,16 @@ function AppBackdrop() {
     // get no cycle.
     // v3.0.36: the whole cycle effect is skipped when
     // parts.accentCycle is off (static marks, if on, stay put).
+    // FIX 2026-12-06: also skipped when parts.accents is off —
+    // before this, the effect only depended on accentCycle, so a
+    // cycle round already mid-flight when accents was toggled off
+    // re-assigned a slot to a host AFTER the scatter effect had
+    // stripped all slots (the 1250ms landing timer), leaving one
+    // settled mark visible until reload. With accents in the deps
+    // the effect tears down (timers cleared) the moment accents
+    // goes off, so no pending landing can re-create a slot.
     useEffect(() => {
-        if (!parts.accentCycle) return undefined;
+        if (!parts.accentCycle || !parts.accents) return undefined;
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
         let stopped = false;
         const timers = [];
@@ -1496,6 +1504,7 @@ function AppBackdrop() {
                     if (!el || el.classList.contains("accent-leaving")) continue;
                     el.classList.add("accent-leaving");
                     later(() => {
+                        if (stopped) return;
                         el.setAttribute("data-accent-slot", String(Math.floor(Math.random() * 6)));
                         el.classList.remove("accent-leaving");
                         el.classList.add("accent-landing");
@@ -1507,7 +1516,7 @@ function AppBackdrop() {
         };
         later(cycle, 2500 + Math.random() * 2500);
         return () => { stopped = true; timers.forEach(clearTimeout); };
-    }, [parts.accentCycle]);
+    }, [parts.accentCycle, parts.accents]);
 
     return (
         <>
