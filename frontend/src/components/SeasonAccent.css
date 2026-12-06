@@ -19,11 +19,14 @@
    each host gets a random data-accent-slot (0–5, assigned by
    AppBackdrop on mount + for dynamically added hosts), so the marks
    spread across top/bottom × start/centre/end instead of all
-   clustering on the top inline-end corner. The slot only chooses
-   WHICH edge/corner; the mark still sits half-hanging off that edge,
-   so it cannot cover text. The slot variables are read by the
-   ::before/::after below; a host with no slot yet (before the JS
-   runs) falls back to the old top inline-end corner.
+   clustering on the top inline-end corner. The slot chooses WHICH
+   edge/corner AND, since the 2026-12-06 fix, whether a mark renders
+   at all — a host with no slot renders no mark (before the fix the
+   mark rendered on every host by class alone and the slot only chose
+   the position, so turning "Seasonal marks" off left every leaf
+   visible; that was the user's "leaves on buttons never go away"
+   report). The slot variables are read by the
+   ::before/::after below.
    Exclusions (deliberate): .social-panel and .profile-password-
    trigger already use ::before for their gradient top bar — the
    accent must not fight it; .slider-dot is a 10px dot, an accent
@@ -91,18 +94,28 @@ button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(
 
 /* The mark itself, shared by every host. Position comes from the
    --accent-* variables (slot rules above, or the top inline-end
-   defaults here when no slot is assigned yet). */
-.glass-card:not(.social-panel):not(.summary-box)::before,
-.dashboard-block::before,
-.login-form::before,
-.modal-card::before,
-button:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
-.action-btn::before,
-.layout-nav-link::before,
-.layout-bottomnav-link::before,
-.summary-icon::before,
-.chart-title-icon::before,
-.layout-nav-icon::before {
+   defaults here when no slot is assigned yet).
+   FIX 2026-12-06 (user: the leaves on buttons never went away when
+   "Seasonal marks" was off): the ::before below now REQUIRES
+   [data-accent-slot]. Before this fix the mark rendered on EVERY host
+   by class alone — the slot only chose the position — so stripping
+   the slots (AppBackdrop, accents off) left every mark visible at
+   the default top corner. The v3.0.36 AppBackdrop comment claimed
+   "the CSS only renders a mark where a slot exists"; that was false.
+   Now the slot gates rendering too: no slot, no mark. A host with
+   no slot yet (before the JS runs) renders nothing until its slot
+   is assigned, instead of falling back to the top corner. */
+.glass-card:not(.social-panel):not(.summary-box)[data-accent-slot]::before,
+.dashboard-block[data-accent-slot]::before,
+.login-form[data-accent-slot]::before,
+.modal-card[data-accent-slot]::before,
+button[data-accent-slot]:not(.slider-dot):not(.profile-password-trigger):not(.notif-bell-btn):not(.layout-sidebar-close):not(.modal-close)::before,
+.action-btn[data-accent-slot]::before,
+.layout-nav-link[data-accent-slot]::before,
+.layout-bottomnav-link[data-accent-slot]::before,
+.summary-icon[data-accent-slot]::before,
+.chart-title-icon[data-accent-slot]::before,
+.layout-nav-icon[data-accent-slot]::before {
     content: "";
     position: absolute;
     pointer-events: none;
@@ -181,8 +194,11 @@ button.layout-hamburger:not(.slider-dot):not(.profile-password-trigger):not(.not
    same slot variables as ::before, so these marks scatter too. */
 .social-panel,
 .profile-password-trigger { --accent-overhang: 0px; --accent-inset: 10px; }
-.social-panel::after,
-.profile-password-trigger::after {
+/* FIX 2026-12-06: same slot gate as ::before above — without
+   [data-accent-slot] these ::after marks rendered on every host
+   even with "Seasonal marks" off. */
+.social-panel[data-accent-slot]::after,
+.profile-password-trigger[data-accent-slot]::after {
     content: "";
     position: absolute;
     pointer-events: none;
