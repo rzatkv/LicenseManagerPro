@@ -279,13 +279,51 @@ function DisplayCalendarSection() {
 // (PUT /api/users/me/preferences + the localStorage fallback
 // `lmp.animation.parts`, via the animation-settings provider), like
 // the display-calendar switch — no save button.
+// v3.0.39 (animation scope): the admin picks whether the parts are
+// "global" (one shared set for everyone — the admin's toggles edit
+// the global set) or "per_admin" (each admin's own set). In global
+// mode a non-admin sees the toggles disabled with a note.
 function AnimationSettingsSection() {
     const {t} = useLanguage();
-    const {animationParts, setAnimationParts} = useAnimationSettings();
+    const {animationParts, setAnimationParts, animationScope, setAnimationScope} = useAnimationSettings();
+    const isMainAdmin = getCurrentRole() === "admin";
+    const togglesDisabled = animationScope === "global" && !isMainAdmin;
     return (
         <div className="glass-card settings-section" data-testid="animation-settings-section">
             <h3>{t("settings.animation.title")}</h3>
             <p className="hint">{t("settings.animation.hint")}</p>
+            {isMainAdmin && (
+                <div>
+                    <label className="settings-field">
+                        {t("settings.animation.scopeLabel")}
+                    </label>
+                    <div>
+                        <label className="settings-radio-row">
+                            <input
+                                type="radio"
+                                name="animation-scope"
+                                data-testid="animation-scope-global"
+                                checked={animationScope === "global"}
+                                onChange={() => setAnimationScope("global")}
+                            />
+                            <span>{t("settings.animation.scopeGlobal")}</span>
+                        </label>
+                        <label className="settings-radio-row">
+                            <input
+                                type="radio"
+                                name="animation-scope"
+                                data-testid="animation-scope-per-admin"
+                                checked={animationScope === "per_admin"}
+                                onChange={() => setAnimationScope("per_admin")}
+                            />
+                            <span>{t("settings.animation.scopePerAdmin")}</span>
+                        </label>
+                    </div>
+                </div>
+            )}
+            {togglesDisabled && (
+                <p className="hint" data-testid="animation-global-note">{t("settings.animation.globalNote")}</p>
+            )}
             <div className="security-toggles">
                 {ANIMATION_PART_KEYS.map((key) => (
                     <ToggleSwitch
@@ -294,6 +332,7 @@ function AnimationSettingsSection() {
                         onChange={(v) => setAnimationParts({...animationParts, [key]: v})}
                         label={t(`settings.animation.${key}`)}
                         hint={t(`settings.animation.${key}Hint`)}
+                        disabled={togglesDisabled}
                     />
                 ))}
             </div>

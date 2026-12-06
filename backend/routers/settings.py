@@ -532,6 +532,20 @@ def update_system_setting(
             status_code=403,
             detail="Only the main admin can change the social login settings",
         )
+    # Animation-scope round: the scope and the shared global parts
+    # are a global policy set ONLY by the main admin (role admin).
+    # A manager holds settings:write but must never change them —
+    # 403, never UI-hiding alone.
+    if key == "animation_scope" and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the animation scope",
+        )
+    if key == "animation_parts_global" and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the global animation settings",
+        )
     validate_setting_value(key, request.value)
     value = request.value
     if key == "system_encoding":

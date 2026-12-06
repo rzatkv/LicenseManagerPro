@@ -316,6 +316,12 @@ function seed() {
             date_calendar: "jalali",
             strip_4byte: "on",
             twofa_channel: "totp",
+            // v3.0.39 (animation scope): global by default — one shared
+            // parts dict for everyone; per-admin mode keeps each
+            // admin's own parts (stored per user, see GET
+            // /users/me/preferences below).
+            animation_scope: "global",
+            animation_parts_global: JSON.stringify({...DEFAULT_ANIMATION_PARTS}),
             twofa_sms_pattern: "",
             twofa_sms_pattern_var: "",
             // v3.0.16: brute-force limits (main-admin-only).
@@ -774,7 +780,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "animation_scope", "animation_parts_global"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "weather_provider", "weather_default_city"];
 
 function validateSettingValue(key, value) {
@@ -800,6 +806,24 @@ function validateSettingValue(key, value) {
         if (value !== "on" && value !== "off") fail(400, `${key} must be 'on' or 'off'`);
     } else if (key === "twofa_channel") {
         if (!["totp", "email", "sms"].includes(value)) fail(400, "twofa_channel must be totp, email or sms");
+    } else if (key === "animation_scope") {
+        // v3.0.39: the animation scope is a system setting — global
+        // (one shared parts dict for everyone) or per_admin (each
+        // admin's own parts); anything else is a 400.
+        if (value !== "global" && value !== "per_admin") fail(400, "animation_scope must be 'global' or 'per_admin'");
+    } else if (key === "animation_parts_global") {
+        // v3.0.39: the shared parts dict is stored as a JSON string
+        // (system-setting values are strings) — same rules as the
+        // per-admin animation_parts preference: a JSON object, known
+        // keys only, bool values only.
+        let parsed = null;
+        try { parsed = JSON.parse(String(value)); } catch (e) { parsed = null; }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) fail(400, "animation_parts_global must be a JSON object");
+        const known = ["scene", "sway", "aurora", "clouds", "sunMoon", "snow", "rain", "leaves", "petals", "wind", "accents", "accentCycle", "loginOrbs", "loginHero"];
+        for (const [k, flag] of Object.entries(parsed)) {
+            if (!known.includes(k)) fail(400, `unknown animation part: ${k}`);
+            if (typeof flag !== "boolean") fail(400, `animation_parts_global.${k} must be a boolean`);
+        }
     } else if (key === "twofa_sms_pattern") {
         if (String(value).length > 100) fail(400, "twofa_sms_pattern must be at most 100 characters");
     } else if (key === "twofa_sms_pattern_var") {
@@ -2084,6 +2108,52 @@ export async function mockRequest(method, endpoint, body) {
     }
 
     // ---- Users --------------------------------------------------------------
+    // v3.0.39 (animation scope): merge a stored (possibly partial,
+    // possibly malformed) global parts dict over the all-true
+    // defaults — the same merge the frontend provider applies.
+    // Kept local (not imported from animationSettings.js) because
+    // check-demo.js resolves only DEFAULT_ANIMATION_PARTS from there.
+    function resolveGlobalAnimationParts(stored) {
+        const merged = {...DEFAULT_ANIMATION_PARTS};
+        if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+            for (const [k, flag] of Object.entries(stored)) {
+                if (k in merged && typeof flag === "boolean") merged[k] = flag;
+            }
+        }
+        return merged;
+    }
+
+    // v3.0.39: the GET /users/me/preferences shape — the stored
+    // rows plus the synthesized "animation_scope" + effective
+    // "animation_parts" (see below). The PUT return keeps echoing
+    // the stored rows (pre-existing contract, asserted by
+    // check-demo); only GET synthesizes the effective set.
+    function effectivePreferences(me) {
+        const prefs = {...(db.preferences[me.id] || {})};
+        // v3.0.35: same legacy alias as the backend — a stored
+        // "calendar" row (pre-v3.0.35 popover) reads back as
+        // "calendar_system" when the new key was never stored.
+        if (prefs.calendar_system === undefined && ["jalali", "gregorian", "hijri"].includes(prefs.calendar)) {
+            prefs.calendar_system = prefs.calendar;
+        }
+        // v3.0.39: same synthesis as the backend — "animation_scope"
+        // + the EFFECTIVE "animation_parts": global mode reads the
+        // shared system store, per_admin mode the user's own stored
+        // parts (all on when never stored). The stored personal
+        // parts are never deleted, so flipping back to per_admin
+        // restores them.
+        const scope = db.settings.animation_scope === "per_admin" ? "per_admin" : "global";
+        prefs.animation_scope = scope;
+        if (scope === "global") {
+            let globalParts = null;
+            try { globalParts = JSON.parse(db.settings.animation_parts_global || "null"); } catch (e) {}
+            prefs.animation_parts = resolveGlobalAnimationParts(globalParts);
+        } else if (prefs.animation_parts === undefined) {
+            prefs.animation_parts = {...DEFAULT_ANIMATION_PARTS};
+        }
+        return prefs;
+    }
+
     if (parts[0] === "users") {
         if (method === "PUT" && parts.length === 2 && parts[1] === "me") {
             const me = currentUser();
@@ -2108,14 +2178,7 @@ export async function mockRequest(method, endpoint, body) {
             const me = currentUser();
             if (!db.preferences) db.preferences = {};
             if (method === "GET") {
-                const prefs = {...(db.preferences[me.id] || {})};
-                // v3.0.35: same legacy alias as the backend — a stored
-                // "calendar" row (pre-v3.0.35 popover) reads back as
-                // "calendar_system" when the new key was never stored.
-                if (prefs.calendar_system === undefined && ["jalali", "gregorian", "hijri"].includes(prefs.calendar)) {
-                    prefs.calendar_system = prefs.calendar;
-                }
-                return {preferences: prefs};
+                return {preferences: effectivePreferences(me)};
             }
             if (method === "PUT") {
                 // v3.0.35: same validation as the backend — the
@@ -2513,7 +2576,9 @@ export async function mockRequest(method, endpoint, body) {
                 // v3.0.4: the 2FA MODEL is a global policy set ONLY by the
                 // main admin — a manager holds settings:write but gets 403.
                 // v3.0.16: the brute-force limits are main-admin-only too.
-                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
+                // v3.0.39: the animation scope + the shared global parts
+                // are main-admin-only too (same pattern).
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "animation_scope", "animation_parts_global"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");

@@ -36,6 +36,16 @@ import {getCurrentUser} from "./utils/auth";
 const AnimationSettingsContext = createContext(null);
 export const ANIMATION_PARTS_STORAGE_KEY = "lmp.animation.parts";
 export const ANIMATION_PARTS_KEY = "animation_parts";
+// Animation scope (v3.0.39, animation-scope round): "global" (one
+// shared parts dict for everyone, admin-chosen) or "per_admin"
+// (each admin's own parts, the v3.0.36 behaviour). Default "global".
+// The scope itself is a system setting (PUT /settings/animation_scope,
+// admin only); the global parts live in the system setting
+// "animation_parts_global" (JSON-string value, admin only).
+export const ANIMATION_SCOPE_STORAGE_KEY = "lmp.animation.scope";
+export const ANIMATION_SCOPE_KEY = "animation_scope";
+export const ANIMATION_PARTS_GLOBAL_KEY = "animation_parts_global";
+export const ANIMATION_SCOPES = ["global", "per_admin"];
 
 export const ANIMATION_PART_KEYS = [
     "scene", "sway", "aurora", "clouds", "sunMoon",
@@ -78,22 +88,50 @@ function writeStoredAnimationParts(next) {
     try { localStorage.setItem(ANIMATION_PARTS_STORAGE_KEY, JSON.stringify(next)); } catch (e) {}
 }
 
+export function readStoredAnimationScope() {
+    try {
+        const saved = localStorage.getItem(ANIMATION_SCOPE_STORAGE_KEY);
+        if (saved === "global" || saved === "per_admin") return saved;
+    } catch (e) { /* storage unavailable / corrupt: global default */ }
+    return "global";
+}
+
+function writeStoredAnimationScope(scope) {
+    try { localStorage.setItem(ANIMATION_SCOPE_STORAGE_KEY, scope); } catch (e) {}
+}
+
 // Fire-and-forget persistence for call sites outside the provider
 // (the useAnimationSettings fallback below) — state + storage now,
 // the server PUT in the background; a failed PUT leaves the local
 // choice in place and the next sync re-reads the server value.
-function persistAnimationParts(next) {
+// The write is routed by the current scope: "global" writes the
+// shared system setting, "per_admin" the user's own preference.
+function persistAnimationParts(next, scope) {
     const merged = resolveAnimationParts(next);
     writeStoredAnimationParts(merged);
-    put("/users/me/preferences", {key: ANIMATION_PARTS_KEY, value: merged}).catch(() => {});
+    const effectiveScope = scope || readStoredAnimationScope();
+    if (effectiveScope === "global") {
+        put("/settings/animation_parts_global", {key: ANIMATION_PARTS_GLOBAL_KEY, value: JSON.stringify(merged)}).catch(() => {});
+    } else {
+        put("/users/me/preferences", {key: ANIMATION_PARTS_KEY, value: merged}).catch(() => {});
+    }
+}
+
+// Same fire-and-forget shape for the scope itself (admin only;
+// the backend rejects non-admins with 403).
+function persistAnimationScope(scope) {
+    if (scope !== "global" && scope !== "per_admin") return;
+    writeStoredAnimationScope(scope);
+    put("/settings/animation_scope", {key: ANIMATION_SCOPE_KEY, value: scope}).catch(() => {});
 }
 
 export function AnimationSettingsProvider({children}) {
     const [animationParts, setAnimationPartsState] = useState(() => readStoredAnimationParts());
+    const [animationScope, setAnimationScopeState] = useState(() => readStoredAnimationScope());
     const userIdRef = useRef(undefined);
     const serverReadyRef = useRef(false);
 
-    const syncFromServer = useCallback(async () => {
+    const syncFromServer = useCallback(async (force) => {
         const user = getCurrentUser();
         if (!user || user.id == null) {
             // Logged out: leave the cached choice alone, so the login
@@ -102,12 +140,19 @@ export function AnimationSettingsProvider({children}) {
             serverReadyRef.current = false;
             return;
         }
-        if (userIdRef.current === user.id && serverReadyRef.current) return;
+        if (!force && userIdRef.current === user.id && serverReadyRef.current) return;
         userIdRef.current = user.id;
         serverReadyRef.current = false;
         try {
             const data = await get("/users/me/preferences");
             const prefs = (data && data.preferences) || {};
+            // GET synthesizes the scope + the EFFECTIVE parts (global
+            // store in global mode, the user's own parts in per_admin
+            // mode) — the localStorage cache holds the effective set.
+            if (prefs.animation_scope === "global" || prefs.animation_scope === "per_admin") {
+                setAnimationScopeState(prefs.animation_scope);
+                writeStoredAnimationScope(prefs.animation_scope);
+            }
             if (prefs.animation_parts !== undefined) {
                 const merged = resolveAnimationParts(prefs.animation_parts);
                 setAnimationPartsState(merged);
@@ -121,18 +166,37 @@ export function AnimationSettingsProvider({children}) {
 
     useEffect(() => {
         syncFromServer();
-        window.addEventListener("lmp-auth-change", syncFromServer);
-        return () => window.removeEventListener("lmp-auth-change", syncFromServer);
+        // The listener must call with no args: the raw event object
+        // would be truthy and read as `force`.
+        const onAuthChange = () => syncFromServer();
+        window.addEventListener("lmp-auth-change", onAuthChange);
+        return () => window.removeEventListener("lmp-auth-change", onAuthChange);
     }, [syncFromServer]);
 
     const setAnimationParts = useCallback((next) => {
         const merged = resolveAnimationParts(next);
         setAnimationPartsState(merged);
-        persistAnimationParts(merged);
-    }, []);
+        persistAnimationParts(merged, animationScope);
+    }, [animationScope]);
+
+    // Admin-only: flip the scope, then re-sync so the effective
+    // parts switch to the other stored config (both are preserved
+    // server-side, so flipping back restores).
+    const setAnimationScope = useCallback(async (scope) => {
+        if (scope !== "global" && scope !== "per_admin") return;
+        setAnimationScopeState(scope);
+        writeStoredAnimationScope(scope);
+        try {
+            await put("/settings/animation_scope", {key: ANIMATION_SCOPE_KEY, value: scope});
+        } catch (e) {
+            // Non-admin / offline: keep the local choice; the next
+            // sync re-reads the server value.
+        }
+        syncFromServer(true);
+    }, [syncFromServer]);
 
     return (
-        <AnimationSettingsContext.Provider value={{animationParts, setAnimationParts}}>
+        <AnimationSettingsContext.Provider value={{animationParts, setAnimationParts, animationScope, setAnimationScope}}>
             {children}
         </AnimationSettingsContext.Provider>
     );
@@ -148,5 +212,7 @@ export function useAnimationSettings() {
     return {
         animationParts: readStoredAnimationParts(),
         setAnimationParts: persistAnimationParts,
+        animationScope: readStoredAnimationScope(),
+        setAnimationScope: persistAnimationScope,
     };
 }

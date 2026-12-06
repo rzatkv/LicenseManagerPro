@@ -360,19 +360,50 @@ function check(name, cond, extra) {
   await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "jalali"});
   // v3.0.36: per-admin animation parts (animation_parts) — the
   // backdrop, the login page and Settings > Animation share it.
+  // v3.0.39 (animation scope): the seeded scope is "global", so the
+  // GET returns the shared global parts, NOT the personal stored
+  // dict — a personal PUT is stored but hidden until the scope
+  // flips to per_admin, and a global PUT changes what everyone
+  // sees. Both configs survive a scope flip.
   const animSeed = await mockRequest("GET", "/users/me/preferences");
+  check("animation scope seeds global", animSeed.preferences && animSeed.preferences.animation_scope === "global", JSON.stringify(animSeed.preferences && animSeed.preferences.animation_scope));
   check("animation_parts seeds all 14 parts on", animSeed.preferences && animSeed.preferences.animation_parts && Object.keys(animSeed.preferences.animation_parts).length === 14 && Object.values(animSeed.preferences.animation_parts).every((v) => v === true), JSON.stringify(animSeed.preferences && animSeed.preferences.animation_parts));
   const animSaved = await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {snow: false, aurora: false}});
   check("animation_parts PUT persists a partial dict", animSaved.preferences && animSaved.preferences.animation_parts && animSaved.preferences.animation_parts.snow === false && animSaved.preferences.animation_parts.aurora === false, JSON.stringify(animSaved.preferences));
+  const animReadGlobal = await mockRequest("GET", "/users/me/preferences");
+  check("animation_parts personal PUT is hidden in global mode", animReadGlobal.preferences && animReadGlobal.preferences.animation_parts && animReadGlobal.preferences.animation_parts.snow === true && animReadGlobal.preferences.animation_parts.aurora === true, JSON.stringify(animReadGlobal.preferences));
+  const globalSaved = await mockRequest("PUT", "/settings/animation_parts_global", {key: "animation_parts_global", value: JSON.stringify({snow: false})});
+  check("animation_parts_global PUT stores the shared set", globalSaved && globalSaved.value && JSON.parse(globalSaved.value).snow === false, JSON.stringify(globalSaved && globalSaved.value));
+  const animReadGlobal2 = await mockRequest("GET", "/users/me/preferences");
+  check("animation_parts_global PUT is reflected in the effective GET", animReadGlobal2.preferences && animReadGlobal2.preferences.animation_parts && animReadGlobal2.preferences.animation_parts.snow === false && animReadGlobal2.preferences.animation_parts.aurora === true, JSON.stringify(animReadGlobal2.preferences));
+  const scopeSaved = await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "per_admin"});
+  check("animation_scope PUT flips to per_admin", scopeSaved && scopeSaved.value === "per_admin", JSON.stringify(scopeSaved && scopeSaved.value));
   const animRead = await mockRequest("GET", "/users/me/preferences");
-  check("animation_parts round-trips", animRead.preferences && animRead.preferences.animation_parts && animRead.preferences.animation_parts.snow === false, JSON.stringify(animRead.preferences));
+  check("animation_parts round-trips in per_admin mode", animRead.preferences && animRead.preferences.animation_parts && animRead.preferences.animation_parts.snow === false && animRead.preferences.animation_parts.aurora === false, JSON.stringify(animRead.preferences));
   let animBadKey = false;
   try { await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {fog: true}}); } catch (e) { animBadKey = e.status === 400; }
   check("animation_parts PUT rejects an unknown key", animBadKey);
   let animBadValue = false;
   try { await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {snow: "off"}}); } catch (e) { animBadValue = e.status === 400; }
   check("animation_parts PUT rejects a non-bool value", animBadValue);
+  let scopeBad = false;
+  try { await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "everyone"}); } catch (e) { scopeBad = e.status === 400; }
+  check("animation_scope PUT rejects an unknown scope", scopeBad);
+  // Flip back to global: the global set (snow off, aurora on) is
+  // restored and the personal dict (aurora off) is hidden again;
+  // flip once more to per_admin and the personal values come back —
+  // both configs are preserved across flips.
+  await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "global"});
+  const animBackGlobal = await mockRequest("GET", "/users/me/preferences");
+  check("flipping back to global restores the global set", animBackGlobal.preferences && animBackGlobal.preferences.animation_scope === "global" && animBackGlobal.preferences.animation_parts.snow === false && animBackGlobal.preferences.animation_parts.aurora === true, JSON.stringify(animBackGlobal.preferences));
+  await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "per_admin"});
+  const animBackPersonal = await mockRequest("GET", "/users/me/preferences");
+  check("flipping to per_admin again restores the personal set", animBackPersonal.preferences && animBackPersonal.preferences.animation_parts.snow === false && animBackPersonal.preferences.animation_parts.aurora === false, JSON.stringify(animBackPersonal.preferences));
+  // Restore the seeded state for the checks that follow: personal
+  // parts all on, global parts all on, scope global.
   await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: animDefaults});
+  await mockRequest("PUT", "/settings/animation_parts_global", {key: "animation_parts_global", value: JSON.stringify(animDefaults)});
+  await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "global"});
   const actTrend = await mockRequest("GET", "/dashboard/activations-trend?days=14");
   check("activations trend returns 14 points", actTrend.points && actTrend.points.length === 14, JSON.stringify(actTrend.points && actTrend.points.length));
   const whStats = await mockRequest("GET", "/dashboard/webhook-stats");
@@ -382,7 +413,7 @@ function check(name, cond, extra) {
 
   // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 37 seeded items", Array.isArray(news.items) && news.items.length === 36, JSON.stringify(news.items && news.items.length));
+  check("news returns the 37 seeded items", Array.isArray(news.items) && news.items.length === 37, JSON.stringify(news.items && news.items.length));
   check("news first item is the v3.0.39 release note, both languages", news.items[0].id === "v339-release" && news.items[0].title.en.includes("3.0.39") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.

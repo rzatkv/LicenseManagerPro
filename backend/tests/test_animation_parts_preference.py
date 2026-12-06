@@ -19,6 +19,18 @@ from routers.users import (
 BASE = "/api/users/me/preferences"
 
 
+def _set_scope_per_admin(client, auth_headers):
+    """Switch to per_admin scope: in the default global scope GET
+    returns the shared global parts, so per-admin storage tests
+    must flip the scope first (see test_animation_scope.py)."""
+    resp = client.put(
+        "/api/settings/animation_scope",
+        json={"key": "animation_scope", "value": "per_admin"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+
+
 def _login_as(client, email, password):
     resp = client.post("/api/auth/login", json={"email": email, "password": password})
     assert resp.status_code == 200, resp.text
@@ -27,7 +39,9 @@ def _login_as(client, email, password):
 
 def test_animation_parts_roundtrip_full_object(client, auth_headers):
     """A full all-false object stores and reads back verbatim, and a
-    second PUT with everything on stores that too."""
+    second PUT with everything on stores that too (per_admin scope,
+    so GET returns this admin's own stored parts)."""
+    _set_scope_per_admin(client, auth_headers)
     all_off = {key: False for key in ANIMATION_PART_KEYS}
     put = client.put(
         BASE, json={"key": "animation_parts", "value": all_off}, headers=auth_headers
@@ -66,13 +80,17 @@ def test_animation_parts_invalid_rejected(client, auth_headers):
             BASE, json={"key": "animation_parts", "value": bad}, headers=auth_headers
         )
         assert resp.status_code == 400, (bad, resp.status_code, resp.text)
-    # A failed PUT stored nothing.
-    assert "animation_parts" not in client.get(BASE, headers=auth_headers).json()["preferences"]
+    # A failed PUT stored nothing: GET returns the effective parts
+    # (all on — the default global scope with no global parts set).
+    prefs = client.get(BASE, headers=auth_headers).json()["preferences"]
+    assert prefs["animation_parts"] == {key: True for key in ANIMATION_PART_KEYS}
+    assert prefs["animation_scope"] == "global"
 
 
 def test_animation_parts_default_all_on_when_unset(client, auth_headers):
-    """A fresh admin has no animation_parts row (GET returns only
-    stored rows) and the effective parts resolve to all true."""
+    """A fresh admin has no animation_parts row, but GET always
+    synthesizes the effective parts (all on) and the scope
+    ("global"); the resolver agrees."""
     assert set(ANIMATION_PART_KEYS) == {
         "scene", "sway", "aurora", "clouds", "sunMoon",
         "snow", "rain", "leaves", "petals", "wind",
@@ -80,7 +98,8 @@ def test_animation_parts_default_all_on_when_unset(client, auth_headers):
     }
     assert DEFAULT_ANIMATION_PARTS == {key: True for key in ANIMATION_PART_KEYS}
     prefs = client.get(BASE, headers=auth_headers).json()["preferences"]
-    assert "animation_parts" not in prefs
+    assert prefs["animation_parts"] == {key: True for key in ANIMATION_PART_KEYS}
+    assert prefs["animation_scope"] == "global"
     me_id = client.get("/api/users/me", headers=auth_headers).json()["id"]
     db = SessionLocal()
     try:
@@ -90,8 +109,11 @@ def test_animation_parts_default_all_on_when_unset(client, auth_headers):
 
 
 def test_animation_parts_partial_dict_merges_with_defaults(client, auth_headers):
-    """A partial dict stores verbatim on GET but resolves with the
-    missing keys on: only the parts the admin turned off are off."""
+    """A partial dict stores verbatim but GET returns the EFFECTIVE
+    dict — the missing keys merged on: only the parts the admin
+    turned off are off (per_admin scope, so GET returns this
+    admin's own stored parts)."""
+    _set_scope_per_admin(client, auth_headers)
     put = client.put(
         BASE,
         json={"key": "animation_parts", "value": {"snow": False, "aurora": False}},
@@ -99,7 +121,11 @@ def test_animation_parts_partial_dict_merges_with_defaults(client, auth_headers)
     )
     assert put.status_code == 200, put.text
     prefs = client.get(BASE, headers=auth_headers).json()["preferences"]
-    assert prefs["animation_parts"] == {"snow": False, "aurora": False}
+    assert prefs["animation_parts"] == {
+        **{key: True for key in ANIMATION_PART_KEYS},
+        "snow": False,
+        "aurora": False,
+    }
 
     me_id = client.get("/api/users/me", headers=auth_headers).json()["id"]
     db = SessionLocal()
@@ -116,7 +142,10 @@ def test_animation_parts_partial_dict_merges_with_defaults(client, auth_headers)
 
 
 def test_animation_parts_isolated_per_user(client, auth_headers):
-    """Admin A turning the snow off must not change admin B's parts."""
+    """Admin A turning the snow off must not change admin B's parts
+    (per_admin scope, so each admin's GET returns their own stored
+    parts merged over the defaults)."""
+    _set_scope_per_admin(client, auth_headers)
     created = client.post(
         "/api/users",
         json={"email": "second@example.com", "password": "secondpass123", "role": "admin"},
@@ -138,5 +167,11 @@ def test_animation_parts_isolated_per_user(client, auth_headers):
 
     prefs_a = client.get(BASE, headers=auth_headers).json()["preferences"]
     prefs_b = client.get(BASE, headers=second_headers).json()["preferences"]
-    assert prefs_a["animation_parts"] == {"snow": False}
-    assert prefs_b["animation_parts"] == {"rain": False, "wind": False}
+    assert prefs_a["animation_parts"] == {
+        **{key: True for key in ANIMATION_PART_KEYS}, "snow": False
+    }
+    assert prefs_b["animation_parts"] == {
+        **{key: True for key in ANIMATION_PART_KEYS},
+        "rain": False,
+        "wind": False,
+    }

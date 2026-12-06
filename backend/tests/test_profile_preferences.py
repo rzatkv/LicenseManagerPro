@@ -31,7 +31,19 @@ def test_profile_update_ignores_role_change(client, auth_headers):
 def test_preferences_roundtrip(client, auth_headers):
     empty = client.get("/api/users/me/preferences", headers=auth_headers)
     assert empty.status_code == 200
-    assert empty.json() == {"preferences": {}}
+    # GET always synthesizes the animation scope ("global") and the
+    # effective animation parts (all on) — nothing else is stored yet.
+    assert empty.json() == {
+        "preferences": {
+            "animation_scope": "global",
+            "animation_parts": {
+                "scene": True, "sway": True, "aurora": True, "clouds": True,
+                "sunMoon": True, "snow": True, "rain": True, "leaves": True,
+                "petals": True, "wind": True, "accents": True,
+                "accentCycle": True, "loginOrbs": True, "loginHero": True,
+            },
+        }
+    }
     put = client.put(
         "/api/users/me/preferences",
         json={"key": "theme", "value": {"preset": "ocean", "mode": "dark"}},
