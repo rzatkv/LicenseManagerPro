@@ -1,10 +1,10 @@
-import React, {useState, useEffect, useCallback, useLayoutEffect, useRef} from "react";
+import React, {useState, useEffect, useCallback} from "react";
 import {Link} from "react-router-dom";
 import {get, post, put, del} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
-import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
+import TabDropdown from "../components/TabDropdown";
 import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
 import EmptyState from "../components/EmptyState";
@@ -13,15 +13,15 @@ import DatePicker from "../components/DatePicker";
 import {useCalendarSystem} from "../calendarSystem";
 import {formatDateTimeInSystem, formatCurrency} from "../utils/format";
 import {
-    Send, Inbox, FileText, BookOpen, Hash, Users, Ticket,
-    PenLine, Package, Files, MessageSquare, ChevronDown,
+    Send, Inbox, FileText, BookOpen, Hash, Users, User, Ticket,
+    PenLine, Package, KeyRound, MessageSquare,
 } from "lucide-react";
 import "../styles/Ippanel.css";
 
 // IPPanel area (v3.0.14): the provider console for /api/ippanel —
 // sending (all 13 sending_type variants + via-URL + cancel + price),
-// reports, inbox, patterns, phonebook, sender numbers, users, documents,
-// tickets, drafts and packages. Every call goes
+// reports, inbox, patterns, phonebook, sender numbers, users, the
+// account auth flows, tickets, drafts and packages. Every call goes
 // through the panel backend (which returns 400 "IPPanel is not
 // configured" when no API key is stored); the backend's error detail
 // is shown verbatim in the inline error line + toast, never replaced
@@ -131,8 +131,8 @@ const SEND_TYPE_FIELDS = {
 
 function SendSection() {
     const {t, lang} = useLanguage();
-    const {toast} = useToast();
     const {calendarSystem} = useCalendarSystem();
+    const {toast} = useToast();
     const [sendingType, setSendingType] = useState("webservice");
     const [form, setForm] = useState({from_number: "", message: "", recipients: "", code: "", paramsJson: "{\n  \"code\": \"123456\"\n}", paramsList: "", sendTime: "", sendTimeOfDay: "", jobMain: "", jobSub: "", jobOperator: "", phonebookId: "", phonebookType: "all"});
     // send_time is a DATE-TIME (v3.0.35): the DatePicker edits the DATE
@@ -1750,15 +1750,37 @@ function UsersSection() {
     );
 }
 
-// --- Documents ----------------------------------------------------------
+// --- Account (auth flows + my info / tariff / documents) ---------------
 
-function DocumentsSection() {
+function AccountSection() {
     const {t} = useLanguage();
     const {toast} = useToast();
+    const [token, setToken] = useState("");
+    const [loginForm, setLoginForm] = useState({username: "", password: ""});
+    const [otpForm, setOtpForm] = useState({token: "", otp: ""});
+    const [forgotForm, setForgotForm] = useState({username: "", mobile: ""});
+    const [changeForm, setChangeForm] = useState({token: "", otp: "", password: ""});
+    const [result, setResult] = useState(null);
+    const [resultTitle, setResultTitle] = useState("");
+    const [showId, setShowId] = useState("");
+    const [myInfo, setMyInfo] = useState(null);
+    const [tariff, setTariff] = useState(null);
     const [documents, setDocuments] = useState([]);
     const [docId, setDocId] = useState("");
     const [docFile, setDocFile] = useState(null);
 
+    const run = async (title, fn, onOk) => {
+        setResult(null);
+        setResultTitle(title);
+        try {
+            const data = await fn();
+            setResult(data);
+            if (onOk) onOk(data);
+            toast.success(title);
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        }
+    };
 
     const loadDocuments = async () => {
         try {
@@ -1773,6 +1795,81 @@ function DocumentsSection() {
 
     return (
         <div className="ippanel-sections">
+            <div className="glass-card settings-section">
+                <h3><KeyRound size={18} />{t("ippanel.section.account")}</h3>
+                <p className="hint">{t("ippanel.demoCodeHint")}</p>
+                <div className="ippanel-form-grid">
+                    <Field label={t("ippanel.username")}>
+                        <input type="text" value={loginForm.username} onChange={(e) => setLoginForm((p) => ({...p, username: e.target.value}))} />
+                    </Field>
+                    <Field label={t("ippanel.password")}>
+                        <input type="password" autoComplete="new-password" value={loginForm.password} onChange={(e) => setLoginForm((p) => ({...p, password: e.target.value}))} />
+                    </Field>
+                </div>
+                <div className="row-actions">
+                    <button type="button" onClick={() => run(t("ippanel.login"), () => post("/ippanel/auth/login", loginForm), (d) => { if (d.token) setToken(d.token); })} disabled={!loginForm.username || !loginForm.password}>{t("ippanel.login")}</button>
+                </div>
+                <div className="ippanel-form-grid">
+                    <Field label={t("ippanel.token")}>
+                        <input type="text" value={token} onChange={(e) => setToken(e.target.value)} placeholder="demo-ippanel-token" dir="ltr" />
+                    </Field>
+                    <Field label={t("ippanel.otp")}>
+                        <input type="text" value={otpForm.otp} onChange={(e) => setOtpForm((p) => ({...p, otp: e.target.value}))} inputMode="numeric" />
+                    </Field>
+                </div>
+                <div className="row-actions">
+                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.otpSent"), () => post("/ippanel/auth/send-sms-otp", {token}), (d) => { if (d.token) setToken(d.token); })} disabled={!token}>{t("ippanel.sendOtp")}</button>
+                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.otpConfirmed"), () => post("/ippanel/auth/confirm-otp", {token, otp: otpForm.otp}), (d) => { if (d.token) setToken(d.token); })} disabled={!token || !otpForm.otp}>{t("ippanel.confirmOtp")}</button>
+                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.checkToken"), () => post("/ippanel/auth/check-token", {token}))} disabled={!token}>{t("ippanel.checkToken")}</button>
+                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.loggedOut"), () => post("/ippanel/auth/logout", {token}), () => setToken(""))} disabled={!token}>{t("ippanel.logout")}</button>
+                </div>
+                <div className="ippanel-form-grid">
+                    <Field label={t("ippanel.username")}>
+                        <input type="text" value={forgotForm.username} onChange={(e) => setForgotForm((p) => ({...p, username: e.target.value}))} />
+                    </Field>
+                    <Field label={t("ippanel.mobileNumber")}>
+                        <input type="tel" value={forgotForm.mobile} onChange={(e) => setForgotForm((p) => ({...p, mobile: e.target.value}))} placeholder="+989121234567" />
+                    </Field>
+                </div>
+                <div className="row-actions">
+                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.otpSent"), () => post("/ippanel/auth/forgot-password", forgotForm))} disabled={!forgotForm.username || !forgotForm.mobile}>{t("ippanel.forgotPassword")}</button>
+                </div>
+                <div className="ippanel-form-grid">
+                    <Field label={t("ippanel.token")}>
+                        <input type="text" value={changeForm.token} onChange={(e) => setChangeForm((p) => ({...p, token: e.target.value}))} dir="ltr" />
+                    </Field>
+                    <Field label={t("ippanel.otp")}>
+                        <input type="text" value={changeForm.otp} onChange={(e) => setChangeForm((p) => ({...p, otp: e.target.value}))} inputMode="numeric" />
+                    </Field>
+                    <Field label={t("ippanel.newPassword")}>
+                        <input type="password" autoComplete="new-password" value={changeForm.password} onChange={(e) => setChangeForm((p) => ({...p, password: e.target.value}))} />
+                    </Field>
+                </div>
+                <div className="row-actions">
+                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.passwordChanged"), () => post("/ippanel/auth/change-password", changeForm))} disabled={!changeForm.token || !changeForm.otp || !changeForm.password}>{t("ippanel.changePassword")}</button>
+                </div>
+                <ResultBox title={resultTitle} data={result} />
+            </div>
+
+            <div className="glass-card settings-section">
+                <h3><User size={18} />{t("ippanel.myInfo")}</h3>
+                <div className="ippanel-form-grid">
+                    <Field label={t("ippanel.userId")}>
+                        <input type="number" value={showId} onChange={(e) => setShowId(e.target.value)} placeholder="1" />
+                    </Field>
+                </div>
+                <div className="row-actions">
+                    <button type="button" onClick={async () => {
+                        try { setMyInfo(await get(`/ippanel/users/show?user_id=${showId}`)); } catch (err) { toast.error(err.message || t("common.error")); }
+                    }} disabled={!showId}>{t("ippanel.view")}</button>
+                    <button type="button" className="btn-ghost" onClick={async () => {
+                        try { setTariff(await get("/ippanel/users/tariff")); } catch (err) { toast.error(err.message || t("common.error")); }
+                    }}>{t("ippanel.tariff")}</button>
+                </div>
+                <ResultBox title={t("ippanel.myInfo")} data={myInfo} />
+                <ResultBox title={t("ippanel.tariff")} data={tariff} />
+            </div>
+
             <div className="glass-card settings-section">
                 <h3>{t("ippanel.documents")}</h3>
                 <div className="row-actions">
@@ -2301,143 +2398,11 @@ const SECTIONS = [
     {id: "phonebook", icon: <BookOpen size={16} />},
     {id: "numbers", icon: <Hash size={16} />},
     {id: "users", icon: <Users size={16} />},
-    {id: "documents", icon: <Files size={16} />},
+    {id: "account", icon: <KeyRound size={16} />},
     {id: "tickets", icon: <Ticket size={16} />},
     {id: "drafts", icon: <PenLine size={16} />},
     {id: "packages", icon: <Package size={16} />},
 ];
-
-// --- Tab strip: real tab row for all 11 sections — replaces the top
-// TabDropdown. Wide screens show every tab; on narrow screens only the
-// tabs that fit stay in the row and the rest hide behind a down-chevron
-// (⌄) at the end of the row, opening as a vertical list. The active tab
-// is ALWAYS kept visible in the row. No horizontal scrolling: the row
-// never scrolls and tabs never shrink (flex-shrink: 0 — the v3.0.2 crush
-// bug that forced the dropdown in v3.0.4). Widths are measured from a
-// hidden measurer rendering the same buttons, so the fit is exact in
-// both languages and both directions.
-const TAB_STRIP_GAP = 8;
-const TAB_STRIP_ARROW_WIDTH = 44;
-
-function IppanelTabStrip({sections, value, onChange, t, lang}) {
-    const stripRef = useRef(null);
-    const measureRef = useRef(null);
-    const menuRef = useRef(null);
-    const [hiddenIds, setHiddenIds] = useState([]);
-    const [menuOpen, setMenuOpen] = useState(false);
-
-    const recompute = useCallback(() => {
-        const strip = stripRef.current;
-        const meas = measureRef.current;
-        if (!strip || !meas) return;
-        const avail = strip.clientWidth;
-        const widths = Array.from(meas.children).map((el) => el.getBoundingClientRect().width);
-        const widthOf = (id) => widths[sections.findIndex((s) => s.id === id)] || 0;
-        const rowWidth = (ids) => ids.reduce((a, id) => a + widthOf(id), 0) + TAB_STRIP_GAP * Math.max(ids.length - 1, 0);
-        const allIds = sections.map((s) => s.id);
-        if (rowWidth(allIds) <= avail) {
-            setHiddenIds([]);
-            return;
-        }
-        // Most leading tabs that fit with the down-chevron button reserved.
-        let used = 0;
-        let k = 0;
-        for (let i = 0; i < widths.length; i++) {
-            const w = widths[i] + (i > 0 ? TAB_STRIP_GAP : 0);
-            if (used + w + TAB_STRIP_GAP + TAB_STRIP_ARROW_WIDTH <= avail) {
-                used += w;
-                k = i + 1;
-            } else break;
-        }
-        k = Math.max(k, 1);
-        let visible = allIds.slice(0, k);
-        if (!visible.includes(value)) {
-            // Swap the last visible slot for the active tab, then drop
-            // leading non-active tabs until the row fits again.
-            visible = [...visible.slice(0, -1), value];
-            while (visible.length > 1 && rowWidth(visible) + TAB_STRIP_GAP + TAB_STRIP_ARROW_WIDTH > avail) {
-                visible = visible.slice(1);
-            }
-        }
-        setHiddenIds(allIds.filter((id) => !visible.includes(id)));
-    }, [sections, value]);
-
-    useLayoutEffect(() => { recompute(); }, [recompute, lang]);
-    useEffect(() => {
-        const strip = stripRef.current;
-        if (!strip || typeof ResizeObserver === "undefined") return undefined;
-        const ro = new ResizeObserver(() => recompute());
-        ro.observe(strip);
-        return () => ro.disconnect();
-    }, [recompute]);
-    useDismissOnOutsideOrEscape([menuRef], () => setMenuOpen(false), {enabled: menuOpen});
-
-    const hidden = sections.filter((s) => hiddenIds.includes(s.id));
-    const pick = (id) => {
-        setMenuOpen(false);
-        onChange(id);
-    };
-
-    return (
-        <div className="ippanel-tabs" ref={stripRef} role="tablist" aria-label={t("ippanel.title")}>
-            {sections.map((s) => (
-                <button
-                    key={s.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={value === s.id}
-                    data-ippanel-tab={s.id}
-                    className={value === s.id ? "ippanel-tab active" : "ippanel-tab"}
-                    style={hiddenIds.includes(s.id) ? {display: "none"} : undefined}
-                    onClick={() => onChange(s.id)}
-                >
-                    {s.icon}
-                    <span>{t(`ippanel.section.${s.id}`)}</span>
-                </button>
-            ))}
-            {hidden.length > 0 && (
-                <span className="ippanel-tab-overflow" ref={menuRef}>
-                    <button
-                        type="button"
-                        className="ippanel-tab ippanel-tab-overflow-btn"
-                        aria-haspopup="menu"
-                        aria-expanded={menuOpen}
-                        aria-label={t("ippanel.moreSections")}
-                        onClick={() => setMenuOpen((o) => !o)}
-                    >
-                        <ChevronDown size={16} />
-                    </button>
-                    {menuOpen && (
-                        <span className="ippanel-overflow-menu" role="menu">
-                            {hidden.map((s) => (
-                                <button
-                                    key={s.id}
-                                    type="button"
-                                    role="menuitem"
-                                    className="ippanel-overflow-item"
-                                    onClick={() => pick(s.id)}
-                                >
-                                    {s.icon}
-                                    <span>{t(`ippanel.section.${s.id}`)}</span>
-                                </button>
-                            ))}
-                        </span>
-                    )}
-                </span>
-            )}
-            {/* Hidden measurer — the same buttons in the same styles, so the
-                fit computation reads exact widths in both languages. */}
-            <span className="ippanel-tab-measurer" ref={measureRef} aria-hidden="true">
-                {sections.map((s) => (
-                    <span key={s.id} className="ippanel-tab">
-                        {s.icon}
-                        <span>{t(`ippanel.section.${s.id}`)}</span>
-                    </span>
-                ))}
-            </span>
-        </div>
-    );
-}
 
 function Ippanel() {
     const {t, lang} = useLanguage();
@@ -2466,7 +2431,14 @@ function Ippanel() {
                 )}
                 <Link className="btn-ghost" to="/settings?tab=sms">{t("ippanel.openSettings")}</Link>
             </div>
-            <IppanelTabStrip sections={SECTIONS} value={section} onChange={setSection} t={t} lang={lang} />
+            <div className="ippanel-tabs">
+                <TabDropdown
+                    options={SECTIONS.map((s) => ({value: s.id, label: t(`ippanel.section.${s.id}`), icon: s.icon}))}
+                    value={section}
+                    onChange={setSection}
+                    ariaLabel={t("ippanel.title")}
+                />
+            </div>
             {section === "send" && <SendSection />}
             {section === "reports" && <ReportsSection />}
             {section === "inbox" && <InboxSection />}
@@ -2474,7 +2446,7 @@ function Ippanel() {
             {section === "phonebook" && <PhonebookSection />}
             {section === "numbers" && <NumbersSection />}
             {section === "users" && <UsersSection />}
-            {section === "documents" && <DocumentsSection />}
+            {section === "account" && <AccountSection />}
             {section === "tickets" && <TicketsSection />}
             {section === "drafts" && <DraftsSection />}
             {section === "packages" && <PackagesSection />}

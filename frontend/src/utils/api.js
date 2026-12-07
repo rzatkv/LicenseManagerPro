@@ -49,13 +49,7 @@ async function request(method, endpoint, body) {
         try {
             return await (await loadMockRequest())(method, endpoint, body);
         } catch (error) {
-            // v3.0.38 (Item 1): a 403 is an expected permission
-            // denial, not an unexpected failure -- callers already
-            // degrade (dashboard widgets show "unavailable",
-            // Ippanel shows the denial text). Logging it put a red
-            // console error on every viewer/support visit even
-            // though nothing was broken.
-            if (!error || error.status !== 403) console.error(`${method} ${endpoint} failed:`, error);
+            console.error(`${method} ${endpoint} failed:`, error);
             throw error;
         }
     }
@@ -71,13 +65,7 @@ async function request(method, endpoint, body) {
         });
         return await handleResponse(response, endpoint);
     } catch (error) {
-        // v3.0.38 (Item 1): a 403 is an expected permission
-        // denial, not an unexpected failure -- callers already
-        // degrade (dashboard widgets show "unavailable",
-        // Ippanel shows the denial text). Logging it put a red
-        // console error on every viewer/support visit even
-        // though nothing was broken.
-        if (!error || error.status !== 403) console.error(`${method} ${endpoint} failed:`, error);
+        console.error(`${method} ${endpoint} failed:`, error);
         throw error;
     }
 }
@@ -133,32 +121,10 @@ export const postForm = async (endpoint, formData) => {
         });
         return await handleResponse(response, endpoint);
     } catch (error) {
-        // v3.0.38 (Item 1): a 403 is an expected permission
-        // denial, not an unexpected failure -- callers already
-        // degrade (dashboard widgets show "unavailable",
-        // Ippanel shows the denial text). Logging it put a red
-        // console error on every viewer/support visit even
-        // though nothing was broken.
-        if (!error || error.status !== 403) console.error(`POST ${endpoint} failed:`, error);
+        console.error(`POST ${endpoint} failed:`, error);
         throw error;
     }
 };
-
-/**
- * Active sessions (v3.0.39, Telegram Settings -> Devices style).
- * The backend never returns tokens; the UI shows device/IP/location
- * only. All six functions follow the request() pattern above (demo
- * branch included).
- */
-export const listMySessions = () => get("/sessions/me");
-export const terminateSession = (id) => del(`/sessions/me/${encodeURIComponent(id)}`);
-export const terminateOtherSessions = () => del("/sessions/me/others");
-export const listAdminSessions = (search) => {
-    const q = search && String(search).trim() ? `?search=${encodeURIComponent(String(search).trim())}` : "";
-    return get(`/sessions/admin${q}`);
-};
-export const terminateAdminSession = (id) => del(`/sessions/admin/${encodeURIComponent(id)}`);
-export const terminateUserSessions = (userId) => del(`/sessions/admin/user/${encodeURIComponent(userId)}`);
 
 /**
  * Paginated list fetch: GET path?skip=&limit= (+ any query already in path).
@@ -185,13 +151,7 @@ export const getList = async (path, {skip = 0, limit = 10} = {}) => {
             if (Array.isArray(data)) return {items: data, total: data.length};
             return {items: [], total: 0};
         } catch (error) {
-            // v3.0.38 (Item 1): a 403 is an expected permission
-            // denial, not an unexpected failure -- callers already
-            // degrade (dashboard widgets show "unavailable",
-            // Ippanel shows the denial text). Logging it put a red
-            // console error on every viewer/support visit even
-            // though nothing was broken.
-            if (!error || error.status !== 403) console.error(`GET ${url} failed:`, error);
+            console.error(`GET ${url} failed:`, error);
             throw error;
         }
     }
@@ -205,13 +165,7 @@ export const getList = async (path, {skip = 0, limit = 10} = {}) => {
         const items = Array.isArray(body) ? body : (body.api_keys || []);
         return {items, total: Number.isFinite(totalHeader) ? totalHeader : items.length};
     } catch (error) {
-        // v3.0.38 (Item 1): a 403 is an expected permission
-        // denial, not an unexpected failure -- callers already
-        // degrade (dashboard widgets show "unavailable",
-        // Ippanel shows the denial text). Logging it put a red
-        // console error on every viewer/support visit even
-        // though nothing was broken.
-        if (!error || error.status !== 403) console.error(`GET ${url} failed:`, error);
+        console.error(`GET ${url} failed:`, error);
         throw error;
     }
 };

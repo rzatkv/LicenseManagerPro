@@ -1,64 +1,8 @@
 # Changelog
 
-Release history for LicenseManagerPro. The current release (v3.0.21) lives in the [README](README.md#whats-new-in-v321) — this file holds everything before it.
+Release history for LicenseManagerPro. The current release (v3.0.16) lives in the [README](README.md#whats-new-in-v316) — this file holds everything before it.
 
 > **Note:** v2.3.4 was renamed to v3.0.0 before release and never shipped under that number; its scope (login-dropdown fix, no money anywhere) is the v3.0.0 entry below.
-
-## v3.0.20 — 2026-12-01
-
-Five things you reported from your phone and the live server:
-
-- **Calendar converter reachable on phones:** the date converter at the bottom of the header calendar popover was unreachable on phones — the popover was sized against the full viewport, so with the keyboard open the converter sat behind it and the panel could not be scrolled. The popover now clamps to the visible viewport (it shrinks when the keyboard opens), scrolls with touch, and keeps the focused converter field in view, so the conversion and the back-to-today button are reachable at 412px and 360px.
-- **Panel name is yours to set:** Settings → General now has a panel name in Persian and in English. The Persian name shows only when the UI is in Persian; the English name shows in every other language. It is stored on the server, applies to every admin, survives login, and drives the header and sidebar brand, the login page, the About page and the browser title. The defaults are the names you use: «لایسنس منیجر پرو» and "LicenseManagerPro".
-- **Dashboard widgets finally drag where you want them:** the old HTML5 drag never fired on a fast drag and could not scroll the page mid-drag, so widgets could not be stacked in your order. Dragging is now pointer-based (mouse, touch and pen, one code path): grab a widget's handle and drop it where you want it — the page auto-scrolls while you drag, an insertion line shows exactly where it will land, and the arrangement is saved per admin and survives reload.
-- **Theme no longer changes on its own:** a theme change made before the server's saved preferences finished loading was overwritten by the stale server theme when the load resolved — and a change saved while the server was unreachable was lost on the next load. A change you make now always wins over the server copy, and a failed save is retried from your local copy instead of being silently dropped.
-- **Logos upload as files now:** saving the dark/light logo failed with "logo_url_light must be at most 200000 characters" because the logo was stored as a giant base64 string. Logos are now uploaded as files (POST /api/settings/logo/{field}, downscaled to at most 192px, stored under backend/uploads/logos/ with a content-hash name) and only a short path is stored. A logo already stored as a data URL is converted to a file automatically the next time you save Settings, and a broken stored logo no longer blocks the whole save.
-- **Version bump:** 3.0.20 everywhere, demo storage key `lmp-demo-db-v35`, `smoke_test_320.py`, all 10 module ZIPs rebuilt at 3.0.20 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
-
-## v3.0.19 — 2026-11-30
-
-One correction from your report about the Profile page:
-
-- **Two columns on desktop again:** the v3.0.18 single column was a misreading — you wanted two columns on larger screens, with Connected accounts sitting directly under Two-factor authentication. The columns are placed explicitly now: on desktop the first column holds the profile card above change password, and the second holds Two-factor authentication above Connected accounts. On phones everything still stacks in one column in the same order — profile, Two-factor authentication, Connected accounts, change password.
-- **Change password is a popup now:** the Profile page keeps a gradient Change password card in the same grid cell (first column, under the profile card), and tapping it opens the same form — current password, new password, confirmation, same validation and messages — in a modal over a dimmed backdrop. It closes on outside click, Escape or its × button, and focus stays inside while it is open.
-- **Dashboard lists stay the same height:** news shows the first 2 items and every other list shows 5 rows, the rest scrolling inside the widget — the widget never grows as items are added. The counts are admin settings now (Settings → Widget settings), and news is fetched fresh from the news file on every load, never from a cache.
-- **Collapsed widgets actually fold now:** the dashboard grid stretched every block in a row to the tallest one, so a collapsed widget stayed as tall as its neighbours and the quick-access block kept a big empty space below its buttons. Blocks now end right after their own content — a folded widget is header height only.
-- **Background animation you can actually see this time:** the v3.0.18 backdrop moved on paper but the live demo's pixel probes showed frames 20 seconds apart looking identical — the blobs were too blurred and too faint to change any pixel. The blobs are sharper now (less blur), roughly twice as bright again, travel twice as far and twice as fast, on the login page and every inner page; the motion is proven by comparing screenshots seconds apart, not by reading transforms. Still transform-only, still frozen when the system prefers reduced motion.
-- **Login page shows your saved theme from the first paint:** the theme used to live only in the React provider, so until the bundle loaded the login page showed the default theme — on a slow network that flash lasted seconds. A tiny script now runs before anything else paints and applies the saved theme (dark mode and preset) straight from the browser's cache, so the login page opens in your theme immediately.
-- **Header calendar popover:** a calendar button sits in the header next to the bell and opens a small dropdown (not a page) with the current month, prev/next navigation, selectable days, today and the selected day highlighted, and a Jalali / Gregorian / Hijri switcher (default Jalali, remembered per admin). Selecting a day shows its occasions below the grid — Iranian official holidays and occasions plus major international days, in Persian and English — and days with occasions get a dot. Inside the same popover there is a date converter (any system to any system; the grid jumps to the converted date) and a back-to-today button. Everything is bundled inside the app and fully offline: the conversions are algorithms, the occasions are fixed tables, so the calendar keeps working for at least ten years past and future even with no internet at all.
-- **Version bump:** 3.0.19 everywhere, demo storage key `lmp-demo-db-v33`, `smoke_test_319.py`, all 10 module ZIPs rebuilt at 3.0.19 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
-
-## v3.0.18 — 2026-11-30
-
-
-Five fixes for things you reported from the live demo:
-
-- **Connected accounts really sits under 2FA now:** the Profile page used a two-column grid on desktop, which put Connected accounts under the profile card instead of under Two-factor authentication — even though the code order was right. The page is a single centered column at every width now, so the order reads profile, Two-factor authentication, Connected accounts, Change password, top to bottom, on desktop and on the phone.
-- **A prettier social login panel:** the "Continue with" box beside the login form has a gradient accent bar, a gradient heading, and taller brand buttons with a hover lift and a visible focus ring. Same buttons, same labels, no change to the sign-in itself.
-- **Background animation you can actually see:** the aurora blobs are brighter, bigger and roughly twice as fast, with a fourth violet blob — and the login page orbs drift visibly too (the login page hides the backdrop behind its opaque gradient, so the orbs are its animation). Still pure CSS transform-only, still frozen when the system prefers reduced motion.
-- **A separate logo upload per theme:** Settings now has one upload button per logo field — light, dark, and the general logo — each with its own preview on a chip in that theme's colors, so the light and dark logos can finally be different. One upload used to set the same logo everywhere. The reset button still restores the default logo and clears both theme logos.
-- **The login page follows branding changes live:** rename the site or swap the logo in Settings and an already-open login page updates its name, logo, tab title and favicon without a reload — it used to fetch the branding once on mount and never again. A fresh login shows the new branding too.
-- **Version bump:** 3.0.18 everywhere, demo storage key `lmp-demo-db-v32`, `smoke_test_318.py`, all 10 module ZIPs rebuilt at 3.0.18 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
-
-## v3.0.17 — 2026-11-30
-
-The forgot-password form becomes a popup, and every page gets a living backdrop, as the user asked from his phone:
-
-- **Forgot password is a popup now:** the reset form no longer grows the login page — a "Forgot password?" link opens a popup over the login page (close it with the × button, Escape or a tap on the backdrop), so the login page keeps its height and never needs scrolling for it. Inside, the flow is unchanged: enter your email, get a single-use reset link that expires after an hour (POST /auth/forgot-password, POST /auth/reset-password), and in the demo the reset token is still shown so the flow can be tried without email. The reset page itself stays a separate page, and change password stays in Profile.
-- **Animated page backgrounds:** every page now has a subtle animated backdrop — soft aurora blobs in the brand palette drifting slowly behind the glass cards. It is pure CSS (transform and opacity only, no script, no canvas), the glass and text contrast are untouched, and it switches off entirely when the system prefers reduced motion. No page scrolls or shifts because of it.
-- **Version bump:** 3.0.17 everywhere, demo storage key `lmp-demo-db-v31`, `smoke_test_317.py`, all 10 module ZIPs rebuilt at 3.0.17 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
-
-## v3.0.16 — 2026-11-29
-
-Google and GitHub settings get their own tabs, and backup codes get a second chance, as the user asked from his phone:
-
-- **Separate Google and GitHub tabs:** the Google and GitHub OAuth cards no longer share the Telegram tab in Settings — each provider has its own tab with its own Save button, still main-admin-only, with the same client ID/secret keys and no backend change.
-- **Backup codes, regenerated:** Profile can now mint a fresh set of backup codes (POST /2fa/regenerate, confirmed with a current authenticator code — never a backup code), for anyone who enabled 2FA earlier and never saved the codes.
-- **Backup codes finally show:** enabling 2FA generated the codes but never displayed them — the box hid itself the moment 2FA switched on. The box now stays visible until dismissed with «I saved the codes», and the regenerated set shows the same way.
-- **Change & forgot password:** Profile has a change-password section (current + new + confirm, POST /auth/change-password), and the login page has a forgot-password flow (POST /auth/forgot-password sends a single-use reset link that expires after an hour; POST /auth/reset-password sets the new password). The backend never reveals whether the email exists, and 2FA — if enabled — is still required at login after a reset.
-- **Brute-force protection:** failed logins, 2FA verifications, password changes and bad reset tokens are counted per IP and per account; at the admin-set threshold (default 5 wrong passwords) the IP is banned and the account locked for the ban duration (default 15 minutes), returning 429 while banned. Both limits are main-admin-only settings in Settings → Security, which also lists the currently banned IPs with a manual unban button.
-- **No more password autofill in secret fields:** every non-login secret field (Settings captcha/SMTP/Telegram/Google/GitHub, IPPanel, new-user password) now carries `autoComplete="new-password"`, so the browser stops filling the saved admin password into them; the login page still autofills correctly (`username` / `current-password`).
-- **Version bump:** 3.0.16 everywhere, demo storage key `lmp-demo-db-v30`, `smoke_test_316.py`, all 10 module ZIPs rebuilt at 3.0.16 parity. Older releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## v3.0.15 — 2026-11-29
 

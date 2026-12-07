@@ -50,7 +50,6 @@
 .profile-col:nth-child(1) > .profile-card:nth-child(2) { order: 4; } /* change password */
 .profile-col:nth-child(2) > .profile-card:nth-child(1) { order: 2; } /* two-factor auth */
 .profile-col:nth-child(2) > .profile-card:nth-child(2) { order: 3; } /* connected accounts */
-.profile-col:nth-child(2) > .profile-card:nth-child(4) { order: 5; } /* active sessions (v3.0.39): last on phones */
 
 @media (min-width: 900px) {
     .profile-cards {
@@ -407,14 +406,3 @@
 .social-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(128, 128, 128, 0.2); flex-wrap: wrap; }
 .social-row:last-child { border-bottom: none; }
 .social-provider { display: flex; align-items: center; gap: 10px; font-weight: 600; }
-
-/* v3.0.39: active sessions (Telegram-style Devices list). One row per
-   signed-in device: the device label (+ "this device" badge), the IP
-   with the location only when the API returned one, login + last
-   active times, and the End button. Rows wrap on narrow screens so
-   the button never pushes the card sideways. */
-.session-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.session-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); flex-wrap: wrap; }
-.session-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 200px; }
-.session-device { font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.session-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }

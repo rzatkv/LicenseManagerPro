@@ -5,15 +5,9 @@ import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
 import "./ThemeToggle.css";
 
-/** Animated light/dark toggle (v2.3). One click flips between light
- * and dark (v3.0.29: the old light → dark → auto cycle stranded
- * dark-OS users on "auto", which resolves to dark — the label flipped
- * but the chrome stayed dark; "auto" stays in Settings → Theme);
+/** Animated light/dark/auto toggle (v2.3). One click cycles the mode;
  * the sun/moon icons cross-fade and rotate, and the whole app theme
- * flips instantly at click time (theme.js applies it synchronously
- * with transitions off — a colour transition on a custom-property-
- * driven surface freezes it at the old theme in Chromium, so there
- * is deliberately no cross-fade). v3.0.4:
+ * cross-fades via the .theme-animating class (see theme.js). v3.0.4:
  * the icon also spins once per mode change (framer-motion), off when
  * the user prefers reduced motion. */
 function ThemeToggle() {

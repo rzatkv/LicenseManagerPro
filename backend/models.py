@@ -451,36 +451,3 @@ class AuditLog(Base):
     # JSON object stored as text, or NULL.
     details: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
-
-
-class UserSession(Base):
-    """One issued JWT access token, tracked so it can be listed and
-    revoked (v3.0.39, Telegram-style Active Sessions).
-
-    Only the SHA-256 hex of the token is stored — NEVER the raw token,
-    so a database leak cannot be replayed as a login. ``location`` is
-    always NULL: no geo source exists, and a location must never be
-    faked. A row is live while ``revoked_at`` is NULL; the token's own
-    expiry still applies on top (an expired JWT is rejected before
-    the session row is even consulted).
-    """
-
-    __tablename__ = "user_sessions"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    token_hash: Mapped[str] = mapped_column(
-        String(64), unique=True, index=True, nullable=False
-    )
-    user_agent: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
-    location: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
-    last_active_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_utcnow, nullable=False
-    )
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-    user: Mapped["User | None"] = relationship("User")

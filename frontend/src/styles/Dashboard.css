@@ -225,20 +225,6 @@
     color: var(--muted);
 }
 
-/* v3.0.22: an empty chart keeps its chart height — a centered empty
-   message inside the chart's own box, instead of collapsing to a
-   one-line dash. The collapse made an empty widget ~170px shorter
-   than its row-mates, so its row left a wide dead band below it that
-   no drag could ever fill (that space is inside the row track, not a
-   grid cell). Stable heights keep rows even. */
-.chart-empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--muted);
-    text-align: center;
-}
-
 /* v2.0 charts + highlights slider.
    v3.0.9: a real responsive GRID, not a centered flex row of capped
    fractions. Base is one column (phones/tablets keep the v3.0.3–v3.0.8
@@ -247,23 +233,7 @@
    per-size chart heights (below + the size prop in Dashboard.js) keep
    S/M/L visibly different at every width, including the single-column
    widths where every span is the full row. */
-/* v3.0.19: align-items: start — without it the grid stretches every
-   block in a row to the tallest block, so a collapsed widget stayed
-   as tall as its tallest neighbour instead of shrinking to its slim
-   header, and the short actions (quick-access) block kept a big
-   empty space below its buttons. With start alignment each block
-   ends right after its own content; rows look stepped instead of
-   flush, which is the point — a folded widget takes one header row,
-   as the v3.0.6 comment always promised. */
-/* v3.0.22: grid-auto-flow: dense — the row flow above is SPARSE: an M
-   widget (span 2 of 3 columns) leaves its row's third cell empty and
-   the next widget is placed in the following row, never backfilling
-   it (probe-measured: seven 525px-wide empty cells in the default
-   layout, the largest 525x720px, and no drag could ever fill one —
-   drops only reorder the 1-D list, they cannot target a cell). Dense
-   backfills every hole on render, so the grid never leaves a large
-   unfillable gap in the first place. */
-.charts-row { display: grid; grid-auto-flow: dense; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; align-items: start; }
+.charts-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; }
 .chart-card {
   background: var(--glass);
   border: 1px solid var(--glass-border);
@@ -279,20 +249,6 @@
 .chart-title-icon svg { width: 16px; height: 16px; }
 /* The 14-day trend chart spans the full row. */
 .chart-card-wide { flex: 1 1 100%; max-width: none; }
-
-/* v3.0.37: chart controls attached INSIDE the chart card — the
-   controls prop of each chart component renders here as a footer
-   strip: a divider above the type/range rows, no separate
-   background, border, radius or shadow, so the controls read as
-   part of the chart card and never as a detached card below it.
-   The sending channel switcher uses the same strip at the top of
-   its card (chart-controls-top: divider below it instead). */
-.chart-controls { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-.chart-controls-top { border-top: none; border-bottom: 1px solid var(--border); margin-top: 0; margin-bottom: 12px; padding-top: 0; padding-bottom: 12px; }
-/* Inside the footer the rows lose their own outer spacing — the
-   footer owns the padding and the gap between rows. */
-.chart-controls .chart-type-row, .chart-controls .chart-range { margin-top: 0; }
-.chart-controls .chart-channel-row { margin-bottom: 0; }
 
 /* Customizable widgets (v2.3): the wrapper carries the size; the chart
    card inside fills it. S/M/L = small / medium / full-width.
@@ -325,11 +281,6 @@
 @media (min-width: 1440px) {
   .charts-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-/* v3.0.22: a widget left alone in a holey row fills the row (see
-   computeFillRowIds in Dashboard.js) — the stored size is untouched,
-   only the rendered span widens. The extra class qualifier beats the
-   .widget-size-* span without !important. */
-.charts-row .widget-fill-row { grid-column: 1 / -1; }
 /* Per-size chart heights (v3.0.3, Recharts v3.0.4): the chart
    components render a ResponsiveContainer with an explicit pixel
    height per size (Trend/Sending 150/200/280, Bar 140/190/250, donut
@@ -360,15 +311,14 @@
 .widget-customizing { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 20px; }
 .dashboard-customize-bar { display: flex; justify-content: flex-end; max-width: none; margin: 8px 0 0; }
 .widget-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 4px; font-size: 13px; color: var(--muted); }
-/* v3.0.12: raised controls card — the customize bar and the section
-   density pills in a widget's collapsible body sit in one of these.
-   Glass background + border + radius + shadow, the app's glass
-   language, visibly elevated above the widget card so the controls
-   read as a distinct panel; collapsing the widget hides the card
-   with the body. v3.0.37: the chart-type/range/channel controls NO
-   LONGER use this card — they live inside the chart card itself
-   (.chart-controls footer), so they never render as a detached
-   card below the chart. */
+/* v3.0.12: raised controls card — EVERY control rendered in a
+   widget's collapsible body sits in one of these (chart-type pills,
+   range pills, sending channel switcher, customize bar, density
+   pills). Glass background + border + radius + shadow, the app's
+   glass language, visibly elevated above the widget card so the
+   controls read as a distinct panel; collapsing the widget hides
+   the card with the body. One shared card per widget holds its
+   type + range controls; the customize bar gets its own card. */
 .widget-controls-card { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 16px; box-shadow: var(--shadow); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); padding: 10px 12px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 /* Inside a card the rows lose their own outer spacing — the card
    owns the padding and the gap between rows. */
@@ -380,14 +330,7 @@
    spacing as the other body controls. */
 .widget-controls-card.widget-customize-card { margin-top: 0; }
 .widget-controls-card.section-density-card { margin-top: 12px; }
-.widget-drag-handle { cursor: grab; font-size: 16px; color: var(--muted); display: inline-flex; align-items: center; touch-action: none; user-select: none; -webkit-user-select: none; padding: 8px; margin: -8px; }
-.widget-drag-handle:active { cursor: grabbing; }
-/* Pointer drag (v3.0.20): the dragged card fades, and the drop
-   position is a 3px accent line above the block the dragged widget
-   will land before (below the last block when dropping at the end). */
-.widget-dragging { opacity: .45; }
-.widget-drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
-.widget-drop-after { box-shadow: 0 3px 0 0 var(--accent); }
+.widget-drag-handle { cursor: grab; font-size: 16px; color: var(--muted); display: inline-flex; align-items: center; }
 .widget-control-group { display: inline-flex; align-items: center; gap: 6px; }
 .widget-control-label { font-weight: 600; }
 .widget-size-btn { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; }
@@ -472,32 +415,6 @@
    (widget visibility) and customize controls. */
 .dashboard-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: none; margin: 0 0 12px; }
 .dashboard-title { font-size: 24px; font-weight: 800; }
-/* v3.0.37: dashboard hero at night in dark theme — the title and
-   the live row sit directly over the animated night scene, and the
-   bright aurora wash behind them dragged the rendered title
-   contrast to ~1.6:1 (probe-measured on pixels, dark theme,
-   night). At night the whole header row gets a dark glass scrim so
-   the text always sits on a darkened strip, and the title gradient
-   brightens to light pastels (darkest stop 4.5:1 vs the scrim by
-   calculation, ~5:1 measured — the old #C1165E stop was 1.6:1).
-   Scoped to dark + night only (html[data-daypart] is set by
-   AppBackdrop, the same mechanism as the login hero halo): the
-   light theme and the day appearance are pixel-identical. */
-[data-theme="dark"][data-daypart="night"] .dashboard-header {
-    background: rgba(8, 12, 28, 0.62);
-    border: 1px solid var(--glass-border);
-    border-radius: 16px;
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    padding: 10px 14px;
-}
-[data-theme="dark"][data-daypart="night"] .dashboard-title.gradient-text {
-    /* background-image (NOT the background shorthand): the shorthand
-       resets background-clip to border-box, which would paint the
-       gradient across the whole title box and hide the glyphs. */
-    background-image: linear-gradient(135deg, #FF9EC6, #FFC2DD, #B7A6FF, #CDBFFE);
-}
 .dashboard-header-actions { display: flex; align-items: center; gap: 8px; }
 .dashboard-gear-btn { font-size: 18px; line-height: 1; padding: 8px 10px; display: inline-flex; align-items: center; justify-content: center; }
 .dashboard-customize-btn { display: inline-flex; align-items: center; gap: 6px; }
@@ -647,11 +564,6 @@
    .chart-title-with-action (a bare `auto` centre sized to max-content
    and clipped long titles at the card edge in RTL). */
 .block-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(70px, 1fr); align-items: center; margin-bottom: 12px; }
-/* v3.0.19: a collapsed section keeps its .block-head (only the body
-   is hidden), but the head's 12px bottom margin would leave a dead
-   strip under it — zero the margin so a folded section is header
-   height only, like a folded chart widget's slim head. */
-.dashboard-block.widget-collapsed .block-head { margin-bottom: 0; }
 .block-head-title { grid-column: 2; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; color: var(--text); min-width: 0; max-width: 100%; text-align: center; }
 .block-head-actions { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 6px; }
 .count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 8px; border-radius: 999px; background: var(--accent-gradient); color: #fff; font-size: 12px; font-weight: 800; flex: 0 0 auto; }
@@ -720,19 +632,3 @@
 .widget-size-l .action-btn { padding: 14px 24px; font-size: 16px; }
 .widget-size-s .highlights-slider { padding-top: 0; }
 .widget-size-l .highlights-slider { padding: 20px 8px 0; }
-
-/* v3.0.36 PHONE LIGHTENING: the dashboard is the page with the most
-   glass on screen at once — summary boxes, chart cards, the
-   highlights slider, news items, widget-controls cards and every
-   .dashboard-block are all 20px backdrop-blur over the animated
-   scene, re-blurred every frame the scene moves. 8px on phones
-   (max-width: 768px) — still frosted, far cheaper. The refresh
-   spin (.widget-refresh-btn.spinning svg) is user-triggered and
-   transform-only, so it is left alone. */
-@media (max-width: 768px) {
-    .summary-box, .chart-card, .highlights-slider, .news-item,
-    .widget-controls-card, .dashboard-block {
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-    }
-}

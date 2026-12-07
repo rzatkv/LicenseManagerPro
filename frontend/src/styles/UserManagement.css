@@ -23,15 +23,9 @@
     padding: 20px;
 }
 
-.add-user-form input {
-    padding: 10px;
-    width: 200px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-}
+.add-user-form input,
 .add-user-form select {
     padding: 10px;
-    padding-inline-end: 38px;
     width: 200px;
     border: 1px solid var(--border);
     border-radius: 14px;
@@ -82,9 +76,9 @@ table .delete-btn {
 
 .filter-container select {
     padding: 5px 10px;
-    padding-inline-end: 34px;
     border: 1px solid var(--border);
     border-radius: 999px;
+    background: var(--surface);
     color: var(--text);
 }
 

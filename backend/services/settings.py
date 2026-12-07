@@ -8,25 +8,12 @@ check, update apply) and license_security has its own typed endpoint.
 Arbitrary keys are rejected at the router with 404, system-managed keys
 with 400. Internal code still uses update_setting() directly.
 """
-import json
 import re
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from models import SystemSetting
-
-# Animation parts (animation-scope round): the one boolean per
-# backdrop/login animation part — the same key list the per-admin
-# "animation_parts" preference uses (routers/users.py imports this
-# constant, so the two can never drift apart). The system-wide
-# "animation_parts_global" setting stores the same shape as a JSON
-# string; validate_setting_value checks it against this list.
-ANIMATION_PART_KEYS = (
-    "scene", "sway", "aurora", "clouds", "sunMoon",
-    "snow", "rain", "leaves", "petals", "wind",
-    "accents", "accentCycle", "loginOrbs", "loginHero",
-)
 
 # Keys an admin may change through PUT /api/settings/{key}.
 EDITABLE_VIA_API: frozenset[str] = frozenset(
@@ -84,14 +71,6 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         "google_client_secret",
         "github_client_id",
         "github_client_secret",
-        # Animation scope (animation-scope round): "global" | "per_admin"
-        # — whether the animation parts apply to everyone (the shared
-        # animation_parts_global set) or per admin — and the shared
-        # global parts themselves (a JSON object, same keys/bools as
-        # the per-admin preference). Main-admin-only, like
-        # twofa_channel (see routers/settings.py).
-        "animation_scope",
-        "animation_parts_global",
     }
 )
 
@@ -112,10 +91,6 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         # typed endpoints too — never via the generic settings PUT.
         "notification_texts",
         "sms_ippanel_patterns",
-        # v3.0.25: weather provider + default city have their own typed
-        # endpoint too — never via the generic settings PUT.
-        "weather_provider",
-        "weather_default_city",
     }
 )
 
@@ -127,10 +102,7 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
 # adds (see routers/settings.py), like captcha_config below.
 NEVER_EXPOSE_VIA_API: frozenset[str] = frozenset(
     {"captcha_config", "sms_config", "email_config", "telegram_config",
-     "google_client_secret", "github_client_secret",
-     # v3.0.25: weather API keys — the typed weather-config endpoint
-     # returns only keysConfigured booleans, never the values.
-     "weather_api_key_openweathermap", "weather_api_key_weatherapi"}
+     "google_client_secret", "github_client_secret"}
 )
 
 _HOSTNAME_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -281,36 +253,6 @@ def validate_setting_value(key: str, value: str) -> None:
                 status_code=400,
                 detail="system_encoding must be utf-8, windows-1256 or iso-8859-1",
             )
-    elif key == "animation_scope":
-        if value not in ("global", "per_admin"):
-            raise HTTPException(
-                status_code=400,
-                detail="animation_scope must be 'global' or 'per_admin'",
-            )
-    elif key == "animation_parts_global":
-        # Stored as a JSON string (SystemSetting values are strings);
-        # same rules as the per-admin animation_parts preference —
-        # a JSON object, known part keys only, boolean values.
-        try:
-            parsed = json.loads(str(value))
-        except (ValueError, TypeError):
-            parsed = None
-        if not isinstance(parsed, dict):
-            raise HTTPException(
-                status_code=400,
-                detail="animation_parts_global must be an object",
-            )
-        for part, flag in parsed.items():
-            if part not in ANIMATION_PART_KEYS:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"unknown animation part: {part}",
-                )
-            if not isinstance(flag, bool):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"animation_parts_global.{part} must be a boolean",
-                )
     elif key == "google_client_id":
         if len(str(value)) > 200:
             raise HTTPException(

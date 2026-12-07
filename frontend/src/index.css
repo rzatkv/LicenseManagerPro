@@ -152,26 +152,6 @@ input:focus, select:focus, textarea:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
 }
-/* Native <select> dropdown arrow: the browser's default arrow sits
-   flush against the edge (~2px), which reads as stuck to the side.
-   Draw a custom chevron 12px from the inline-end edge instead — left
-   in RTL Persian, right in LTR English — with room for the text so it
-   never runs under the arrow. Colour follows --muted-2 per theme. */
-select {
-    appearance: none;
-    -webkit-appearance: none;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239AA0B5' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
-    background-size: 16px 16px;
-    padding-inline-end: 38px;
-}
-html[lang="fa"] select {
-    background-position: left 12px center;
-}
-[data-theme="dark"] select {
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238B90AB' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
-}
 input::placeholder, textarea::placeholder { color: var(--muted-2); }
 input:disabled { opacity: 0.6; }
 
@@ -450,7 +430,7 @@ pre::-webkit-scrollbar-track { background: transparent; }
    ellipsis is a plain centred mark, never a button. */
 .pagination-ellipsis { color: var(--muted); padding: 0 2px; user-select: none; }
 .pagination-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; margin-inline-start: auto; }
-.pagination-size select { padding: 6px 8px; padding-inline-end: 32px; border-radius: 999px; border: 1px solid var(--border); color: var(--text); font-size: 13px; cursor: pointer; }
+.pagination-size select { padding: 6px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; }
 .pagination button {
     background: var(--surface);
     color: var(--text);
@@ -743,15 +723,6 @@ pre::-webkit-scrollbar-track { background: transparent; }
     .search-wrap { width: 100%; }
     .search-wrap .search-input { max-width: none; flex: 1; min-width: 0; }
     .toolbar .search-wrap { flex: 1 1 100%; }
-    /* v3.0.36 PHONE LIGHTENING: every persistent glass surface is a
-       20px backdrop-blur over the animated scene, re-blurred every
-       frame the scene moves. 8px on phones — still frosted, far
-       cheaper. Modals and toasts keep 20px: they are transient and
-       sit above a dimmed backdrop, not the moving scene. */
-    table, .container, .glass-card, .empty-state {
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-    }
 }
 
 /* ------------------------------------------------------------------ v3.0.5

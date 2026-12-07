@@ -28,14 +28,6 @@ const versionSrc = fs.readFileSync(path.join(__dirname, "..", "src", "version.js
 const versionMatch = versionSrc.match(/APP_VERSION = "([^"]+)"/);
 const APP_VERSION_VALUE = versionMatch ? versionMatch[1] : "unknown";
 src = src.replace(/^import \{APP_VERSION\} from "\.\.\/version";.*$/m, `const APP_VERSION = ${JSON.stringify(APP_VERSION_VALUE)};`);
-// v3.0.36: demoData imports the shared all-true animation-parts
-// default — resolve it from animationSettings.js (single source of
-// truth) instead of hard-coding it here.
-const animSrc = fs.readFileSync(path.join(__dirname, "..", "src", "animationSettings.js"), "utf8");
-const animKeysMatch = animSrc.match(/ANIMATION_PART_KEYS = \[([\s\S]*?)\];/);
-const animKeys = animKeysMatch ? [...animKeysMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
-const animDefaults = Object.fromEntries(animKeys.map((k) => [k, true]));
-src = src.replace(/^import \{DEFAULT_ANIMATION_PARTS\} from "\.\.\/animationSettings";.*$/m, `const DEFAULT_ANIMATION_PARTS = ${JSON.stringify(animDefaults)};`);
 src = src.replace(/^export \{DEMO_MODE\};.*$/m, "");
 src = src.replace(/^export const /gm, "const ");
 src = src.replace(/^export async function /gm, "async function ");
@@ -59,10 +51,10 @@ function check(name, cond, extra) {
   console.log("Demo mock checks (v3.0 flows):");
   resetDemoData();
 
-  // 1. Seed versions bumped to 3.0.39
+  // 1. Seed versions bumped to 3.0.16
   const settings = await mockRequest("GET", "/settings");
-  check("seed app_version is 3.0.39", settings.app_version === "3.0.39", JSON.stringify(settings.app_version));
-  check("seed latest_version is 3.0.39", settings.latest_version === "3.0.39", JSON.stringify(settings.latest_version));
+  check("seed app_version is 3.0.16", settings.app_version === "3.0.16", JSON.stringify(settings.app_version));
+  check("seed latest_version is 3.0.16", settings.latest_version === "3.0.16", JSON.stringify(settings.latest_version));
   check("seed branding settings present", settings.site_name === "License Manager Pro" && settings.logo_url === "./logo.svg", JSON.stringify(settings.site_name));
   // v3.0.20: the per-language names are NOT seeded (mirroring the
   // backend) — the branding endpoint falls back to the custom legacy
@@ -224,13 +216,13 @@ function check(name, cond, extra) {
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.39", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.39/licensemanagerpro-whmcs-3.0.39.zip", whmcsDl.download_url);
+  check("download URL is the direct GitHub release asset for v3.0.16", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.16/licensemanagerpro-whmcs-3.0.16.zip", whmcsDl.download_url);
   const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.39", versions.whmcs && versions.whmcs.local === "3.0.39" && versions.odoo && versions.odoo.latest === "3.0.39", JSON.stringify(versions.whmcs));
+  check("downloads versions returns all 10 modules at 3.0.16", versions.whmcs && versions.whmcs.local === "3.0.16" && versions.odoo && versions.odoo.latest === "3.0.16", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
-  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.39", JSON.stringify(upd));
+  check("update-check reports up to date in demo", upd.update_available === false && upd.current_version === "3.0.16", JSON.stringify(upd));
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
@@ -358,52 +350,6 @@ function check(name, cond, extra) {
   try { await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "shamsi"}); } catch (e) { calBad = e.status === 400; }
   check("calendar_system PUT rejects an unknown system", calBad);
   await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "jalali"});
-  // v3.0.36: per-admin animation parts (animation_parts) — the
-  // backdrop, the login page and Settings > Animation share it.
-  // v3.0.39 (animation scope): the seeded scope is "global", so the
-  // GET returns the shared global parts, NOT the personal stored
-  // dict — a personal PUT is stored but hidden until the scope
-  // flips to per_admin, and a global PUT changes what everyone
-  // sees. Both configs survive a scope flip.
-  const animSeed = await mockRequest("GET", "/users/me/preferences");
-  check("animation scope seeds global", animSeed.preferences && animSeed.preferences.animation_scope === "global", JSON.stringify(animSeed.preferences && animSeed.preferences.animation_scope));
-  check("animation_parts seeds all 14 parts on", animSeed.preferences && animSeed.preferences.animation_parts && Object.keys(animSeed.preferences.animation_parts).length === 14 && Object.values(animSeed.preferences.animation_parts).every((v) => v === true), JSON.stringify(animSeed.preferences && animSeed.preferences.animation_parts));
-  const animSaved = await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {snow: false, aurora: false}});
-  check("animation_parts PUT persists a partial dict", animSaved.preferences && animSaved.preferences.animation_parts && animSaved.preferences.animation_parts.snow === false && animSaved.preferences.animation_parts.aurora === false, JSON.stringify(animSaved.preferences));
-  const animReadGlobal = await mockRequest("GET", "/users/me/preferences");
-  check("animation_parts personal PUT is hidden in global mode", animReadGlobal.preferences && animReadGlobal.preferences.animation_parts && animReadGlobal.preferences.animation_parts.snow === true && animReadGlobal.preferences.animation_parts.aurora === true, JSON.stringify(animReadGlobal.preferences));
-  const globalSaved = await mockRequest("PUT", "/settings/animation_parts_global", {key: "animation_parts_global", value: JSON.stringify({snow: false})});
-  check("animation_parts_global PUT stores the shared set", globalSaved && globalSaved.value && JSON.parse(globalSaved.value).snow === false, JSON.stringify(globalSaved && globalSaved.value));
-  const animReadGlobal2 = await mockRequest("GET", "/users/me/preferences");
-  check("animation_parts_global PUT is reflected in the effective GET", animReadGlobal2.preferences && animReadGlobal2.preferences.animation_parts && animReadGlobal2.preferences.animation_parts.snow === false && animReadGlobal2.preferences.animation_parts.aurora === true, JSON.stringify(animReadGlobal2.preferences));
-  const scopeSaved = await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "per_admin"});
-  check("animation_scope PUT flips to per_admin", scopeSaved && scopeSaved.value === "per_admin", JSON.stringify(scopeSaved && scopeSaved.value));
-  const animRead = await mockRequest("GET", "/users/me/preferences");
-  check("animation_parts round-trips in per_admin mode", animRead.preferences && animRead.preferences.animation_parts && animRead.preferences.animation_parts.snow === false && animRead.preferences.animation_parts.aurora === false, JSON.stringify(animRead.preferences));
-  let animBadKey = false;
-  try { await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {fog: true}}); } catch (e) { animBadKey = e.status === 400; }
-  check("animation_parts PUT rejects an unknown key", animBadKey);
-  let animBadValue = false;
-  try { await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: {snow: "off"}}); } catch (e) { animBadValue = e.status === 400; }
-  check("animation_parts PUT rejects a non-bool value", animBadValue);
-  let scopeBad = false;
-  try { await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "everyone"}); } catch (e) { scopeBad = e.status === 400; }
-  check("animation_scope PUT rejects an unknown scope", scopeBad);
-  // Flip back to global: the global set (snow off, aurora on) is
-  // restored and the personal dict (aurora off) is hidden again;
-  // flip once more to per_admin and the personal values come back —
-  // both configs are preserved across flips.
-  await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "global"});
-  const animBackGlobal = await mockRequest("GET", "/users/me/preferences");
-  check("flipping back to global restores the global set", animBackGlobal.preferences && animBackGlobal.preferences.animation_scope === "global" && animBackGlobal.preferences.animation_parts.snow === false && animBackGlobal.preferences.animation_parts.aurora === true, JSON.stringify(animBackGlobal.preferences));
-  await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "per_admin"});
-  const animBackPersonal = await mockRequest("GET", "/users/me/preferences");
-  check("flipping to per_admin again restores the personal set", animBackPersonal.preferences && animBackPersonal.preferences.animation_parts.snow === false && animBackPersonal.preferences.animation_parts.aurora === false, JSON.stringify(animBackPersonal.preferences));
-  // Restore the seeded state for the checks that follow: personal
-  // parts all on, global parts all on, scope global.
-  await mockRequest("PUT", "/users/me/preferences", {key: "animation_parts", value: animDefaults});
-  await mockRequest("PUT", "/settings/animation_parts_global", {key: "animation_parts_global", value: JSON.stringify(animDefaults)});
-  await mockRequest("PUT", "/settings/animation_scope", {key: "animation_scope", value: "global"});
   const actTrend = await mockRequest("GET", "/dashboard/activations-trend?days=14");
   check("activations trend returns 14 points", actTrend.points && actTrend.points.length === 14, JSON.stringify(actTrend.points && actTrend.points.length));
   const whStats = await mockRequest("GET", "/dashboard/webhook-stats");
@@ -411,10 +357,10 @@ function check(name, cond, extra) {
   // more, so assert the running total and the 100% success rate.
   check("webhook stats track all deliveries with 100% success", whStats.total >= 2 && whStats.success === whStats.total && whStats.success_rate === 100 && whStats.by_event["license.created"].total >= 1, JSON.stringify(whStats));
 
-  // 33. v3.0.23: panel news — the mock mirrors the repo-root news.json.
+  // 33. v3.0.16: panel news — the mock mirrors the repo-root news.json.
   const news = await mockRequest("GET", "/news");
-  check("news returns the 37 seeded items", Array.isArray(news.items) && news.items.length === 37, JSON.stringify(news.items && news.items.length));
-  check("news first item is the v3.0.39 release note, both languages", news.items[0].id === "v339-release" && news.items[0].title.en.includes("3.0.39") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
+  check("news returns the 14 seeded items", Array.isArray(news.items) && news.items.length === 14, JSON.stringify(news.items && news.items.length));
+  check("news first item is the v3.0.16 release note, both languages", news.items[0].id === "v316-release" && news.items[0].title.en.includes("3.0.16") && news.items[0].title.fa.length > 0 && news.items[0].body.en.length > 0 && news.items[0].body.fa.length > 0, JSON.stringify(news.items[0] && news.items[0].id));
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
@@ -545,6 +491,8 @@ function check(name, cond, extra) {
   const unassigned = await mockRequest("POST", "/ippanel/numbers/unassign", {number: "+9810001234"});
   check("ippanel number unassign works", unassigned && unassigned.unassigned === true, JSON.stringify(unassigned));
 
+  const tariff = await mockRequest("GET", "/ippanel/users/tariff");
+  check("ippanel tariff returns the demo tariff", tariff && tariff.name === "Standard" && tariff.price_per_sms === 120, JSON.stringify(tariff));
   const exists = await mockRequest("POST", "/ippanel/users/check-exist", {user_name: "demo"});
   check("ippanel check-exist finds the demo user", exists && exists.exists === true, JSON.stringify(exists));
   const notExists = await mockRequest("POST", "/ippanel/users/check-exist", {user_name: "nobody"});
@@ -563,21 +511,19 @@ function check(name, cond, extra) {
   const pkgs = await mockRequest("GET", "/ippanel/packages?page=1&per_page=10");
   check("ippanel packages seeded (2)", pkgs.items && pkgs.items.length === 2 && pkgs.items[0].name === "Starter", JSON.stringify(pkgs && pkgs.total));
 
-  // The account-auth + tariff routes are deleted: the mock must 404 them,
-  // while show + documents keep working (Users "show user" still needs it).
-  let deletedAuthGone = false;
-  try { await mockRequest("POST", "/ippanel/auth/login", {username: "demo", password: "secret"}); } catch (e) { deletedAuthGone = e.status === 404; }
-  check("ippanel deleted auth route is gone (404)", deletedAuthGone);
-  let deletedTariffGone = false;
-  try { await mockRequest("GET", "/ippanel/users/tariff"); } catch (e) { deletedTariffGone = e.status === 404; }
-  check("ippanel deleted tariff route is gone (404)", deletedTariffGone);
-  // Tab strip + documents-only section (no dropdown, no auth/my-info cards).
-  const ippanelSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
-  const ippanelCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Ippanel.css"), "utf8");
-  check("ippanel tab strip replaces the dropdown (overflow chevron, active tab kept visible)",
-    ippanelSrc.includes("IppanelTabStrip") && !ippanelSrc.includes('from "../components/TabDropdown"') && ippanelSrc.includes("ChevronDown") && ippanelSrc.includes("ippanel-tab-overflow") && ippanelSrc.includes("hiddenIds") && ippanelCss.includes(".ippanel-tab {") && ippanelCss.includes("flex-shrink: 0"));
-  check("ippanel account section is documents-only (no auth/my-info/tariff)",
-    ippanelSrc.includes("DocumentsSection") && !ippanelSrc.includes("AccountSection") && !ippanelSrc.includes("/ippanel/auth/") && !ippanelSrc.includes("/ippanel/users/tariff") && !ippanelSrc.includes("ippanel.myInfo") && !ippanelSrc.includes("ippanel.section.account") && ippanelSrc.includes('id: "documents"'));
+  const authLogin = await mockRequest("POST", "/ippanel/auth/login", {username: "demo", password: "secret"});
+  check("ippanel auth login returns a token", authLogin && authLogin.token === "demo-ippanel-token", JSON.stringify(authLogin && authLogin.token));
+  const otpSent = await mockRequest("POST", "/ippanel/auth/send-sms-otp", {token: "demo-ippanel-token"});
+  check("ippanel auth otp returns the demo code", otpSent && otpSent.sent === true && otpSent.demo_code === "123456", JSON.stringify(otpSent));
+  let wrongOtpRejected = false;
+  try { await mockRequest("POST", "/ippanel/auth/confirm-otp", {token: "demo-ippanel-token", otp: "000000"}); } catch (e) { wrongOtpRejected = e.status === 401; }
+  check("ippanel auth wrong otp is rejected", wrongOtpRejected);
+  const otpOk = await mockRequest("POST", "/ippanel/auth/confirm-otp", {token: "demo-ippanel-token", otp: "123456"});
+  check("ippanel auth confirm-otp with the demo code works", otpOk && otpOk.confirmed === true, JSON.stringify(otpOk));
+  const tokenOk = await mockRequest("POST", "/ippanel/auth/check-token", {token: "demo-ippanel-token"});
+  check("ippanel auth check-token validates the demo token", tokenOk && tokenOk.valid === true, JSON.stringify(tokenOk));
+  const tokenBad = await mockRequest("POST", "/ippanel/auth/check-token", {token: "nope"});
+  check("ippanel auth check-token rejects a bad token", tokenBad && tokenBad.valid === false, JSON.stringify(tokenBad));
 
   const ticket = await mockRequest("POST", "/ippanel/tickets", {subject: "Demo ticket", category_id: 1, description: "Demo issue"});
   check("ippanel ticket create works", ticket && ticket.status === "open", JSON.stringify(ticket && ticket.id));
@@ -683,59 +629,18 @@ function check(name, cond, extra) {
   try { await mockRequest("DELETE", "/system/banned-ips/1.2.3.4"); } catch (e) { unban404 = e.status === 404; }
   check("unban of a non-banned IP 404s", unban404);
 
-  // v3.0.17: forgot password is a popup, not an inline form, and the
-  // animated backdrop is mounted app-wide. Static source checks — the
-  // modal behaviour itself is covered by the Playwright script
-  // (verify-v317.cjs), which drives the real demo build.
+
+  // v3.0.17: forgot password is a popup, not an inline form.
+  // Static source checks — the modal behaviour itself is covered
+  // by the Playwright script (verify-v317.cjs), which drives the
+  // real demo build.
   const loginSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Login.js"), "utf8");
   check("Login renders the forgot form in the shared Modal", loginSrc.includes('from "../components/Modal"') && loginSrc.includes("<Modal open={showForgot}"));
   check("Login has no inline forgot-password block", !loginSrc.includes("{showForgot &&"));
   check("forgot popup closes and resets its form", loginSrc.includes("closeForgotModal") && loginSrc.includes("onClose={closeForgotModal}"));
   const appSrc = fs.readFileSync(path.join(__dirname, "..", "src", "App.js"), "utf8");
-  check("App mounts the animated backdrop", appSrc.includes('from "./components/AppBackdrop"') && appSrc.includes("<AppBackdrop />"));
-  const backdropCss = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.css"), "utf8");
-  // v3.0.25: every backdrop keyframe must animate transform/opacity
-  // only. Keyframe blocks are extracted by brace counting — a range
-  // slice would also catch the element rules between keyframes, which
-  // legitimately set top/left/width/height for positioning.
-  const keyframeBlock = (css, name) => {
-    const start = css.indexOf(`@keyframes ${name}`);
-    if (start === -1) return null;
-    const open = css.indexOf("{", start);
-    let depth = 0;
-    for (let i = open; i < css.length; i++) {
-      if (css[i] === "{") depth++;
-      else if (css[i] === "}") { depth--; if (depth === 0) return css.slice(start, i + 1); }
-    }
-    return null;
-  };
-  // v3.0.27: sun-pulse (DOM sun) is back — the moon/sun live in the
-  // top band as DOM elements now (the SVG-strip attempt sat behind
-  // the widgets) — and lowsun-pulse is gone with the SVG low sun.
-  // The rule is transform/opacity ONLY, so an opacity-only keyframe
-  // (star-twinkle) passes too.
-  const backdropKeyframes = ["scene-sway", "sun-spin", "sun-pulse", "star-twinkle", "cloud-drift", "particle-fall", "snow-sway", "leaf-tumble", "rain-fall", "wind-blow", "aurora-sweep-1", "aurora-sweep-2", "aurora-sweep-3", "aurora-sweep-4", "aurora-billow-1", "aurora-billow-2", "aurora-billow-3", "aurora-billow-4"];
-  const keyframesTransformOnly = backdropKeyframes.every((name) => {
-    const block = keyframeBlock(backdropCss, name);
-    return !!block && (block.includes("transform:") || block.includes("opacity:")) && !/left\s*:|top\s*:|width\s*:|height\s*:/.test(block);
-  });
-  check("backdrop keyframes animate transform only", keyframesTransformOnly);
-  // v3.0.32 (user 2026-12-03 16:36): tree sway is ONE rotation about
-  // the trunk base — no translate, or the planted base slides and
-  // the canopy shears off the trunk. The trunk/canopy keyframes are
-  // gone with the two-group bend; the amplitude lives in --sway-deg.
-  const swayBlock = keyframeBlock(backdropCss, "scene-sway");
-  check("tree sway is rotation-only, no translate (v3.0.32)", !!swayBlock && swayBlock.includes("rotate(") && !/translate/.test(swayBlock) && swayBlock.includes("--sway-deg"));
-  check("tree sway amplitude follows live wind (v3.0.32)", (() => { const ab = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8"); return ab.includes("--sway-deg") && ab.includes("parseWindOverride") && ab.includes("windSpeedKmh"); })());
-  check("backdrop disables itself under prefers-reduced-motion", backdropCss.includes("@media (prefers-reduced-motion: reduce)") && backdropCss.includes("animation: none"));
-  // v3.0.19: the dashboard slide carousel must also stop auto-advancing
-  // under reduced motion — its 5s JS rotation changed pixels even with
-  // the CSS animations frozen, which the pixel probe rightly fails.
-  const dashSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Dashboard.js"), "utf8");
-  check("dashboard carousel does not auto-advance under prefers-reduced-motion", dashSrc.includes('window.matchMedia("(prefers-reduced-motion: reduce)").matches') && dashSrc.includes("setSlide((s) => (s + 1) % slides.length)"));
   const loginCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Login.css"), "utf8");
   check("forgot popup has its own form styles", loginCss.includes(".forgot-modal-body"));
-
   // v3.0.17 (follow-up #5): the social buttons live in their own panel
   // beside the login form on wide screens — not stacked inside the form.
   check("social buttons live in a .social-panel sibling of the form", loginSrc.includes('<div className="social-panel glass-card login-anim">') && !loginSrc.includes("social-login"));
@@ -778,16 +683,7 @@ function check(name, cond, extra) {
   check("Profile change-password trigger carries the site gradient accent", profileCss.includes(".profile-password-trigger::before") && profileCss.includes("background: var(--accent-gradient)"));
   check("Profile change-password form opens in a portaled modal", profileSrc.includes("<Modal open={pwOpen} title={t(\"profile.changePassword\")} onClose={closePwModal}>"));
   check("Profile change-password form is unchanged inside the modal (same fields + submit)", profileSrc.includes('id="profile-current-password"') && profileSrc.includes('id="profile-new-password"') && profileSrc.includes('id="profile-confirm-password"') && profileSrc.includes("onClick={handleChangePassword}"));
-
-  // v3.0.19: dashboard blocks must not stretch — the grid used to
-  // stretch every block in a row to the tallest one, so collapsed
-  // widgets stayed tall and the actions block kept empty space below
-  // its buttons. align-items: start ends each block after its own
-  // content; the live heights (1280 + 360) are covered by
-  // verify-v319.cjs.
   const dashboardCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Dashboard.css"), "utf8");
-  check("dashboard grid does not stretch blocks (align-items: start)", dashboardCss.includes(".charts-row") && dashboardCss.includes("align-items: start"));
-  check("collapsed sections lose the header bottom margin", dashboardCss.includes(".dashboard-block.widget-collapsed .block-head") && dashboardCss.includes("margin-bottom: 0"));
   // v3.0.19: news is read FRESH on every dashboard load — the GitHub
   // API contents route first (the reliable fresh route on the user's
   // network, where raw.githubusercontent.com is cached by path),
@@ -805,7 +701,6 @@ function check(name, cond, extra) {
   check("news list and table wraps scroll once capped", dashboardCss.includes(".news-list") && dashboardCss.includes("overflow-y: auto") && dashboardCss.includes(".table-wrap"));
   const settingsPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
   check("Settings has a Widget settings tab", settingsPageSrc.includes('"widgets"') && settingsPageSrc.includes('tab === "widgets"') && settingsPageSrc.includes("handleSaveWidgets"));
-
   // v3.0.19 (defect #2): the social panel was restyled — gradient top
   // bar + gradient heading, wider card, taller buttons with a hover
   // lift and a visible focus ring, brand shadows per provider.
@@ -813,54 +708,8 @@ function check(name, cond, extra) {
   check("social panel has a gradient accent bar and gradient heading", loginCss.includes(".social-panel::before") && loginCss.includes("background: var(--accent-gradient)") && loginCss.includes("-webkit-background-clip: text"));
   check("social buttons are taller with a hover lift + focus ring", loginCss.includes("min-height: 48px") && loginCss.includes("translateY(-2px)") && loginCss.includes("outline: 2px solid var(--accent)"));
   check("brand buttons carry their own shadows", socialCss.includes("box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35)") && socialCss.includes("box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35)"));
-
-  // v3.0.34: the parent's v3.0.33 live check proved the desktop 12s
-  // pair STILL static (bands in the same places, only shimmer) even
-  // with a ±18vw sweep: 18–28vw bands tiled the sky with no dark
-  // gaps, so a band sliding into its neighbour's slot reads as the
-  // same stripe pattern. Fix: periods 19/25/31/37s (~2x faster),
-  // amplitude ±24vw (±22vw blob 4), bands narrowed to 16/14/18/13vw
-  // with real dark navy gaps between them — every band travels
-  // 25–60vw of path in any 12s window and clearly leaves its slot.
-  // Billow, colours and the night gate are untouched. Viewed-pair
-  // proof (12s + 30s, both widths) is covered by the Playwright
-  // season probe (probe-season-scene.cjs).
-  const backdropJs = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
-  check("backdrop renders the seasonal scene + flowing aurora curtains inside it", backdropJs.includes("SeasonScene") && backdropJs.includes("useSeasonWeather") && backdropJs.includes("backdrop-aurora") && backdropJs.includes("aurora-blob-4") && backdropCss.includes(".aurora-blob") && backdropCss.includes("@keyframes aurora-sweep-1") && backdropCss.includes("@keyframes aurora-billow-1"));
-  check("aurora renders only at night (isNight gate) and only when its animation part is on", backdropJs.includes("{isNight && parts.aurora && (") && backdropJs.includes("backdrop-aurora"));
-  check("aurora sweep is fast and wide (19/25/31/37s, ±24vw) so 12s of motion is obvious", backdropCss.includes("translate3d(-24vw, 0, 0)") && backdropCss.includes("19s linear infinite") && backdropCss.includes("25s linear infinite") && backdropCss.includes("31s linear infinite") && backdropCss.includes("37s linear infinite"));
-  check("aurora bands are narrow with real dark gaps between them (<=18vw wide)", backdropCss.includes("width: 16vw") && backdropCss.includes("width: 14vw") && backdropCss.includes("width: 18vw") && backdropCss.includes("width: 13vw"));
-  check("aurora billow changes hem + opacity + hue, not just position", backdropCss.includes("aurora-billow-1") && backdropCss.includes("hue-rotate(-18deg)") && backdropCss.includes("hue-rotate(28deg)") && backdropCss.includes("background-position: 260px 0, 0 0"));
-  check("aurora colours are green/teal/blue, not orange/red", backdropCss.includes("#34D399") && backdropCss.includes("#2DD4BF") && backdropCss.includes("#38BDF8") && !backdropCss.includes("#F97316"));
-  check("clouds are tiered cumulus (dome peak inside the box, puffs fade before the edges, shaded underside), not a flat slab", (() => { const m = backdropCss.match(/\.backdrop-cloud \{[^}]*\}/); return !!m && m[0].includes("width: 230px") && m[0].includes("height: 132px") && m[0].includes("--dome-x") && m[0].includes("ellipse 64px 50px") && m[0].includes("ellipse 100px 22px") && !m[0].includes("linear-gradient"); })());
-  check("backdrop has visible weather particles (48 snow / 36 rain desktop, capped on phones)", backdropJs.includes("length: isPhone ? 24 : 48") && backdropJs.includes("length: isPhone ? 24 : 36") && backdropJs.includes("length: isPhone ? 16 : 20") && backdropJs.includes("length: isPhone ? 12 : 16") && backdropJs.includes("length: isPhone ? 2 : 4") && backdropJs.includes("length: isPhone ? 0 : 6") && backdropCss.includes("@keyframes particle-fall"));
-  check("backdrop scene has mountains + natural trees + snowmen", backdropJs.includes("mountains") && backdropJs.includes("TREE_SHAPES") && backdropJs.includes("Snowman"));
-  check("login orbs drift visibly (200px, 10-12s)", loginCss.includes("translate3d(200px, -130px, 0)") && loginCss.includes("11s ease-in-out") && loginCss.includes("12s ease-in-out") && loginCss.includes("10s ease-in-out"));
-
-  // v3.0.29 (live check 09:02): day sun in rain, low sun above the
-  // content, leaves falling in rain, cycle on the quick-access
-  // links, clouds in every condition, puddle, leaf-cluster canopy.
-  const seasonAccentCss = fs.readFileSync(path.join(__dirname, "..", "src", "components", "SeasonAccent.css"), "utf8");
   const themeJs = fs.readFileSync(path.join(__dirname, "..", "src", "theme.js"), "utf8");
-  check("day sun shows in rain, dimmed — not only when sunny", backdropJs.includes('(dayPart === "day" || isDawn || isDusk) && condition !== "storm"') && backdropJs.includes("backdrop-sun-dim") && backdropCss.includes(".backdrop-sun-dim"));
-  check("low sun renders above the content, low on the horizon, clear of the edge", backdropJs.includes("backdrop-sun-low-ontop") && backdropCss.includes(".backdrop-sun-low-ontop") && backdropCss.includes("right: 110px") && backdropCss.includes("bottom: 130px"));
-  check("falling leaves/petals fall in rain too (no precip gate)", backdropJs.includes('const showLeaves = season === "autumn";') && backdropJs.includes('const showPetals = season === "spring";'));
-  check("button-leaf cycle covers the quick-access <a> links", backdropJs.includes("a.action-btn[data-accent-slot]"));
-  check("clouds render in every condition", backdropJs.includes("const showClouds = true;") && backdropCss.includes(".backdrop-clouds-rain"));
-  check("scene has a puddle with reflections + floating leaves", backdropJs.includes("scene-puddle") && backdropJs.includes("puddle-grad"));
-  check("canopy is a leaf-cluster mosaic, not a smooth wash", backdropJs.includes("canopyLeaves") && backdropJs.includes("CANOPY_LEAF_TONES"));
-  check("button accents are bigger with visible veins + stem", seasonAccentCss.includes("width: 22px") && seasonAccentCss.includes("stroke-width='1.5'") && seasonAccentCss.includes("stroke-width='2'"));
   check("theme applies synchronously + quick toggle is light/dark", themeJs.includes("applyThemeDom") && themeJs.includes('resolve(cur.mode) === "dark" ? "light" : "dark"') && themeJs.includes("theme-switching") && !themeJs.includes('classList.add("theme-animating")') && !themeJs.includes('classList.remove("theme-animating")'));
-
-  // v3.0.19 (defect #2, follow-up): the login top controls (language +
-  // theme buttons) are pinned to the PHYSICAL top-left corner. The old
-  // inset-inline-end flipped with the page direction, so the buttons sat
-  // top-left in Persian and top-right in English; the user corrected
-  // that they belong top-left in both languages. The live positions
-  // (identical in fa and en, 1280 + 360) are covered by verify-v318.cjs.
-  const topControls = loginCss.match(/\.login-top-controls \{[^}]*\}/);
-  check("login top controls are pinned to physical top-left", !!topControls && topControls[0].includes("left: 16px") && !topControls[0].includes("inset-inline-end"), topControls ? topControls[0] : "rule not found");
-
   // v3.0.17 (site-name fix): the tab title follows site_name, and a
   // Settings save broadcasts the new name immediately (no reload).
   // The live behaviour is covered by verify-v317.cjs.
@@ -1030,7 +879,6 @@ function check(name, cond, extra) {
   check("calendar offline oracle passes (conversions vs Intl, 2016-2036)", calendarOracleOk);
 
   // 35. v3.0.23: custom calendar events (mock CRUD) + popover fixes +
-  // Add-ons menu + SVG logos.
   const evCreated = await mockRequest("POST", "/calendar-events", {date: "2026-12-05", title: "Dentist", description: "Extraction"});
   check("calendar event POST creates with id + date + title", evCreated && evCreated.id && evCreated.date === "2026-12-05" && evCreated.title === "Dentist", JSON.stringify(evCreated));
   const evList = await mockRequest("GET", "/calendar-events?from=2026-12-01&to=2026-12-31");
@@ -1057,13 +905,13 @@ function check(name, cond, extra) {
   check("calendar popover anchors the system switch on the selected day", calendarCompSrc.includes("setView(fromJdn(next, selectedJdn))"));
   check("calendar popover wires custom-event CRUD to /calendar-events", calendarCompSrc.includes('get(`/calendar-events?from=') && calendarCompSrc.includes('post("/calendar-events"') && calendarCompSrc.includes("put(`/calendar-events/") && calendarCompSrc.includes("del(`/calendar-events/"));
   check("calendar events page is routed at /calendar-events", appSrc.includes('path="/calendar-events"') && appSrc.includes("CalendarEvents"));
-  check("Add-ons group holds calendar events + IPPanel, no top-level IPPanel link", layoutSrc.includes('id: "addons"') && layoutSrc.includes('to: "/calendar-events"') && layoutSrc.includes('t("nav.groupAddons")') && !layoutSrc.includes('to="/ippanel"'));
+  check("IPPanel stays a top-level nav link (no Add-ons group)", layoutSrc.includes('to="/ippanel"') && !layoutSrc.includes('id: "addons"') && !layoutSrc.includes('t("nav.groupAddons")'));
   const svgAccepts = (settingsPageSrc.match(/accept="image\/png,image\/jpeg,image\/webp,image\/svg\+xml"/g) || []).length;
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
-  check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
-  check("frontend version is 3.0.39 everywhere it is asserted", APP_VERSION_VALUE === "3.0.39");
-
+  check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"'));
+  check("frontend version is 3.0.16 everywhere it is asserted", APP_VERSION_VALUE === "3.0.16");
+  const ippanelSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
   // v3.0.35: universal 3-system date picker — integration wiring.
   const calendarSystemSrc = fs.readFileSync(path.join(__dirname, "..", "src", "calendarSystem.js"), "utf8");
   const calendarEventsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "CalendarEvents.js"), "utf8");
@@ -1074,95 +922,6 @@ function check(name, cond, extra) {
   check("calendar events page wires the DatePicker with the display system", calendarEventsSrc.includes('testId="calendar-events-date"') && calendarEventsSrc.includes("initialSystem={calendarSystem}") && !calendarEventsSrc.includes('type="date"'));
   check("IPPanel wires the DatePicker for birth date and send time", ippanelSrc.includes('testId="ippanel-birth-date"') && ippanelSrc.includes('testId="ippanel-send-date"') && ippanelSrc.includes('data-testid="ippanel-send-time"') && !ippanelSrc.includes('type="datetime-local"') && !ippanelSrc.includes('type="date"'));
   check("license list renders dates in the display system", licenseListSrc.includes("formatDateInSystem(license.created_at, calendarSystem, lang)") && licenseListSrc.includes("formatDateInSystem(editing.expires_at, calendarSystem, lang)") && !licenseListSrc.includes("formatDate("));
-
-  // v3.0.36: animation settings — per-admin animation_parts.
-  const animationSettingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "animationSettings.js"), "utf8");
-  const backdropSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "AppBackdrop.js"), "utf8");
-  check("animation provider reads server animation_parts with the lmp.animation.parts fallback", animationSettingsSrc.includes('get("/users/me/preferences")') && animationSettingsSrc.includes('put("/users/me/preferences", {key: ANIMATION_PARTS_KEY') && animationSettingsSrc.includes("lmp.animation.parts") && animationSettingsSrc.includes("DEFAULT_ANIMATION_PARTS"));
-  check("Settings has an Animation tab with one toggle per part, no save button", settingsPageSrc.includes('"animation"') && settingsPageSrc.includes('tab === "animation"') && settingsPageSrc.includes("AnimationSettingsSection") && settingsPageSrc.includes('data-testid="animation-settings-section"') && settingsPageSrc.includes("ANIMATION_PART_KEYS"));
-  check("animation i18n keys exist in en + fa", translationsSrc.includes('"settings.tabs.animation": "Animation"') && translationsSrc.includes('"settings.tabs.animation": "انیمیشن"') && translationsSrc.includes('"settings.animation.title": "Animation"') && translationsSrc.includes('"settings.animation.title": "انیمیشن"') && translationsSrc.includes('"settings.animation.scene": "Seasonal scene"') && translationsSrc.includes('"settings.animation.scene": "صحنه فصلی"'));
-  check("AppBackdrop gates every part on its animation flag", backdropSrc.includes("parts.aurora") && backdropSrc.includes("parts.clouds") && backdropSrc.includes("parts.sunMoon") && backdropSrc.includes("parts.scene") && backdropSrc.includes("parts.snow") && backdropSrc.includes("parts.rain") && backdropSrc.includes("parts.leaves") && backdropSrc.includes("parts.petals") && backdropSrc.includes("parts.wind") && backdropSrc.includes("parts.sway") && backdropSrc.includes("parts.accents") && backdropSrc.includes("parts.accentCycle"));
-  check("Login gates its orbs and hero rotation on the animation flags", loginSrc.includes("animationParts.loginOrbs") && loginSrc.includes("animationParts.loginHero"));
-  check("App wires the AnimationSettingsProvider around the backdrop", appSrc.includes("AnimationSettingsProvider") && appSrc.includes("<AppBackdrop />"));
-
-  // 36. v3.0.25: seasonal/weather background — weather-config mock,
-  // test-connection results, weather-current, and the per-admin
-  // weather_location preference round-trip. v3.0.26: the open-meteo
-  // test is LIVE (same provider read as weather-current), so the two
-  // must agree; only keyed providers keep the canned simulation.
-  const seedWeather = await mockRequest("GET", "/settings/weather-config");
-  check("weather-config seeds Tehran + open-meteo + no keys", seedWeather && seedWeather.provider === "open-meteo" && seedWeather.default_city && seedWeather.default_city.name === "Tehran" && seedWeather.default_city.latitude === 35.6892 && seedWeather.default_city.longitude === 51.3890 && seedWeather.keysConfigured && seedWeather.keysConfigured.openweathermap === false && seedWeather.keysConfigured.weatherapi === false, JSON.stringify(seedWeather));
-  const london = {name: "London", country: "United Kingdom", countryCode: "GB", latitude: 51.5074, longitude: -0.1278};
-  const weatherPut = await mockRequest("PUT", "/settings/weather-config", {provider: "weatherapi", default_city: london});
-  check("weather-config PUT updates provider + default city", weatherPut && weatherPut.provider === "weatherapi" && weatherPut.default_city && weatherPut.default_city.name === "London" && weatherPut.default_city.latitude === 51.5074, JSON.stringify(weatherPut));
-  let badProvider = false;
-  try { await mockRequest("PUT", "/settings/weather-config", {provider: "bogus"}); } catch (e) { badProvider = e.status === 400; }
-  check("weather-config PUT rejects an unknown provider", badProvider);
-  const weatherKeyPut = await mockRequest("PUT", "/settings/weather-config", {api_key_weatherapi: "secret-key-123"});
-  check("weather-config PUT with a key marks it configured", weatherKeyPut && weatherKeyPut.keysConfigured && weatherKeyPut.keysConfigured.weatherapi === true, JSON.stringify(weatherKeyPut && weatherKeyPut.keysConfigured));
-  const weatherAfterKey = await mockRequest("GET", "/settings/weather-config");
-  check("weather-config never stores the key value itself", weatherAfterKey && !JSON.stringify(weatherAfterKey).includes("secret-key-123"), JSON.stringify(weatherAfterKey));
-  const weatherKeyKept = await mockRequest("PUT", "/settings/weather-config", {api_key_weatherapi: ""});
-  check("weather-config PUT with an empty key keeps the configured flag", weatherKeyKept && weatherKeyKept.keysConfigured && weatherKeyKept.keysConfigured.weatherapi === true, JSON.stringify(weatherKeyKept && weatherKeyKept.keysConfigured));
-  const weatherTestKeyed = await mockRequest("POST", "/settings/weather-config/test", {});
-  check("weather test with a configured key returns the canned snow result", weatherTestKeyed && weatherTestKeyed.ok === true && weatherTestKeyed.condition === "snow" && weatherTestKeyed.temperatureC === -2 && weatherTestKeyed.windSpeedKmh === 12 && weatherTestKeyed.windDirectionDeg === 290, JSON.stringify(weatherTestKeyed));
-  await mockRequest("PUT", "/settings/weather-config", {provider: "openweathermap"});
-  const weatherTestNoKey = await mockRequest("POST", "/settings/weather-config/test", {});
-  check("weather test for a keyed provider without a key returns no_key", weatherTestNoKey && weatherTestNoKey.ok === false && weatherTestNoKey.error === "no_key", JSON.stringify(weatherTestNoKey));
-  await mockRequest("PUT", "/settings/weather-config", {provider: "open-meteo"});
-  const weatherTestFree = await mockRequest("POST", "/settings/weather-config/test", {});
-  const weatherCurrent = await mockRequest("GET", "/settings/weather-current");
-  // v3.0.26 (defect (c)): the test and the scene MUST agree — both
-  // read live Open-Meteo for the default city (London at this point
-  // in the sequence). Online both return the same live condition;
-  // offline the test reports unreachable and current is season-only
-  // (condition null). The two live reads are ~1s apart inside one
-  // 15-minute Open-Meteo bucket, so a mismatch here is a real
-  // disagreement, not sampling noise.
-  const weatherAgreeOnline = weatherTestFree && weatherTestFree.ok === true && weatherCurrent && weatherCurrent.source === "live" && weatherTestFree.condition === weatherCurrent.condition && typeof weatherTestFree.temperatureC === "number";
-  const weatherAgreeOffline = weatherTestFree && weatherTestFree.ok === false && weatherTestFree.error === "unreachable" && weatherCurrent && weatherCurrent.condition === null && weatherCurrent.source === "season-only";
-  check("weather test (open-meteo) agrees with weather-current (both live, or both honestly failed)", weatherAgreeOnline || weatherAgreeOffline, JSON.stringify({test: weatherTestFree, current: weatherCurrent}));
-  check("weather-current returns the live shape (or season-only when the live fetch fails)", weatherCurrent && weatherCurrent.ok === true && (weatherCurrent.source === "live" ? (typeof weatherCurrent.condition === "string" || weatherCurrent.condition === null) && typeof weatherCurrent.temperatureC === "number" && typeof weatherCurrent.windSpeedKmh === "number" && typeof weatherCurrent.windDirectionDeg === "number" : weatherCurrent.source === "season-only" && weatherCurrent.condition === null), JSON.stringify(weatherCurrent));
-  const weatherPrefSaved = await mockRequest("PUT", "/users/me/preferences", {key: "weather_location", value: london});
-  check("preferences weather_location saves", weatherPrefSaved && weatherPrefSaved.preferences && weatherPrefSaved.preferences.weather_location && weatherPrefSaved.preferences.weather_location.name === "London", JSON.stringify(weatherPrefSaved && weatherPrefSaved.preferences));
-  const weatherPrefRead = await mockRequest("GET", "/users/me/preferences");
-  check("preferences weather_location round-trips on GET", weatherPrefRead && weatherPrefRead.preferences && weatherPrefRead.preferences.weather_location && weatherPrefRead.preferences.weather_location.latitude === 51.5074, JSON.stringify(weatherPrefRead && weatherPrefRead.preferences));
-  const weatherPrefCleared = await mockRequest("PUT", "/users/me/preferences", {key: "weather_location", value: null});
-  check("preferences weather_location clears back to null", weatherPrefCleared && weatherPrefCleared.preferences && weatherPrefCleared.preferences.weather_location === null, JSON.stringify(weatherPrefCleared && weatherPrefCleared.preferences));
-  // Restore the seeded weather config (the key flag stays set — the
-  // API has no key-clear path, same as the real backend).
-  await mockRequest("PUT", "/settings/weather-config", {provider: "open-meteo", default_city: {name: "Tehran", country: "Iran", countryCode: "IR", latitude: 35.6892, longitude: 51.3890}});
-  check("Settings has a main-admin-only weather tab wired to the typed endpoint", settingsPageSrc.includes('"weather"') && settingsPageSrc.includes('tab === "weather"') && settingsPageSrc.includes('get("/settings/weather-config")') && settingsPageSrc.includes('put("/settings/weather-config"') && settingsPageSrc.includes('post("/settings/weather-config/test"') && settingsPageSrc.includes("CityPicker"));
-  check("Profile has a weather location section on the preference key", profileSrc.includes('put("/users/me/preferences", {key: "weather_location"') && profileSrc.includes("CityPicker") && profileSrc.includes("profile.weather.effectiveMine"));
-  check("demo mock does not import weather.js (check-demo stub scope)", !src.includes("utils/weather"));
-  check("v3.0.25 weather i18n keys exist in en + fa", translationsSrc.includes('"settings.tabs.weather": "Weather"') && translationsSrc.includes('"settings.tabs.weather": "آب‌وهوا"') && translationsSrc.includes('"settings.weather.testSuccess": "Connection works: {condition}, {temperature}°C in {city}."') && translationsSrc.includes('"profile.weather.title": "Weather location"') && translationsSrc.includes('"profile.weather.title": "موقعیت آب‌وهوا"') && translationsSrc.includes('"profile.weather.effectiveTehran": "Using Tehran (no city set anywhere)"') && translationsSrc.includes('"profile.weather.effectiveTehran": "تهران استفاده می‌شود (هیچ شهری تنظیم نشده است)"'));
-  // 36b. v3.0.25 cascade redesign: three dropdowns, no free text.
-  const pickerSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "CityPicker.js"), "utf8");
-  const pickerSelects = (pickerSrc.match(/<select\s/g) || []).length;
-  check("CityPicker is three cascading <select> dropdowns, no text input", pickerSelects === 3 && !pickerSrc.includes("<input") && !pickerSrc.includes("searchCities") && !pickerSrc.includes("COMMON_CITIES") && pickerSrc.includes("getCountries") && pickerSrc.includes("getProvinces") && pickerSrc.includes("getCities") && pickerSrc.includes("findLocation"), `selects=${pickerSelects}`);
-  check("CityPicker labels come from the cascade i18n keys", pickerSrc.includes('`${prefix}.country`') && pickerSrc.includes('`${prefix}.selectCountry`') && pickerSrc.includes('`${prefix}.selectProvince`') && pickerSrc.includes('`${prefix}.selectCity`'));
-  check("cascade + detect i18n keys exist in en + fa, old search keys gone", translationsSrc.includes('"profile.weather.country": "Country"') && translationsSrc.includes('"profile.weather.country": "کشور"') && translationsSrc.includes('"profile.weather.selectCity": "Select a city"') && translationsSrc.includes('"profile.weather.selectCity": "شهر را انتخاب کنید"') && translationsSrc.includes('"settings.weather.country": "Country"') && translationsSrc.includes('"settings.weather.country": "کشور"') && translationsSrc.includes('"settings.weather.selectProvince": "Select a province / state"') && translationsSrc.includes('"settings.weather.selectProvince": "استان را انتخاب کنید"') && translationsSrc.includes('"profile.weather.detect": "Detect my location"') && translationsSrc.includes('"profile.weather.detect": "تشخیص خودکار موقعیت"') && translationsSrc.includes('"profile.weather.detectPermissionDenied": "Location permission was denied.') && translationsSrc.includes('"profile.weather.detectLookupFailed": "Your location was found, but its city could not be identified.') && !translationsSrc.includes("profile.weather.searchPlaceholder") && !translationsSrc.includes("profile.weather.noResults") && !translationsSrc.includes("profile.weather.commonCities") && !translationsSrc.includes("profile.weather.location"));
-  // 36c. Bundled location dataset: load locations.js the same way
-  // demoData is loaded (strip ESM, evaluate) and exercise it.
-  let locationsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "locations.js"), "utf8");
-  locationsSrc = locationsSrc.replace(/^export const /gm, "const ");
-  locationsSrc = locationsSrc.replace(/^export async function /gm, "async function ");
-  locationsSrc = locationsSrc.replace(/^export function /gm, "function ");
-  const locationsLoad = new Function(`${locationsSrc}\nreturn {COUNTRIES, TEHRAN_LOCATION, getCountries, getProvinces, getCities, findLocation, findNearestCity, matchDetectedLocation};`);
-  const loc = locationsLoad();
-  let locProvinces = 0, locCities = 0, locBadCoords = 0;
-  for (const c of loc.COUNTRIES) for (const p of c.provinces) { locProvinces++; for (const city of p.cities) { locCities++; if (typeof city.latitude !== "number" || typeof city.longitude !== "number" || city.latitude < -90 || city.latitude > 90 || city.longitude < -180 || city.longitude > 180) locBadCoords++; } }
-  const locIran = loc.COUNTRIES.find((c) => c.code === "IR");
-  check("locations dataset: 193 countries, Iran 31 provinces, all coords in bounds", loc.COUNTRIES.length === 193 && locIran && locIran.provinces.length === 31 && locBadCoords === 0, `countries=${loc.COUNTRIES.length} provinces=${locProvinces} cities=${locCities} badCoords=${locBadCoords}`);
-  const locTehran = loc.findLocation({name: "Tehran", country: "Iran", countryCode: "IR", latitude: 35.6892, longitude: 51.389});
-  check("Tehran seed resolves to Iran -> Tehran Province -> Tehran", !!locTehran && locTehran.province === "Tehran" && locTehran.name === "Tehran" && locTehran.latitude === 35.6892, JSON.stringify(locTehran));
-  check("capital-only country cascades country -> capital", JSON.stringify(loc.getProvinces("AF", "en")) === JSON.stringify([{key: "Afghanistan", label: "Afghanistan"}]) && JSON.stringify(loc.getCities("AF", "Afghanistan", "en").map((c) => c.key)) === JSON.stringify(["Kabul"]));
-  const locLondon = loc.matchDetectedLocation({countryCode: "GB", state: "England", cityNames: ["City of Westminster"]}, 51.5074, -0.1278);
-  check("reverse-geocode match falls back to nearest city (London)", !!locLondon && locLondon.name === "London" && locLondon.province === "England", JSON.stringify(locLondon));
-  check("reverse-geocode match fails cleanly far from every city", loc.matchDetectedLocation({countryCode: "XX", state: "", cityNames: []}, 0, -150) === null);
-  // 36d. GPS auto-detect: Profile only, on tap, distinct failures.
-  check("Profile has the GPS detect button (geolocation guard + reverse-geocode + save)", profileSrc.includes('typeof navigator === "undefined"') && profileSrc.includes('"geolocation" in navigator') && profileSrc.includes("getCurrentPosition") && profileSrc.includes("reverseGeocode") && profileSrc.includes("matchDetectedLocation") && profileSrc.includes("handleDetectWeatherLocation") && profileSrc.includes('t("profile.weather.detect")') && profileSrc.includes('t("profile.weather.detectPermissionDenied")') && profileSrc.includes('t("profile.weather.detectUnavailable")') && profileSrc.includes('t("profile.weather.detectTimeout")') && profileSrc.includes('t("profile.weather.detectLookupFailed")') && profileSrc.includes("handleSaveWeather(loc)"));
-  check("Settings stays dropdowns-only (no GPS detect)", !settingsPageSrc.includes("geolocation") && !settingsPageSrc.includes("reverseGeocode") && !settingsPageSrc.includes("profile.weather.detect") && settingsPageSrc.includes('ns="settings.weather"'));
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

@@ -3,7 +3,6 @@ import {useSearchParams, Link} from "react-router-dom";
 import {get, put, post, postForm, del} from "../utils/api";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
-import {useAnimationSettings, ANIMATION_PART_KEYS} from "../animationSettings";
 import {useTheme, THEME_PRESETS, DEFAULT_CUSTOM} from "../theme";
 import {useToast} from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
@@ -12,8 +11,6 @@ import {DEMO_MODE} from "../config";
 import {getCurrentRole} from "../utils/auth";
 import {notifyBrandingChanged, resolveLogoUrl} from "../utils/branding";
 import TabDropdown from "../components/TabDropdown";
-import CityPicker, {TEHRAN_LOCATION} from "../components/CityPicker";
-import {formatLocationLocalized} from "../utils/locations";
 import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
 import "../styles/Settings.css";
@@ -23,11 +20,10 @@ import "../styles/Settings.css";
 // "advanced" tab (generic key/value table + add-setting form + delete
 // buttons) is GONE: settings are predefined, never created or deleted,
 // and version / last-updated are not shown here at all (About only).
-const TABS = ["general", "language", "languages", "theme", "widgets", "weather", "animation", "security", "sms", "email", "telegram", "google", "github"];
+const TABS = ["general", "language", "languages", "theme", "widgets", "security", "sms", "email", "telegram", "google", "github"];
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
-// v3.0.25: the weather tab is main-admin-only too.
 const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "strip"];
 const SECURITY_SUBTAB_ICONS = {
   license: <ShieldCheck size={16} />,
@@ -42,15 +38,6 @@ const SMS_PROVIDERS = ["ippanel"];
 const SMS_PROVIDER_FIELDS = {
     ippanel: ["api_key", "sender"],
 };
-// Weather providers (v3.0.25, seasonal background): open-meteo is free
-// and needs no key; the other two need an API key the admin gets from
-// the provider themselves.
-const WEATHER_PROVIDERS = [
-    {id: "open-meteo", name: "Open-Meteo", needsKey: false},
-    {id: "openweathermap", name: "OpenWeatherMap", needsKey: true},
-    {id: "weatherapi", name: "WeatherAPI", needsKey: true},
-];
-const WEATHER_TEST_ERRORS = {invalid_key: "errorInvalidKey", unreachable: "errorUnreachable", no_key: "errorNoKey", unknown: "errorUnknown"};
 const NOTIFY_EVENTS = ["license_created", "license_reissued", "license_expiring", "license_expired", "webhook_failed", "webhook_blocked", "user_created", "api_key_expiring"];
 // v3.0.7: context variables each event provides to its SMS/Telegram
 // templates (mirrors backend NOTIFY_TEXT_VARIABLES). {title} and
@@ -273,73 +260,6 @@ function DisplayCalendarSection() {
     );
 }
 
-// Animation parts (v3.0.36, animation-settings round): the per-admin
-// `animation_parts` preference — one toggle per backdrop/login
-// animation part, all on by default. Each toggle applies immediately
-// (PUT /api/users/me/preferences + the localStorage fallback
-// `lmp.animation.parts`, via the animation-settings provider), like
-// the display-calendar switch — no save button.
-// v3.0.39 (animation scope): the admin picks whether the parts are
-// "global" (one shared set for everyone — the admin's toggles edit
-// the global set) or "per_admin" (each admin's own set). In global
-// mode a non-admin sees the toggles disabled with a note.
-function AnimationSettingsSection() {
-    const {t} = useLanguage();
-    const {animationParts, setAnimationParts, animationScope, setAnimationScope} = useAnimationSettings();
-    const isMainAdmin = getCurrentRole() === "admin";
-    const togglesDisabled = animationScope === "global" && !isMainAdmin;
-    return (
-        <div className="glass-card settings-section" data-testid="animation-settings-section">
-            <h3>{t("settings.animation.title")}</h3>
-            <p className="hint">{t("settings.animation.hint")}</p>
-            {isMainAdmin && (
-                <div>
-                    <label className="settings-field">
-                        {t("settings.animation.scopeLabel")}
-                    </label>
-                    <div>
-                        <label className="settings-radio-row">
-                            <input
-                                type="radio"
-                                name="animation-scope"
-                                data-testid="animation-scope-global"
-                                checked={animationScope === "global"}
-                                onChange={() => setAnimationScope("global")}
-                            />
-                            <span>{t("settings.animation.scopeGlobal")}</span>
-                        </label>
-                        <label className="settings-radio-row">
-                            <input
-                                type="radio"
-                                name="animation-scope"
-                                data-testid="animation-scope-per-admin"
-                                checked={animationScope === "per_admin"}
-                                onChange={() => setAnimationScope("per_admin")}
-                            />
-                            <span>{t("settings.animation.scopePerAdmin")}</span>
-                        </label>
-                    </div>
-                </div>
-            )}
-            {togglesDisabled && (
-                <p className="hint" data-testid="animation-global-note">{t("settings.animation.globalNote")}</p>
-            )}
-            <div className="security-toggles">
-                {ANIMATION_PART_KEYS.map((key) => (
-                    <ToggleSwitch
-                        key={key}
-                        checked={animationParts[key] !== false}
-                        onChange={(v) => setAnimationParts({...animationParts, [key]: v})}
-                        label={t(`settings.animation.${key}`)}
-                        hint={t(`settings.animation.${key}Hint`)}
-                        disabled={togglesDisabled}
-                    />
-                ))}
-            </div>
-        </div>
-    );
-}
-
 function Settings() {
     const {t, lang, setLang, available} = useLanguage();
     const {mode, resolved, setMode, preset, setPreset, custom, setCustom} = useTheme();
@@ -351,8 +271,7 @@ function Settings() {
     // the backend also rejects their PUT with 403.
     const isMainAdmin = getCurrentRole() === "admin";
     // v3.0.16: the Google/GitHub OAuth tabs are main-admin-only.
-    // v3.0.25: the weather tab is main-admin-only too.
-    const visibleTabs = isMainAdmin ? TABS : TABS.filter((id) => id !== "google" && id !== "github" && id !== "weather");
+    const visibleTabs = isMainAdmin ? TABS : TABS.filter((id) => id !== "google" && id !== "github");
     const [tab, setTab] = useState(() => {
         const q = searchParams.get("tab");
         return TABS.includes(q) ? q : "general";
@@ -403,14 +322,6 @@ function Settings() {
     const [sms, setSms] = useState({active_provider: "", providers: {}});
     const [email, setEmail] = useState({smtp_host: "", smtp_port: 587, encryption: "tls", username: "", password: "", from_address: "", from_name: "", signature: "", templates: {}});
     const [telegram, setTelegram] = useState({bot_token: "", chat_ids: "", token_configured: false, bot_username: ""});
-    // --- Weather (v3.0.25): seasonal-background config, main-admin-only.
-    // Keys are write-only: they are never loaded back, only sent when
-    // non-empty (empty = keep the saved key); keysConfigured only says
-    // whether one is stored. weatherTest holds the last test result.
-    const [weather, setWeather] = useState({provider: "open-meteo", default_city: null, keysConfigured: {openweathermap: false, weatherapi: false}});
-    const [weatherLoaded, setWeatherLoaded] = useState(false);
-    const [weatherKeys, setWeatherKeys] = useState({openweathermap: "", weatherapi: ""});
-    const [weatherTest, setWeatherTest] = useState(null);
     // v3.0.14: Google/GitHub OAuth (admin-only). Secrets are write-only:
     // they are never loaded back, only sent when non-empty. v3.0.16: the
     // *_configured flags (from GET /settings) decide whether the secret
@@ -544,32 +455,6 @@ function Settings() {
             setBannedIps([]);
         }
     }, []);
-
-    // v3.0.25: weather config — fetched when the weather tab opens (a
-    // separate typed endpoint, not part of the generic settings map).
-    const fetchWeatherConfig = useCallback(async () => {
-        try {
-            const cfg = await get("/settings/weather-config");
-            setWeather({
-                provider: cfg.provider || "open-meteo",
-                default_city: cfg.default_city || null,
-                keysConfigured: cfg.keysConfigured || {openweathermap: false, weatherapi: false},
-            });
-            setWeatherKeys({openweathermap: "", weatherapi: ""});
-        } catch (err) {
-            // The form stays at its defaults; the save surfaces the error.
-        } finally {
-            setWeatherLoaded(true);
-        }
-    }, []);
-
-    useEffect(() => {
-        if (tab === "security" && securityTab === "bruteforce") fetchBannedIps();
-    }, [tab, securityTab, fetchBannedIps]);
-
-    useEffect(() => {
-        if (tab === "weather" && isMainAdmin) fetchWeatherConfig();
-    }, [tab, isMainAdmin, fetchWeatherConfig]);
 
     const handleUnbanIp = async (ip) => {
         try {
@@ -903,56 +788,6 @@ function Settings() {
             setTelegramTest({sending: false, ok: false});
             toast.error(err.message || t("settings.testSendFail"));
         }
-    };
-
-    // --- Weather: one save button (provider + default city + keys) ---
-    // v3.0.25: keys are sent only when non-empty — an empty key field
-    // means "keep the saved key", never "clear it". The response is
-    // the saved config; when it carries nothing usable the local form
-    // state stays (the save already succeeded on the server).
-    const handleSaveWeather = async () => {
-        setSaving(true);
-        try {
-            const payload = {provider: weather.provider, default_city: weather.default_city};
-            if (weatherKeys.openweathermap) payload.api_key_openweathermap = weatherKeys.openweathermap;
-            if (weatherKeys.weatherapi) payload.api_key_weatherapi = weatherKeys.weatherapi;
-            const saved = (await put("/settings/weather-config", payload)) || {};
-            setWeather((prev) => ({
-                provider: saved.provider || prev.provider,
-                default_city: saved.default_city !== undefined ? saved.default_city : prev.default_city,
-                keysConfigured: saved.keysConfigured || prev.keysConfigured,
-            }));
-            setWeatherKeys({openweathermap: "", weatherapi: ""});
-            toast.success(t("settings.weather.save"));
-        } catch (err) {
-            toast.error(err.message || t("settings.updateFailed"));
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    // Weather test-connection (v3.0.25): the result shows inline —
-    // success with the condition + temperature for the default city,
-    // failure with a localised reason mapped from the error code.
-    const handleWeatherTest = async () => {
-        setWeatherTest({testing: true});
-        try {
-            const res = await post("/settings/weather-config/test", {});
-            setWeatherTest(res && res.ok
-                ? {ok: true, condition: res.condition, temperatureC: res.temperatureC}
-                : {ok: false, error: (res && res.error) || "unknown"});
-        } catch (err) {
-            setWeatherTest({ok: false, error: "unknown"});
-        }
-    };
-
-    // Localised condition word for the test result: an unmapped
-    // condition falls back to the raw backend value (t() returns the
-    // key itself when it has no translation).
-    const weatherConditionLabel = (condition) => {
-        const key = `settings.weather.condition.${condition}`;
-        const label = t(key);
-        return label === key ? condition : label;
     };
 
     // SMS test-send (v3.0): REALLY sends via the active provider —
@@ -1547,99 +1382,6 @@ function Settings() {
                     </div>
                 </>
             )}
-
-            {tab === "weather" && isMainAdmin && (
-                <>
-                    <div className="glass-card settings-section">
-                        <h3>{t("settings.weather.title")}</h3>
-                        <p className="hint">{t("settings.weather.desc")}</p>
-                        <div className="settings-field">
-                            {t("settings.weather.defaultCity")}
-                            <CityPicker
-                                value={weather.default_city}
-                                onChange={(loc) => setWeather((prev) => ({...prev, default_city: loc}))}
-                                lang={lang}
-                                inputId="settings-weather-city"
-                                ns="settings.weather"
-                            />
-                        </div>
-                        <p className="hint">{t("settings.weather.defaultCityDesc")}</p>
-                    </div>
-                    <div className="glass-card settings-section">
-                        <h3>{t("settings.weather.provider")}</h3>
-                        <div className="weather-provider-list">
-                            {WEATHER_PROVIDERS.map((p) => (
-                                <label key={p.id} className="settings-radio-row">
-                                    <input
-                                        type="radio"
-                                        name="weather-provider"
-                                        checked={weather.provider === p.id}
-                                        onChange={() => setWeather((prev) => ({...prev, provider: p.id}))}
-                                    />
-                                    <span>
-                                        <strong>{p.name}</strong>
-                                        {" — "}
-                                        {p.needsKey ? t("settings.weather.providerNeedsKey") : t("settings.weather.providerFree")}
-                                    </span>
-                                </label>
-                            ))}
-                        </div>
-                        <p className="hint">{t("settings.weather.providerHint")}</p>
-                    </div>
-                    <div className="glass-card settings-section">
-                        <h3>{t("settings.weather.apiKey")}</h3>
-                        {WEATHER_PROVIDERS.filter((p) => p.needsKey).map((p) => (
-                            <label key={p.id} className="settings-field">
-                                <span>
-                                    {t("settings.weather.apiKey")} — {p.name}{" "}
-                                    {weather.keysConfigured[p.id] && (
-                                        <span className="badge">{t("settings.weather.apiKeyConfigured")}</span>
-                                    )}
-                                </span>
-                                <input
-                                    type="password"
-                                    autoComplete="new-password"
-                                    placeholder={t("settings.weather.apiKeyPlaceholder")}
-                                    value={weatherKeys[p.id]}
-                                    onChange={(e) => setWeatherKeys((prev) => ({...prev, [p.id]: e.target.value}))}
-                                />
-                            </label>
-                        ))}
-                        <p className="hint">{t("settings.weather.apiKeyHint")}</p>
-                        <div className="row-actions">
-                            <button type="button" className="btn-ghost" onClick={handleWeatherTest} disabled={weatherTest && weatherTest.testing}>
-                                {weatherTest && weatherTest.testing ? t("settings.weather.testing") : t("settings.weather.testConnection")}
-                            </button>
-                            {weatherTest && !weatherTest.testing && weatherTest.ok && (
-                                <span className="test-ok">
-                                    {weatherTest.condition
-                                        ? t("settings.weather.testSuccess")
-                                            .replace("{condition}", weatherConditionLabel(weatherTest.condition))
-                                            .replace("{temperature}", String(weatherTest.temperatureC ?? ""))
-                                            .replace("{city}", formatLocationLocalized(weather.default_city || TEHRAN_LOCATION, lang))
-                                        : t("settings.weather.testSuccessNoCondition")
-                                            .replace("{temperature}", String(weatherTest.temperatureC ?? ""))
-                                            .replace("{city}", formatLocationLocalized(weather.default_city || TEHRAN_LOCATION, lang))}
-                                </span>
-                            )}
-                            {weatherTest && !weatherTest.testing && !weatherTest.ok && (
-                                <span className="test-fail">
-                                    {t("settings.weather.testFailed")}{" "}
-                                    {t(`settings.weather.${WEATHER_TEST_ERRORS[weatherTest.error] || "errorUnknown"}`)}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                    <div className="settings-save-row">
-                        <button type="button" onClick={handleSaveWeather} disabled={saving || !weatherLoaded}>{t("settings.weather.save")}</button>
-                    </div>
-                </>
-            )}
-
-            {tab === "animation" && (
-                <AnimationSettingsSection />
-            )}
-
             {tab === "security" && (
                 <>
                                         <TabDropdown

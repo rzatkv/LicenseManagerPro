@@ -118,24 +118,14 @@ function ChartTitle({icon, title, action}) {
 }
 
 /** Donut / pie / bar breakdown of licenses by status (Recharts, v3.0.4). */
-// v3.0.22: an empty chart keeps its chart height — a centered empty
-// message inside the chart's own box (see .chart-empty), instead of
-// collapsing to a one-line dash. The collapse made an empty widget
-// ~170px shorter than its row-mates, so its row left a wide dead
-// band below it that no drag could ever fill (that space is inside
-// the row track, not a grid cell). Stable heights keep rows even.
-const emptyChart = (height, message) => (
-    <div className="chart-empty" style={{height}}><span>{message}</span></div>
-);
-
-function DonutChart({data, title, t, size = "M", type = "donut", icon, action, controls}) {
+function DonutChart({data, title, t, size = "M", type = "donut", icon, action}) {
     const total = Object.values(data).reduce((a, b) => a + b, 0);
     const entries = Object.entries(data).filter(([, v]) => v > 0).map(([key, value]) => ({key, value}));
     const donutPx = DONUT_SIZE[size] || 180;
     return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
-            {total === 0 ? emptyChart(donutPx, "—") : type === "bar" ? (
+            {total === 0 ? <p className="dashboard-empty">—</p> : type === "bar" ? (
                 <div className="chart-body">
                     <ResponsiveContainer width="100%" height={donutPx}>
                         <RBarChart data={entries} layout="vertical" margin={{top: 4, right: 12, bottom: 4, left: 4}}>
@@ -179,22 +169,18 @@ function DonutChart({data, title, t, size = "M", type = "donut", icon, action, c
                     </ul>
                 </div>
             )}
-            {/* v3.0.37: the type/range controls live INSIDE this card
-                (chart-controls footer) — never as a detached card
-                below it. */}
-            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
 
 /** Bar / line / area chart of values per label (Recharts, v3.0.4). */
-function BarChart({data, title, color, size = "M", type = "bar", icon, action, controls}) {
+function BarChart({data, title, color, size = "M", type = "bar", icon, action}) {
     const height = BAR_HEIGHT[size] || 190;
     const donutPx = DONUT_SIZE[size] || 180;
     return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
-            {data.length === 0 ? emptyChart(height, "—") : type === "pie" || type === "donut" ? (
+            {data.length === 0 ? <p className="dashboard-empty">—</p> : type === "pie" || type === "donut" ? (
                 <div className="chart-body">
                     <div className="donut-wrap" style={{width: donutPx, height: donutPx}}>
                         <ResponsiveContainer width="100%" height="100%">
@@ -255,21 +241,19 @@ function BarChart({data, title, color, size = "M", type = "bar", icon, action, c
                     )}
                 </ResponsiveContainer>
             )}
-            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
-            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
 
 /** 14-day line / area / bar chart of licenses created per day (Recharts, v3.0.4). */
-function TrendChart({points, title, lang, size = "M", type = "line", icon, widgetId = "trend", action, controls}) {
+function TrendChart({points, title, lang, size = "M", type = "line", icon, widgetId = "trend", action}) {
     const {calendarSystem} = useCalendarSystem();
     const height = CHART_HEIGHT[size] || 200;
     const gradId = `trend-fill-${widgetId}`;
     return (
         <div className="chart-card chart-card-wide">
             <ChartTitle icon={icon} title={title} action={action} />
-            {points.length === 0 ? emptyChart(height, "—") : (
+            {points.length === 0 ? <p className="dashboard-empty">—</p> : (
                 <ResponsiveContainer width="100%" height={height}>
                     {type === "bar" ? (
                         <RBarChart data={points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
@@ -309,8 +293,6 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
                     )}
                 </ResponsiveContainer>
             )}
-            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
-            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
@@ -318,13 +300,12 @@ function TrendChart({points, title, lang, size = "M", type = "line", icon, widge
 /** Webhook delivery stats widget (v2.3, Recharts line variant v3.0.4):
  * overall success rate + a row per event; the "line" type draws the
  * per-event success rate as a line chart instead of bars. */
-function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, action, controls}) {
+function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, action}) {
     const height = WEBHOOK_HEIGHT[size] || 150;
     if (!stats) return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
-            {emptyChart(height, "—")}
-            {controls ? <div className="chart-controls">{controls}</div> : null}
+            <p className="dashboard-empty">—</p>
         </div>
     );
     const events = Object.entries(stats.by_event || {}).sort((a, b) => b[1].total - a[1].total);
@@ -371,25 +352,20 @@ function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, ac
                     </RBarChart>
                 </ResponsiveContainer>
             )}
-            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
-            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
 
 /** Sending activity chart (v3.0, Recharts v3.0.4): per-day sent (green)
  * + failed (red) bars / lines / areas for one channel (or all). */
-function SendingChart({series, title, t, size = "M", type = "bar", icon, action, topControls, controls}) {
+function SendingChart({series, title, t, size = "M", type = "bar", icon, action}) {
     const height = CHART_HEIGHT[size] || 200;
     const total = series.reduce((a, d) => a + d.sent + d.failed, 0);
     const interval = Math.max(0, Math.ceil(series.length / 7) - 1);
     return (
         <div className="chart-card chart-card-wide">
             <ChartTitle icon={icon} title={title} action={action} />
-            {/* v3.0.37: the channel switcher lives INSIDE this card too,
-                as a top strip — never a detached card above it. */}
-            {topControls ? <div className="chart-controls chart-controls-top">{topControls}</div> : null}
-            {total === 0 ? emptyChart(height, t("dashboard.sendingNoData")) : (
+            {total === 0 ? <p className="dashboard-empty">{t("dashboard.sendingNoData")}</p> : (
                 <ResponsiveContainer width="100%" height={height}>
                     {type === "line" ? (
                         <RLineChart data={series} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
@@ -439,8 +415,6 @@ function SendingChart({series, title, t, size = "M", type = "bar", icon, action,
                 {" · "}
                 <span className="legend-dot" style={{background: "var(--danger)"}} /> {t("dashboard.sendingFailed")}
             </p>
-            {/* v3.0.37: controls live INSIDE this card (see DonutChart). */}
-            {controls ? <div className="chart-controls">{controls}</div> : null}
         </div>
     );
 }
@@ -573,67 +547,6 @@ function readLayout(key) {
     }
 }
 
-// v3.0.22: lone-widget fill-row — dense packing still leaves a hole
-// whenever a widget is alone in a row and no later widget can
-// backfill it (the default layout has no S widgets at all, so every
-// M row kept a 525px empty cell, and no drag could fill one —
-// dragging only reorders the list). Simulate the dense placement
-// (row-major, earliest fitting cell); any widget left alone in a
-// row with empty cells renders full-width so the row is complete.
-// Stored sizes are untouched — only the rendered span widens, and
-// only when the widget would otherwise sit alone in a holey row.
-// Iterate to a fixpoint because widening one widget shifts the
-// rest; the loop is bounded and converges in practice in 1-2 passes.
-// v3.0.37: the same simulation is now the single source of truth
-// for the move buttons too (see moveTarget below). The buttons used
-// to do list-index math (up = pos >= cols), which assumes one widget
-// per cell; with S/M/L spans the widget at list position 2 (news,
-// the 4th block counting the pinned summary) already sits in visual
-// row 2, so its up button was wrongly disabled — and down was
-// wrongly disabled for blocks above the last row, while left/right
-// stayed enabled on full-row widgets. Placement is computed from
-// the same simulation the CSS grid uses, so enablement and targets
-// always match what is on screen. Returns {placement, fillRowIds}
-// where placement maps each id to {row, col, span} of the FINAL
-// (fixpoint) simulation.
-function computeGridPlacement(visibleIds, sizes, cols) {
-    const spanOf = (id, extra) => (extra.has(id) ? cols : sizes[id] === "L" ? cols : sizes[id] === "M" ? Math.min(2, cols) : 1);
-    const place = (extra) => {
-        const rows = [];
-        const pos = {};
-        for (const id of visibleIds) {
-            const span = spanOf(id, extra);
-            let placed = false;
-            for (let r = 0; !placed; r++) {
-                if (!rows[r]) rows[r] = Array(cols).fill(false);
-                for (let c = 0; c + span <= cols; c++) {
-                    if (rows[r].slice(c, c + span).every((v) => !v)) {
-                        for (let k = 0; k < span; k++) rows[r][c + k] = true;
-                        pos[id] = {row: r, col: c, span};
-                        placed = true;
-                        break;
-                    }
-                }
-            }
-        }
-        return {rows, pos};
-    };
-    let extra = new Set();
-    for (let iter = 0; iter < 5; iter++) {
-        const {rows, pos} = place(extra);
-        const next = new Set(extra);
-        rows.forEach((cells, r) => {
-            if (!cells.some((v) => !v)) return; // row full, no hole
-            const inRow = Object.entries(pos).filter(([, p]) => p.row === r);
-            if (inRow.length === 1) next.add(inRow[0][0]);
-        });
-        if (next.size === extra.size) return {placement: pos, fillRowIds: extra};
-        extra = next;
-    }
-    const {pos} = place(extra);
-    return {placement: pos, fillRowIds: extra};
-}
-
 // v3.0.4: one lucide icon per dashboard element (the single icon
 // source on this page). Stroke-based, currentColor, 24px outline.
 const WIDGET_ICONS = {
@@ -703,20 +616,6 @@ function Dashboard() {
     // would clobber the server layout with local defaults.
     const layoutServerReadyRef = useRef(false);
     const [customizing, setCustomizing] = useState(false);
-    // v3.0.22: viewport column count, reactive (the fill-row
-    // simulation and the move buttons need the live column count).
-    const [viewportCols, setViewportCols] = useState(() => (typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1));
-    useEffect(() => {
-        const onResize = () => setViewportCols(typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1);
-        window.addEventListener("resize", onResize);
-        return () => window.removeEventListener("resize", onResize);
-    }, []);
-    // v3.0.20 pointer drag state (hooks MUST live up here with the
-    // other state — the component early-returns while loading, so a
-    // hook declared below those returns would break hook order).
-    const pointerDragRef = useRef(null); // {id, pointerId, clientY, overId, raf}
-    const [draggingId, setDraggingId] = useState(null);
-    const [dragOverId, setDragOverId] = useState(null); // block to insert BEFORE; null = end
     const [gearOpen, setGearOpen] = useState(false);
     // v3.0.11: per-widget refresh — refreshing[id] spins ONLY that
     // block's refresh icon; refreshError[id] shows a brief error state
@@ -725,12 +624,6 @@ function Dashboard() {
     const [refreshing, setRefreshing] = useState({});
     const [refreshError, setRefreshError] = useState({});
     const refreshingRef = useRef({});
-    // v3.0.19: the old narrow-viewport row truncation is GONE — the
-    // 5-row table used to be 466px tall at 360px in fa and push the
-    // Activity section past the viewport, so narrow screens showed
-    // only 3 rows. The measured list caps below (news N items, lists
-    // M rows, the rest scrolling INSIDE the widget) bound the height
-    // at every width instead, so nothing is truncated anywhere.
     // Service status (v3.0): lazy, non-blocking — fetched once on mount,
     // never before the dashboard renders (v3.0.3: no tabs, so the fetch
     // is no longer tied to opening a Services tab).
@@ -754,11 +647,6 @@ function Dashboard() {
     // block in layout.order (chart widgets AND sections). The summary
     // is pinned above the grid and never appears here.
     const gridBlocks = useMemo(() => layout.order.filter((id) => id !== "summary" && !layout.hidden[id]), [layout]);
-    // v3.0.22: widgets that would sit alone in a holey row render
-    // full-width (see computeGridPlacement) — stored sizes untouched.
-    // The same placement drives the move buttons (v3.0.37).
-    const gridPlacement = useMemo(() => computeGridPlacement(gridBlocks, layout.sizes, viewportCols), [gridBlocks, layout.sizes, viewportCols]);
-    const fillRowIds = gridPlacement.fillRowIds;
 
     // Load the logged-in admin's layout on mount and whenever the auth
     // state changes (login as another admin, logout): the local
@@ -855,18 +743,6 @@ function Dashboard() {
     const fetchSmsBalance = useCallback(async (refresh = false) => {
         setSmsBalanceLoading(true);
         try {
-            // v3.0.38 (Item 1): /sms/balance needs sms:read, which only
-            // the admin holds among the builtin roles (manager, support
-            // and viewer are all denied, backend and demo alike) — so
-            // do not make a call that is certain to fail; degrade
-            // straight to the "unavailable" state the widget already
-            // renders. The gate sits here so the mount fetch, the
-            // 5-minute auto-refresh and the per-widget refresh all
-            // share it.
-            if (getCurrentRole() !== "admin") {
-                setSmsBalance({available: false, error: "unavailable"});
-                return;
-            }
             const data = await get(refresh ? "/sms/balance?refresh=1" : "/sms/balance");
             setSmsBalance(data || {available: false, error: "unavailable"});
         } catch (err) {
@@ -926,15 +802,8 @@ function Dashboard() {
         {title: t("dashboard.slide3Title"), text: t("dashboard.slide3Text")},
     ], [t]);
 
-    // v3.0.19: no auto-advance under prefers-reduced-motion — the slide
-    // rotation is decorative motion, and a user who asked for reduced
-    // motion gets a static first slide (the dots still switch slides
-    // manually). Without this the dashboard keeps changing pixels
-    // every 5s even with motion frozen, which the reduced-motion
-    // pixel probe rightly fails.
     useEffect(() => {
         if (paused) return;
-        if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         const id = setInterval(() => setSlide((s) => (s + 1) % slides.length), 5000);
         return () => clearInterval(id);
     }, [paused, slides.length]);
@@ -985,9 +854,9 @@ function Dashboard() {
     // repo root. News must never break the dashboard.
     // v3.0.11: extracted to a callback so the per-widget refresh
     // button can re-fetch it.
-    // v3.0.19: the news MUST be read FRESH on every load — no caching.
-    // raw.githubusercontent.com is cached BY PATH on the user's network
-    // (query-string cache-busters do not work there — the installer hit
+    // v3.0.19 (live news): the raw route is NOT fresh on the user's
+    // network (GitHub's raw host serves a cached copy for hours, and
+    // query-string cache-busters do not work there — the installer hit
     // the same wall), so the GitHub API contents route is tried FIRST:
     // it is the reliable fresh route on that network (the same route
     // the installer uses for a fresh install.sh), with cache:
@@ -1052,7 +921,6 @@ function Dashboard() {
             } catch (e) { /* caps stay at the defaults */ }
         })();
     }, []);
-
 
     // v3.0.11: per-widget refresh — one block's icon spins while its
     // data reloads; only that block's icon, never the page skeleton.
@@ -1235,7 +1103,6 @@ function Dashboard() {
     }
 
 
-
     // Entrance animation (framer-motion, v3.0.4): cards fade/slide in
     // with a small stagger; disabled entirely when the user prefers
     // reduced motion. The old CSS stagger classes stay out of the
@@ -1359,197 +1226,77 @@ function Dashboard() {
     // operates on (the summary is pinned above the grid, hidden blocks
     // are not on screen).
     const gridBlockIds = () => layout.order.filter((x) => x !== "summary" && !layout.hidden[x]);
+    // Grid columns at click time (same breakpoints as Dashboard.css):
+    // 1 column below 1024px, 2 at >=1024px, 3 at >=1440px.
+    const gridColumns = () => (typeof window === "undefined" ? 1 : window.innerWidth >= 1440 ? 3 : window.innerWidth >= 1024 ? 2 : 1);
     // Four-directional move (v3.0.11, user 2026-11-28 09:03): ←/→ swap
     // with the adjacent block in the row, ↑/↓ with the block one row
-    // above/below. Edge moves are no-ops; the buttons disable
-    // themselves there (see moveEnabled).
-    // v3.0.37: the target comes from the VISUAL grid placement
-    // (computeGridPlacement), never from list positions — with S/M/L
-    // spans a list offset says nothing about the row a widget sits
-    // in, which is exactly why up was wrongly disabled on the 4th
-    // block (news) and down on blocks above the last row, while
-    // left/right stayed enabled on full-row widgets. ↑/↓ take the
-    // block in the row above/below covering this block's left column
-    // (falling back to that row's last/first block if the rows do not
-    // fully cover the column); ←/→ take the immediate neighbour in
-    // the same row, and stay disabled when the widget spans the row.
-    const moveTarget = (id, dir) => {
-        const ids = gridBlockIds();
-        const p = gridPlacement.placement[id];
-        if (!p) return null;
-        const covering = (row, col) => ids.find((x) => {
-            const q = gridPlacement.placement[x];
-            return q && q.row === row && col >= q.col && col < q.col + q.span;
-        });
-        const inRow = (row) => ids.filter((x) => gridPlacement.placement[x] && gridPlacement.placement[x].row === row);
-        if (dir === "up") {
-            if (p.row === 0) return null;
-            return covering(p.row - 1, p.col) || inRow(p.row - 1).pop() || null;
-        }
-        if (dir === "down") {
-            const maxRow = Math.max(...ids.map((x) => (gridPlacement.placement[x] ? gridPlacement.placement[x].row : 0)));
-            if (p.row >= maxRow) return null;
-            return covering(p.row + 1, p.col) || inRow(p.row + 1)[0] || null;
-        }
-        if (dir === "left") {
-            if (p.col === 0) return null;
-            return covering(p.row, p.col - 1) || null;
-        }
-        if (dir === "right") {
-            if (p.col + p.span >= viewportCols) return null;
-            return covering(p.row, p.col + p.span) || null;
-        }
-        return null;
-    };
+    // above/below (offset = column count). Edge moves are no-ops; the
+    // buttons disable themselves there (see moveEnabled).
     const moveBlock = (id, dir) => {
-        const target = moveTarget(id, dir);
-        if (!target) return;
+        const ids = gridBlockIds();
+        const pos = ids.indexOf(id);
+        if (pos < 0) return;
+        const cols = gridColumns();
+        let target = -1;
+        if (dir === "left" && pos % cols !== 0) target = pos - 1;
+        if (dir === "right" && (pos + 1) % cols !== 0 && pos + 1 < ids.length) target = pos + 1;
+        if (dir === "up" && pos >= cols) target = pos - cols;
+        if (dir === "down" && pos + cols < ids.length) target = pos + cols;
+        if (target < 0) return;
         setLayout((prev) => {
             const order = [...prev.order];
-            const a = order.indexOf(id);
-            const b = order.indexOf(target);
+            const a = order.indexOf(ids[pos]);
+            const b = order.indexOf(ids[target]);
             if (a < 0 || b < 0) return prev;
             [order[a], order[b]] = [order[b], order[a]];
             return {...prev, order};
         });
     };
-    const moveEnabled = (id, dir) => moveTarget(id, dir) !== null;
-    // v3.0.20: pointer-based widget drag (user 2026-12-01 — the
-    // admin still could not arrange widgets with the mouse).
-    // Root causes, all probe-measured: (1) the old HTML5 drag-and-drop
-    // never fires dragstart on a fast drag on this heavy page (a slow
-    // human-like drag DID fire it, and the drop + persistence then
-    // worked — so the handlers were fine, initiation was not);
-    // (2) during an HTML5 drag the page (.layout-content, the nested
-    // scroller — the window never scrolls) does NOT auto-scroll, so a
-    // widget could never be dropped on a target below the fold on a
-    // 15-block dashboard; (3) HTML5 DnD does not exist for touch at
-    // all, so on the phone dragging did literally nothing. Pointer
-    // Events fix all three: one code path for mouse + touch + pen,
-    // the drag starts on pointerdown (no initiation threshold), and
-    // the drag itself scrolls .layout-content near the viewport
-    // edges. ONLY the grip handle is a drag source (the handle
-    // renders only in customize mode), so refresh/collapse/size/
-    // direction buttons keep working and text selection/scrolling
-    // are untouched. The drop commits through the same setLayout
-    // splice the move buttons use, so it persists per admin exactly
-    // like they do. Plain functions, not useCallback: the rAF loop
-    // keeps the closure from drag start, and it only touches the
-    // stable ref + stable setters, so a mid-drag re-render is safe.
-    // v3.0.22: the scan runs in VISUAL order (top edge, then DOM
-    // order for ties) — with dense packing a widget can sit visually
-    // above an earlier DOM sibling (it backfilled a hole), and a
-    // DOM-order scan would then target a block far below the pointer.
-    // Insert target from the pointer's Y: the block UNDER the pointer
-    // (first visible block whose bottom edge is below the pointer) —
-    // dropping ON a block inserts before it, exactly like the old
-    // HTML5 drop did. The dragged block is excluded — as if it were
-    // not there — so hovering its old spot targets the next block
-    // (a no-op drop, and the line hides there). Pointer below every
-    // block means the end (overId null). Kept in the ref too,
-    // synchronously, because state may lag behind pointerup.
-    const updateOverId = (clientY) => {
-        const d = pointerDragRef.current;
-        if (!d) return;
-        const dragged = d.id;
-        let over = null;
-        const blocks = [...document.querySelectorAll(".charts-row [data-block]")]
-            .filter((el) => el.dataset.block !== dragged)
-            .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-        for (const el of blocks) {
-            if (clientY < el.getBoundingClientRect().bottom) { over = el.dataset.block; break; }
-        }
-        if (d.overId !== over) {
-            d.overId = over;
-            setDragOverId(over);
-        }
+    const moveEnabled = (id, dir) => {
+        const ids = gridBlockIds();
+        const pos = ids.indexOf(id);
+        if (pos < 0) return false;
+        const cols = gridColumns();
+        if (dir === "left") return pos % cols !== 0;
+        if (dir === "right") return (pos + 1) % cols !== 0 && pos + 1 < ids.length;
+        if (dir === "up") return pos >= cols;
+        if (dir === "down") return pos + cols < ids.length;
+        return false;
     };
-    // Edge auto-scroll while dragging: the pointer stays captured, so
-    // moves keep arriving; the rAF loop scrolls .layout-content (the
-    // real scroller — the window never scrolls in this shell) and
-    // re-computes the insert target as the rects move under it.
-    // Time-based, not per-frame: on a loaded machine rAF can run at
-    // ~10fps, and a fixed px/frame crawl would take ~45s to cross
-    // the 15-block dashboard (probe-measured). Speed also grows
-    // toward the edge (~400px/s at the zone boundary, ~1500px/s at
-    // the very edge), so a short nudge scrolls gently and a hard
-    // push flies to the end.
-    const autoScrollTick = () => {
-        const d = pointerDragRef.current;
-        if (!d) return;
-        const now = performance.now();
-        const dt = d.lastTick ? Math.min(100, now - d.lastTick) : 0;
-        d.lastTick = now;
-        const el = document.querySelector(".layout-content");
-        const y = d.clientY;
-        const vh = window.innerHeight;
-        let speed = 0;
-        if (d.moved && y < 96) speed = -(400 + (96 - y) * 12);
-        else if (d.moved && y > vh - 96) speed = 400 + (y - (vh - 96)) * 12;
-        if (speed && el) {
-            el.scrollTop += (speed * dt) / 1000;
-            updateOverId(y);
-        }
-        d.raf = requestAnimationFrame(autoScrollTick);
-    };
-    const endPointerDrag = (commit) => {
-        const d = pointerDragRef.current;
-        if (!d) return;
-        cancelAnimationFrame(d.raf);
-        pointerDragRef.current = null;
-        setDraggingId(null);
-        setDragOverId(null);
-        // A mere click/tap on the grip (no movement) is not a drag —
-        // committing it would silently move the widget to the end.
-        if (!commit || !d.moved) return;
-        const dragged = d.id;
-        const over = d.overId;
-        if (!dragged || dragged === over) return;
-        setLayout((prev) => {
-            const order = prev.order.filter((x) => x !== dragged);
-            const idx = over ? order.indexOf(over) : order.length;
-            if (idx < 0) return prev;
-            // Dropping on the block right after the dragged one lands
-            // exactly where it was — a no-op, skip the write.
-            if (idx === prev.order.indexOf(dragged)) return prev;
-            order.splice(idx, 0, dragged);
-            return {...prev, order};
-        });
-    };
-    const dragHandleProps = (id) => ({
-        onPointerDown: (e) => {
-            if (!customizing) return;
+    // v3.0.11 scope addition #2 (user 2026-11-28 09:07): mouse
+    // drag-and-drop — ONLY the grip handle is a drag source (the
+    // wrapper is a drop target only). Dragging from anywhere else —
+    // text, buttons, charts — never starts a drag, so refresh,
+    // collapse, size and direction buttons keep working and text
+    // selection/scrolling are untouched. Drag exists only in
+    // customize mode (the handle renders only there).
+    const blockDragProps = (id) => ({
+        onDragOver: (e) => { if (customizing) e.preventDefault(); },
+        onDrop: (e) => {
             e.preventDefault();
-            e.currentTarget.setPointerCapture(e.pointerId);
-            pointerDragRef.current = {id, pointerId: e.pointerId, clientY: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, overId: null, raf: 0, lastTick: 0};
-            setDraggingId(id);
-            setDragOverId(null);
-            pointerDragRef.current.raf = requestAnimationFrame(autoScrollTick);
+            const dragged = e.dataTransfer.getData("text/plain");
+            if (!dragged || dragged === id || dragged === "summary") return;
+            setLayout((prev) => {
+                const order = prev.order.filter((x) => x !== dragged);
+                order.splice(order.indexOf(id), 0, dragged);
+                return {...prev, order};
+            });
         },
-        onPointerMove: (e) => {
-            const d = pointerDragRef.current;
-            if (!d || d.pointerId !== e.pointerId) return;
-            d.clientY = e.clientY;
-            if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 4) d.moved = true;
-            if (d.moved) updateOverId(e.clientY);
-        },
-        onPointerUp: (e) => {
-            const d = pointerDragRef.current;
-            if (!d || d.pointerId !== e.pointerId) return;
-            endPointerDrag(true);
-        },
-        onPointerCancel: () => endPointerDrag(false),
-        onLostPointerCapture: () => endPointerDrag(false),
     });
-    // Insertion-line honesty: the line shows only where a drop would
-    // actually move the block (not on the dragged block itself, not
-    // on the block right after it — that drop is a no-op — and the
-    // end-line only when the dragged block is not already last).
-    const dragNextId = draggingId ? (gridBlockIds()[gridBlockIds().indexOf(draggingId) + 1] || null) : null;
-    const dragLastId = draggingId ? gridBlockIds()[gridBlockIds().length - 1] : null;
-    const dropBeforeClass = (id) => (dragOverId === id && id !== draggingId && id !== dragNextId ? " widget-drop-before" : "");
-    const dropAfterClass = (id) => (draggingId && dragOverId === null && id === dragLastId && id !== draggingId ? " widget-drop-after" : "");
-    const draggingClass = (id) => (draggingId === id ? " widget-dragging" : "");
+    const dragHandleProps = (id) => ({
+        draggable: customizing,
+        onDragStart: (e) => {
+            e.dataTransfer.setData("text/plain", id);
+            e.dataTransfer.effectAllowed = "move";
+            // Drag the whole block card as the ghost image, not the
+            // tiny grip (guarded: setDragImage throws in some heads).
+            try {
+                const card = e.currentTarget.closest("[data-block]");
+                if (card) e.dataTransfer.setDragImage(card, 20, 20);
+            } catch (err) { /* default ghost image */ }
+        },
+    });
     // Customize-mode controls shared by every non-summary block: the
     // S/M/L size pills + the four move buttons (← → ↑ ↓) + the drag
     // grip. Density stays as the separate inner-spacing control
@@ -1607,11 +1354,8 @@ function Dashboard() {
         );
     };
 
-    // One widget card, with its own type/range controls in a footer
-    // INSIDE the chart card (v3.0.37 — they used to render as a
-    // detached raised card below the chart; the controls prop of each
-    // chart component carries them now). Per-chart ranges, independent,
-    // persisted in the layout (v3.0).
+    // One widget card, with its own range control directly underneath the
+    // chart (v3.0: per-chart ranges, independent, persisted in the layout).
     const renderWidget = (id, index) => {
         const size = layout.sizes[id] || "M";
         const chartType = layout.types[id] || DEFAULT_TYPES[id];
@@ -1619,12 +1363,10 @@ function Dashboard() {
         // in place. The state lives in the layout like size/order/type,
         // so it persists per admin (localStorage + /users/me/preferences)
         // and survives a reload.
-        // v3.0.12: the size/reorder bar (blockControls) lives INSIDE
-        // the collapsible body, in a raised card — collapsing the
-        // widget hides it with it. v3.0.37: the chart-type/range
-        // controls moved INTO the chart card itself (the controls
-        // prop, .chart-controls footer) — no detached card below the
-        // chart. Only refresh + collapse stay in the header.
+        // v3.0.12: the size/reorder bar (blockControls) and the
+        // chart-type/range controls all live INSIDE the collapsible
+        // body, each in a raised card — collapsing the widget hides
+        // them with it. Only refresh + collapse stay in the header.
         // v3.0.9: the chevron + toggle live in the shared collapseBtnFor
         // helper above (sections use it too).
         const collapsed = isCollapsed(id);
@@ -1659,8 +1401,9 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-widget widget-size-${size.toLowerCase()}${fillRowIds.has(id) ? " widget-fill-row" : ""}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
+                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
                 data-block={id}
+                {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >
                 {refreshError[id] && <p className="block-refresh-error">{refreshError[id]}</p>}
@@ -1678,32 +1421,54 @@ function Dashboard() {
                 {blockControls(id)}
                 {id === "trend" && (
                     <>
-                        <TrendChart points={trend} title={`${t("dashboard.trendTitle")} · ${layout.ranges.trend} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.trend} widgetId="trend" action={headerAction} controls={<>{typeControl("trend")}{rangeControl("trend", RANGE_OPTIONS, "common.days")}</>} />
+                        <TrendChart points={trend} title={`${t("dashboard.trendTitle")} · ${layout.ranges.trend} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.trend} widgetId="trend" action={headerAction} />
+                        <div className="widget-controls-card">
+                        {typeControl("trend")}
+                        {rangeControl("trend", RANGE_OPTIONS, "common.days")}
+                        </div>
                     </>
                 )}
                 {id === "status" && (
                     <>
-                        <DonutChart data={statusCounts} title={t("dashboard.byStatus")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.status} action={headerAction} controls={<>{typeControl("status")}</>} />
+                        <DonutChart data={statusCounts} title={t("dashboard.byStatus")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.status} action={headerAction} />
+                        <div className="widget-controls-card">
+                        {typeControl("status")}
+                        </div>
                     </>
                 )}
                 {id === "perMonth" && (
                     <>
-                        <BarChart data={perMonth} title={t("dashboard.createdPerMonth")} color="var(--accent)" size={size} type={chartType} icon={WIDGET_ICONS.perMonth} action={headerAction} controls={<>{typeControl("perMonth")}{rangeControl("perMonth", MONTH_OPTIONS, "common.months")}</>} />
+                        <BarChart data={perMonth} title={t("dashboard.createdPerMonth")} color="var(--accent)" size={size} type={chartType} icon={WIDGET_ICONS.perMonth} action={headerAction} />
+                        <div className="widget-controls-card">
+                        {typeControl("perMonth")}
+                        {rangeControl("perMonth", MONTH_OPTIONS, "common.months")}
+                        </div>
                     </>
                 )}
                 {id === "byProduct" && (
                     <>
-                        <BarChart data={byProduct} title={t("dashboard.byProduct")} color="var(--success)" size={size} type={chartType} icon={WIDGET_ICONS.byProduct} action={headerAction} controls={<>{typeControl("byProduct")}{rangeControl("byProduct", RANGE_OPTIONS, "common.days")}</>} />
+                        <BarChart data={byProduct} title={t("dashboard.byProduct")} color="var(--success)" size={size} type={chartType} icon={WIDGET_ICONS.byProduct} action={headerAction} />
+                        <div className="widget-controls-card">
+                        {typeControl("byProduct")}
+                        {rangeControl("byProduct", RANGE_OPTIONS, "common.days")}
+                        </div>
                     </>
                 )}
                 {id === "activations" && (
                     <>
-                        <TrendChart points={activations} title={`${t("dashboard.activationsTrend")} · ${layout.ranges.activations} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.activations} widgetId="activations" action={headerAction} controls={<>{typeControl("activations")}{rangeControl("activations", RANGE_OPTIONS, "common.days")}</>} />
+                        <TrendChart points={activations} title={`${t("dashboard.activationsTrend")} · ${layout.ranges.activations} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.activations} widgetId="activations" action={headerAction} />
+                        <div className="widget-controls-card">
+                        {typeControl("activations")}
+                        {rangeControl("activations", RANGE_OPTIONS, "common.days")}
+                        </div>
                     </>
                 )}
                 {id === "webhooks" && (
                     <>
-                        <WebhookStatsWidget stats={webhookStats} title={t("dashboard.webhookStats")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.webhooks} action={headerAction} controls={<>{typeControl("webhooks")}</>} />
+                        <WebhookStatsWidget stats={webhookStats} title={t("dashboard.webhookStats")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.webhooks} action={headerAction} />
+                        <div className="widget-controls-card">
+                        {typeControl("webhooks")}
+                        </div>
                     </>
                 )}
                 {/* v3.0.1: Services and Sending are real widgets now — they
@@ -1787,6 +1552,23 @@ function Dashboard() {
                 )}
                 {id === "sending" && (
                     <div className="sending-tab">
+                        {/* v3.0.12: the channel switcher is a body control —
+                            it gets its own raised card like type/range. */}
+                        <div className="widget-controls-card">
+                        <div className="chart-channel-row" role="group" aria-label={t("dashboard.sendingChannel")}>
+                            {["total", "email", "sms", "telegram"].map((ch) => (
+                                <button
+                                    key={ch}
+                                    type="button"
+                                    className={sendingChannel === ch ? "chart-range-btn active" : "chart-range-btn"}
+                                    aria-pressed={sendingChannel === ch}
+                                    onClick={() => setSendingChannel(ch)}
+                                >
+                                    {t(`dashboard.sendingChannel.${ch}`)}
+                                </button>
+                            ))}
+                        </div>
+                        </div>
                         {sendingLoading && !sendingStats ? (
                             <SkeletonCard lines={4} />
                         ) : (
@@ -1799,39 +1581,24 @@ function Dashboard() {
                                     type={chartType}
                                     icon={WIDGET_ICONS.sending}
                                     action={headerAction}
-                                    topControls={(
-                                        <div className="chart-channel-row" role="group" aria-label={t("dashboard.sendingChannel")}>
-                                            {["total", "email", "sms", "telegram"].map((ch) => (
-                                                <button
-                                                    key={ch}
-                                                    type="button"
-                                                    className={sendingChannel === ch ? "chart-range-btn active" : "chart-range-btn"}
-                                                    aria-pressed={sendingChannel === ch}
-                                                    onClick={() => setSendingChannel(ch)}
-                                                >
-                                                    {t(`dashboard.sendingChannel.${ch}`)}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
-                                    controls={<>
-                                    {typeControl("sending")}
-                                    <div className="chart-range" role="group" aria-label={t("dashboard.range")}>
-                                        <span className="chart-range-label">{t("dashboard.range")}</span>
-                                        {RANGE_OPTIONS.map((d) => (
-                                            <button
-                                                key={d}
-                                                type="button"
-                                                className={layout.ranges.sending === d ? "chart-range-btn active" : "chart-range-btn"}
-                                                aria-pressed={layout.ranges.sending === d}
-                                                onClick={() => setLayout((prev) => ({...prev, ranges: {...prev.ranges, sending: d}}))}
-                                            >
-                                                {d} {t("common.days")}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    </>}
                                 />
+                                <div className="widget-controls-card">
+                                {typeControl("sending")}
+                                <div className="chart-range" role="group" aria-label={t("dashboard.range")}>
+                                    <span className="chart-range-label">{t("dashboard.range")}</span>
+                                    {RANGE_OPTIONS.map((d) => (
+                                        <button
+                                            key={d}
+                                            type="button"
+                                            className={layout.ranges.sending === d ? "chart-range-btn active" : "chart-range-btn"}
+                                            aria-pressed={layout.ranges.sending === d}
+                                            onClick={() => setLayout((prev) => ({...prev, ranges: {...prev.ranges, sending: d}}))}
+                                        >
+                                            {d} {t("common.days")}
+                                        </button>
+                                    ))}
+                                </div>
+                                </div>
                             </>
                         )}
                     </div>
@@ -1860,9 +1627,7 @@ function Dashboard() {
         const collapsed = isCollapsed(id);
         const collapseBtn = collapseBtnFor(id, "section-collapse-btn");
         // Header count badge for the blocks that have a meaningful
-        // count (the 4 tables + news). The news badge hides while the
-        // news fetch is still loading (v3.0.37: a 0 badge during load
-        // is the same transient-0 the widget fix removes).
+        // count (the 4 tables + news).
         const countFor = {expiring: expiringSoon.length, recentLicenses: recentLicenses.length, recentApiKeys: recentApiKeys.length, recentUsers: recentUsers.length, news: newsLoading ? undefined : newsItems.length};
         const count = countFor[id];
         const iconFor = {actions: <Zap size={16} />, highlights: <Sparkles size={16} />, news: SECTION_ICONS.news, expiring: SECTION_ICONS.expiring, recentLicenses: SECTION_ICONS.recentLicenses, recentApiKeys: SECTION_ICONS.recentApiKeys, recentUsers: SECTION_ICONS.recentUsers};
@@ -1871,8 +1636,9 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-block widget-size-${size.toLowerCase()}${fillRowIds.has(id) ? " widget-fill-row" : ""} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingClass(id)}${dropBeforeClass(id)}${dropAfterClass(id)}`}
+                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
                 data-block={id}
+                {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >
                 <div className="block-head">

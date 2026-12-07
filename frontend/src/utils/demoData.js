@@ -2,10 +2,6 @@ import {DEMO_MODE} from "../config";
 // v3.0.5: single version constant (frontend/src/version.js) — the demo
 // and the real app can never disagree about the version again.
 import {APP_VERSION} from "../version";
-// v3.0.36: the all-true animation-parts default, shared with the
-// provider and AppBackdrop — the demo seed stores it verbatim so a
-// fresh demo DB has every part on, like the real backend default.
-import {DEFAULT_ANIMATION_PARTS} from "../animationSettings";
 
 /**
  * Demo backend: an in-browser mock of the real FastAPI API (v2.3).
@@ -18,7 +14,7 @@ import {DEFAULT_ANIMATION_PARTS} from "../animationSettings";
 
 export {DEMO_MODE};
 
-const STORAGE_KEY = "lmp-demo-db-v35";
+const STORAGE_KEY = "lmp-demo-db-v30";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
@@ -30,29 +26,6 @@ const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/release
 // these; the Dashboard in demo mode tries the live file from
 // raw.githubusercontent.com first and falls back to these when offline.
 const NEWS_ITEMS = [
-    {id: "v339-release", title: {en: "LicenseManagerPro v3.0.39 is out", fa: "نسخه ۳٫۰٫۳۹ لایسنس منیجر پرو منتشر شد"}, body: {en: "Telegram-style active sessions, on both sides: your Profile now lists every device signed in to your account — device, platform, IP, location, login and last-active time — with the current one marked 'This device', and you can end any session, or all the others at once (ending the current one signs you out). Admins get a new Sessions page with every user's sessions, a filter by user, and the power to end any session or all of one user's sessions; every termination is audit-logged. Sessions are stored server-side by token hash only — never the raw token — and the location is never guessed: it stays empty when it cannot be determined.", fa: "نشست‌های فعال به سبک تلگرام، در هر دو سمت: پروفایل شما حالا همه دستگاه‌هایی را که به حساب شما وارد شده‌اند نشان می‌دهد — دستگاه، سیستم‌عامل، آی‌پی، مکان، زمان ورود و آخرین فعالیت — با علامت «این دستگاه» روی نشست جاری، و می‌توانید هر نشست را یا همه نشست‌های دیگر را یک‌جا پایان دهید (پایان‌دادن به نشست جاری شما را خارج می‌کند). مدیران هم صفحه جدید نشست‌ها را دارند با همه نشست‌های کاربران، فیلتر بر اساس کاربر و امکان پایان‌دادن به هر نشست یا همه نشست‌های یک کاربر؛ هر پایان‌دادن در سوابق حسابرسی ثبت می‌شود. نشست‌ها فقط با هش توکن روی سرور ذخیره می‌شوند — هرگز خود توکن — و مکان هرگز حدس زده نمی‌شود: وقتی مشخص نباشد خالی می‌ماند."}, date: "2026-12-06", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v338-release", title: {en: "LicenseManagerPro v3.0.38 is out", fa: "نسخه ۳٫۰٫۳۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two fixes from the v3.0.37 live check: the viewer and support consoles are now completely clean — the panel no longer calls admin-only endpoints for roles that cannot use them, and permission denials stay silent instead of logging errors; and license keys are now hidden from viewers everywhere, not just in the license list — notification messages and the audit log mask keys for viewers too, while admin, manager and support still see the full keys. Also: the demo mock now mirrors the real backend's permissions exactly.", fa: "دو رفع از بررسی زنده نسخه ۳٫۰٫۳۷: کنسول بیننده و پشتیبان حالا کاملاً تمیز است — پنل دیگر درخواست‌های مخصوص ادمین را برای نقش‌هایی که به آن‌ها دسترسی ندارند نمی‌فرستد و رد دسترسی‌ها بی‌صدا می‌ماند به‌جای ثبت خطا؛ و کلیدهای لایسنس حالا همه‌جا از بیننده پنهان‌اند، نه فقط در فهرست لایسنس‌ها — پیام‌های اعلان و سوابق حسابرسی هم برای بیننده کلیدها را می‌پوشانند، در حالی که ادمین، مدیر و پشتیبان همچنان کلید کامل را می‌بینند. همچنین: دموی نمایشی حالا دقیقاً رفتار مجوزهای سامانه واقعی را تکرار می‌کند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v337-release", title: {en: "LicenseManagerPro v3.0.37 is out", fa: "نسخه ۳٫۰٫۳۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Eleven open issues fixed in one round: dashboard widget move buttons now follow the real grid layout instead of list position, the v3.0.19 news item shows real Persian text instead of literal escape codes, the news widget shows a loading state instead of flashing empty, the login page loads correctly when the panel is served under a subpath, the social login panel fits narrow phones, the header avatar falls back to initials when its image fails, chart controls now sit inside their chart cards, the dashboard title stays readable on dark nights, clouds look like real cumulus and mountains read as layered ridges, and the Calendar Events edit flow is verified end to end. Also new: only the viewer role is hidden from license keys — admin, manager and support still see them, so support can resolve customer issues.", fa: "یازده مشکل باز در یک نسخه رفع شد: دکمه‌های جابه‌جایی ویجت‌های داشبورد حالا طبق چیدمان واقعی جدول عمل می‌کنند نه موقعیت در فهرست، خبر نسخه ۳٫۰٫۱۹ با حروف واقعی فارسی نمایش داده می‌شود به‌جای کدهای اسکیپ، ویجت اخبار هنگام بارگذاری حالت بارگذاری نشان می‌دهد به‌جای خالی چشمک زدن، صفحه ورود وقتی پنل زیر یک زیرمسیر سرو می‌شود درست بارگذاری می‌شود، پنل ورود اجتماعی در گوشی‌های باریک جا می‌شود، آواتار سربرگ هنگام خرابی تصویر به حروف اول نام برمی‌گردد، کنترل‌های نمودار حالا داخل کارت نمودار خودشان‌اند، تیتر داشبورد در شب‌های تیره خوانا می‌ماند، ابرها شبیه کومولوس واقعی‌اند و کوه‌ها مثل رشته‌کوه‌های لایه‌ای دیده می‌شوند، و ویرایش رویدادهای تقویم از ابتدا تا انتها بررسی شد. همچنین: فقط نقش بیننده کلیدهای لایسنس را نمی‌بیند — بقیه نقش‌ها مثل قبل می‌بینند تا پشتیبانی بتواند مشکلات مشتری را حل کند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v336-release", title: {en: "LicenseManagerPro v3.0.36 is out", fa: "نسخه ۳٫۰٫۳۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every part of the background animation can now be turned on or off, per admin, in a new Settings > Animation tab: the seasonal scene, tree sway, aurora, clouds, sun, moon and stars, snow, rain, falling leaves and petals, wind streaks, the seasonal marks on cards and buttons, the living marks that slide off and land again, and the login page orbs and rotating headline. Everything stays on by default, and a change applies immediately — no save button, no reload. Phones also get a lighter scene now: fewer snowflakes, raindrops, leaves and petals, two clouds instead of four, and no wind streaks, so the animation stays smooth on small screens.", fa: "حالا هر بخش از انیمیشن پس‌زمینه را می‌توان برای هر مدیر جداگانه روشن یا خاموش کرد، در تب جدید تنظیمات > انیمیشن: صحنه فصلی، تاب خوردن درخت‌ها، شفق قطبی، ابرها، خورشید و ماه و ستاره‌ها، برف، باران، برگ‌ها و گلبرگ‌های ریزان، رگه‌های باد، نشان‌های فصلی روی کارت‌ها و دکمه‌ها، نشان‌های زنده‌ای که سر می‌خورند و دوباره می‌نشینند، و گوی‌ها و تیتر چرخان صفحه ورود. همه بخش‌ها به‌صورت پیش‌فرض روشن‌اند و تغییر بلافاصله اعمال می‌شود — بدون دکمه ذخیره و بدون بارگذاری دوباره. گوشی‌ها هم حالا صحنه سبک‌تری دارند: دانه‌های برف و قطره‌های باران و برگ‌ها و گلبرگ‌های کمتر، دو ابر به‌جای چهار ابر و بدون رگه باد، تا انیمیشن روی صفحه‌های کوچک روان بماند."}, date: "2026-12-04", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v335-release", title: {en: "LicenseManagerPro v3.0.35 is out", fa: "نسخه ۳٫۰٫۳۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "Every date field now opens a calendar picker with a Shamsi, Gregorian and Hijri switch, default Shamsi: the calendar-events date, the IPPanel birth date, and the IPPanel send time (date picker plus a time field). Whatever you pick is still stored as a Gregorian date, exactly as before. And every date shown in the panel now follows your own new Display calendar setting in Settings > General — Shamsi, Gregorian or Hijri — instead of the old site-wide calendar; the header calendar popover shares the same setting, so it can never disagree with the rest of the panel.", fa: "همه فیلدهای تاریخ حالا یک تقویم باز می‌کنند با امکان جابه‌جایی بین شمسی، میلادی و قمری، پیش‌فرض شمسی: تاریخ رویدادهای تقویم، تاریخ تولد در آی‌پی‌پنل و زمان ارسال (تقویم تاریخ به‌همراه فیلد ساعت). هر چیزی که انتخاب کنید هنوز مثل قبل به‌صورت تاریخ میلادی ذخیره می‌شود. و همه تاریخ‌های نمایش داده‌شده در پنل حالا از تنظیم جدید «تقویم نمایشی» خودتان در تنظیمات > عمومی پیروی می‌کنند — شمسی، میلادی یا قمری — به‌جای تقویم سراسری قدیمی سایت؛ تقویم بالای صفحه هم همان تنظیم را دارد، پس هیچ‌وقت با بقیه پنل اختلاف ندارد."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v334-release", title: {en: "LicenseManagerPro v3.0.34 is out", fa: "نسخه ۳٫۰٫۳۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Faster aurora, from your live check of v3.0.33. The aurora moved, but too slowly: on a desktop screen two screenshots 12 seconds apart showed the bands in almost the same places. Now the curtains sweep about twice as fast and are narrower, with real dark gaps between them, so 12 seconds of motion is obvious — the bands clearly change position and shape in green, teal and blue, still only at night. Nothing else in the scene changed: the clouds, trees, sun and everything else stay as they were.", fa: "شفق سریع‌تر، از بررسی زنده شما روی ۳٫۰٫۳۳. شفق حرکت می‌کرد ولی خیلی کند بود: روی صفحه دسکتاپ دو عکس با ۱۲ ثانیه فاصله نوارها را تقریباً سر جایشان نشان می‌داد. حالا پرده‌ها حدود دو برابر سریع‌تر جابه‌جا می‌شوند و باریک‌ترند، با فاصله‌های تیره واقعی بینشان، پس حرکت ۱۲ ثانیه‌ای واضح است — نوارها به‌روشنی جای و شکلشان را با رنگ‌های سبز و فیروزه‌ای و آبی عوض می‌کنند، هنوز فقط شب. بقیه صحنه تغییری نکرده: ابرها، درخت‌ها، خورشید و بقیه چیزها همان‌طور که بودند مانده‌اند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v333-release", title: {en: "LicenseManagerPro v3.0.33 is out", fa: "نسخه ۳٫۰٫۳۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the scene, from your live check of v3.0.32. The aurora finally moves the way you can see it: the curtains sweep widely across the night sky in green, teal and blue, their hems rise and fall, they brighten and fade, and their colour drifts — two screenshots seconds apart now show a clearly different sky. And the aurora only appears at night now, as it should; the day, sunrise and sunset skies are clear of it. The clouds are real cumulus now: tall tiered puffs with a towering dome, sunlit tops and shaded undersides, not flat pills. The tree trunks curve more visibly too, and the far mountains have taller summits and deeper saddles instead of a row of similar triangles.", fa: "اصلاح‌های صحنه، از بررسی زنده شما روی ۳٫۰٫۳۲. شفق قطبی بالاخره جوری حرکت می‌کند که دیده می‌شود: پرده‌ها در آسمان شب با رنگ‌های سبز و فیروزه‌ای و آبی به‌طور گسترده جابه‌جا می‌شوند، لبه‌هایشان بالا و پایین می‌روند، روشن و کم‌نور می‌شوند و رنگشان جابه‌جا می‌شود — پس دو عکس با چند ثانیه فاصله آسمان کاملاً متفاوتی نشان می‌دهند. و شفق حالا فقط شب دیده می‌شود، همان‌طور که باید باشد؛ آسمان روز و طلوع و غروب از آن خالی است. ابرها هم حالا ابرهای واقعی پف‌دارند: توده‌های لایه‌لایه با گنبدی بلند، بالای روشن و زیر سایه‌دار، نه قرص‌های تخت. تنه درخت‌ها هم خمیدگی‌شان بیشتر دیده می‌شود و کوه‌های دور قله‌های بلندتر و دره‌های عمیق‌تری دارند، به‌جای ردیفی از مثلث‌های شبیه هم."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v332-release", title: {en: "LicenseManagerPro v3.0.32 is out", fa: "نسخه ۳٫۰٫۳۲ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the scene, from your live check of v3.0.31. The colourful background animation is now flowing curtains, not straight stripes: tall drapes with wavy hems and moving folds that billow and drift, so two screenshots seconds apart show a clearly different sky. The trees look closer to your reference image now: trunks taper and curve with root flares and bark texture instead of straight poles, canopies are layered maple leaves right out to a leafy edge instead of one smooth blob, and the mountains are ridged rock with stronger light and shadow faces. The clouds are puffy cumulus with soft irregular edges, not flat pills. The sunrise and sunset sun sits further in from the corner now, with clear margin all round, and the login headline stays readable on the night sky in the light theme. The user card shows the creation date in your language now, not the raw timestamp. And the trees sway gently now, as one piece bending with the live wind, instead of sliding and coming apart.", fa: "اصلاح‌های صحنه، از بررسی زنده شما روی ۳٫۰٫۳۱. انیمیشن رنگی پس‌زمینه حالا پرده‌هایی روان است، نه نوارهای مستقیم: پرده‌های بلند با لبه‌های موج‌دار و چین‌هایی که جابه‌جا می‌شوند و موج می‌زنند، پس دو عکس با چند ثانیه فاصله آسمان کاملاً متفاوتی نشان می‌دهند. درخت‌ها حالا به عکس مرجع شما نزدیک‌ترند: تنه‌ها باریک و خمیده‌اند، با ریشه‌های پهن در پایین و بافت پوست درخت، به‌جای میله‌های مستقیم؛ تاج‌ها لایه‌لایه برگ افرایند تا لبه‌ای برگی، به‌جای یک توده صاف؛ و کوه‌ها سنگ‌های خط‌الراس‌دار با سایه و روشن قوی‌ترند. ابرها پف‌دار و طبیعی‌اند با لبه‌های نرم و نامنظم، نه قرص‌های تخت. خورشید طلوع و غروب حالا با فاصله از گوشه می‌نشیند و دور آن فضای خالی است، و تیتر صفحه ورود در تم روشن روی آسمان شب خوانا می‌ماند. کارت کاربر هم حالا تاریخ ایجاد را به زبان شما نشان می‌دهد، نه زمان خام. و درخت‌ها حالا آرام و یکپارچه با باد زنده خم می‌شوند، به‌جای اینکه سُر بخورند و از هم جدا شوند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v331-release", title: {en: "LicenseManagerPro v3.0.31 is out", fa: "نسخه ۳٫۰٫۳۱ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two things from your live check of v3.0.30. First, the deployed demo itself: it was serving the wrong build, so sign-in failed for every demo account and the login logo broke — the correct demo build is deployed now and sign-in works again. Second, the scene: the colourful ribbons now drift visibly instead of sitting still, the tree canopies are made of bigger maple leaves with veins you can actually see, the trunks are warmer and curve more naturally, and the mountains have stronger light and shadow faces so the ranges read as separate ridges. In IPPanel, the account section is now just Documents — the login and my-info cards are gone — and the section navigator is a tab row; on small screens the tabs that don't fit sit behind a down-arrow that opens them as a list.", fa: "دو مورد از بررسی زنده شما روی ۳٫۰٫۳۰. اول، خود دمو: بیلد اشتباه روی دمو نصب شده بود، پس ورود با همه حساب‌های دمو ناموفق بود و لوگوی صفحه ورود خراب می‌شد — حالا بیلد درست دمو نصب شده و ورود دوباره کار می‌کند. دوم، صحنه: نوارهای رنگی حالا به‌وضوح حرکت می‌کنند و ثابت نمی‌مانند، تاج درخت‌ها از برگ‌های افرای بزرگ‌تر با رگبرگ‌هایی ساخته شده که واقعاً دیده می‌شوند، تنه‌ها گرم‌ترند و طبیعی‌تر خم می‌شوند، و کوه‌ها سایه و روشن قوی‌تری دارند تا خط‌الراس‌ها جدا از هم دیده شوند. در آی‌پی‌پنل، بخش حساب کاربری حالا فقط مدارک است — کارت‌های ورود و اطلاعات من حذف شدند — و ناوبری بخش‌ها یک نوار تب است؛ در صفحه‌های کوچک، تب‌هایی که جا نمی‌شوند پشت یک فلش رو به پایین قرار می‌گیرند که آن‌ها را به‌صورت لیست باز می‌کند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v330-release", title: {en: "LicenseManagerPro v3.0.30 is out", fa: "نسخه ۳٫۰٫۳۰ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.29. The trees finally sway visibly: the sway now runs at a constant speed instead of easing in and out, so the tree stands in a clearly different pose in screenshots seconds apart — the identical-frames problem is gone. The colourful background animation is now distinct drifting ribbons, not a static wash, and the ribbons visibly move. The small leaf on buttons is a real lobed maple leaf now — an orange blade with dark veins and a stem you can actually see. The sunrise and sunset clouds no longer carry pale discs that looked like extra suns — there is exactly one sun per phase. The mountains are layered ridges now, with a darker foreground ridge, and the login page's rotating headline no longer prints two slides over each other.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۹. درخت‌ها بالاخره به‌وضوح تاب می‌خورند: تاب خوردن حالا با سرعت ثابت انجام می‌شود، به‌جای اینکه آهسته شروع و تمام شود، پس درخت در عکس‌هایی با چند ثانیه فاصله در حالت کاملاً متفاوتی می‌ایستد — مشکل قاب‌های یکسان رفع شد. انیمیشن رنگی پس‌زمینه حالا نوارهای مشخص و در حال حرکت است، نه یک لکه ثابت، و نوارها به‌وضوح جابه‌جا می‌شوند. برگ کوچک روی دکمه‌ها حالا یک برگ افرای واقعی با لبه‌های نوک‌تیز است — یک برگ نارنجی با رگبرگ‌های تیره و ساقه‌ای که واقعاً دیده می‌شود. ابرهای طلوع و غروب دیگر قرص‌های کمرنگی که شبیه خورشیدهای اضافه بودند ندارند — در هر حالت دقیقاً یک خورشید هست. کوه‌ها حالا خط‌الراس‌های لایه‌لایه‌اند، با یک خط‌الراس تیره در جلو، و تیتر چرخان صفحه ورود دیگر دو اسلاید را روی هم چاپ نمی‌کند."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v329-release", title: {en: "LicenseManagerPro v3.0.29 is out", fa: "نسخه ۳٫۰٫۲۹ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.28 — plus the colourful background animation is back. The day sun now shines even when it is raining (dimmed through the rain, never hidden), and at sunrise and sunset it sits genuinely low on the horizon, above the page, instead of high at the top. Leaves finally fall in the rain too — visible lobed maple leaves drifting down across the scene alongside the rain — and the leaves on the quick-access buttons are alive again: the cycle now covers those buttons, so a settled leaf slides off and a new one lands. The colourful background animation is back, layered with the seasonal scene the way AutoDS keeps it: soft brand-colour blobs drifting slowly behind the cards, in the season's colours. The trees look closer to your reference image now: canopies made of individual red, orange and yellow maple leaves instead of one smooth wash, darker branches forking out of the foliage, mountains with rock faces, and a puddle at the bottom of the scene mirroring the sky and the trees with floating leaves. Clouds show in every weather now — bright on sunny days, grey-blue in rain — so the sky is never a flat gradient. And the button leaves are bigger, with visible veins and a stem. The light theme is fixed too: one tap on the theme button now flips the whole page between light and dark, instead of changing only the label.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۸ — به‌علاوه بازگشت انیمیشن رنگی پس‌زمینه. خورشید روز حالا حتی وقتی باران می‌بارد می‌تابد (از میان باران کم‌نور، نه پنهان)، و موقع طلوع و غروب واقعاً پایین در افق می‌نشیند، بالای صفحه، به‌جای اینکه بالا در مرکز باشد. برگ‌ها بالاخره در باران هم می‌ریزند — برگ‌های افرای قابل‌مشاهده که در کنار باران روی صحنه پایین می‌آیند — و برگ‌های روی دکمه‌های دسترسی سریع دوباره زنده‌اند: چرخه حالا آن دکمه‌ها را هم شامل می‌شود، پس برگ نشسته سر می‌خورد و می‌افتد و برگ تازه‌ای می‌نشیند. انیمیشن رنگی پس‌زمینه برگشته، لایه‌لایه با صحنه فصلی، همان‌طور که AutoDS آن را نگه می‌دارد: لکه‌های نرم رنگ برند که به‌آرامی پشت کارت‌ها حرکت می‌کنند، با رنگ‌های فصل. درخت‌ها حالا به عکس مرجع شما نزدیک‌ترند: تاج‌هایی از برگ‌های افرای قرمز و نارنجی و زرد به‌جای یک سطح صاف، شاخه‌های تیره‌تر که از میان برگ‌ها شاخه می‌شوند، کوه‌هایی با سطوح سنگی، و یک برکه کوچک در پایین صحنه که آسمان و درخت‌ها را با برگ‌های شناور بازتاب می‌دهد. ابرها حالا در هر هوایی دیده می‌شوند — در روزهای آفتابی روشن، در باران خاکستری‌آبی — پس آسمان دیگر یک گرادیان صاف نیست. و برگ‌های روی دکمه‌ها بزرگ‌تر شده‌اند با رگبرگ‌ها و ساقه‌ای دیده‌شونده. تم روشن هم درست شد: یک ضربه روی دکمه تم حالا کل صفحه را بین روشن و تیره جابه‌جا می‌کند، به‌جای اینکه فقط برچسب عوض شود."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v328-release", title: {en: "LicenseManagerPro v3.0.28 is out", fa: "نسخه ۳٫۰٫۲۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.27: the trees now sway on rhythms that never repeat within minutes, so two screenshots seconds apart finally show different poses \\u2014 and the whole tree is visible now, canopy tops and branches included, instead of being sliced off at the top. The small mark on buttons and cards is a real lobed maple leaf now, not a five-pointed star. The leaves on buttons are alive and easier to see: the cycle runs faster, moves two or three marks at a time, prefers the buttons you can actually see, and now covers the sidebar links too. At sunrise and sunset the low sun finally shows \\u2014 a distinct orange disc at the same spot the moon sits at night \\u2014 even when it is raining (dimmed, not hidden). And the trees and mountains look more like real ones: canopies with varied leaf tones and stronger light and shade, thicker warm-brown branches that fork at the tip, and mountains with jagged rock ridgelines and visible gullies. Plus a hidden check tool: add ?tod=night, ?tod=day, ?tod=sunrise or ?tod=sunset to the address (before the #) to show any time of day at any hour, so the night, day, sunrise and sunset scenes can all be checked whenever you like.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۷: درخت‌ها حالا با ریتم‌هایی تاب می‌خورند که در چند دقیقه تکرار نمی‌شوند، پس دو عکس با چند ثانیه فاصله بالاخره حالت‌های متفاوتی نشان می‌دهند \\u2014 و کل درخت حالا دیده می‌شود، با تاج و شاخه‌ها، به‌جای اینکه از بالا بریده شود. علامت کوچک روی دکمه‌ها و کارت‌ها حالا یک برگ افرای واقعی با لبه‌های نوک‌تیز است، نه یک ستاره پنج‌پر. برگ‌های روی دکمه‌ها زنده‌اند و راحت‌تر دیده می‌شوند: چرخه سریع‌تر شده، هر بار دو یا سه علامت را جابه‌جا می‌کند، دکمه‌هایی را ترجیح می‌دهد که واقعاً دیده می‌شوند و حالا لینک‌های سایدبار را هم شامل می‌شود. موقع طلوع و غروب خورشید بالاخره خورشید پایین دیده می‌شود \\u2014 یک قرص نارنجی مشخص در همان جایی که ماه شب‌ها می‌نشیند \\u2014 حتی وقتی باران می‌بارد (کم‌نور، نه پنهان). و درخت‌ها و کوه‌ها بیشتر شبیه واقعی‌اند: تاج‌هایی با رنگ‌های متنوع برگ و نور و سایه قوی‌تر، شاخه‌های ضخیم قهوه‌ای گرم که در نوک شاخه می‌شوند، و کوه‌هایی با خط‌الراس‌های سنگی ناهموار و شیارهای دیده‌شونده. و یک ابزار پنهان برای بررسی: با افزودن ?tod=night یا ?tod=day یا ?tod=sunrise یا ?tod=sunset به آدرس (قبل از #) هر ساعت از شبانه‌روز را می‌شود نشان داد، پس صحنه‌های شب، روز، طلوع و غروب را هر وقت که بخواهید می‌شود بررسی کرد."}, date: "2026-12-03", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v327-release", title: {en: "LicenseManagerPro v3.0.27 is out", fa: "نسخه ۳٫۰٫۲۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "The seasonal scene now follows the day and night: the moon and stars come out at night, the sun shines by day, and at sunrise and sunset the sun sits low on the horizon under a warm orange sky \u2014 computed from the real sunrise and sunset for your city, in every season, in both light and dark themes. The falling leaves are real fallen autumn leaves now \u2014 lobed maple-like leaves with veins and short stems, like 🍂 \u2014 and the small leaf marks on buttons and cards match them. Everything in the scene is drawn to look real now: the trees have natural irregular canopies with visible branches and bend in the wind instead of sliding, the mountains are hazy layered ranges with rock gullies, the clouds are puffy cumulus, and the moon shows its craters. And the leaves on buttons are alive: one slides off a button and falls away, and a new one lands there a little later, at random times on different buttons. And adding an event from the header calendar now opens a centred popup, like the Calendar Events page, instead of a form inside the calendar panel.", fa: "صحنه فصلی حالا شب و روز را دنبال می‌کند: شب‌ها ماه و ستاره‌ها بیرون می‌آیند، روزها خورشید می‌تابد، و موقع طلوع و غروب خورشید پایینِ افق زیر یک آسمان گرم نارنجی می‌نشیند \u2014 بر اساس طلوع و غروب واقعی شهر شما محاسبه می‌شود، در همه فصل‌ها و در هر دو تم روشن و تیره. برگ‌های در حال ریزش حالا برگ‌های پاییزی واقعی‌اند \u2014 برگ‌های افرا با چند لبهٔ نوک‌تیز، رگبرگ و ساقه کوتاه، مثل 🍂 \u2014 و علامت‌های کوچک برگ روی دکمه‌ها و کارت‌ها هم همان شکل‌اند. همه‌چیز در صحنه حالا طوری کشیده شده که واقعی به نظر برسد: درخت‌ها تاج نامنظم طبیعی با شاخه‌های دیده‌شونده دارند و در باد خم می‌شوند به‌جای اینکه سُر بخورند، کوه‌ها رشته‌های لایه‌لایه با مه و شیارهای سنگی‌اند، ابرها پف‌دار و طبیعی‌اند، و ماه دهانه‌هایش را نشان می‌دهد. و برگ‌های روی دکمه‌ها زنده‌اند: یکی از روی دکمه سر می‌خورد و می‌افتد و کمی بعد یک برگ تازه همان‌جا می‌نشیند، در زمان‌های تصادفی روی دکمه‌های مختلف. و افزودن رویداد از تقویم هدر حالا یک پنجرهٔ وسط صفحه باز می‌کند، مثل صفحهٔ رویدادهای تقویم، به‌جای فرم داخل پنجرهٔ تقویم."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v326-release", title: {en: "LicenseManagerPro v3.0.26 is out", fa: "نسخه ۳٫۰٫۲۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Fixes for the seasonal scene, from your live check of v3.0.25: the scene finally moves the way it should \u2014 trees sway, clouds drift and leaves fall visibly within seconds, on the login page and every inner page. The moon now shows at night, and the rain and snow follow the live weather for your city: the Settings connection test used to report one condition while the scene showed another, because the test answer was fixed and never read the live weather \u2014 both now read the same live Open-Meteo data, and a failed live fetch no longer invents weather or wipes the last good condition. Falling leaves pause while it rains or snows, the trees and mountains are drawn more naturally, and the seasonal scene now shows behind the login form too. The /admins address no longer opens a blank page \u2014 it takes you to User Management instead.", fa: "اصلاح‌های صحنه فصلی، از بررسی زنده شما روی ۳٫۰٫۲۵: صحنه بالاخره همان‌طور که باید حرکت می‌کند \u2014 درخت‌ها تاب می‌خورند، ابرها حرکت می‌کنند و برگ‌ها در چند ثانیه به‌وضوح می‌ریزند، در صفحه ورود و همه صفحه‌های داخلی. ماه حالا شب‌ها دیده می‌شود و باران و برف از آب‌وهوای زنده شهر شما پیروی می‌کنند: تست اتصال در تنظیمات قبلاً یک وضعیت را گزارش می‌داد و صحنه وضعیت دیگری نشان می‌داد، چون جواب تست ثابت بود و هرگز آب‌وهوای زنده را نمی‌خواند \u2014 حالا هر دو همان داده زنده Open-Meteo را می‌خوانند و اگر خواندن زنده ناموفق باشد دیگر آب‌وهوا ساخته نمی‌شود و آخرین وضعیت درست هم پاک نمی‌شود. برگ‌های در حال ریزش موقع باران یا برف متوقف می‌شوند، درخت‌ها و کوه‌ها طبیعی‌تر کشیده شده‌اند و صحنه فصلی حالا پشت فرم ورود هم دیده می‌شود. آدرس /admins دیگر صفحه خالی باز نمی‌کند \u2014 به‌جای آن به مدیریت کاربران می‌رود."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v325-release", title: {en: "LicenseManagerPro v3.0.25 is out", fa: "نسخه ۳٫۰٫۲۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The panel background is now a living seasonal scene: snow-covered trees and snowmen in winter, yellow and red leaves in autumn, fruit-bearing trees in summer and blossoming trees in spring, with mountains behind them \u2014 and the scene follows the season where you are. Live weather joins in too: snow falls when it snows, rain when it rains, clouds drift when it is cloudy and the sun shines when it is sunny, with the wind blowing the particles along. Each admin picks their own city in Profile \u2014 country, then province, then city, no typing \u2014 or lets the panel default set by the main admin in Settings decide; the main admin can also choose the weather provider, the free Open-Meteo service or OpenWeatherMap or WeatherAPI with their own key, and test the connection from Settings. The background stays purely decorative: it never covers buttons or text, and it switches off when you prefer reduced motion. Try it in the live demo: https://rzatkv.github.io/LicenseManagerPro/", fa: "پس‌زمینه پنل حالا یک صحنه زنده فصلی است: درختان پوشیده از برف و آدم‌برفی‌ها در زمستان، برگ‌های زرد و قرمز در پاییز، درختان میوه‌دار در تابستان و درختان شکوفه‌دار در بهار، با کوه‌هایی در پس‌زمینه — و صحنه فصلِ جایی را دنبال می‌کند که شما هستید. آب‌وهوای زنده هم همراه است: وقتی برف می‌بارد برف می‌بارد، وقتی باران می‌بارد باران می‌بارد، ابرها وقتی ابری است حرکت می‌کنند و وقتی آفتابی است خورشید می‌تابد، و باد ذره‌ها را با خودش می‌برد. هر مدیر شهر خودش را در پروفایل انتخاب می‌کند — اول کشور، بعد استان، بعد شهر، بدون تایپ — یا شهر پیش‌فرضی که مدیر اصلی در تنظیمات تعیین کرده اعمال می‌شود؛ مدیر اصلی می‌تواند سرویس آب‌وهوا را هم انتخاب کند، سرویس رایگان Open-Meteo یا OpenWeatherMap یا WeatherAPI با کلید خودشان، و اتصال را از تنظیمات تست کند. پس‌زمینه کاملاً تزئینی می‌ماند: هرگز دکمه‌ها یا متن را نمی‌پوشاند و اگر کاهش حرکت را ترجیح می‌دهید خاموش می‌شود. در دموی زنده امتحان کنید: https://rzatkv.github.io/LicenseManagerPro/"}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v324-release", title: {en: "LicenseManagerPro v3.0.24 is out", fa: "نسخه ۳٫۰٫۲۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix for the Calendar Events page: it showed a 'Not Found' error at the top on the real server. The page called the events API at /api/v1/calendar-events, but the server only serves /api/calendar-events \u2014 so every list, add, edit and delete call came back 404. The calls now use the correct path, so the page loads and your events save on the server too, not just in the demo.", fa: "یک اصلاح برای صفحه رویدادهای تقویم: روی سرور واقعی بالای صفحه خطای «یافت نشد» نشان می‌داد. صفحه رویدادها را از مسیر /api/v1/calendar-events صدا می‌زد، ولی سرور فقط /api/calendar-events را دارد \u2014 پس همه فراخوانی‌های فهرست، افزودن، ویرایش و حذف با خطای ۴۰۴ برمی‌گشتند. فراخوانی‌ها حالا مسیر درست را استفاده می‌کنند، پس صفحه بارگذاری می‌شود و رویدادهای شما روی سرور هم ذخیره می‌شوند، نه فقط در دمو."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v323-release", title: {en: "LicenseManagerPro v3.0.23 is out", fa: "نسخه ۳٫۰٫۲۳ لایسنس منیجر پرو منتشر شد"}, body: {en: "The header calendar finally fits your phone: the popover is compact now, so the date converter sits within reach without scrolling \u2014 and the converter itself is three separate year, month and day fields with a Convert button, accepting Persian digits too. The month grid shows the previous and next months' days instead of blank cells, and tapping one jumps to that month. You can also add your own events to any day: they show as a dot on the day and in the day's occasions, and the new Calendar Events page under the Add-ons menu lists, edits and deletes them. IPPanel moved into the same Add-ons menu. Logos can be SVG files now, in all three logo uploads.", fa: "تقویم هدر بالاخره در گوشی جا می‌شود: پنجره جمع‌وجورتر شده، پس مبدل تاریخ بدون اسکرول در دسترس است \u2014 و خود مبدل هم سه فیلد جداگانهٔ سال، ماه و روز با دکمهٔ تبدیل شده که اعداد فارسی را هم می‌پذیرد. گرید ماه روزهای ماه قبل و بعد را به‌جای سلول‌های خالی نشان می‌دهد و با ضربه‌زدن به آن‌ها به همان ماه می‌روید. می‌توانید برای هر روز رویداد خودتان را هم اضافه کنید: به‌صورت نقطه روی آن روز و در مناسبت‌های روز نشان داده می‌شود، و صفحهٔ جدید «رویدادهای تقویم» در منوی افزونه آن‌ها را فهرست، ویرایش و حذف می‌کند. آی‌پی‌پنل هم به همان منوی افزونه منتقل شد. لوگوها حالا می‌توانند فایل SVG باشند، در هر سه آپلود لوگو."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v322-release", title: {en: "LicenseManagerPro v3.0.22 is out", fa: "نسخه ۳٫۰٫۲۲ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix from your report: the dashboard no longer leaves a wide empty gap you cannot fill. The widget grid placed widgets row by row and never backfilled the cell a wide widget left empty, so a medium widget left a whole column empty in its row \u2014 and dragging could only reorder the list, never drop a widget into that empty cell; dragging toward the gap moved the widget to the end instead. The grid now packs densely, so every empty cell is filled automatically, and an empty chart keeps its full height instead of collapsing to a dash, so rows stay even.", fa: "یک اصلاح از گزارش شما: داشبورد دیگر فاصلهٔ خالی بزرگی که نمی‌شود پرش کرد باقی نمی‌گذارد. گرید ویجت‌ها ویجت‌ها را ردیف‌به‌ردیف می‌چید و سلول خالیِ مانده از یک ویجت عریض را هرگز پر نمی‌کرد، پس یک ویجت متوسط یک ستون کامل را در ردیفش خالی می‌گذاشت \u2014 و کشیدن هم فقط ترتیب فهرست را عوض می‌کرد و هرگز نمی‌توانست ویجت را داخل آن سلول خالی بیندازد؛ کشیدن به سمت فاصلهٔ خالی ویجت را به انتها می‌برد. حالا گرید به‌صورت فشرده می‌چیند، پس هر سلول خالی خودکار پر می‌شود، و نمودار خالی هم به‌جای جمع‌شدن به یک خط تیره ارتفاع کاملش را حفظ می‌کند، پس ردیف‌ها یکدست می‌مانند."}, date: "2026-12-02", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v321-release", title: {en: "LicenseManagerPro v3.0.21 is out", fa: "نسخه ۳٫۰٫۲۱ لایسنس منیجر پرو منتشر شد"}, body: {en: "One fix from your report: the saved theme now survives logout and login. Setting a theme right after a page loaded could still be overwritten by the saved preferences arriving a moment later \u2014 the change looked applied, then the page snapped back to the default, and the overwritten value was even saved back to the server, so the next login opened with the default theme too. A change made while the saved preferences are still loading now wins over the server copy, and it is pushed to the server as soon as the load finishes \u2014 so the theme you pick is the theme you get after logging in again, on the login page as well.", fa: "یک اصلاح از گزارش شما: تم ذخیره‌شده حالا بعد از خروج و ورود دوباره می‌ماند. تنظیم تم درست بعد از بازشدن صفحه گاهی با رسیدن تنظیمات ذخیره‌شدهٔ سرور بازنویسی می‌شد \u2014 تغییر اعمال‌شده به نظر می‌رسید، بعد صفحه به تم پیش‌فرض برمی‌گشت و مقدار بازنویسی‌شده حتی دوباره روی سرور ذخیره می‌شد، پس ورود بعدی هم با تم پیش‌فرض باز می‌شد. حالا تغییری که موقع بارگذاری تنظیمات ذخیره‌شده انجام می‌شود بر نسخهٔ سرور پیروز می‌شود و به‌محض کامل‌شدن بارگذاری به سرور فرستاده می‌شود، پس تمی که انتخاب می‌کنید همان تمی است که بعد از ورود دوباره می‌بینید \u2014 در صفحهٔ ورود هم."}, date: "2026-12-01", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v320-release", title: {en: "LicenseManagerPro v3.0.20 is out", fa: "نسخه ۳٫۰٫۲۰ لایسنس منیجر پرو منتشر شد"}, body: {en: "Five fixes for things you reported from your phone and the live server. The header calendar's date converter is reachable on phones now: the popover was sized against the full viewport, so with the keyboard open the converter sat behind it and the panel could not be scrolled \u2014 it now clamps to the visible viewport, scrolls with touch, and keeps the focused converter field in view. The panel name is yours to set: Settings → General has a Persian and an English name \u2014 the Persian name shows only in Persian UI, the English name in every other language \u2014 stored on the server for every admin, driving the header brand, login page, About page and browser title. Dashboard widgets finally drag where you want them: the old HTML5 drag never fired on a fast drag and could not scroll mid-drag, so stacking widgets in your order was impossible \u2014 dragging is now pointer-based for mouse, touch and pen, with auto-scroll while you drag, an insertion line showing exactly where the widget will land, and the arrangement saved per admin. The theme no longer changes on its own: a change made before the server's saved preferences finished loading was overwritten by the stale server theme, and a change saved while the server was unreachable was lost on the next load \u2014 your change now always wins over the server copy. And logos upload as files now: saving the dark/light logo failed with 'logo_url_light must be at most 200000 characters' because the logo was stored as a giant base64 string \u2014 logos are uploaded as files, downscaled to at most 192px, and only a short path is stored; a logo already stored as a data URL is converted to a file automatically the next time you save Settings.", fa: "پنج اصلاح برای مواردی که از تلفن و سرور زنده گزارش کردید. مبدل تاریخ تقویم هدر حالا در گوشی‌ها در دسترس است: پنجرهٔ تقویم به اندازهٔ کل ویوپورت ساخته شده بود، پس با بازشدن صفحه‌کلید مبدل پشت آن می‌ماند و پنجره قابل اسکرول نبود \u2014 حالا به اندازهٔ ویوپورت قابل‌مشاهده محدود می‌شود، با لمس اسکرول می‌شود و فیلد مبدل را در دید نگه می‌دارد. نام پنل را خودتان می‌توانید تنظیم کنید: تنظیمات ← عمومی حالا یک نام فارسی و یک نام انگلیسی دارد \u2014 نام فارسی فقط در رابط فارسی نشان داده می‌شود و نام انگلیسی در همهٔ زبان‌های دیگر \u2014 روی سرور ذخیره می‌شود، برای همهٔ مدیران اعمال می‌شود و نام هدر، صفحهٔ ورود، صفحهٔ درباره و عنوان مرورگر را تعیین می‌کند. ویجت‌های داشبورد بالاخره همان‌جایی می‌روند که می‌خواهید: کشیدن قدیمی HTML5 در کشیدن سریع اصلاً شروع نمی‌شد و وسط کشیدن صفحه را اسکرول نمی‌کرد، پس چیدن ویجت‌ها به ترتیب دلخواه ممکن نبود \u2014 کشیدن حالا مبتنی بر اشاره‌گر است (ماوس، لمس و قلم)، وسط کشیدن صفحه خودکار اسکرول می‌شود، یک خط نشان می‌دهد ویجت دقیقاً کجا می‌نشیند، و چیدمان برای هر مدیر ذخیره می‌شود. تم دیگر خودبه‌خود عوض نمی‌شود: تغییری که پیش از کامل‌شدن بارگذاری تنظیمات ذخیره‌شدهٔ سرور انجام می‌شد، با تم قدیمی سرور بازنویسی می‌شد، و تغییری که موقع در دسترس‌نبودن سرور ذخیره می‌شد در بارگذاری بعدی از دست می‌رفت \u2014 حالا تغییر شما همیشه بر نسخهٔ سرور پیروز می‌شود. و لوگوها حالا به‌صورت فایل بارگذاری می‌شوند: ذخیرهٔ لوگوی تیره/روشن با خطای «logo_url_light must be at most 200000 characters» ناموفق بود، چون لوگو به‌صورت یک رشتهٔ base64 غول‌پیکر ذخیره می‌شد \u2014 لوگوها حالا به‌صورت فایل بارگذاری می‌شوند، حداکثر تا ۱۹۲ پیکسل کوچک می‌شوند و فقط یک مسیر کوتاه ذخیره می‌شود؛ لوگوی از پیش ذخیره‌شده به‌صورت data URL هم در ذخیرهٔ بعدی تنظیمات خودکار به فایل تبدیل می‌شود."}, date: "2026-12-01", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v319-release", title: {en: "LicenseManagerPro v3.0.19 is out", fa: "نسخه ۳٫۰٫۱۹ لایسنس منیجر پرو منتشر شد"}, body: {en: "One correction from your report: the Profile page is two columns on desktop again \u2014 the v3.0.18 single column was a misreading; you wanted two columns on larger screens, with Connected accounts sitting directly under Two-factor authentication. The columns are now placed explicitly, so on desktop the first column holds the profile card above change password, and the second holds Two-factor authentication above Connected accounts. On phones everything still stacks in one column in the same order. The background animation is visibly moving now too: the v3.0.18 backdrop moved on paper but the live demo's pixels barely changed, so the blobs are sharper, brighter, faster and travel further \u2014 on the login page and every inner page \u2014 proven by comparing screenshots seconds apart. Collapsed dashboard widgets fold properly now too: the grid used to stretch every block in a row to the tallest one, so a folded widget stayed tall and the quick-access block kept empty space below its buttons \u2014 blocks now end right after their own content. Dashboard lists stay the same height now too: news shows the first 2 items and every other list shows 5 rows, the rest scrolling inside the widget \u2014 the widget never grows as items are added \u2014 and the counts are admin settings in Settings \u2192 Widget settings. News is also fetched fresh from the news file on every load now, never from a cache, so a new release shows immediately. The login page also shows your saved theme from the first paint now: the theme used to live only in the app code, so until it loaded the login page showed the default theme \u2014 a tiny script now applies your saved theme before anything paints, so the login page opens in your theme immediately. There is also a header calendar now: a calendar button next to the bell opens a small dropdown with the current month, Jalali / Gregorian / Hijri switching (default Jalali, remembered per admin), occasions for the selected day in Persian and English, a date converter that jumps the grid to the converted date, and a back-to-today button \u2014 everything bundled inside the app and fully offline, so it keeps working with no internet at all. Change password is a popup now too: the Profile page shows a gradient Change password card in the same place, and tapping it opens the same form in a modal \u2014 backdrop, Escape and \u00d7 close it, and focus stays inside while it is open.", fa: "یک اصلاح از گزارش شما: صفحه پروفایل در دسکتاپ دوباره دو ستونه شد \u2014 تک‌ستونه‌شدن در ۳٫۰٫۱۸ برداشت اشتباه بود؛ شما دو ستون در صفحه‌های بزرگ‌تر می‌خواستید و فقط می‌خواستید «حساب‌های متصل» دقیقاً زیر «احراز هویت دو مرحله‌ای» باشد. ستون‌ها حالا صریح جانمایی شده‌اند، پس در دسکتاپ ستون اول کارت پروفایل را بالای تغییر رمز عبور دارد و ستون دوم احراز هویت دو مرحله‌ای را بالای حساب‌های متصل. در گوشی همه‌چیز مثل قبل در یک ستون و به همان ترتیب زیر هم می‌آید. انیمیشن پس‌زمینه هم حالا واقعاً حرکت می‌کند: پس‌زمینه ۳٫۰٫۱۸ روی کاغذ حرکت می‌کرد ولی پیکسل‌های دموی زنده تقریباً هیچ تغییری نمی‌کردند، پس لکه‌ها تیزتر، روشن‌تر، سریع‌تر شدند و بیشتر حرکت می‌کنند \u2014 در صفحه ورود و همه صفحه‌های داخلی \u2014 و با مقایسه اسکرین‌شات‌هایی با چند ثانیه فاصله ثابت شده است. ویجت‌های جمع‌شده داشبورد هم حالا درست تا می‌شوند: گرید قبلاً همه بلاک‌های یک ردیف را به اندازه بلندترین‌شان می‌کشید، پس ویجت جمع‌شده بلند می‌ماند و بلاک دسترسی سریع زیر دکمه‌هایش فضای خالی داشت \u2014 حالا هر بلاک درست بعد از محتوای خودش تمام می‌شود. فهرست‌های داشبورد هم حالا ارتفاع ثابتی دارند: اخبار ۲ مورد اول و هر فهرست دیگر ۵ ردیف را نشان می‌دهند و بقیه داخل ویجت اسکرول می‌شوند \u2014 ویجت هرگز با اضافه‌شدن موردها بلند نمی‌شود \u2014 و تعدادها تنظیمات مدیر هستند در تنظیمات ← تنظیمات ویجت‌ها. اخبار هم حالا در هر بارگذاری تازه از فایل اخبار خوانده می‌شود، هرگز از کش، پس نسخه جدید بلافاصله دیده می‌شود. صفحه ورود هم حالا تم ذخیره‌شده شما را از همان اولین نقاشی نشان می‌دهد: تم قبلاً فقط داخل کد برنامه بود، پس تا وقتی برنامه بارگذاری می‌شد صفحه ورود تم پیش‌فرض را نشان می‌داد \u2014 حالا یک اسکریپت کوچک تم ذخیره‌شده شما را پیش از هر نقاشی اعمال می‌کند، پس صفحه ورود بلافاصله با تم شما باز می‌شود. یک تقویم در هدر هم اضافه شد: دکمه تقویم کنار زنگوله یک پنجره کوچک باز می‌کند با ماه جاری، تغییر شمسی / میلادی / قمری (پیش‌فرض شمسی، برای هر مدیر ذخیره می‌شود)، مناسبت‌های روز انتخاب‌شده به فارسی و انگلیسی، مبدل تاریخ که گرید را به تاریخ تبدیل‌شده می‌برد، و دکمه بازگشت به امروز \u2014 همه‌چیز داخل برنامه است و کاملاً آفلاین کار می‌کند، پس بدون اینترنت هم کار می‌کند. تغییر رمز عبور هم حالا پنجره است: صفحه پروفایل در همان جا یک کارت گرادیانی «تغییر رمز عبور» نشان می‌دهد و با ضربه‌زدن همان فرم در یک پنجره باز می‌شود — با پس‌زمینه، Escape و × بسته می‌شود."}, date: "2026-11-30", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v318-release", title: {en: "LicenseManagerPro v3.0.18 is out", fa: "نسخه ۳٫۰٫۱۸ لایسنس منیجر پرو منتشر شد"}, body: {en: "Five fixes from your reports: on the Profile page, Connected accounts now sits directly under Two-factor authentication at every screen size — the two-column layout used to drop it under the profile card on desktop. The login page's social panel got a fresh look — a gradient heading and taller brand buttons with a hover lift. And the animated background is finally visible: the aurora blobs are brighter, bigger and twice as fast, and the login orbs drift visibly too. Settings now lets you upload a separate logo for the light theme and the dark theme \u2014 one upload used to set the same logo everywhere. The login page now follows branding changes live: rename the site or swap the logo in Settings and an already-open login page updates its name, logo, tab title and favicon without a reload — and a fresh login shows the new branding too. Reduced motion still freezes everything.", fa: "پنج اصلاح از گزارش‌های شما: در صفحه پروفایل، «حساب‌های متصل» حالا در همه اندازه‌های صفحه دقیقاً زیر «احراز هویت دو مرحله‌ای» است — چیدمان دو ستونه قبلاً آن را در دسکتاپ زیر کارت پروفایل می‌انداخت. باکس ورود با شبکه‌های اجتماعی هم ظاهر تازه‌ای گرفت — سربرگ گرادیانی و دکمه‌های برند بلندتر با افکت شناور شدن هنگام هاور. و انیمیشن پس‌زمینه بالاخره دیده می‌شود: لکه‌های شفق قطبی روشن‌تر، بزرگ‌تر و دو برابر سریع‌تر شده‌اند و گوی‌های صفحه ورود هم به‌وضوح حرکت می‌کنند. در تنظیمات حالا می‌توانید برای تم روشن و تم تیره لوگوی جداگانه آپلود کنید \u2014 قبلاً یک آپلود همان لوگو را همه‌جا می‌گذاشت. صفحه ورود حالا تغییرات هویت بصری را زنده دنبال می‌کند: نام سایت یا لوگو را در تنظیمات عوض کنید و صفحه ورودِ باز، نام، لوگو، عنوان تب و فاوآیکون را بدون ریلود به‌روز می‌کند — و ورود تازه هم هویت جدید را نشان می‌دهد. کاهش حرکت همچنان همه‌چیز را متوقف می‌کند."}, date: "2026-11-30", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
-    {id: "v317-release", title: {en: "LicenseManagerPro v3.0.17 is out", fa: "نسخه ۳٫۰٫۱۷ لایسنس منیجر پرو منتشر شد"}, body: {en: "Forgot your password? The reset form is now a popup over the login page instead of a form that grows the page — the login page keeps its height, and the emailed reset link still works exactly as before. And every page now has a subtle animated backdrop: soft aurora blobs drifting behind the glass cards, switched off automatically when you prefer reduced motion.", fa: "رمز عبور را فراموش کرده‌اید؟ فرم بازنشانی حالا به‌جای فرمی که صفحه را بزرگ می‌کرد، یک پنجره بازشونده روی صفحه ورود است — صفحه ورود همان ارتفاع را حفظ می‌کند و لینک بازنشانی ایمیلی دقیقاً مثل قبل کار می‌کند. و حالا همه صفحه‌ها یک پس‌زمینه متحرک ملایم دارند: لکه‌های نرم شفق قطبی که پشت کارت‌های شیشه‌ای آرام حرکت می‌کنند، و اگر کاهش حرکت را ترجیح می‌دهید به‌صورت خودکار خاموش می‌شوند."}, date: "2026-11-30", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v316-release", title: {en: "LicenseManagerPro v3.0.16 is out", fa: "نسخه ۳٫۰٫۱۶ لایسنس منیجر پرو منتشر شد"}, body: {en: "Google and GitHub login settings each get their own tab in Settings now — they used to share the Telegram tab — so each provider's client ID and secret live on its own page, still main-admin-only, with its own Save button. Backup codes can be regenerated from Profile now (confirmed with an authenticator code), and enabling 2FA finally shows the codes instead of hiding them — they stay visible until you confirm you saved them. Change your password from Profile, and reset a forgotten one from the login page with an emailed link (single-use, expires in an hour). Brute force is blocked now: after a few wrong passwords the IP is banned and the account locked, with the threshold and ban length set by the main admin in Settings → Security, and a banned-IP list with a manual unban. And the browser no longer auto-fills the saved admin password into the API-key and secret fields.", fa: "تنظیمات ورود با گوگل و گیت‌هاب حالا در تنظیمات هر کدام تب جداگانه خودشان را دارند — پیش از این هر دو توی تب تلگرام بودند — پس Client ID و Secret هر سرویس روی صفحه خودش است، هنوز فقط برای مدیر اصلی، و هر کدام دکمه ذخیره خودش را دارد. کدهای پشتیبان را حالا می‌توان از پروفایل دوباره ساخت (با تأیید کد برنامه احراز هویت)، و فعال‌کردن 2FA بالاخره کدها را نشان می‌دهد به‌جای پنهان‌کردنشان — تا وقتی تأیید کنید ذخیره‌شان کردید دیده می‌شوند. رمز عبور را می‌توان از پروفایل تغییر داد، و رمز فراموش‌شده را از صفحه ورود با لینک ایمیلی بازنشانی کرد (یک‌بارمصرف، یک ساعت اعتبار). بروت فورس هم حالا مسدود می‌شود: پس از چند رمز اشتباه، آی‌پی مسدود و حساب قفل می‌شود؛ آستانه و مدت مسدودی را مدیر اصلی در تنظیمات ← امنیت تعیین می‌کند و فهرست آی‌پی‌های مسدود با دکمه رفع مسدودی آنجاست. و مرورگر دیگر رمز ذخیره‌شده مدیر را به‌صورت خودکار در فیلدهای کلید API و رمزها نمی‌ریزد."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v315-release", title: {en: "LicenseManagerPro v3.0.15 is out", fa: "نسخه ۳٫۰٫۱۵ لایسنس منیجر پرو منتشر شد"}, body: {en: "The IPPanel balance now reads in Persian — ۱٬۲۵۰٬۰۰۰ ریال — instead of Latin digits, package prices are formatted the same way, and Telegram finally links: the login widget never rendered because its eval was blocked by the security policy, so Telegram now signs in through its own button and auth popup, with a brand-colored button for Telegram, Google and GitHub on the login page and in Profile.", fa: "موجودی آی‌پی‌پنل حالا به فارسی خوانده می‌شود — ۱٬۲۵۰٬۰۰۰ ریال — به‌جای اعداد لاتین، قیمت بسته‌ها هم همین‌طور قالب‌بندی می‌شوند، و تلگرام بالاخره متصل می‌شود: ویجت ورود هیچ‌وقت رندر نمی‌شد چون eval آن توسط سیاست امنیتی مسدود بود، پس تلگرام حالا با دکمه خودش و پنجره احراز هویت وارد می‌شود، و دکمه‌های تلگرام، گوگل و گیت‌هاب در صفحه ورود و پروفایل هر کدام رنگ برند خودشان را دارند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
     {id: "v314-release", title: {en: "LicenseManagerPro v3.0.14 is out", fa: "نسخه ۳٫۰٫۱۴ لایسنس منیجر پرو منتشر شد"}, body: {en: "Two-factor login now honours the email/SMS channel with a resend button, SMS codes can go out as an IPPanel pattern, and you can sign in with Telegram, Google or GitHub — linked per user from Profile — or with a passwordless SMS code on your phone. About → Update now installs backend dependencies and rebuilds the frontend before restarting, so one click really updates.", fa: "ورود دو مرحله‌ای حالا کانال ایمیل/پیامک را رعایت می‌کند و دکمه ارسال دوباره دارد، کدهای پیامکی می‌توانند با الگوی آی‌پی‌پنل ارسال شوند، و می‌توانید با تلگرام، گوگل یا گیت‌هاب — با اتصال جداگانه هر کاربر از پروفایل — یا با کد پیامکی بدون رمز روی گوشی وارد شوید. «درباره ما ← آپدیت» حالا پیش از ریستارت وابستگی‌های بک‌اند را نصب و فرانت‌اند را دوباره می‌سازد، پس یک کلیک واقعاً آپدیت می‌کند."}, date: "2026-11-29", link: "https://github.com/rzatkv/LicenseManagerPro/releases"},
@@ -112,35 +85,6 @@ const isoDaysAgo = (days) => {
     d.setDate(d.getDate() - days);
     return d.toISOString();
 };
-
-const isoHoursAgo = (hours) => new Date(Date.now() - hours * 3600 * 1000).toISOString();
-const isoMinutesAgo = (minutes) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
-
-// Active sessions (v3.0.39): the demo's signed-in devices. `current`
-// marks the session the demo user is browsing in — the mock returns
-// it as is_current, and terminating it logs the user out, exactly
-// like the real backend. One current session per demo user, so a
-// login switch keeps the "this device" badge truthful. Location is
-// null when unknown (the UI then shows the IP only, never a fake
-// place). No tokens are stored here — the API never returns them.
-function seedSessions() {
-    const chromeWindows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    const safariIPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
-    const firefoxLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
-    const chromeAndroid = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
-    const edgeWindows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
-    const safariMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15";
-    return [
-        {id: 1, user_id: 1, user_agent: chromeWindows, ip: "185.10.20.30", location: "Tehran, Iran", created_at: isoDaysAgo(2), last_active_at: isoMinutesAgo(5), current: true},
-        {id: 2, user_id: 1, user_agent: safariIPhone, ip: "5.160.40.12", location: "Tehran, Iran", created_at: isoDaysAgo(5), last_active_at: isoHoursAgo(2), current: false},
-        {id: 3, user_id: 1, user_agent: firefoxLinux, ip: "91.98.22.7", location: null, created_at: isoDaysAgo(12), last_active_at: isoDaysAgo(1), current: false},
-        {id: 4, user_id: 1, user_agent: chromeAndroid, ip: "185.10.20.31", location: null, created_at: isoDaysAgo(20), last_active_at: isoDaysAgo(3), current: false},
-        {id: 5, user_id: 2, user_agent: chromeWindows, ip: "78.38.90.4", location: "Isfahan, Iran", created_at: isoDaysAgo(1), last_active_at: isoMinutesAgo(30), current: true},
-        {id: 6, user_id: 2, user_agent: edgeWindows, ip: "78.38.90.5", location: null, created_at: isoDaysAgo(8), last_active_at: isoDaysAgo(6), current: false},
-        {id: 7, user_id: 3, user_agent: safariMac, ip: "94.182.11.90", location: "Shiraz, Iran", created_at: isoDaysAgo(3), last_active_at: isoHoursAgo(4), current: true},
-        {id: 8, user_id: 4, user_agent: chromeAndroid, ip: "2.189.44.15", location: null, created_at: isoDaysAgo(6), last_active_at: isoDaysAgo(2), current: true},
-    ];
-}
 
 // Add whole calendar months (same rule as the backend: Jan 31 + 1 month -> Feb 28).
 function addMonths(date, months) {
@@ -213,9 +157,6 @@ function seed() {
             {id: 4, email: "viewer@demo.com", role: "viewer", role_id: 4, display_name: "Demo Viewer", avatar_url: null, phone: null, totp_enabled: false, last_login_at: null, is_active: true, created_at: isoDaysAgo(3)},
         ],
         currentUserId: 1,
-        // Active sessions (v3.0.39) — see seedSessions() above.
-        sessions: seedSessions(),
-        nextSessionId: 9,
         // v3.0.16: demo passwords (change/forgot password rotate
         // them). Only the admin has one stored (demo1234); other
         // demo users accept any password, as before.
@@ -233,17 +174,9 @@ function seed() {
         // jalali | gregorian | hijri, default jalali) — the same key
         // the real backend stores per admin; the header popover, the
         // date-field picker and Settings > General all read it.
-        // v3.0.36: the demo admin's animation parts (animation_parts,
-        // one bool per part, all true by default) — the same key the
-        // real backend stores per admin; AppBackdrop, the login page
-        // and Settings > Animation all read it.
-        preferences: {1: {calendar_system: "jalali", animation_parts: {...DEFAULT_ANIMATION_PARTS}}},
+        preferences: {1: {calendar_system: "jalali"}},
         // Global license-security config (v2.3): the strict default.
         licenseSecurity: {strictness: "strict", enforce_domain_lock: true, enforce_ip_lock: true, enforce_install_path_lock: true, enforce_activation_limit: true, missing_lock_behavior: "deny"},
-        // Weather config (v3.0.25, seasonal background): default city
-        // Tehran, free provider, no keys stored (keys are booleans
-        // only — the values are never kept in the demo DB).
-        weatherConfig: defaultWeatherConfig(),
         products,
         licenses: [
             lic(1, 1, "CloudPanel Pro", "acme@example.com", "active", isoDaysFromNow(200), isoDaysAgo(30), {billing_cycle: "annual", allowed_domains: ["acme.example.com"], activations: 3, max_activations: 10, notes: "Enterprise customer — renew early."}),
@@ -316,12 +249,6 @@ function seed() {
             date_calendar: "jalali",
             strip_4byte: "on",
             twofa_channel: "totp",
-            // v3.0.39 (animation scope): global by default — one shared
-            // parts dict for everyone; per-admin mode keeps each
-            // admin's own parts (stored per user, see GET
-            // /users/me/preferences below).
-            animation_scope: "global",
-            animation_parts_global: JSON.stringify({...DEFAULT_ANIMATION_PARTS}),
             twofa_sms_pattern: "",
             twofa_sms_pattern_var: "",
             // v3.0.16: brute-force limits (main-admin-only).
@@ -447,6 +374,7 @@ function seed() {
             users: [
                 {id: 1, user_name: "demo", name_family: "Demo User", mobile_number: "+989121234567", email: "demo@demo.com", company: "Demo Co", status: "active", created_at: isoDaysAgo(30)},
             ],
+            tariff: {name: "Standard", price_per_sms: 120, currency: "rial", discount: 0},
             documents: [
                 {id: 1, title: "National ID card", status: "approved"},
                 {id: 2, title: "Business licence", status: "pending"},
@@ -496,17 +424,11 @@ function loadDb() {
                 // v3.0.23: backfill the calendar-events collection for
                 // demo DBs saved before v3.0.23.
                 if (!parsed.calendarEvents) { parsed.calendarEvents = []; parsed.nextCalendarEventId = 1; }
-                // v3.0.39: backfill the active-sessions collection for
-                // demo DBs saved before v3.0.39.
-                if (!parsed.sessions) { parsed.sessions = fresh.sessions; parsed.nextSessionId = fresh.nextSessionId; }
                 if (!parsed.activations) { parsed.activations = []; parsed.nextActivationId = 1; }
                 // v2.3 collections: backfill when a pre-v2.3 DB is loaded.
                 if (!parsed.roles) { parsed.roles = fresh.roles; parsed.nextRoleId = fresh.nextRoleId; }
                 if (!parsed.preferences) parsed.preferences = {};
                 if (!parsed.licenseSecurity) parsed.licenseSecurity = fresh.licenseSecurity;
-                // v3.0.25: backfill the weather config for demo DBs
-                // saved before v3.0.25.
-                if (!parsed.weatherConfig) parsed.weatherConfig = fresh.weatherConfig;
                 if (parsed.users.length && !parsed.users[0].role_id) {
                     parsed.users.forEach((u, i) => {
                         u.role_id = i + 1;
@@ -633,20 +555,6 @@ function requireRole(allowed) {
     const role = currentUser().role;
     if (!allowed.includes(role)) {
         fail(403, `Role '${role}' is not allowed to perform this action`);
-    }
-}
-
-// v3.0.38 (Item 1): permission check mirroring the real backend's
-// require_permission() — the demo roles carry the same permission
-// sets as the backend seed (db.roles), so a mock endpoint guarded by
-// a permission behaves exactly like the real route for every role,
-// builtin or custom. Admin ("*") passes everything.
-function requirePermission(permission) {
-    const user = currentUser();
-    const role = (db.roles || []).find((r) => r.slug === user.role);
-    const perms = (role && role.permissions) || [];
-    if (!perms.includes("*") && !perms.includes(permission)) {
-        fail(403, `Role '${user.role}' is not allowed to perform this action`);
     }
 }
 
@@ -780,8 +688,8 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "animation_scope", "animation_parts_global"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "weather_provider", "weather_default_city"];
+const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -806,24 +714,6 @@ function validateSettingValue(key, value) {
         if (value !== "on" && value !== "off") fail(400, `${key} must be 'on' or 'off'`);
     } else if (key === "twofa_channel") {
         if (!["totp", "email", "sms"].includes(value)) fail(400, "twofa_channel must be totp, email or sms");
-    } else if (key === "animation_scope") {
-        // v3.0.39: the animation scope is a system setting — global
-        // (one shared parts dict for everyone) or per_admin (each
-        // admin's own parts); anything else is a 400.
-        if (value !== "global" && value !== "per_admin") fail(400, "animation_scope must be 'global' or 'per_admin'");
-    } else if (key === "animation_parts_global") {
-        // v3.0.39: the shared parts dict is stored as a JSON string
-        // (system-setting values are strings) — same rules as the
-        // per-admin animation_parts preference: a JSON object, known
-        // keys only, bool values only.
-        let parsed = null;
-        try { parsed = JSON.parse(String(value)); } catch (e) { parsed = null; }
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) fail(400, "animation_parts_global must be a JSON object");
-        const known = ["scene", "sway", "aurora", "clouds", "sunMoon", "snow", "rain", "leaves", "petals", "wind", "accents", "accentCycle", "loginOrbs", "loginHero"];
-        for (const [k, flag] of Object.entries(parsed)) {
-            if (!known.includes(k)) fail(400, `unknown animation part: ${k}`);
-            if (typeof flag !== "boolean") fail(400, `animation_parts_global.${k} must be a boolean`);
-        }
     } else if (key === "twofa_sms_pattern") {
         if (String(value).length > 100) fail(400, "twofa_sms_pattern must be at most 100 characters");
     } else if (key === "twofa_sms_pattern_var") {
@@ -868,31 +758,6 @@ function strip4byteDeep(value) {
         return out;
     }
     return value;
-}
-
-// ---- Weather config (v3.0.25, seasonal background) --------------------
-// Default (shared contract): Tehran, free provider, no keys. Keys are
-// stored as booleans only, never values.
-function defaultWeatherConfig() {
-    return {
-        provider: "open-meteo",
-        default_city: {name: "Tehran", country: "Iran", countryCode: "IR", latitude: 35.6892, longitude: 51.3890},
-        keysConfigured: {openweathermap: false, weatherapi: false},
-    };
-}
-
-// WMO weather code -> the condition word the test/current endpoints
-// return. Mirrors backend/services/weather.py exactly (same sets, same
-// vocabulary 'sunny' | 'cloudy' | 'rain' | 'snow' | 'storm'; unknown
-// codes return null, never an invented condition).
-function openMeteoCondition(code) {
-    const c = Number(code);
-    if (c === 0) return "sunny";
-    if (c === 1 || c === 2 || c === 3 || c === 45 || c === 48) return "cloudy";
-    if (c === 51 || c === 53 || c === 55 || c === 56 || c === 57 || c === 61 || c === 63 || c === 65 || c === 66 || c === 67 || c === 80 || c === 81 || c === 82) return "rain";
-    if (c === 71 || c === 73 || c === 75 || c === 77 || c === 85 || c === 86) return "snow";
-    if (c === 95 || c === 96 || c === 99) return "storm";
-    return null;
 }
 
 // ---- SMS / Email / Telegram configs (v3.0, mirrors the backend) ---------
@@ -2108,52 +1973,6 @@ export async function mockRequest(method, endpoint, body) {
     }
 
     // ---- Users --------------------------------------------------------------
-    // v3.0.39 (animation scope): merge a stored (possibly partial,
-    // possibly malformed) global parts dict over the all-true
-    // defaults — the same merge the frontend provider applies.
-    // Kept local (not imported from animationSettings.js) because
-    // check-demo.js resolves only DEFAULT_ANIMATION_PARTS from there.
-    function resolveGlobalAnimationParts(stored) {
-        const merged = {...DEFAULT_ANIMATION_PARTS};
-        if (stored && typeof stored === "object" && !Array.isArray(stored)) {
-            for (const [k, flag] of Object.entries(stored)) {
-                if (k in merged && typeof flag === "boolean") merged[k] = flag;
-            }
-        }
-        return merged;
-    }
-
-    // v3.0.39: the GET /users/me/preferences shape — the stored
-    // rows plus the synthesized "animation_scope" + effective
-    // "animation_parts" (see below). The PUT return keeps echoing
-    // the stored rows (pre-existing contract, asserted by
-    // check-demo); only GET synthesizes the effective set.
-    function effectivePreferences(me) {
-        const prefs = {...(db.preferences[me.id] || {})};
-        // v3.0.35: same legacy alias as the backend — a stored
-        // "calendar" row (pre-v3.0.35 popover) reads back as
-        // "calendar_system" when the new key was never stored.
-        if (prefs.calendar_system === undefined && ["jalali", "gregorian", "hijri"].includes(prefs.calendar)) {
-            prefs.calendar_system = prefs.calendar;
-        }
-        // v3.0.39: same synthesis as the backend — "animation_scope"
-        // + the EFFECTIVE "animation_parts": global mode reads the
-        // shared system store, per_admin mode the user's own stored
-        // parts (all on when never stored). The stored personal
-        // parts are never deleted, so flipping back to per_admin
-        // restores them.
-        const scope = db.settings.animation_scope === "per_admin" ? "per_admin" : "global";
-        prefs.animation_scope = scope;
-        if (scope === "global") {
-            let globalParts = null;
-            try { globalParts = JSON.parse(db.settings.animation_parts_global || "null"); } catch (e) {}
-            prefs.animation_parts = resolveGlobalAnimationParts(globalParts);
-        } else if (prefs.animation_parts === undefined) {
-            prefs.animation_parts = {...DEFAULT_ANIMATION_PARTS};
-        }
-        return prefs;
-    }
-
     if (parts[0] === "users") {
         if (method === "PUT" && parts.length === 2 && parts[1] === "me") {
             const me = currentUser();
@@ -2178,7 +1997,14 @@ export async function mockRequest(method, endpoint, body) {
             const me = currentUser();
             if (!db.preferences) db.preferences = {};
             if (method === "GET") {
-                return {preferences: effectivePreferences(me)};
+                // v3.0.35: same legacy alias as the backend — a stored
+                // "calendar" row (pre-v3.0.35 popover) reads back as
+                // "calendar_system" when the new key was never stored.
+                const prefs = {...(db.preferences[me.id] || {})};
+                if (prefs.calendar_system === undefined && ["jalali", "gregorian", "hijri"].includes(prefs.calendar)) {
+                    prefs.calendar_system = prefs.calendar;
+                }
+                return {preferences: prefs};
             }
             if (method === "PUT") {
                 // v3.0.35: same validation as the backend — the
@@ -2186,18 +2012,6 @@ export async function mockRequest(method, endpoint, body) {
                 // gregorian | hijri; anything else is a 400.
                 if (body.key === "calendar_system" || body.key === "calendar") {
                     if (!["jalali", "gregorian", "hijri"].includes(body.value)) fail(400, "calendar_system must be jalali, gregorian or hijri");
-                }
-                // v3.0.36: same validation as the backend — the
-                // animation parts are a flat dict, known keys only,
-                // bool values only; anything else is a 400.
-                if (body.key === "animation_parts") {
-                    const known = ["scene", "sway", "aurora", "clouds", "sunMoon", "snow", "rain", "leaves", "petals", "wind", "accents", "accentCycle", "loginOrbs", "loginHero"];
-                    const v = body.value;
-                    if (!v || typeof v !== "object" || Array.isArray(v)) fail(400, "animation_parts must be an object");
-                    for (const [k, flag] of Object.entries(v)) {
-                        if (!known.includes(k)) fail(400, `unknown animation part: ${k}`);
-                        if (typeof flag !== "boolean") fail(400, `animation_parts.${k} must be a boolean`);
-                    }
                 }
                 // v3.0 per-admin themes: same validation as the backend —
                 // unknown preset/mode or a non-hex custom colour is a 400.
@@ -2552,7 +2366,7 @@ export async function mockRequest(method, endpoint, body) {
     // Specific config routes (sms/email/telegram/notification-channels,
     // handled below) must not be swallowed by this generic single-setting
     // block — it runs first in the file.
-    const CONFIG_ROUTES = ["sms-config", "email-config", "telegram-config", "notification-channels", "notification-texts", "notification-patterns", "weather-config", "weather-current"];
+    const CONFIG_ROUTES = ["sms-config", "email-config", "telegram-config", "notification-channels", "notification-texts", "notification-patterns"];
     if (parts[0] === "settings" && !CONFIG_ROUTES.includes(parts[1])) {
         if (method === "GET" && parts.length === 1) {
             // v3.0.16: the raw OAuth secrets never leave the API (like
@@ -2576,9 +2390,7 @@ export async function mockRequest(method, endpoint, body) {
                 // v3.0.4: the 2FA MODEL is a global policy set ONLY by the
                 // main admin — a manager holds settings:write but gets 403.
                 // v3.0.16: the brute-force limits are main-admin-only too.
-                // v3.0.39: the animation scope + the shared global parts
-                // are main-admin-only too (same pattern).
-                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "animation_scope", "animation_parts_global"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");
@@ -2773,226 +2585,6 @@ export async function mockRequest(method, endpoint, body) {
         }
     }
 
-    // ---- Weather config + current weather (v3.0.25) ---------------------
-    // Mirrors the real backend contract exactly:
-    // GET /settings/weather-config -> {provider, default_city, keysConfigured:{openweathermap, weatherapi}}
-    // PUT /settings/weather-config {provider?, default_city?, api_key_openweathermap?, api_key_weatherapi?}
-    //   (empty-string key = keep existing; a non-empty key only flips
-    //   keysConfigured true — the value itself is NEVER stored)
-    // POST /settings/weather-config/test {} -> {ok, provider, condition, temperatureC, windSpeedKmh, windDirectionDeg}
-    //   or {ok:false, provider, error:'invalid_key'|'unreachable'|'no_key'|'unknown'}
-    // GET /settings/weather-current -> live Open-Meteo read for the
-    //   effective city (query latitude/longitude win, else the default
-    //   city, else Tehran). Backend parity (services/weather.py):
-    //   the test endpoint and the current endpoint MUST agree — both
-    //   read live Open-Meteo for open-meteo, so a test that says snow
-    //   while the scene shows leaves is impossible. v3.0.26 fix: the
-    //   test used to return a hard-coded canned "snow, -2°C" and the
-    //   current endpoint used to return the same canned snow on ANY
-    //   fetch failure (labelled source 'live'), so the two endpoints
-    //   disagreed with live weather and with each other whenever live
-    //   Tehran was not snow. Now a failed live fetch is reported
-    //   honestly — test: {ok:false, error:'unreachable'}; current:
-    //   {condition:null, source:'season-only'} — and the hook keeps
-    //   the last known condition and retries promptly instead of
-    //   painting invented snow. The canned snow survives ONLY as the
-    //   demo simulation for KEYED providers (the demo never stores
-    //   key values, so it cannot really call OpenWeatherMap /
-    //   WeatherAPI). The mock does NOT import weather.js
-    //   (check-demo.js loads this file via `new Function` and only
-    //   stubs the config/version imports) — the tiny fetch below is
-    //   inline, shared by both endpoints.
-    const WEATHER_CANNED = {ok: true, condition: "snow", temperatureC: -2, windSpeedKmh: 12, windDirectionDeg: 290};
-    // One live Open-Meteo read, shared by the test and current
-    // endpoints so they can never disagree. Returns {status: "live",
-    // condition, temperatureC, windSpeedKmh, windDirectionDeg} — with
-    // condition null for an unmapped WMO code (backend parity: never
-    // invent a condition) — or {status: "failed"} on any fetch
-    // failure (offline, non-2xx, timeout, malformed payload).
-    async function fetchOpenMeteoLive(latitude, longitude) {
-        if (typeof fetch !== "function") return {status: "failed"};
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        try {
-            const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m`, {signal: controller.signal});
-            if (!res || !res.ok) return {status: "failed"};
-            const data = await res.json();
-            const cur = data && data.current;
-            if (!cur || typeof cur.temperature_2m !== "number") return {status: "failed"};
-            return {
-                status: "live",
-                condition: openMeteoCondition(cur.weather_code),
-                temperatureC: cur.temperature_2m,
-                windSpeedKmh: cur.wind_speed_10m ?? null,
-                windDirectionDeg: cur.wind_direction_10m ?? null,
-            };
-        } catch (e) {
-            return {status: "failed"};
-        } finally {
-            clearTimeout(timer);
-        }
-    }
-    const weatherCfg = () => {
-        if (!db.weatherConfig) db.weatherConfig = defaultWeatherConfig();
-        return db.weatherConfig;
-    };
-    const publicWeatherConfig = () => {
-        const cfg = weatherCfg();
-        return {
-            provider: cfg.provider || "open-meteo",
-            default_city: cfg.default_city ? {...cfg.default_city} : null,
-            keysConfigured: {...(cfg.keysConfigured || {openweathermap: false, weatherapi: false})},
-        };
-    };
-    if (parts[0] === "settings" && parts[1] === "weather-config") {
-        if (method === "GET" && parts.length === 2) {
-            return publicWeatherConfig();
-        }
-        if (method === "PUT" && parts.length === 2) {
-            requireRole(ADMIN_MANAGER);
-            const patch = body || {};
-            const cfg = weatherCfg();
-            if (patch.provider != null) {
-                if (!["open-meteo", "openweathermap", "weatherapi"].includes(patch.provider)) fail(400, "provider must be open-meteo, openweathermap or weatherapi");
-                cfg.provider = patch.provider;
-            }
-            if (patch.default_city !== undefined) {
-                if (patch.default_city !== null) {
-                    const c = patch.default_city;
-                    if (!c || !c.name || typeof c.latitude !== "number" || typeof c.longitude !== "number") fail(400, "default_city must be a location {name, country, countryCode, latitude, longitude} or null");
-                }
-                cfg.default_city = patch.default_city ? {...patch.default_city} : null;
-            }
-            // Keys are write-only booleans: a non-empty value marks the
-            // provider configured; the value itself is never stored.
-            if (typeof patch.api_key_openweathermap === "string" && patch.api_key_openweathermap !== "") cfg.keysConfigured.openweathermap = true;
-            if (typeof patch.api_key_weatherapi === "string" && patch.api_key_weatherapi !== "") cfg.keysConfigured.weatherapi = true;
-            logAudit("setting.update", "setting", "weather_config", {provider: cfg.provider});
-            save();
-            return publicWeatherConfig();
-        }
-        if (method === "POST" && parts.length === 3 && parts[2] === "test") {
-            requireRole(ADMIN_MANAGER);
-            const cfg = weatherCfg();
-            const provider = cfg.provider || "open-meteo";
-            if (provider === "open-meteo") {
-                // Live, like the real backend (test_weather_config calls
-                // fetch_weather directly): the test reads the default
-                // city from the same live provider the scene uses, so
-                // the two can never disagree. A failed live read is
-                // reported as unreachable, never faked as snow.
-                const city = cfg.default_city || defaultWeatherConfig().default_city;
-                const live = await fetchOpenMeteoLive(city.latitude, city.longitude);
-                if (live.status !== "live") return {ok: false, provider, error: "unreachable"};
-                return {ok: true, provider, condition: live.condition, temperatureC: live.temperatureC, windSpeedKmh: live.windSpeedKmh, windDirectionDeg: live.windDirectionDeg};
-            }
-            if (!cfg.keysConfigured[provider]) return {ok: false, provider, error: "no_key"};
-            // Keyed provider with a key configured: the demo never
-            // stores key values, so it cannot really call the
-            // provider — the canned snow stands in as the demo
-            // simulation (same as before; check-demo asserts it).
-            return {...WEATHER_CANNED, provider};
-        }
-    }
-    if (method === "GET" && parts[0] === "settings" && parts[1] === "weather-current") {
-        const cfg = weatherCfg();
-        const city = cfg.default_city || defaultWeatherConfig().default_city;
-        const latitude = Number(query.get("latitude") || city.latitude);
-        const longitude = Number(query.get("longitude") || city.longitude);
-        const live = await fetchOpenMeteoLive(latitude, longitude);
-        if (live.status !== "live") {
-            // Backend parity (resolve_weather): every provider down
-            // means season-only, never invented weather. The hook
-            // keeps the last known condition and retries in 60s, so
-            // a blip does not blank the scene to leaves either.
-            return {ok: true, condition: null, temperatureC: null, windSpeedKmh: null, windDirectionDeg: null, source: "season-only"};
-        }
-        // An unmapped WMO code means "no condition", not an invented
-        // one (backend parity) — source stays 'live', condition null,
-        // and the hook renders season-only for it.
-        return {
-            ok: true,
-            condition: live.condition,
-            temperatureC: live.temperatureC,
-            windSpeedKmh: live.windSpeedKmh,
-            windDirectionDeg: live.windDirectionDeg,
-            source: "live",
-        };
-    }
-
-    // ---- Active sessions (v3.0.39, Telegram-style Devices) ----------
-    // Mirrors the real backend contract exactly: /sessions/me returns
-    // the caller's own sessions with is_current on the browsing one
-    // (current first); /sessions/admin is admin-only and carries the
-    // owner's name/email per row. Terminating the current session
-    // removes it — the frontend then logs the user out. All deletes
-    // answer {deleted: count} (single deletes: 1). The mock keeps the
-    // collection in the demo DB, so a terminated session stays gone
-    // across reloads until the demo data is reset.
-    const demoSessions = () => {
-        if (!db.sessions) { const fresh = seed(); db.sessions = fresh.sessions; db.nextSessionId = fresh.nextSessionId; }
-        return db.sessions;
-    };
-    const mySessionView = (s) => ({id: s.id, user_agent: s.user_agent, ip: s.ip, location: s.location, created_at: s.created_at, last_active_at: s.last_active_at, is_current: !!s.current});
-    const adminSessionView = (s) => {
-        const u = db.users.find((x) => x.id === s.user_id) || {};
-        return {id: s.id, user_id: s.user_id, user_email: u.email || "", user_name: u.display_name || u.email || "", user_agent: s.user_agent, ip: s.ip, location: s.location, created_at: s.created_at, last_active_at: s.last_active_at};
-    };
-    if (parts[0] === "sessions" && parts[1] === "me" && method === "GET" && parts.length === 2) {
-        const me = currentUser();
-        const list = demoSessions()
-            .filter((s) => s.user_id === me.id)
-            .map(mySessionView)
-            .sort((a, b) => (b.is_current - a.is_current) || (new Date(b.last_active_at) - new Date(a.last_active_at)));
-        return {sessions: list};
-    }
-    if (parts[0] === "sessions" && parts[1] === "me" && method === "DELETE" && parts.length === 3 && parts[2] === "others") {
-        const me = currentUser();
-        const before = demoSessions().length;
-        db.sessions = demoSessions().filter((s) => !(s.user_id === me.id && !s.current));
-        const deleted = before - db.sessions.length;
-        save();
-        return {deleted};
-    }
-    if (parts[0] === "sessions" && parts[1] === "me" && method === "DELETE" && parts.length === 3) {
-        const me = currentUser();
-        const id = Number(parts[2]);
-        const found = demoSessions().find((s) => s.id === id && s.user_id === me.id);
-        if (!found) fail(404, `Session ${id} not found`);
-        db.sessions = demoSessions().filter((s) => s.id !== id);
-        save();
-        return {deleted: 1};
-    }
-    if (parts[0] === "sessions" && parts[1] === "admin" && method === "GET" && parts.length === 2) {
-        requireRole(["admin"]);
-        const q = (query.get("search") || "").trim().toLowerCase();
-        let list = demoSessions().map(adminSessionView);
-        if (q) {
-            list = list.filter((s) => (s.user_email || "").toLowerCase().includes(q) || (s.user_name || "").toLowerCase().includes(q));
-        }
-        list.sort((a, b) => new Date(b.last_active_at) - new Date(a.last_active_at));
-        return {sessions: list};
-    }
-    if (parts[0] === "sessions" && parts[1] === "admin" && parts[2] === "user" && method === "DELETE" && parts.length === 4) {
-        requireRole(["admin"]);
-        const userId = Number(parts[3]);
-        const before = demoSessions().length;
-        db.sessions = demoSessions().filter((s) => s.user_id !== userId);
-        const deleted = before - db.sessions.length;
-        if (!deleted) fail(404, `No sessions found for user ${userId}`);
-        save();
-        return {deleted};
-    }
-    if (parts[0] === "sessions" && parts[1] === "admin" && method === "DELETE" && parts.length === 3) {
-        requireRole(["admin"]);
-        const id = Number(parts[2]);
-        const before = demoSessions().length;
-        db.sessions = demoSessions().filter((s) => s.id !== id);
-        if (db.sessions.length === before) fail(404, `Session ${id} not found`);
-        save();
-        return {deleted: 1};
-    }
-
     // ---- Audit logs ---------------------------------------------------------
     if (parts[0] === "audit-logs" && method === "GET" && parts.length === 1) {
         requireRole(ADMIN_MANAGER);
@@ -3038,13 +2630,9 @@ export async function mockRequest(method, endpoint, body) {
     }
     // v3.0: service status (demo — simulated from configuration: a service
     // with credentials configured shows connected; the demo has no live
-    // network, so nothing is really probed). v3.0.38 (Item 1): guarded
-    // by dashboard:read like the real backend (every builtin role
-    // holds it) - the old requireRole(["admin"]) denied viewer,
-    // support and manager here while the real route allows them, so
-    // the dashboard logged a console error for those roles on every visit.
+    // network, so nothing is really probed).
     if (method === "GET" && barePath === "/system/service-status") {
-        requirePermission("dashboard:read");
+        requireRole(["admin"]);
         const emailCfg = emailConfig();
         const smsCfg = smsConfig();
         const tgCfg = telegramConfig();
@@ -3061,10 +2649,9 @@ export async function mockRequest(method, endpoint, body) {
     // balance is a fixed demo number, marked demo:true; no real SMS is
     // ever sent from the demo). Both the bare path and the /api-prefixed
     // path are accepted: Dashboard calls /sms/balance, Settings calls
-    // /api/sms/test. v3.0.38 (Item 1): guarded by sms:read like the
-    // real backend — only the admin holds it among the builtin roles.
+    // /api/sms/test.
     if (method === "GET" && barePath === "/sms/balance") {
-        requirePermission("sms:read");
+        requireRole(["admin"]);
         const cfg = smsConfig();
         const ip = cfg.providers.ippanel || {};
         const base = {provider: "ippanel", configured: Boolean((ip.api_key || "").trim()), active: cfg.active_provider === "ippanel", available: false, credit: null, unit: "rial", checked_at: null, cached: false, error: null, demo: true};
@@ -3097,11 +2684,9 @@ export async function mockRequest(method, endpoint, body) {
         return {sent, provider: cfg.active_provider || "", mode, event};
     }
     // v3.0: sending stats — per-day, per-channel sent/failed counts
-    // aggregated from the demo audit-log channel stream. v3.0.38
-    // (Item 1): guarded by dashboard:read like the real backend
-    // (every builtin role holds it) — see /system/service-status.
+    // aggregated from the demo audit-log channel stream.
     if (method === "GET" && barePath === "/system/sending-stats") {
-        requirePermission("dashboard:read");
+        requireRole(["admin"]);
         const days = Math.min(90, Math.max(1, Number(query.get("days")) || 14));
         const dates = [];
         const today = new Date();
@@ -3314,8 +2899,40 @@ export async function mockRequest(method, endpoint, body) {
         const IP_GENDERS = [{id: 1, title: "Male"}, {id: 2, title: "Female"}];
         const IP_JOB_CATEGORIES = [{id: 1, title: "IT & Software"}, {id: 2, title: "Healthcare"}, {id: 3, title: "Education"}];
         const IP_JOB_SUB = {1: [{id: 11, title: "Developer"}, {id: 12, title: "DevOps"}], 2: [{id: 21, title: "Doctor"}, {id: 22, title: "Nurse"}], 3: [{id: 31, title: "Teacher"}]};
+        const DEMO_IPPANEL_TOKEN = "demo-ippanel-token";
         const rest = parts.slice(1);
 
+        // Auth (credentials in the body, not the stored key).
+        if (method === "POST" && barePath === "/ippanel/auth/login") {
+            if (!body || !body.username || !body.password) fail(400, "username and password are required");
+            return {token: DEMO_IPPANEL_TOKEN, user: {username: body.username}, expires_at: isoDaysFromNow(1)};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/send-sms-otp") {
+            if (!body || !body.token) fail(400, "token is required");
+            return {sent: true, demo_code: DEMO_2FA_CODE};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/confirm-otp") {
+            if (!body || !body.token || !body.otp) fail(400, "token and otp are required");
+            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
+            return {token: DEMO_IPPANEL_TOKEN, confirmed: true};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/forgot-password") {
+            if (!body || !body.username || !body.mobile) fail(400, "username and mobile are required");
+            return {sent: true, demo_code: DEMO_2FA_CODE};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/change-password") {
+            if (!body || !body.token || !body.otp || !body.password) fail(400, "token, otp and password are required");
+            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
+            return {changed: true};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/logout") {
+            if (!body || !body.token) fail(400, "token is required");
+            return {logged_out: true};
+        }
+        if (method === "POST" && barePath === "/ippanel/auth/check-token") {
+            if (!body || !body.token) fail(400, "token is required");
+            return {valid: body.token === DEMO_IPPANEL_TOKEN, username: body.token === DEMO_IPPANEL_TOKEN ? "demo" : null};
+        }
 
         // Send lookups.
         if (method === "GET" && barePath === "/ippanel/send/provinces") return IP_PROVINCES;
@@ -3501,6 +3118,7 @@ export async function mockRequest(method, endpoint, body) {
             save();
             return user;
         }
+        if (method === "GET" && barePath === "/ippanel/users/tariff") return {...ipState().tariff};
         if (method === "POST" && barePath === "/ippanel/users/check-exist") {
             if (!body || !body.user_name) fail(400, "user_name is required");
             return {exists: ipState().users.some((u) => u.user_name === body.user_name), user_name: body.user_name};

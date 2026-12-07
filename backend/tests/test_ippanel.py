@@ -112,17 +112,17 @@ def _set_ippanel(client, auth_headers, api_key=API_KEY, sender=SENDER):
 # --- envelope handling ----------------------------------------------------
 
 def test_envelope_401_raises_auth_error(monkeypatch):
-    fake = FakeClient({("POST", "/api/send/cancel"): _unauthorized()})
+    fake = FakeClient({("POST", "/api/acl/auth/login"): _unauthorized()})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     with pytest.raises(ippanel.IppanelAuthError):
-        ippanel.cancel_scheduled(API_KEY, 999)
+        ippanel.auth_login("user", "pass")
 
 
 def test_envelope_422_surfaces_code(monkeypatch):
-    fake = FakeClient({("POST", "/api/send/cancel"): _unprocessable()})
+    fake = FakeClient({("POST", "/api/acl/auth/login"): _unprocessable()})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     with pytest.raises(ippanel.IppanelError) as exc:
-        ippanel.cancel_scheduled(API_KEY, 999)
+        ippanel.auth_login("user", "pass")
     assert "400-2" in str(exc.value)
 
 
@@ -149,6 +149,49 @@ def test_raw_token_header_not_bearer(monkeypatch):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     ippanel.get_provinces(API_KEY)
     assert fake.calls[0][2]["headers"]["Authorization"] == API_KEY
+
+
+# --- auth (7) -------------------------------------------------------------
+
+@pytest.mark.parametrize("fn,kwargs,path", [
+    (ippanel.auth_login, {"username": "u", "password": "p"}, "/api/acl/auth/login"),
+    (ippanel.auth_send_sms_otp, {"token": "tmp"}, "/api/acl/auth/send_sms_otp"),
+    (ippanel.auth_confirm_otp, {"token": "tmp", "otp": "123456"}, "/api/acl/auth/confirm_otp"),
+    (ippanel.auth_forgot_password, {"username": "u", "mobile": TO},
+     "/api/acl/auth/forgot_password"),
+    (ippanel.auth_change_password_by_token,
+     {"token": "t", "otp": "123456", "password": "NewPass1!"},
+     "/api/acl/auth/change_password_by_token"),
+])
+def test_auth_endpoints_happy(monkeypatch, fn, kwargs, path):
+    fake = FakeClient({("POST", path): _ok({"token": "final-token", "method": "login"})})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    data = fn(**kwargs)
+    assert data["ok"] is True
+    method, url, call = fake.calls[0]
+    assert method == "POST" and url.endswith(path)
+    # No Authorization header on the credential endpoints.
+    assert "Authorization" not in call["headers"]
+    assert call["json"] == kwargs
+
+
+def test_auth_logout_and_check_token_use_token_header(monkeypatch):
+    fake = FakeClient({
+        ("POST", "/api/acl/auth/logout"): _ok(),
+        ("POST", "/api/acl/auth/check_token"): _ok({"user_name": "u1"}),
+    })
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    ippanel.auth_logout("tok-123")
+    assert fake.calls[0][2]["headers"]["Authorization"] == "tok-123"
+    data = ippanel.auth_check_token("tok-123")
+    assert data["user_name"] == "u1"
+
+
+def test_auth_login_401(monkeypatch):
+    fake = FakeClient({("POST", "/api/acl/auth/login"): _unauthorized()})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    with pytest.raises(ippanel.IppanelAuthError):
+        ippanel.auth_login("bad", "bad")
 
 
 # --- send lookups (11) ----------------------------------------------------
@@ -265,13 +308,14 @@ def test_reports_auth_failure(monkeypatch):
         ippanel.list_outbox(API_KEY)
 
 
-# --- users (9) / package (1) ---------------------------------------------
+# --- users (10) / package (1) ---------------------------------------------
 
 def test_users(monkeypatch):
     fake = FakeClient({
         ("GET", "/api/user/parents_tree"): _ok({"tree": []}),
         ("GET", "/api/user/list"): _ok_list([{"user_id": 2}]),
         ("POST", "/api/user/create"): _ok(),
+        ("GET", "/api/user/get_tariff"): _ok_list([{"operator_id": 1}]),
         ("POST", "/api/user/check_exist"): _ok(),
         ("POST", "/api/user/update"): _ok(),
         ("GET", "/api/user/show"): _ok({"user_id": 2}),
@@ -286,17 +330,18 @@ def test_users(monkeypatch):
                                   "national_code": "0012345678",
                                   "mobile_number": TO, "birth_date": "1990-01-01",
                                   "acl_id": 1})
+    assert ippanel.get_user_tariff(API_KEY)[0]["operator_id"] == 1
     ippanel.check_user_exist(API_KEY, "u2")
-    assert fake.calls[3][2]["json"] == {"user_name": "u2"}  # example body field
+    assert fake.calls[4][2]["json"] == {"user_name": "u2"}  # example body field
     ippanel.update_user(API_KEY, 2, {"name": "Ali"})
-    assert fake.calls[4][2]["json"]["name"] == "Ali"  # example body field
+    assert fake.calls[5][2]["json"]["name"] == "Ali"  # example body field
     assert ippanel.show_user(API_KEY, 2)["user_id"] == 2
     assert ippanel.list_user_documents(API_KEY)[0]["id"] == 6
     # Upload/remove are POST (docs say GET) — multipart / JSON respectively.
     ippanel.upload_user_document(API_KEY, 6, [("doc.png", b"PNG", "image/png")])
-    assert "files" in fake.calls[7][2]
+    assert "files" in fake.calls[8][2]
     ippanel.remove_user_document(API_KEY, 6)
-    assert fake.calls[8][2]["json"] == {"document_id": 6}
+    assert fake.calls[9][2]["json"] == {"document_id": 6}
 
 
 def test_package_list(monkeypatch):
@@ -451,6 +496,18 @@ def test_router_not_configured_400(client, auth_headers):
 def test_router_requires_panel_auth(client):
     resp = client.get("/api/ippanel/send/provinces")
     assert resp.status_code == 401
+
+
+def test_router_auth_login_mocked(client, auth_headers, monkeypatch):
+    fake = FakeClient({("POST", "/api/acl/auth/login"):
+                       _ok({"token": "final", "method": "login"})})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    # No stored IPPanel key needed for the login route.
+    resp = client.post("/api/ippanel/auth/login",
+                       json={"username": "u", "password": "p"},
+                       headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["token"] == "final"
 
 
 def test_router_provinces_and_genders_bare(client, auth_headers, monkeypatch):

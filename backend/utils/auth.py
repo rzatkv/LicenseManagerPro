@@ -4,7 +4,6 @@ The JWT secret comes from the SECRET_KEY environment variable (see config.py);
 there is no hardcoded production secret.
 """
 import secrets
-import uuid
 from datetime import timedelta
 
 import jwt
@@ -15,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, SECRET_KEY
 from database import get_db, utcnow
-from models import User, UserSession
+from models import User
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 # A bcrypt hash of a random string, used ONLY so login always runs the
@@ -40,19 +39,12 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
-    """Create a signed JWT access token.
-
-    v3.0.39: every token carries a unique ``jti`` (JWT ID). Without
-    it, two logins in the same second produced byte-identical tokens
-    (same sub/email/role/exp-second) — one credential string for two
-    logins, so terminating one session would terminate the other and
-    the second login's session insert collided on the token hash.
-    """
+    """Create a signed JWT access token."""
     to_encode = data.copy()
     expire = utcnow() + (
         expires_delta if expires_delta else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     )
-    to_encode.update({"exp": expire, "jti": uuid.uuid4().hex})
+    to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
@@ -84,23 +76,6 @@ def get_current_user(
     user = db.query(User).filter(User.id == int(user_id)).first()
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="User not found or inactive")
-    # v3.0.39: the token must belong to a live (non-revoked) session
-    # row. A valid JWT with no row — minted before sessions existed,
-    # or whose row was pruned — is rejected, as is a revoked one.
-    # (Local import: services.sessions must not pull utils.auth in at
-    # module load time.)
-    from services.sessions import hash_token, touch_session
-
-    row = (
-        db.query(UserSession)
-        .filter(UserSession.token_hash == hash_token(credentials.credentials))
-        .first()
-    )
-    if row is None or row.user_id != user.id or row.revoked_at is not None:
-        raise HTTPException(status_code=401, detail="Session expired or terminated")
-    # Best-effort last-active refresh (at most once per minute); a
-    # failure here can never break authentication.
-    touch_session(db, row)
     return user
 
 

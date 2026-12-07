@@ -36,7 +36,6 @@ from routers import (
     products,
     roles,
     search,
-    sessions,
     settings,
     sms,
     ippanel,
@@ -283,7 +282,6 @@ app.include_router(users.router, prefix="/api/users", tags=["Users"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["Dashboard"])
 app.include_router(roles.router, prefix="/api/roles", tags=["Roles"])
 app.include_router(search.router, prefix="/api/search", tags=["Search"])
-app.include_router(sessions.router, prefix="/api/sessions", tags=["Sessions"])
 app.include_router(settings.router, prefix="/api/settings", tags=["Settings"])
 app.include_router(sms.router, prefix="/api/sms", tags=["SMS"])
 app.include_router(ippanel.router, prefix="/api/ippanel", tags=["IPPanel"])

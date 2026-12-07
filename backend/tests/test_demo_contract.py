@@ -161,7 +161,7 @@ def test_settings_validation_keys_match_demo():
     demo_body = _function_body(demo, "function validateSettingValue(key, value) {")
     demo_keys = set(re.findall(r'key === "([^"]+)"', demo_body))
     assert backend_keys == demo_keys, f"backend={sorted(backend_keys)} demo={sorted(demo_keys)}"
-    assert len(backend_keys) == 27  # 25 (see above) + animation_scope + animation_parts_global (animation-scope round)
+    assert len(backend_keys) == 25  # target 19 + 6 feature keys (site_name_fa/en, logo_url_light/dark, widget_news_visible/rows)
 
 
 def test_sms_providers_match():

@@ -6,22 +6,7 @@
 .ippanel-credit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; }
 .ippanel-credit span { display: inline-flex; align-items: center; gap: 6px; }
 .ippanel-credit .btn-ghost { margin-inline-start: auto; }
-/* Tab strip (same pill/glass family as the About tabs): one row, no wrap,
-   no scroll — tabs never shrink (flex-shrink: 0). On narrow screens the
-   tabs that do not fit hide behind the down-chevron button; the active
-   tab is always kept in the row. */
-.ippanel-tabs { margin-bottom: 16px; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; width: 100%; position: relative; }
-.ippanel-tab { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; flex-shrink: 0; white-space: nowrap; }
-.ippanel-tab:hover { border-color: var(--accent); color: var(--text); }
-.ippanel-tab.active { background: var(--accent-gradient); color: #fff; border-color: transparent; box-shadow: var(--shadow); }
-.ippanel-tab svg { flex-shrink: 0; }
-.ippanel-tab-overflow { position: relative; display: inline-flex; flex-shrink: 0; }
-.ippanel-tab-overflow-btn { padding: 10px 12px; }
-.ippanel-overflow-menu { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; display: flex; flex-direction: column; gap: 2px; min-width: 200px; max-width: calc(100vw - 32px); padding: 6px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); z-index: 50; }
-.ippanel-overflow-item { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; text-align: start; white-space: nowrap; }
-.ippanel-overflow-item:hover { background: var(--surface-2); }
-.ippanel-overflow-item svg { flex-shrink: 0; }
-.ippanel-tab-measurer { position: absolute; visibility: hidden; pointer-events: none; display: flex; gap: 8px; flex-wrap: nowrap; left: 0; top: 0; }
+.ippanel-tabs { margin-bottom: 16px; max-width: 420px; }
 .ippanel-sections { display: flex; flex-direction: column; gap: 16px; }
 .ippanel-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .ippanel-form-grid .settings-field { max-width: none; }
