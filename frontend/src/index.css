@@ -751,3 +751,55 @@ pre::-webkit-scrollbar-track { background: transparent; }
    kill-switch at the end of this file already zeroes all
    transitions/animations. */
 .theme-switching, .theme-switching * { transition: none !important; }
+
+/* COLOUR-ONLY ACCENT CYCLE (user, 2026-12-07 ~21:12, added to LMP
+ * 2026-12-08): the light, slow accent-colour drift — and ONLY
+ * this. The accent gradient itself (primary buttons, active
+ * nav/tabs/chips, chart and summary icon chips, progress fills,
+ * gradient text, wizard step buttons) slowly drifts in hue, ±16°
+ * over 24s, via hue-rotate — the same accent-hue keyframes the old
+ * marks used before they were removed, now applied to the gradient
+ * elements instead of to marks. The background stays plain/static:
+ * no scene, no blobs, no weather, no seasonal images, no marks on
+ * any host. Fixed always-on: no settings UI, no toggle, no
+ * per-admin choice, nothing reads or writes animation keys.
+ * Reduced motion: no cycle at all (explicit block below, plus the
+ * global kill-switch already in this file). */
+@keyframes accent-hue {
+  from { filter: hue-rotate(-16deg); }
+  to { filter: hue-rotate(16deg); }
+}
+html[data-accent-cycle] button,
+html[data-accent-cycle] .layout-nav-link.active,
+html[data-accent-cycle] .settings-tab.active,
+html[data-accent-cycle] .docs-tab.active,
+html[data-accent-cycle] .about-tab.active,
+html[data-accent-cycle] .segmented-btn.active,
+html[data-accent-cycle] .chip-selected,
+html[data-accent-cycle] .chart-title-icon,
+html[data-accent-cycle] .summary-icon,
+html[data-accent-cycle] .gradient-text,
+html[data-accent-cycle] .layout-brand span,
+html[data-accent-cycle] .login-form h1,
+html[data-accent-cycle] .update-progress-fill,
+html[data-accent-cycle] .wizard-step.current .wizard-step-btn {
+  animation: accent-hue 24s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-accent-cycle] button,
+  html[data-accent-cycle] .layout-nav-link.active,
+  html[data-accent-cycle] .settings-tab.active,
+  html[data-accent-cycle] .docs-tab.active,
+  html[data-accent-cycle] .about-tab.active,
+  html[data-accent-cycle] .segmented-btn.active,
+  html[data-accent-cycle] .chip-selected,
+  html[data-accent-cycle] .chart-title-icon,
+  html[data-accent-cycle] .summary-icon,
+  html[data-accent-cycle] .gradient-text,
+  html[data-accent-cycle] .layout-brand span,
+  html[data-accent-cycle] .login-form h1,
+  html[data-accent-cycle] .update-progress-fill,
+  html[data-accent-cycle] .wizard-step.current .wizard-step-btn {
+    animation: none;
+  }
+}
