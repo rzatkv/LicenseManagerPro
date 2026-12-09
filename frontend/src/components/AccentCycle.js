@@ -1,13 +1,18 @@
 // Accent colour cycle ONLY (user, 2026-12-07 ~21:12, added to LMP
-// 2026-12-08): the light, slow accent-colour drift — and ONLY this.
+// 2026-12-08; extended into the panel 2026-12-09 at the user's
+// request — the same light slow cycle he sees on the login, now
+// visibly present inside the panel too).
 //
 // What this is: the accent gradient itself (primary buttons, active
-// nav/tabs/chips, chart and summary icon chips, progress fills,
-// gradient text, wizard step buttons) slowly drifts in hue, ±16°
-// over 24s, via hue-rotate — the same @keyframes accent-hue the old
-// marks used. The drift is pure CSS (index.css, gated on
-// html[data-accent-cycle]); this component only publishes that
-// attribute and renders nothing.
+// nav/tabs/chips, chart icon chips, the large pastel summary cards,
+// dashboard section-header icon chips, gradient text, progress fills,
+// webhook bars, count badges, avatars, module pills, the topbar
+// profile avatar, profile-page accent bar/icon, download buttons,
+// the mobile bottom-nav active item + sliding pill, wizard step
+// buttons) slowly drifts in hue, ±16° over 24s, via hue-rotate —
+// the same @keyframes accent-hue the old marks used. The drift is
+// pure CSS (index.css, gated on html[data-accent-cycle]); this
+// component only publishes that attribute and renders nothing.
 //
 // What this is NOT: no seasonal accent marks (no ::after marks, no
 // data-season, no slot scheduler), no weather, no aurora blobs, no

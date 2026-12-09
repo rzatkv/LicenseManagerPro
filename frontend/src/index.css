@@ -753,16 +753,24 @@ pre::-webkit-scrollbar-track { background: transparent; }
 .theme-switching, .theme-switching * { transition: none !important; }
 
 /* COLOUR-ONLY ACCENT CYCLE (user, 2026-12-07 ~21:12, added to LMP
- * 2026-12-08): the light, slow accent-colour drift — and ONLY
- * this. The accent gradient itself (primary buttons, active
- * nav/tabs/chips, chart and summary icon chips, progress fills,
- * gradient text, wizard step buttons) slowly drifts in hue, ±16°
- * over 24s, via hue-rotate — the same accent-hue keyframes the old
- * marks used before they were removed, now applied to the gradient
- * elements instead of to marks. The background stays plain/static:
- * no scene, no blobs, no weather, no seasonal images, no marks on
- * any host. Fixed always-on: no settings UI, no toggle, no
- * per-admin choice, nothing reads or writes animation keys.
+ * 2026-12-08; extended into the panel 2026-12-09 at the user's
+ * request — the same light slow cycle he sees on the login, now
+ * visibly present inside the panel too): the accent gradient itself
+ * slowly drifts in hue, ±16° over 24s, via hue-rotate — the same
+ * accent-hue keyframes the old marks used before they were removed,
+ * now applied to the gradient elements instead of to marks. Hosts:
+ * primary buttons, active nav/tabs/chips, chart icon chips, the
+ * large pastel summary cards themselves (the icon chip inside a card
+ * is NOT listed separately — it rides the card's own filter, so it
+ * drifts once, not twice), dashboard section-header icon chips,
+ * gradient text, progress fills, webhook bars, count badges,
+ * avatars, module pills, the topbar profile avatar, the profile
+ * page accent bar/icon, download buttons, the mobile bottom-nav
+ * active item + sliding pill, wizard step buttons.
+ * The background stays plain/static: no scene, no blobs, no weather,
+ * no seasonal images, no marks on any host. Fixed always-on: no
+ * settings UI, no toggle, no per-admin choice, nothing reads or
+ * writes animation keys.
  * Reduced motion: no cycle at all (explicit block below, plus the
  * global kill-switch already in this file). */
 @keyframes accent-hue {
@@ -771,34 +779,60 @@ pre::-webkit-scrollbar-track { background: transparent; }
 }
 html[data-accent-cycle] button,
 html[data-accent-cycle] .layout-nav-link.active,
+html[data-accent-cycle] .layout-bottomnav-link.active,
+html[data-accent-cycle] .layout-bottomnav-indicator,
 html[data-accent-cycle] .settings-tab.active,
 html[data-accent-cycle] .docs-tab.active,
 html[data-accent-cycle] .about-tab.active,
 html[data-accent-cycle] .segmented-btn.active,
 html[data-accent-cycle] .chip-selected,
 html[data-accent-cycle] .chart-title-icon,
-html[data-accent-cycle] .summary-icon,
+html[data-accent-cycle] .dashboard-actions h2 > svg,
+html[data-accent-cycle] .dashboard-section h2 > svg,
+html[data-accent-cycle] .section-head-title svg,
+html[data-accent-cycle] .summary-box,
 html[data-accent-cycle] .gradient-text,
 html[data-accent-cycle] .layout-brand span,
 html[data-accent-cycle] .login-form h1,
 html[data-accent-cycle] .update-progress-fill,
+html[data-accent-cycle] .webhook-event-bar span,
+html[data-accent-cycle] .count-badge,
+html[data-accent-cycle] .user-avatar,
+html[data-accent-cycle] .pill-module,
+html[data-accent-cycle] .profile-menu-avatar,
+html[data-accent-cycle] .profile-password-trigger::before,
+html[data-accent-cycle] .profile-password-trigger-icon,
+html[data-accent-cycle] .download-card .download-btn,
 html[data-accent-cycle] .wizard-step.current .wizard-step-btn {
   animation: accent-hue 24s ease-in-out infinite alternate;
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-accent-cycle] button,
   html[data-accent-cycle] .layout-nav-link.active,
+  html[data-accent-cycle] .layout-bottomnav-link.active,
+  html[data-accent-cycle] .layout-bottomnav-indicator,
   html[data-accent-cycle] .settings-tab.active,
   html[data-accent-cycle] .docs-tab.active,
   html[data-accent-cycle] .about-tab.active,
   html[data-accent-cycle] .segmented-btn.active,
   html[data-accent-cycle] .chip-selected,
   html[data-accent-cycle] .chart-title-icon,
-  html[data-accent-cycle] .summary-icon,
+  html[data-accent-cycle] .dashboard-actions h2 > svg,
+  html[data-accent-cycle] .dashboard-section h2 > svg,
+  html[data-accent-cycle] .section-head-title svg,
+  html[data-accent-cycle] .summary-box,
   html[data-accent-cycle] .gradient-text,
   html[data-accent-cycle] .layout-brand span,
   html[data-accent-cycle] .login-form h1,
   html[data-accent-cycle] .update-progress-fill,
+  html[data-accent-cycle] .webhook-event-bar span,
+  html[data-accent-cycle] .count-badge,
+  html[data-accent-cycle] .user-avatar,
+  html[data-accent-cycle] .pill-module,
+  html[data-accent-cycle] .profile-menu-avatar,
+  html[data-accent-cycle] .profile-password-trigger::before,
+  html[data-accent-cycle] .profile-password-trigger-icon,
+  html[data-accent-cycle] .download-card .download-btn,
   html[data-accent-cycle] .wizard-step.current .wizard-step-btn {
     animation: none;
   }
