@@ -16,7 +16,7 @@ import {DEMO_MODE} from "../config";
 import {
   LayoutDashboard, Package, Lock, KeyRound, Users, ShieldCheck, Globe,
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
-  Bell, Folder, ChevronDown, MessageSquare,
+  Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -39,6 +39,8 @@ const ICONS = {
   notifications: <Bell size={18} />,
   groups: <Folder size={18} />,
   ippanel: <MessageSquare size={18} />,
+  addons: <Puzzle size={18} />,
+  calendarEvents: <CalendarDays size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
@@ -186,6 +188,13 @@ function Layout() {
       {to: "/downloads", label: t("nav.downloads"), icon: ICONS.downloads, show: true},
       {to: "/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
     ]},
+    // v3.0.23: Add-ons — the add-on style pages: the custom calendar
+    // events settings page, and IPPanel (moved here from the top-level
+    // nav; the /ippanel route and page are unchanged).
+    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel"], items: [
+      {to: "/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
+      {to: "/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage},
+    ]},
   ];
   const groupActive = (group) => group.routes.includes(location.pathname);
   const isGroupOpen = (id, active) => (openGroups[id] !== undefined ? openGroups[id] : active);
@@ -269,20 +278,12 @@ function Layout() {
           {GROUPS.map((group) => renderGroup(group.id, group.label, group.icon, group.items, groupActive(group)))}
           {/* Settings is a top-level link, not a group (v3.0.6): it is
               the one configuration area, a different kind of thing from
-              every group. IPPanel sits next to it for the same reason:
-              the SMS provider console is a configuration area, not a
-              license, access or resource page. Admin/manager only — the
-              SMS config API is admin/manager-only. */}
+              every group. IPPanel used to sit next to it; v3.0.23 moved
+              it into the Add-ons group. */}
           <NavLink to="/settings" className={({isActive}) => `layout-nav-link${isActive ? " active" : ""}`} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.settings}</span>
             <span>{t("nav.settings")}</span>
           </NavLink>
-          {canManage && (
-            <NavLink to="/ippanel" className={({isActive}) => `layout-nav-link${isActive ? " active" : ""}`} onClick={() => setSidebarOpen(false)}>
-              <span className="layout-nav-icon">{ICONS.ippanel}</span>
-              <span>{t("nav.ippanel")}</span>
-            </NavLink>
-          )}
         </nav>
       </aside>
       <div
