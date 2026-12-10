@@ -233,7 +233,14 @@
    per-size chart heights (below + the size prop in Dashboard.js) keep
    S/M/L visibly different at every width, including the single-column
    widths where every span is the full row. */
-.charts-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; }
+/* v3.0.24 (widget pack): tight packing — cards hug their own content
+   instead of stretching to the tallest card in the row (the default
+   stretch left a short widget like Quick Access sitting in a tall
+   empty card whenever it shared a row with a taller widget —
+   measured 344px of dead glass below its 6 buttons at 1440px RTL),
+   and grid-auto-flow: dense backfills a hole with a later small
+   widget that fits it instead of leaving an empty column. */
+.charts-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; max-width: none; align-items: start; grid-auto-flow: dense; }
 .chart-card {
   background: var(--glass);
   border: 1px solid var(--glass-border);
@@ -331,6 +338,25 @@
 .widget-controls-card.widget-customize-card { margin-top: 0; }
 .widget-controls-card.section-density-card { margin-top: 12px; }
 .widget-drag-handle { cursor: grab; font-size: 16px; color: var(--muted); display: inline-flex; align-items: center; }
+/* v3.0.24: drag-and-drop affordances — the widget HEADER is the drag
+   handle (always, not only in customize mode), so the grab cursor on
+   the title tells the user the widget can be dragged; the card being
+   dragged fades, and the drop target shows an insertion line above
+   (drop before) or below (drop after) it, so the landing spot is
+   visible before release. The line sits mid-gap (gap is 16px). */
+.dashboard-block .block-head, .dashboard-widget .chart-card h3, .dashboard-widget .service-status-header { cursor: grab; }
+.dashboard-block .block-head:active, .dashboard-widget .chart-card h3:active, .dashboard-widget .service-status-header:active { cursor: grabbing; }
+/* v3.0.24 (touch): the header is the touch-drag handle — touch-action:
+   none lets Pointer Events track a finger drag instead of the browser
+   scrolling the page from the handle. Only the handle: the card body
+   still scrolls normally, and taps on header buttons still work
+   (touch-action does not block taps). */
+.dashboard-block .block-head, .dashboard-widget .chart-card h3, .dashboard-widget .service-status-header, .widget-drag-handle { touch-action: none; }
+[data-block].dragging { opacity: 0.45; }
+[data-block].drop-before, [data-block].drop-after { position: relative; }
+[data-block].drop-before::before, [data-block].drop-after::before { content: ""; position: absolute; left: 0; right: 0; height: 4px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 8px var(--accent); z-index: 3; pointer-events: none; }
+[data-block].drop-before::before { top: -10px; }
+[data-block].drop-after::before { bottom: -10px; }
 .widget-control-group { display: inline-flex; align-items: center; gap: 6px; }
 .widget-control-label { font-weight: 600; }
 .widget-size-btn { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; }

@@ -6,12 +6,12 @@ import {useCalendarSystem} from "../calendarSystem";
 import {useTheme, THEME_PRESETS, DEFAULT_CUSTOM} from "../theme";
 import {useToast} from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
+import Modal from "../components/Modal";
 import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE} from "../config";
 import {getCurrentRole} from "../utils/auth";
 import {notifyBrandingChanged, resolveLogoUrl} from "../utils/branding";
-import TabDropdown from "../components/TabDropdown";
-import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send} from "lucide-react";
+import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
 import "../styles/Settings.css";
 
@@ -25,14 +25,16 @@ const TABS = ["general", "language", "languages", "theme", "widgets", "security"
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
 const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "strip"];
-const SECURITY_SUBTAB_ICONS = {
-  license: <ShieldCheck size={16} />,
-  rate: <Gauge size={16} />,
-  bruteforce: <Ban size={16} />,
-  captcha: <Shield size={16} />,
-  maintenance: <Wrench size={16} />,
-  twofa: <KeyRound size={16} />,
-  strip: <Filter size={16} />,
+// Tile icons (v3.0.24): same glyphs as the old sub-tab dropdown icons,
+// larger for the tile grid.
+const SECURITY_TILE_ICONS = {
+  license: <ShieldCheck size={22} />,
+  rate: <Gauge size={22} />,
+  bruteforce: <Ban size={22} />,
+  captcha: <Shield size={22} />,
+  maintenance: <Wrench size={22} />,
+  twofa: <KeyRound size={22} />,
+  strip: <Filter size={22} />,
 };
 const SMS_PROVIDERS = ["ippanel"];
 const SMS_PROVIDER_FIELDS = {
@@ -286,7 +288,12 @@ function Settings() {
         const q = searchParams.get("tab");
         if (TABS.includes(q)) setTab(q);
     }, [searchParams]);
-    const [securityTab, setSecurityTab] = useState("license");
+    // Tiles + popups (v3.0.24): the security sub-tabs and the
+    // multi-section tabs (general, sms, email, telegram) are tiled —
+    // one tile per section, each tile opening a Modal with that
+    // section's form and its own save button. `popup` holds the open
+    // tile's key (e.g. "security-license", "sms-texts") or null.
+    const [popup, setPopup] = useState(null);
     const [, setSettings] = useState({});
     const [loaded, setLoaded] = useState(false);
 
@@ -484,42 +491,37 @@ function Settings() {
         return res.url;
     };
 
-    // --- General: one save button, whole form, toast ---------------------
-    const handleSaveGeneral = async () => {
-        if (!isValidHostname(general.panel_domain.trim())) {
-            toast.error(t("settings.panelDomainInvalid"));
-            return;
-        }
+    // --- General / branding tile: its own save button, branding fields
+    // only (per-language names + the three logos). The logo upload
+    // flow is unchanged (pending Blobs / legacy data URLs upload as
+    // FILES; a failed upload skips that field, never the whole save).
+    const handleSaveGeneralBranding = async () => {
         // Per-language display names (v3.0.20): both are required,
         // 1-100 characters each, like the old single site_name.
         if (!general.site_name_fa.trim() || general.site_name_fa.trim().length > 100 || !general.site_name_en.trim() || general.site_name_en.trim().length > 100) {
             toast.error(t("settings.siteNameInvalid"));
             return;
         }
-        // v3.0.20 (item 5): migrate logos to files BEFORE the settings
-        // PUTs — a data URL is never PUT again, so the 200000-char cap
-        // can never fire from the UI. A picked logo uploads from its
-        // pending Blob; a stored data URL (legacy, or pasted into the
-        // text field) is decoded and uploaded the same way. A logo
-        // whose upload fails (e.g. a corrupt stored data URL that is
-        // not a real image) does NOT block the whole save: that field
-        // is skipped — the stored value stays as-is — the rest saves,
-        // and the admin gets a clear message instead of the raw
-        // backend error.
-        const nextGeneral = {...general};
+        const nextBranding = {
+            site_name_fa: general.site_name_fa,
+            site_name_en: general.site_name_en,
+            logo_url: general.logo_url,
+            logo_url_light: general.logo_url_light,
+            logo_url_dark: general.logo_url_dark,
+        };
         const failedLogoFields = new Set();
         if (!DEMO_MODE) {
             for (const field of ["logo_url", "logo_url_light", "logo_url_dark"]) {
                 try {
                     const pending = pendingLogosRef.current[field];
                     if (pending) {
-                        nextGeneral[field] = await uploadLogoFile(field, pending);
-                    } else if (typeof nextGeneral[field] === "string" && nextGeneral[field].startsWith("data:image/")) {
+                        nextBranding[field] = await uploadLogoFile(field, pending);
+                    } else if (typeof nextBranding[field] === "string" && nextBranding[field].startsWith("data:image/")) {
                         // Decoded with atob (dataUrlToBlob), NOT
                         // fetch(): the app's CSP blocks fetch(data:...).
-                        const blob = dataUrlToBlob(nextGeneral[field]);
+                        const blob = dataUrlToBlob(nextBranding[field]);
                         if (!blob) throw new Error("bad data URL");
-                        nextGeneral[field] = await uploadLogoFile(field, blob);
+                        nextBranding[field] = await uploadLogoFile(field, blob);
                     }
                 } catch (err) {
                     failedLogoFields.add(field);
@@ -538,7 +540,7 @@ function Settings() {
                 // stored value stays as-is and is not PUT at all, so
                 // the cap cannot fire for it; without this the guard
                 // would abort the whole save on a corrupt stored logo.)
-                if (!failedLogoFields.has(field) && nextGeneral[field] && nextGeneral[field].length > 200000) {
+                if (!failedLogoFields.has(field) && nextBranding[field] && nextBranding[field].length > 200000) {
                     toast.error(t("settings.logoUrlTooLong"));
                     return;
                 }
@@ -547,18 +549,15 @@ function Settings() {
         setSaving(true);
         try {
             // A logo field whose upload failed is skipped here — its
-            // stored value stays untouched (nextGeneral is reset to
+            // stored value stays untouched (nextBranding is reset to
             // the stored value so the form + broadcast stay truthful).
-            for (const field of failedLogoFields) nextGeneral[field] = general[field];
-            for (const [key, value] of Object.entries(nextGeneral)) {
+            for (const field of failedLogoFields) nextBranding[field] = general[field];
+            for (const [key, value] of Object.entries(nextBranding)) {
                 if (failedLogoFields.has(key)) continue;
-                await saveSetting(key, key === "panel_domain" ? value.trim() : value);
+                await saveSetting(key, value);
             }
-            // The date calendar takes effect immediately (format.js reads
-            // this key on every call — no reload needed).
-            try { localStorage.setItem("lmp-calendar", nextGeneral.date_calendar); } catch (e) {}
-            setGeneral(nextGeneral);
-            setSettings((prev) => ({...prev, ...nextGeneral}));
+            setGeneral((prev) => ({...prev, ...nextBranding}));
+            setSettings((prev) => ({...prev, ...nextBranding}));
             // The pending Blobs are stored now — drop them and their
             // preview object URLs (the form shows the stored paths).
             pendingLogosRef.current = {};
@@ -571,12 +570,43 @@ function Settings() {
             // event, no reload. v3.0.20: the per-language names travel
             // in the event; the legacy site_name is NOT sent (the
             // branding fetch still provides it as the fallback).
-            notifyBrandingChanged({siteNameFa: nextGeneral.site_name_fa.trim(), siteNameEn: nextGeneral.site_name_en.trim(), logoUrl: nextGeneral.logo_url, logoUrlLight: nextGeneral.logo_url_light, logoUrlDark: nextGeneral.logo_url_dark});
+            notifyBrandingChanged({siteNameFa: nextBranding.site_name_fa.trim(), siteNameEn: nextBranding.site_name_en.trim(), logoUrl: nextBranding.logo_url, logoUrlLight: nextBranding.logo_url_light, logoUrlDark: nextBranding.logo_url_dark});
             // The rest saved; a failed logo is reported clearly (its
             // field was skipped, not half-saved) instead of a blanket
             // success that would imply the logo saved too.
             if (failedLogoFields.size > 0) toast.error(t("settings.logoUploadFailed"));
             else toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    // --- General / misc tile: its own save button — panel domain, date
+    // calendar, encoding, product-notes toggle. The date calendar takes
+    // effect immediately (format.js reads this key on every call — no
+    // reload needed).
+    const handleSaveGeneralMisc = async () => {
+        if (!isValidHostname(general.panel_domain.trim())) {
+            toast.error(t("settings.panelDomainInvalid"));
+            return;
+        }
+        setSaving(true);
+        try {
+            const nextMisc = {
+                panel_domain: general.panel_domain.trim(),
+                date_calendar: general.date_calendar,
+                system_encoding: general.system_encoding,
+                product_notes_enabled: general.product_notes_enabled,
+            };
+            for (const [key, value] of Object.entries(nextMisc)) {
+                await saveSetting(key, value);
+            }
+            try { localStorage.setItem("lmp-calendar", nextMisc.date_calendar); } catch (e) {}
+            setGeneral((prev) => ({...prev, ...nextMisc}));
+            setSettings((prev) => ({...prev, ...nextMisc}));
+            toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
         } finally {
@@ -609,21 +639,46 @@ function Settings() {
         }
     };
 
-    // --- Security: one save button for ALL sub-tabs ----------------------
-    const handleSaveSecurity = async () => {
+    // --- Security: one save button PER sub-tab, inside its own popup.
+    // Each saver sends ONLY its sub-tab's fields — saving one tile
+    // never clobbers or drops another sub-tab's values. Validation
+    // moved with the fields (the old handler validated every sub-tab
+    // up front before saving anything).
+    const handleSaveSecurityLicense = async () => {
+        setSaving(true);
+        try {
+            await put("/settings/license-security", security);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSecurityRate = async () => {
         const limit = Number(rateLimit);
         if (!Number.isInteger(limit) || limit < 1 || limit > 1000000) {
             toast.error(t("settings.rateLimitInvalid"));
             return;
         }
-        if (captcha.type === "recaptcha-v3" && (Number.isNaN(Number(captcha.v3_threshold)) || Number(captcha.v3_threshold) < 0 || Number(captcha.v3_threshold) > 1)) {
-            toast.error(t("settings.captchaThresholdInvalid"));
-            return;
+        setSaving(true);
+        try {
+            await saveSetting("daily_request_limit", String(limit));
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
         }
-        if (maintenance.message.length > 500) {
-            toast.error(t("settings.maintenanceMessageTooLong"));
-            return;
-        }
+    };
+
+    const handleSaveSecurityBruteforce = async () => {
+        // v3.0.16: brute-force limits are main-admin-only — the popup
+        // save button is disabled for anyone else, so this guard is
+        // unreachable in practice; it stays so a non-admin save can
+        // never reach the backend (which would 403).
+        if (!isMainAdmin) return;
         const attempts = Number(bruteforceMaxAttempts);
         if (!Number.isInteger(attempts) || attempts < 1 || attempts > 100) {
             toast.error(t("settings.bruteforceAttemptsInvalid"));
@@ -636,25 +691,26 @@ function Settings() {
         }
         setSaving(true);
         try {
-            await put("/settings/license-security", security);
-            await saveSetting("daily_request_limit", String(limit));
+            await saveSetting("bruteforce_max_attempts", String(attempts));
+            await saveSetting("bruteforce_ban_minutes", String(banMinutes));
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSecurityCaptcha = async () => {
+        if (captcha.type === "recaptcha-v3" && (Number.isNaN(Number(captcha.v3_threshold)) || Number(captcha.v3_threshold) < 0 || Number(captcha.v3_threshold) > 1)) {
+            toast.error(t("settings.captchaThresholdInvalid"));
+            return;
+        }
+        setSaving(true);
+        try {
             const captchaPayload = {type: captcha.type, model: captcha.model, site_key: captcha.site_key, v3_threshold: Number(captcha.v3_threshold)};
             if (captcha.secret_key) captchaPayload.secret_key = captcha.secret_key;
             await put("/settings/captcha-config", captchaPayload);
-            await saveSetting("maintenance_mode", maintenance.mode);
-            await saveSetting("maintenance_message", maintenance.message);
-            // The 2FA model is main-admin-only (v3.0.4): never send it
-            // from a non-admin save — the backend would 403 and the
-            // whole security save would toast an error.
-            if (isMainAdmin) {
-                await saveSetting("twofa_channel", twofaChannel);
-                await saveSetting("twofa_sms_pattern", twofaSmsPattern);
-                await saveSetting("twofa_sms_pattern_var", twofaSmsPatternVar);
-                // v3.0.16: brute-force limits are main-admin-only too.
-                await saveSetting("bruteforce_max_attempts", String(attempts));
-                await saveSetting("bruteforce_ban_minutes", String(banMinutes));
-            }
-            await saveSetting("strip_4byte", strip4byte);
             setCaptcha((prev) => ({...prev, secret_key: "", secret_configured: prev.secret_configured || !!captcha.secret_key}));
             toast.success(t("settings.saved"));
         } catch (err) {
@@ -664,10 +720,58 @@ function Settings() {
         }
     };
 
-    // --- SMS: one save button (IPPanel config + SMS channel toggles) --
+    const handleSaveSecurityMaintenance = async () => {
+        if (maintenance.message.length > 500) {
+            toast.error(t("settings.maintenanceMessageTooLong"));
+            return;
+        }
+        setSaving(true);
+        try {
+            await saveSetting("maintenance_mode", maintenance.mode);
+            await saveSetting("maintenance_message", maintenance.message);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSecurityTwofa = async () => {
+        // The 2FA model is main-admin-only (v3.0.4): never send it
+        // from a non-admin save — the backend would 403. The popup
+        // save button is disabled for anyone else; this guard is the
+        // backstop.
+        if (!isMainAdmin) return;
+        setSaving(true);
+        try {
+            await saveSetting("twofa_channel", twofaChannel);
+            await saveSetting("twofa_sms_pattern", twofaSmsPattern);
+            await saveSetting("twofa_sms_pattern_var", twofaSmsPatternVar);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSecurityStrip = async () => {
+        setSaving(true);
+        try {
+            await saveSetting("strip_4byte", strip4byte);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    // --- SMS: one save button PER tile, inside its own popup --------
     // v3.0.14: IPPanel is the only SMS provider — no switcher, no other
     // provider fields. active_provider is always "ippanel".
-    const handleSaveSms = async () => {
+    const handleSaveSmsProvider = async () => {
         setSaving(true);
         try {
             // Send ONLY the writable credential fields. The loaded state
@@ -685,7 +789,29 @@ function Settings() {
                 }
             }
             await put("/settings/sms-config", {active_provider: "ippanel", providers});
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSmsChannels = async () => {
+        setSaving(true);
+        try {
             await put("/settings/notification-channels", channels);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSmsTexts = async () => {
+        setSaving(true);
+        try {
             await put("/settings/notification-texts", texts);
             await put("/settings/notification-patterns", patterns);
             toast.success(t("settings.saved"));
@@ -696,20 +822,45 @@ function Settings() {
         }
     };
 
-    // --- Email: one save button (SMTP + templates + signature + toggles) -
-    const handleSaveEmail = async () => {
+    // --- Email: one save button PER tile, inside its own popup --------
+    // The backend merges email-config updates, so the SMTP tile sends
+    // only the SMTP fields and the templates tile only templates +
+    // signature — neither wipes the other's values.
+    const handleSaveEmailSmtp = async () => {
         setSaving(true);
         try {
             const payload = {
                 smtp_host: email.smtp_host, smtp_port: Number(email.smtp_port) || 587,
                 encryption: email.encryption, username: email.username,
                 from_address: email.from_address, from_name: email.from_name,
-                signature: email.signature, templates: email.templates,
             };
             if (email.password) payload.password = email.password;
             await put("/settings/email-config", payload);
-            await put("/settings/notification-channels", channels);
             setEmail((prev) => ({...prev, password: ""}));
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveEmailTemplates = async () => {
+        setSaving(true);
+        try {
+            await put("/settings/email-config", {signature: email.signature, templates: email.templates});
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveEmailChannels = async () => {
+        setSaving(true);
+        try {
+            await put("/settings/notification-channels", channels);
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -756,19 +907,42 @@ function Settings() {
             setSaving(false);
         }
     };
-    const handleSaveTelegram = async () => {
+    // --- Telegram: one save button PER tile, inside its own popup -----
+    const handleSaveTelegramBot = async () => {
         setSaving(true);
         try {
             const payload = {chat_ids: telegram.chat_ids.split(",").map((s) => s.trim()).filter(Boolean), bot_username: telegram.bot_username.trim()};
             if (telegram.bot_token) payload.bot_token = telegram.bot_token;
             await put("/settings/telegram-config", payload);
-            await put("/settings/notification-channels", channels);
-            await put("/settings/notification-texts", texts);
             if (isMainAdmin) {
                 await saveGoogleOauth();
                 await saveGithubOauth();
             }
             setTelegram((prev) => ({...prev, bot_token: "", token_configured: prev.token_configured || !!telegram.bot_token}));
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveTelegramChannels = async () => {
+        setSaving(true);
+        try {
+            await put("/settings/notification-channels", channels);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveTelegramTexts = async () => {
+        setSaving(true);
+        try {
+            await put("/settings/notification-texts", texts);
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -1074,6 +1248,22 @@ function Settings() {
         logo_url_dark: logoPreviews.logo_url_dark || general.logo_url_dark,
     };
 
+    // Tile grid helper (v3.0.24): one glass tile per settings section.
+    // `key` is the popup key (also the data-settings-tile value, used
+    // by the browser probes). Tiles flow RTL like the rest of the panel.
+    const settingsTile = (key, icon, label, onClick) => (
+        <button
+            key={key}
+            type="button"
+            className="settings-tile"
+            data-settings-tile={key}
+            onClick={onClick}
+        >
+            <span className="settings-tile-icon">{icon}</span>
+            <span className="settings-tile-label">{label}</span>
+        </button>
+    );
+
     return (
         <div className="settings-container page-enter">
             <h1 className="gradient-text">{t("settings.title")}</h1>
@@ -1096,150 +1286,13 @@ function Settings() {
             {/* Zero-scroll (v3.0.0): the tab panels live in one scrollable
                 region; the title + tabs above stay fixed. */}
             <div className="settings-tabpanel">
-            {tab === "general" && (
+                        {tab === "general" && (
                 <>
-                    <div className="branding-card glass-card">
-                        <h3><Image size={18} />{t("branding.title")}</h3>
-                        <div className="branding-row">
-                            <img src={resolveLogoUrl(displayLogos, resolved === "dark")} alt={t("branding.logo")} className="branding-logo-preview" />
-                            <div className="branding-fields">
-                                {/* v3.0.20: the panel's display name
-                                    is set per language — the Persian
-                                    name shows only in the Persian UI,
-                                    the English name in every other
-                                    language. The legacy single
-                                    site_name is no longer edited here
-                                    (it stays the notification sender
-                                    name); the two fields below save
-                                    site_name_fa / site_name_en. */}
-                                <label>{t("branding.siteNameFa")}
-                                    <input
-                                        type="text"
-                                        value={general.site_name_fa}
-                                        onChange={(e) => setGeneral((prev) => ({...prev, site_name_fa: e.target.value}))}
-                                    />
-                                </label>
-                                <label>{t("branding.siteNameEn")}
-                                    <input
-                                        type="text"
-                                        value={general.site_name_en}
-                                        onChange={(e) => setGeneral((prev) => ({...prev, site_name_en: e.target.value}))}
-                                        dir="ltr"
-                                    />
-                                </label>
-                                <label>{t("branding.logoUrl")}
-                                    <input
-                                        type="text"
-                                        value={general.logo_url}
-                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url: e.target.value}))}
-                                    />
-                                </label>
-                                {/* v3.0.18: each logo field has its own
-                                    upload button — the upload writes only
-                                    to that field — plus a preview thumb. */}
-                                <div className="branding-logo-row">
-                                    <label className="btn-ghost branding-upload-label branding-upload-small">
-                                        {t("branding.uploadLogo")}
-                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url")} hidden />
-                                    </label>
-                                    {displayLogos.logo_url && (
-                                        <img src={displayLogos.logo_url} alt="" className="branding-logo-thumb" />
-                                    )}
-                                </div>
-                                <label>{t("branding.logoUrlLight")}
-                                    <input
-                                        type="text"
-                                        value={general.logo_url_light}
-                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url_light: e.target.value}))}
-                                    />
-                                </label>
-                                <div className="branding-logo-row">
-                                    <label className="btn-ghost branding-upload-label branding-upload-small">
-                                        {t("branding.uploadLogoLight")}
-                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url_light")} hidden />
-                                    </label>
-                                    {displayLogos.logo_url_light && (
-                                        <img src={displayLogos.logo_url_light} alt="" className="branding-logo-thumb branding-logo-thumb-light" />
-                                    )}
-                                </div>
-                                <label>{t("branding.logoUrlDark")}
-                                    <input
-                                        type="text"
-                                        value={general.logo_url_dark}
-                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url_dark: e.target.value}))}
-                                    />
-                                </label>
-                                <div className="branding-logo-row">
-                                    <label className="btn-ghost branding-upload-label branding-upload-small">
-                                        {t("branding.uploadLogoDark")}
-                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url_dark")} hidden />
-                                    </label>
-                                    {displayLogos.logo_url_dark && (
-                                        <img src={displayLogos.logo_url_dark} alt="" className="branding-logo-thumb branding-logo-thumb-dark" />
-                                    )}
-                                </div>
-                                <p className="hint">{t("branding.logoFallbackHint")}</p>
-                                <p className="hint">{t("branding.logoHint")}</p>
-                                <p className="hint">{t("profile.avatarHint")}</p>
-                            </div>
-                        </div>
-                        <div className="row-actions">
-                            {/* v3.0.18: uploads moved to one button per
-                                logo field above; reset still restores
-                                the default logo and clears light/dark. */}
-                            <button className="btn-ghost" onClick={() => setGeneral((prev) => ({...prev, logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""}))}>
-                                {t("branding.resetLogo")}
-                            </button>
-                        </div>
-                    </div>
-                    <DisplayCalendarSection />
-                    <div className="glass-card settings-section">
-                        <label className="settings-field">
-                            {t("settings.panelDomain")}
-                            <input
-                                type="text"
-                                placeholder="panel.example.com"
-                                value={general.panel_domain}
-                                onChange={(e) => setGeneral((prev) => ({...prev, panel_domain: e.target.value}))}
-                            />
-                        </label>
-                        <p className="hint">{t("settings.panelDomainHint")}</p>
-                        <label className="settings-field">
-                            {t("settings.dateCalendar")}
-                            <select
-                                value={general.date_calendar}
-                                onChange={(e) => setGeneral((prev) => ({...prev, date_calendar: e.target.value}))}
-                            >
-                                <option value="gregorian">{t("settings.calendar.gregorian")}</option>
-                                <option value="jalali">{t("settings.calendar.jalali")}</option>
-                                <option value="hijri">{t("settings.calendar.hijri")}</option>
-                            </select>
-                        </label>
-                        <p className="hint">{t("settings.dateCalendarHint")}</p>
-                        <label className="settings-field">
-                            {t("settings.systemEncoding")}
-                            <select
-                                value={general.system_encoding}
-                                onChange={(e) => setGeneral((prev) => ({...prev, system_encoding: e.target.value}))}
-                            >
-                                <option value="utf-8">UTF-8</option>
-                                <option value="windows-1256">windows-1256</option>
-                                <option value="iso-8859-1">ISO-8859-1</option>
-                            </select>
-                        </label>
-                        <p className="hint">{t("settings.systemEncodingHint")}</p>
-                        <div className="settings-toggle-row">
-                            <span>{t("settings.notesToggle")}</span>
-                            <ToggleSwitch
-                                checked={general.product_notes_enabled === "on"}
-                                onChange={(v) => setGeneral((prev) => ({...prev, product_notes_enabled: v ? "on" : "off"}))}
-                                ariaLabel={t("settings.notesToggle")}
-                            />
-                        </div>
-                        <p className="hint">{t("settings.notesHint")}</p>
-                    </div>
-                    <div className="settings-save-row">
-                        <button type="button" onClick={handleSaveGeneral} disabled={saving || logoProcessing || !loaded}>{t("common.save")}</button>
+                    <p className="hint">{t("settings.tilesHint")}</p>
+                    <div className="settings-tiles">
+                        {settingsTile("general-branding", <Image size={22} />, t("branding.title"), () => setPopup("general-branding"))}
+                        {settingsTile("general-calendar", <Calendar size={22} />, t("displayCalendar"), () => setPopup("general-calendar"))}
+                        {settingsTile("general-misc", <SlidersHorizontal size={22} />, t("settings.generalMiscTitle"), () => setPopup("general-misc"))}
                     </div>
                     {DEMO_MODE && (
                         <div style={{marginTop: "24px", textAlign: "center"}}>
@@ -1248,9 +1301,7 @@ function Settings() {
                         </div>
                     )}
                 </>
-            )}
-
-            {tab === "language" && (
+            )}{tab === "language" && (
                 <div className="glass-card settings-section">
                     <h3><Globe size={18} />{t("settings.language")}</h3>
                     <p className="hint">{t("settings.languageHint")}</p>
@@ -1382,493 +1433,46 @@ function Settings() {
                     </div>
                 </>
             )}
-            {tab === "security" && (
+                        {tab === "security" && (
                 <>
-                                        <TabDropdown
-                      ariaLabel={t("settings.tabs.security")}
-                      value={securityTab}
-                      onChange={setSecurityTab}
-                      options={SECURITY_SUBTABS.map((s) => ({value: s, label: t(`settings.securitySubtabs.${s}`), icon: SECURITY_SUBTAB_ICONS[s]}))}
-                    />
-
-                    {securityTab === "license" && (
-                        <div className="glass-card settings-section">
-                            <h3><ShieldCheck size={18} />{t("security.title")}</h3>
-                            {securityError ? (
-                                <p className="hint">{securityError}</p>
-                            ) : !security ? (
-                                <p className="hint">{t("common.loading")}</p>
-                            ) : (
-                                <>
-                                    <label className="security-field">
-                                        {t("security.strictness")}
-                                        <select
-                                            value={security.strictness}
-                                            onChange={(e) => setSecurity({...security, strictness: e.target.value})}
-                                        >
-                                            <option value="strict">{t("security.strict")}</option>
-                                            <option value="lenient">{t("security.lenient")}</option>
-                                        </select>
-                                    </label>
-                                    <p className="hint">
-                                        {security.strictness === "strict" ? t("security.strictHint") : t("security.lenientHint")}
-                                    </p>
-                                    <div className="security-toggles">
-                                        <ToggleSwitch checked={!!security.enforce_domain_lock} onChange={(v) => setSecurity({...security, enforce_domain_lock: v})} label={t("security.enforceDomain")} />
-                                        <ToggleSwitch checked={!!security.enforce_ip_lock} onChange={(v) => setSecurity({...security, enforce_ip_lock: v})} label={t("security.enforceIp")} />
-                                        <ToggleSwitch checked={!!security.enforce_install_path_lock} onChange={(v) => setSecurity({...security, enforce_install_path_lock: v})} label={t("security.enforceInstallPath")} />
-                                        <ToggleSwitch checked={!!security.enforce_activation_limit} onChange={(v) => setSecurity({...security, enforce_activation_limit: v})} label={t("security.enforceActivationLimit")} />
-                                    </div>
-                                    <label className="security-field">
-                                        {t("security.missingLock")}
-                                        <select
-                                            value={security.missing_lock_behavior}
-                                            onChange={(e) => setSecurity({...security, missing_lock_behavior: e.target.value})}
-                                        >
-                                            <option value="deny">{t("security.missingDeny")}</option>
-                                            <option value="allow">{t("security.missingAllow")}</option>
-                                        </select>
-                                    </label>
-                                </>
-                            )}
-                        </div>
-                    )}
-
-                    {securityTab === "rate" && (
-                        <div className="glass-card settings-section">
-                            <h3>{t("settings.dailyRequestLimit")}</h3>
-                            <p className="hint">{t("settings.dailyRequestLimitHint")}</p>
-                            <label className="settings-field">
-                                {t("settings.dailyRequestLimit")}
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="1000000"
-                                    value={rateLimit}
-                                    onChange={(e) => setRateLimit(e.target.value)}
-                                />
-                            </label>
-                        </div>
-                    )}
-
-                    {securityTab === "bruteforce" && (
-                        <div className="glass-card settings-section">
-                            <h3>{t("settings.bruteforceTitle")}</h3>
-                            <p className="hint">{t("settings.bruteforceHint")}</p>
-                            {!isMainAdmin && (
-                                <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
-                            )}
-                            <label className="settings-field">
-                                {t("settings.bruteforceMaxAttempts")}
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="100"
-                                    disabled={!isMainAdmin}
-                                    value={bruteforceMaxAttempts}
-                                    onChange={(e) => setBruteforceMaxAttempts(e.target.value)}
-                                />
-                            </label>
-                            <label className="settings-field">
-                                {t("settings.bruteforceBanMinutes")}
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="1440"
-                                    disabled={!isMainAdmin}
-                                    value={bruteforceBanMinutes}
-                                    onChange={(e) => setBruteforceBanMinutes(e.target.value)}
-                                />
-                            </label>
-                            <h3>{t("settings.bannedIpsTitle")}</h3>
-                            {bannedIps.length === 0 ? (
-                                <p className="hint">{t("settings.bannedIpsEmpty")}</p>
-                            ) : (
-                                bannedIps.map((entry) => (
-                                    <div key={entry.ip} className="settings-toggle-row">
-                                        <span>
-                                            {entry.ip} — {t("settings.bannedFor").replace("{minutes}", String(Math.max(1, Math.ceil(entry.seconds_remaining / 60))))}
-                                        </span>
-                                        <button type="button" className="btn-ghost" onClick={() => handleUnbanIp(entry.ip)}>
-                                            {t("settings.unban")}
-                                        </button>
-                                    </div>
-                                ))
-                            )}
-                        </div>
-                    )}
-
-                    {securityTab === "captcha" && (
-                        <div className="glass-card settings-section">
-                            <h3>{t("settings.captchaTitle")}</h3>
-                            <p className="hint">{t("settings.captchaHint")}</p>
-                            <label className="settings-field">
-                                {t("settings.captchaType")}
-                                <select value={captcha.type} onChange={(e) => setCaptcha((prev) => ({...prev, type: e.target.value}))}>
-                                    <option value="off">{t("settings.captchaOff")}</option>
-                                    <option value="custom">{t("settings.captchaCustom")}</option>
-                                    <option value="recaptcha-v2">{t("settings.captchaV2")}</option>
-                                    <option value="recaptcha-v3">{t("settings.captchaV3")}</option>
-                                </select>
-                            </label>
-                            {captcha.type === "custom" && (
-                                <label className="settings-field">
-                                    {t("settings.captchaModel")}
-                                    <select value={captcha.model} onChange={(e) => setCaptcha((prev) => ({...prev, model: e.target.value}))}>
-                                        <option value="math">{t("settings.captchaModelMath")}</option>
-                                        <option value="text">{t("settings.captchaModelText")}</option>
-                                        <option value="reverse">{t("settings.captchaModelReverse")}</option>
-                                    </select>
-                                </label>
-                            )}
-                            {(captcha.type === "recaptcha-v2" || captcha.type === "recaptcha-v3") && (
-                                <>
-                                    <label className="settings-field">
-                                        {t("settings.captchaSiteKey")}
-                                        <input type="text" value={captcha.site_key} onChange={(e) => setCaptcha((prev) => ({...prev, site_key: e.target.value}))} />
-                                    </label>
-                                    <label className="settings-field">
-                                        {t("settings.captchaSecretKey")}
-                                        <input
-                                            type="password"
-                                            autoComplete="new-password"
-                                            placeholder={captcha.secret_configured ? "••••••••" : ""}
-                                            value={captcha.secret_key}
-                                            onChange={(e) => setCaptcha((prev) => ({...prev, secret_key: e.target.value}))}
-                                        />
-                                    </label>
-                                    <p className="hint">{t("settings.captchaSecretHint")}</p>
-                                </>
-                            )}
-                            {captcha.type === "recaptcha-v3" && (
-                                <label className="settings-field">
-                                    {t("settings.captchaThreshold")}
-                                    <input type="number" min="0" max="1" step="0.1" value={captcha.v3_threshold} onChange={(e) => setCaptcha((prev) => ({...prev, v3_threshold: e.target.value}))} />
-                                </label>
-                            )}
-                        </div>
-                    )}
-
-                    {securityTab === "maintenance" && (
-                        <div className="glass-card settings-section">
-                            <h3>{t("settings.maintenanceTitle")}</h3>
-                            <p className="hint">{t("settings.maintenanceHint")}</p>
-                            <div className="settings-toggle-row">
-                                <span>{t("settings.maintenanceMode")}</span>
-                                <ToggleSwitch
-                                    checked={maintenance.mode === "on"}
-                                    onChange={(v) => setMaintenance((prev) => ({...prev, mode: v ? "on" : "off"}))}
-                                    ariaLabel={t("settings.maintenanceMode")}
-                                />
-                            </div>
-                            <label className="settings-field">
-                                {t("settings.maintenanceMessage")}
-                                <textarea
-                                    rows={3}
-                                    maxLength={500}
-                                    value={maintenance.message}
-                                    onChange={(e) => setMaintenance((prev) => ({...prev, message: e.target.value}))}
-                                />
-                            </label>
-                        </div>
-                    )}
-
-                    {securityTab === "twofa" && (
-                        <div className="glass-card settings-section">
-                            <h3>{t("settings.twofaTitle")}</h3>
-                            <p className="hint">{t("settings.twofaHint")}</p>
-                            {!isMainAdmin && (
-                                <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
-                            )}
-                            <label className="settings-field">
-                                {t("settings.twofaChannel")}
-                                <select value={twofaChannel} disabled={!isMainAdmin} onChange={(e) => setTwofaChannel(e.target.value)}>
-                                    <option value="totp">{t("settings.twofaTotp")}</option>
-                                    <option value="email">{t("settings.twofaEmail")}</option>
-                                    <option value="sms">{t("settings.twofaSms")}</option>
-                                </select>
-                            </label>
-                            {twofaChannel === "sms" && (
-                                <>
-                                    <label className="settings-field">
-                                        {t("settings.twofaSmsPattern")}
-                                        <input
-                                            type="text"
-                                            disabled={!isMainAdmin}
-                                            value={twofaSmsPattern}
-                                            onChange={(e) => setTwofaSmsPattern(e.target.value)}
-                                        />
-                                    </label>
-                                    <p className="hint">{t("settings.twofaSmsPatternHint")}</p>
-                                    <label className="settings-field">
-                                        {t("settings.twofaSmsPatternVar")}
-                                        <input
-                                            type="text"
-                                            disabled={!isMainAdmin}
-                                            placeholder="code"
-                                            value={twofaSmsPatternVar}
-                                            onChange={(e) => setTwofaSmsPatternVar(e.target.value)}
-                                        />
-                                    </label>
-                                    <p className="hint">{t("settings.twofaSmsPatternVarHint")}</p>
-                                </>
-                            )}
-                        </div>
-                    )}
-
-                    {securityTab === "strip" && (
-                        <div className="glass-card settings-section">
-                            <h3>{t("settings.stripTitle")}</h3>
-                            <p className="hint">{t("settings.stripHint")}</p>
-                            <div className="settings-toggle-row">
-                                <span>{t("settings.strip4byte")}</span>
-                                <ToggleSwitch
-                                    checked={strip4byte === "on"}
-                                    onChange={(v) => setStrip4byte(v ? "on" : "off")}
-                                    ariaLabel={t("settings.strip4byte")}
-                                />
-                            </div>
-                        </div>
-                    )}
-
-                    <div className="settings-save-row">
-                        <button type="button" onClick={handleSaveSecurity} disabled={saving || !loaded}>{t("common.save")}</button>
+                    <p className="hint">{t("settings.tilesHint")}</p>
+                    <div className="settings-tiles">
+                        {SECURITY_SUBTABS.map((s) => settingsTile(
+                            `security-${s}`,
+                            SECURITY_TILE_ICONS[s],
+                            t(`settings.securitySubtabs.${s}`),
+                            () => { if (s === "bruteforce") fetchBannedIps(); setPopup(`security-${s}`); }
+                        ))}
                     </div>
                 </>
-            )}
-
-            {tab === "sms" && (
+            )}            {tab === "sms" && (
                 <>
-                    <div className="glass-card settings-section">
-                        <h3><MessageSquare size={18} />{t("settings.smsTitle")}</h3>
-                        <p className="hint">{t("settings.smsHint")}</p>
-                        {/* v3.0.14: IPPanel is the only SMS provider — one
-                            card, no provider switcher, no activate buttons. */}
-                        <div className="sms-provider-card active">
-                            <div className="sms-provider-head">
-                                <strong>{t("settings.smsProviders.ippanel")}</strong>
-                                <span className="badge">{sms.providers.ippanel && sms.providers.ippanel.configured ? t("settings.configured") : t("settings.notConfigured")}</span>
-                                <Link className="btn-ghost" to="/ippanel">{t("ippanel.openSettings")}</Link>
-                            </div>
-                            {SMS_PROVIDER_FIELDS.ippanel.map((field) => (
-                                <label key={field} className="settings-field">
-                                    {t(`settings.smsFields.${field}`)}
-                                    <input
-                                        type={field === "api_key" ? "password" : "text"}
-                                        placeholder={field === "sender" ? (sms.providers.ippanel && sms.providers.ippanel.sender) || "" : ""}
-                                        value={(sms.providers.ippanel && sms.providers.ippanel[field]) || ""}
-                                        onChange={(e) => setSmsField("ippanel", field, e.target.value)}
-                                    />
-                                </label>
-                            ))}
-                        </div>
-                        <div className="row-actions">
-                            <label className="settings-field sms-test-field">
-                                {t("settings.smsTestEvent")}
-                                <select value={smsTestEvent} onChange={(e) => setSmsTestEvent(e.target.value)}>
-                                    {NOTIFY_EVENTS.map((ev) => (
-                                        <option key={ev} value={ev}>{t(`settings.notifyEvents.${ev}`)}</option>
-                                    ))}
-                                </select>
-                            </label>
-                            <label className="settings-field sms-test-field">
-                                {t("settings.smsTestNumber")}
-                                <input
-                                    type="tel"
-                                    placeholder={t("settings.smsTestNumberPlaceholder")}
-                                    value={smsTestNumber}
-                                    onChange={(e) => setSmsTestNumber(e.target.value)}
-                                />
-                            </label>
-                            <button type="button" className="btn-ghost" onClick={handleSmsTest} disabled={(smsTest && smsTest.sending) || !smsTestNumber.trim() || !(sms.providers.ippanel && sms.providers.ippanel.configured)}>
-                                {t("settings.smsTestSend")}
-                            </button>
-                            {smsTest && !smsTest.sending && (
-                                <span className={smsTest.ok ? "test-ok" : "test-fail"}>
-                                    {smsTest.ok ? t("settings.testSendOk") : t("settings.testSendFail")}
-                                    {smsTest.ok && smsTest.mode && (
-                                        <> ({smsTest.mode === "pattern" ? t("settings.smsTestModePattern") : t("settings.smsTestModeWebservice")})</>
-                                    )}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                    {channelToggles("sms")}
-                    {notifyTextEditor("sms")}
-                    <div className="settings-save-row">
-                        <button type="button" onClick={handleSaveSms} disabled={saving || !loaded}>{t("common.save")}</button>
+                    <p className="hint">{t("settings.tilesHint")}</p>
+                    <div className="settings-tiles">
+                        {settingsTile("sms-provider", <MessageSquare size={22} />, t("settings.smsTitle"), () => setPopup("sms-provider"))}
+                        {settingsTile("sms-channels", <Bell size={22} />, t("settings.notifyChannels.sms"), () => setPopup("sms-channels"))}
+                        {settingsTile("sms-texts", <FileText size={22} />, t("settings.notifyTextsTitle"), () => setPopup("sms-texts"))}
                     </div>
                 </>
-            )}
-
-            {tab === "email" && (
+            )}            {tab === "email" && (
                 <>
-                    <div className="glass-card settings-section">
-                        <h3><Mail size={18} />{t("settings.emailTitle")}</h3>
-                        <label className="settings-field">
-                            {t("settings.smtpHost")}
-                            <input type="text" value={email.smtp_host} onChange={(e) => setEmail((prev) => ({...prev, smtp_host: e.target.value}))} />
-                        </label>
-                        <div className="settings-field-row">
-                            <label className="settings-field">
-                                {t("settings.smtpPort")}
-                                <input type="number" min="1" max="65535" value={email.smtp_port} onChange={(e) => setEmail((prev) => ({...prev, smtp_port: e.target.value}))} />
-                            </label>
-                            <label className="settings-field">
-                                {t("settings.smtpEncryption")}
-                                <select value={email.encryption} onChange={(e) => setEmail((prev) => ({...prev, encryption: e.target.value}))}>
-                                    <option value="none">{t("settings.encryptionNone")}</option>
-                                    <option value="tls">TLS</option>
-                                    <option value="ssl">SSL</option>
-                                </select>
-                            </label>
-                        </div>
-                        <label className="settings-field">
-                            {t("settings.smtpUsername")}
-                            <input type="text" value={email.username} onChange={(e) => setEmail((prev) => ({...prev, username: e.target.value}))} />
-                        </label>
-                        <label className="settings-field">
-                            {t("settings.smtpPassword")}
-                            <input
-                                type="password"
-                                autoComplete="new-password"
-                                placeholder={email.password_configured ? "••••••••" : ""}
-                                value={email.password}
-                                onChange={(e) => setEmail((prev) => ({...prev, password: e.target.value}))}
-                            />
-                        </label>
-                        <p className="hint">{t("settings.smtpPasswordHint")}</p>
-                        <label className="settings-field">
-                            {t("settings.emailFromAddress")}
-                            <input type="email" value={email.from_address} onChange={(e) => setEmail((prev) => ({...prev, from_address: e.target.value}))} />
-                        </label>
-                        <label className="settings-field">
-                            {t("settings.emailFromName")}
-                            <input type="text" value={email.from_name} onChange={(e) => setEmail((prev) => ({...prev, from_name: e.target.value}))} />
-                        </label>
-                    </div>
-                    <div className="glass-card settings-section">
-                        <h3><FileText size={18} />{t("settings.emailTemplatesTitle")}</h3>
-                        <p className="hint">{t("settings.emailTemplatesHint")}</p>
-                        {TEMPLATE_NAMES.map((name) => {
-                            const tpl = (email.templates && email.templates[name]) || {subject: "", body: ""};
-                            return (
-                                <div key={name} className="email-template-card">
-                                    <h4>{t(`settings.emailTemplates.${name}`)}</h4>
-                                    <VariableGuide
-                                        vars={(TEMPLATE_VARIABLES[name] || []).map(varDisplay)}
-                                        onInsert={(text) => insertEmailVar(name, text)}
-                                        target={`email:${name}`}
-                                    />
-                                    <label className="settings-field">
-                                        {t("settings.emailTemplateSubject")}
-                                        <input
-                                            type="text"
-                                            data-email-subject={name}
-                                            ref={(el) => { emailFieldRefs.current[`${name}:subject`] = el; }}
-                                            onFocus={() => { emailFocusRefs.current[name] = "subject"; }}
-                                            value={tpl.subject || ""}
-                                            onChange={(e) => setEmail((prev) => ({
-                                                ...prev,
-                                                templates: {...prev.templates, [name]: {...tpl, subject: e.target.value}},
-                                            }))}
-                                        />
-                                    </label>
-                                    <label className="settings-field">
-                                        {t("settings.emailTemplateBody")}
-                                        <textarea
-                                            rows={4}
-                                            data-email-body={name}
-                                            ref={(el) => { emailFieldRefs.current[`${name}:body`] = el; }}
-                                            onFocus={() => { emailFocusRefs.current[name] = "body"; }}
-                                            value={tpl.body || ""}
-                                            onChange={(e) => setEmail((prev) => ({
-                                                ...prev,
-                                                templates: {...prev.templates, [name]: {...tpl, body: e.target.value}},
-                                            }))}
-                                        />
-                                    </label>
-                                    <details className="email-template-preview">
-                                        <summary>{t("settings.emailTemplatePreview")}</summary>
-                                        <pre data-email-preview={name}>{renderTemplatePreview(tpl)}</pre>
-                                    </details>
-                                </div>
-                            );
-                        })}
-                        <label className="settings-field">
-                            {t("settings.emailSignature")}
-                            <textarea
-                                rows={2}
-                                value={email.signature}
-                                onChange={(e) => setEmail((prev) => ({...prev, signature: e.target.value}))}
-                            />
-                        </label>
-                        <div className="row-actions">
-                            <button type="button" className="btn-ghost" onClick={handleResetTemplates}>{t("settings.emailTemplatesReset")}</button>
-                        </div>
-                    </div>
-                    {channelToggles("email")}
-                    <div className="settings-save-row">
-                        <button type="button" onClick={handleSaveEmail} disabled={saving || !loaded}>{t("common.save")}</button>
+                    <p className="hint">{t("settings.tilesHint")}</p>
+                    <div className="settings-tiles">
+                        {settingsTile("email-smtp", <Mail size={22} />, t("settings.emailTitle"), () => setPopup("email-smtp"))}
+                        {settingsTile("email-templates", <FileText size={22} />, t("settings.emailTemplatesTitle"), () => setPopup("email-templates"))}
+                        {settingsTile("email-channels", <Bell size={22} />, t("settings.notifyChannels.email"), () => setPopup("email-channels"))}
                     </div>
                 </>
-            )}
-
-            {tab === "telegram" && (
+            )}            {tab === "telegram" && (
                 <>
-                    <div className="glass-card settings-section">
-                        <h3><Send size={18} />{t("settings.telegramTitle")}</h3>
-                        <p className="hint">{t("settings.telegramHint")}</p>
-                        <label className="settings-field">
-                            {t("settings.telegramBotToken")}
-                            <input
-                                type="password"
-                                autoComplete="new-password"
-                                placeholder={telegram.token_configured ? "••••••••" : ""}
-                                value={telegram.bot_token}
-                                onChange={(e) => setTelegram((prev) => ({...prev, bot_token: e.target.value}))}
-                            />
-                        </label>
-                        <p className="hint">{t("settings.telegramTokenHint")}</p>
-                        <label className="settings-field">
-                            {t("settings.telegramBotUsername")}
-                            <input
-                                type="text"
-                                placeholder="my_bot"
-                                value={telegram.bot_username}
-                                onChange={(e) => setTelegram((prev) => ({...prev, bot_username: e.target.value}))}
-                            />
-                        </label>
-                        <p className="hint">{t("settings.telegramBotUsernameHint")}</p>
-                        <label className="settings-field">
-                            {t("settings.telegramChatIds")}
-                            <input
-                                type="text"
-                                placeholder="123456789, 987654321"
-                                value={telegram.chat_ids}
-                                onChange={(e) => setTelegram((prev) => ({...prev, chat_ids: e.target.value}))}
-                            />
-                        </label>
-                        <div className="row-actions">
-                            <button type="button" className="btn-ghost" onClick={handleTelegramTest} disabled={telegramTest && telegramTest.sending}>
-                                {t("settings.telegramTestSend")}
-                            </button>
-                            {telegramTest && !telegramTest.sending && (
-                                <span className={telegramTest.ok ? "test-ok" : "test-fail"}>
-                                    {telegramTest.ok ? t("settings.testSendOk") : t("settings.testSendFail")}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                    {channelToggles("telegram")}
-                    {notifyTextEditor("telegram")}
-                    <div className="settings-save-row">
-                        <button type="button" onClick={handleSaveTelegram} disabled={saving || !loaded}>{t("common.save")}</button>
+                    <p className="hint">{t("settings.tilesHint")}</p>
+                    <div className="settings-tiles">
+                        {settingsTile("telegram-bot", <Send size={22} />, t("settings.telegramTitle"), () => setPopup("telegram-bot"))}
+                        {settingsTile("telegram-channels", <Bell size={22} />, t("settings.notifyChannels.telegram"), () => setPopup("telegram-channels"))}
+                        {settingsTile("telegram-texts", <FileText size={22} />, t("settings.notifyTextsTitle"), () => setPopup("telegram-texts"))}
                     </div>
                 </>
-            )}
-
-            {tab === "google" && isMainAdmin && (
+            )}{tab === "google" && isMainAdmin && (
                 <>
                     <div className="glass-card settings-section">
                         <h3>{t("settings.googleTitle")}</h3>
@@ -1932,6 +1536,767 @@ function Settings() {
                 </>
             )}
             </div>
+
+            {/* Tiles + popups (v3.0.24): every multi-section tab's
+                sections live here, one Modal per tile, each with its
+                own save button. Rendered once, outside the tabpanel,
+                so a popup survives tab switches and the portal
+                backdrop stays viewport-anchored. */}
+            <Modal
+                open={popup === "general-branding"}
+                title={t("branding.title")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="branding-card">
+                                        <h3><Image size={18} />{t("branding.title")}</h3>
+                                        <div className="branding-row">
+                                            <img src={resolveLogoUrl(displayLogos, resolved === "dark")} alt={t("branding.logo")} className="branding-logo-preview" />
+                                            <div className="branding-fields">
+                                                {/* v3.0.20: the panel's display name
+                                                    is set per language — the Persian
+                                                    name shows only in the Persian UI,
+                                                    the English name in every other
+                                                    language. The legacy single
+                                                    site_name is no longer edited here
+                                                    (it stays the notification sender
+                                                    name); the two fields below save
+                                                    site_name_fa / site_name_en. */}
+                                                <label>{t("branding.siteNameFa")}
+                                                    <input
+                                                        type="text"
+                                                        value={general.site_name_fa}
+                                                        onChange={(e) => setGeneral((prev) => ({...prev, site_name_fa: e.target.value}))}
+                                                    />
+                                                </label>
+                                                <label>{t("branding.siteNameEn")}
+                                                    <input
+                                                        type="text"
+                                                        value={general.site_name_en}
+                                                        onChange={(e) => setGeneral((prev) => ({...prev, site_name_en: e.target.value}))}
+                                                        dir="ltr"
+                                                    />
+                                                </label>
+                                                <label>{t("branding.logoUrl")}
+                                                    <input
+                                                        type="text"
+                                                        value={general.logo_url}
+                                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url: e.target.value}))}
+                                                    />
+                                                </label>
+                                                {/* v3.0.18: each logo field has its own
+                                                    upload button — the upload writes only
+                                                    to that field — plus a preview thumb. */}
+                                                <div className="branding-logo-row">
+                                                    <label className="btn-ghost branding-upload-label branding-upload-small">
+                                                        {t("branding.uploadLogo")}
+                                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url")} hidden />
+                                                    </label>
+                                                    {displayLogos.logo_url && (
+                                                        <img src={displayLogos.logo_url} alt="" className="branding-logo-thumb" />
+                                                    )}
+                                                </div>
+                                                <label>{t("branding.logoUrlLight")}
+                                                    <input
+                                                        type="text"
+                                                        value={general.logo_url_light}
+                                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url_light: e.target.value}))}
+                                                    />
+                                                </label>
+                                                <div className="branding-logo-row">
+                                                    <label className="btn-ghost branding-upload-label branding-upload-small">
+                                                        {t("branding.uploadLogoLight")}
+                                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url_light")} hidden />
+                                                    </label>
+                                                    {displayLogos.logo_url_light && (
+                                                        <img src={displayLogos.logo_url_light} alt="" className="branding-logo-thumb branding-logo-thumb-light" />
+                                                    )}
+                                                </div>
+                                                <label>{t("branding.logoUrlDark")}
+                                                    <input
+                                                        type="text"
+                                                        value={general.logo_url_dark}
+                                                        onChange={(e) => setGeneral((prev) => ({...prev, logo_url_dark: e.target.value}))}
+                                                    />
+                                                </label>
+                                                <div className="branding-logo-row">
+                                                    <label className="btn-ghost branding-upload-label branding-upload-small">
+                                                        {t("branding.uploadLogoDark")}
+                                                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={handleLogoUpload("logo_url_dark")} hidden />
+                                                    </label>
+                                                    {displayLogos.logo_url_dark && (
+                                                        <img src={displayLogos.logo_url_dark} alt="" className="branding-logo-thumb branding-logo-thumb-dark" />
+                                                    )}
+                                                </div>
+                                                <p className="hint">{t("branding.logoFallbackHint")}</p>
+                                                <p className="hint">{t("branding.logoHint")}</p>
+                                                <p className="hint">{t("profile.avatarHint")}</p>
+                                            </div>
+                                        </div>
+                                        <div className="row-actions">
+                                            {/* v3.0.18: uploads moved to one button per
+                                                logo field above; reset still restores
+                                                the default logo and clears light/dark. */}
+                                            <button className="btn-ghost" onClick={() => setGeneral((prev) => ({...prev, logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""}))}>
+                                                {t("branding.resetLogo")}
+                                            </button>
+                                        </div>
+                                    </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveGeneralBranding} disabled={saving || logoProcessing || !loaded} data-save-popup="general-branding">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "general-calendar"}
+                title={t("displayCalendar")}
+                onClose={() => setPopup(null)}
+            >
+                <DisplayCalendarSection />
+            </Modal>
+
+            <Modal
+                open={popup === "general-misc"}
+                title={t("settings.generalMiscTitle")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                        <label className="settings-field">
+                                            {t("settings.panelDomain")}
+                                            <input
+                                                type="text"
+                                                placeholder="panel.example.com"
+                                                value={general.panel_domain}
+                                                onChange={(e) => setGeneral((prev) => ({...prev, panel_domain: e.target.value}))}
+                                            />
+                                        </label>
+                                        <p className="hint">{t("settings.panelDomainHint")}</p>
+                                        <label className="settings-field">
+                                            {t("settings.dateCalendar")}
+                                            <select
+                                                value={general.date_calendar}
+                                                onChange={(e) => setGeneral((prev) => ({...prev, date_calendar: e.target.value}))}
+                                            >
+                                                <option value="gregorian">{t("settings.calendar.gregorian")}</option>
+                                                <option value="jalali">{t("settings.calendar.jalali")}</option>
+                                                <option value="hijri">{t("settings.calendar.hijri")}</option>
+                                            </select>
+                                        </label>
+                                        <p className="hint">{t("settings.dateCalendarHint")}</p>
+                                        <label className="settings-field">
+                                            {t("settings.systemEncoding")}
+                                            <select
+                                                value={general.system_encoding}
+                                                onChange={(e) => setGeneral((prev) => ({...prev, system_encoding: e.target.value}))}
+                                            >
+                                                <option value="utf-8">UTF-8</option>
+                                                <option value="windows-1256">windows-1256</option>
+                                                <option value="iso-8859-1">ISO-8859-1</option>
+                                            </select>
+                                        </label>
+                                        <p className="hint">{t("settings.systemEncodingHint")}</p>
+                                        <div className="settings-toggle-row">
+                                            <span>{t("settings.notesToggle")}</span>
+                                            <ToggleSwitch
+                                                checked={general.product_notes_enabled === "on"}
+                                                onChange={(v) => setGeneral((prev) => ({...prev, product_notes_enabled: v ? "on" : "off"}))}
+                                                ariaLabel={t("settings.notesToggle")}
+                                            />
+                                        </div>
+                                        <p className="hint">{t("settings.notesHint")}</p>
+                                    </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveGeneralMisc} disabled={saving || !loaded} data-save-popup="general-misc">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-license"}
+                title={t("settings.securitySubtabs.license")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3><ShieldCheck size={18} />{t("security.title")}</h3>
+                                            {securityError ? (
+                                                <p className="hint">{securityError}</p>
+                                            ) : !security ? (
+                                                <p className="hint">{t("common.loading")}</p>
+                                            ) : (
+                                                <>
+                                                    <label className="security-field">
+                                                        {t("security.strictness")}
+                                                        <select
+                                                            value={security.strictness}
+                                                            onChange={(e) => setSecurity({...security, strictness: e.target.value})}
+                                                        >
+                                                            <option value="strict">{t("security.strict")}</option>
+                                                            <option value="lenient">{t("security.lenient")}</option>
+                                                        </select>
+                                                    </label>
+                                                    <p className="hint">
+                                                        {security.strictness === "strict" ? t("security.strictHint") : t("security.lenientHint")}
+                                                    </p>
+                                                    <div className="security-toggles">
+                                                        <ToggleSwitch checked={!!security.enforce_domain_lock} onChange={(v) => setSecurity({...security, enforce_domain_lock: v})} label={t("security.enforceDomain")} />
+                                                        <ToggleSwitch checked={!!security.enforce_ip_lock} onChange={(v) => setSecurity({...security, enforce_ip_lock: v})} label={t("security.enforceIp")} />
+                                                        <ToggleSwitch checked={!!security.enforce_install_path_lock} onChange={(v) => setSecurity({...security, enforce_install_path_lock: v})} label={t("security.enforceInstallPath")} />
+                                                        <ToggleSwitch checked={!!security.enforce_activation_limit} onChange={(v) => setSecurity({...security, enforce_activation_limit: v})} label={t("security.enforceActivationLimit")} />
+                                                    </div>
+                                                    <label className="security-field">
+                                                        {t("security.missingLock")}
+                                                        <select
+                                                            value={security.missing_lock_behavior}
+                                                            onChange={(e) => setSecurity({...security, missing_lock_behavior: e.target.value})}
+                                                        >
+                                                            <option value="deny">{t("security.missingDeny")}</option>
+                                                            <option value="allow">{t("security.missingAllow")}</option>
+                                                        </select>
+                                                    </label>
+                                                </>
+                                            )}
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityLicense} disabled={saving || !loaded} data-save-popup="security-license">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-rate"}
+                title={t("settings.securitySubtabs.rate")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.dailyRequestLimit")}</h3>
+                                            <p className="hint">{t("settings.dailyRequestLimitHint")}</p>
+                                            <label className="settings-field">
+                                                {t("settings.dailyRequestLimit")}
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="1000000"
+                                                    value={rateLimit}
+                                                    onChange={(e) => setRateLimit(e.target.value)}
+                                                />
+                                            </label>
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityRate} disabled={saving || !loaded} data-save-popup="security-rate">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-bruteforce"}
+                title={t("settings.securitySubtabs.bruteforce")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.bruteforceTitle")}</h3>
+                                            <p className="hint">{t("settings.bruteforceHint")}</p>
+                                            {!isMainAdmin && (
+                                                <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                                            )}
+                                            <label className="settings-field">
+                                                {t("settings.bruteforceMaxAttempts")}
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="100"
+                                                    disabled={!isMainAdmin}
+                                                    value={bruteforceMaxAttempts}
+                                                    onChange={(e) => setBruteforceMaxAttempts(e.target.value)}
+                                                />
+                                            </label>
+                                            <label className="settings-field">
+                                                {t("settings.bruteforceBanMinutes")}
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="1440"
+                                                    disabled={!isMainAdmin}
+                                                    value={bruteforceBanMinutes}
+                                                    onChange={(e) => setBruteforceBanMinutes(e.target.value)}
+                                                />
+                                            </label>
+                                            <h3>{t("settings.bannedIpsTitle")}</h3>
+                                            {bannedIps.length === 0 ? (
+                                                <p className="hint">{t("settings.bannedIpsEmpty")}</p>
+                                            ) : (
+                                                bannedIps.map((entry) => (
+                                                    <div key={entry.ip} className="settings-toggle-row">
+                                                        <span>
+                                                            {entry.ip} — {t("settings.bannedFor").replace("{minutes}", String(Math.max(1, Math.ceil(entry.seconds_remaining / 60))))}
+                                                        </span>
+                                                        <button type="button" className="btn-ghost" onClick={() => handleUnbanIp(entry.ip)}>
+                                                            {t("settings.unban")}
+                                                        </button>
+                                                    </div>
+                                                ))
+                                            )}
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityBruteforce} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-bruteforce">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-captcha"}
+                title={t("settings.securitySubtabs.captcha")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.captchaTitle")}</h3>
+                                            <p className="hint">{t("settings.captchaHint")}</p>
+                                            <label className="settings-field">
+                                                {t("settings.captchaType")}
+                                                <select value={captcha.type} onChange={(e) => setCaptcha((prev) => ({...prev, type: e.target.value}))}>
+                                                    <option value="off">{t("settings.captchaOff")}</option>
+                                                    <option value="custom">{t("settings.captchaCustom")}</option>
+                                                    <option value="recaptcha-v2">{t("settings.captchaV2")}</option>
+                                                    <option value="recaptcha-v3">{t("settings.captchaV3")}</option>
+                                                </select>
+                                            </label>
+                                            {captcha.type === "custom" && (
+                                                <label className="settings-field">
+                                                    {t("settings.captchaModel")}
+                                                    <select value={captcha.model} onChange={(e) => setCaptcha((prev) => ({...prev, model: e.target.value}))}>
+                                                        <option value="math">{t("settings.captchaModelMath")}</option>
+                                                        <option value="text">{t("settings.captchaModelText")}</option>
+                                                        <option value="reverse">{t("settings.captchaModelReverse")}</option>
+                                                    </select>
+                                                </label>
+                                            )}
+                                            {(captcha.type === "recaptcha-v2" || captcha.type === "recaptcha-v3") && (
+                                                <>
+                                                    <label className="settings-field">
+                                                        {t("settings.captchaSiteKey")}
+                                                        <input type="text" value={captcha.site_key} onChange={(e) => setCaptcha((prev) => ({...prev, site_key: e.target.value}))} />
+                                                    </label>
+                                                    <label className="settings-field">
+                                                        {t("settings.captchaSecretKey")}
+                                                        <input
+                                                            type="password"
+                                                            autoComplete="new-password"
+                                                            placeholder={captcha.secret_configured ? "••••••••" : ""}
+                                                            value={captcha.secret_key}
+                                                            onChange={(e) => setCaptcha((prev) => ({...prev, secret_key: e.target.value}))}
+                                                        />
+                                                    </label>
+                                                    <p className="hint">{t("settings.captchaSecretHint")}</p>
+                                                </>
+                                            )}
+                                            {captcha.type === "recaptcha-v3" && (
+                                                <label className="settings-field">
+                                                    {t("settings.captchaThreshold")}
+                                                    <input type="number" min="0" max="1" step="0.1" value={captcha.v3_threshold} onChange={(e) => setCaptcha((prev) => ({...prev, v3_threshold: e.target.value}))} />
+                                                </label>
+                                            )}
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityCaptcha} disabled={saving || !loaded} data-save-popup="security-captcha">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-maintenance"}
+                title={t("settings.securitySubtabs.maintenance")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.maintenanceTitle")}</h3>
+                                            <p className="hint">{t("settings.maintenanceHint")}</p>
+                                            <div className="settings-toggle-row">
+                                                <span>{t("settings.maintenanceMode")}</span>
+                                                <ToggleSwitch
+                                                    checked={maintenance.mode === "on"}
+                                                    onChange={(v) => setMaintenance((prev) => ({...prev, mode: v ? "on" : "off"}))}
+                                                    ariaLabel={t("settings.maintenanceMode")}
+                                                />
+                                            </div>
+                                            <label className="settings-field">
+                                                {t("settings.maintenanceMessage")}
+                                                <textarea
+                                                    rows={3}
+                                                    maxLength={500}
+                                                    value={maintenance.message}
+                                                    onChange={(e) => setMaintenance((prev) => ({...prev, message: e.target.value}))}
+                                                />
+                                            </label>
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityMaintenance} disabled={saving || !loaded} data-save-popup="security-maintenance">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-twofa"}
+                title={t("settings.securitySubtabs.twofa")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.twofaTitle")}</h3>
+                                            <p className="hint">{t("settings.twofaHint")}</p>
+                                            {!isMainAdmin && (
+                                                <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                                            )}
+                                            <label className="settings-field">
+                                                {t("settings.twofaChannel")}
+                                                <select value={twofaChannel} disabled={!isMainAdmin} onChange={(e) => setTwofaChannel(e.target.value)}>
+                                                    <option value="totp">{t("settings.twofaTotp")}</option>
+                                                    <option value="email">{t("settings.twofaEmail")}</option>
+                                                    <option value="sms">{t("settings.twofaSms")}</option>
+                                                </select>
+                                            </label>
+                                            {twofaChannel === "sms" && (
+                                                <>
+                                                    <label className="settings-field">
+                                                        {t("settings.twofaSmsPattern")}
+                                                        <input
+                                                            type="text"
+                                                            disabled={!isMainAdmin}
+                                                            value={twofaSmsPattern}
+                                                            onChange={(e) => setTwofaSmsPattern(e.target.value)}
+                                                        />
+                                                    </label>
+                                                    <p className="hint">{t("settings.twofaSmsPatternHint")}</p>
+                                                    <label className="settings-field">
+                                                        {t("settings.twofaSmsPatternVar")}
+                                                        <input
+                                                            type="text"
+                                                            disabled={!isMainAdmin}
+                                                            placeholder="code"
+                                                            value={twofaSmsPatternVar}
+                                                            onChange={(e) => setTwofaSmsPatternVar(e.target.value)}
+                                                        />
+                                                    </label>
+                                                    <p className="hint">{t("settings.twofaSmsPatternVarHint")}</p>
+                                                </>
+                                            )}
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityTwofa} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-twofa">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-strip"}
+                title={t("settings.securitySubtabs.strip")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.stripTitle")}</h3>
+                                            <p className="hint">{t("settings.stripHint")}</p>
+                                            <div className="settings-toggle-row">
+                                                <span>{t("settings.strip4byte")}</span>
+                                                <ToggleSwitch
+                                                    checked={strip4byte === "on"}
+                                                    onChange={(v) => setStrip4byte(v ? "on" : "off")}
+                                                    ariaLabel={t("settings.strip4byte")}
+                                                />
+                                            </div>
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityStrip} disabled={saving || !loaded} data-save-popup="security-strip">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "sms-provider"}
+                title={t("settings.smsTitle")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                        <h3><MessageSquare size={18} />{t("settings.smsTitle")}</h3>
+                                        <p className="hint">{t("settings.smsHint")}</p>
+                                        {/* v3.0.14: IPPanel is the only SMS provider — one
+                                            card, no provider switcher, no activate buttons. */}
+                                        <div className="sms-provider-card active">
+                                            <div className="sms-provider-head">
+                                                <strong>{t("settings.smsProviders.ippanel")}</strong>
+                                                <span className="badge">{sms.providers.ippanel && sms.providers.ippanel.configured ? t("settings.configured") : t("settings.notConfigured")}</span>
+                                                <Link className="btn-ghost" to="/ippanel">{t("ippanel.openSettings")}</Link>
+                                            </div>
+                                            {SMS_PROVIDER_FIELDS.ippanel.map((field) => (
+                                                <label key={field} className="settings-field">
+                                                    {t(`settings.smsFields.${field}`)}
+                                                    <input
+                                                        type={field === "api_key" ? "password" : "text"}
+                                                        placeholder={field === "sender" ? (sms.providers.ippanel && sms.providers.ippanel.sender) || "" : ""}
+                                                        value={(sms.providers.ippanel && sms.providers.ippanel[field]) || ""}
+                                                        onChange={(e) => setSmsField("ippanel", field, e.target.value)}
+                                                    />
+                                                </label>
+                                            ))}
+                                        </div>
+                                        <div className="row-actions">
+                                            <label className="settings-field sms-test-field">
+                                                {t("settings.smsTestEvent")}
+                                                <select value={smsTestEvent} onChange={(e) => setSmsTestEvent(e.target.value)}>
+                                                    {NOTIFY_EVENTS.map((ev) => (
+                                                        <option key={ev} value={ev}>{t(`settings.notifyEvents.${ev}`)}</option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                            <label className="settings-field sms-test-field">
+                                                {t("settings.smsTestNumber")}
+                                                <input
+                                                    type="tel"
+                                                    placeholder={t("settings.smsTestNumberPlaceholder")}
+                                                    value={smsTestNumber}
+                                                    onChange={(e) => setSmsTestNumber(e.target.value)}
+                                                />
+                                            </label>
+                                            <button type="button" className="btn-ghost" onClick={handleSmsTest} disabled={(smsTest && smsTest.sending) || !smsTestNumber.trim() || !(sms.providers.ippanel && sms.providers.ippanel.configured)}>
+                                                {t("settings.smsTestSend")}
+                                            </button>
+                                            {smsTest && !smsTest.sending && (
+                                                <span className={smsTest.ok ? "test-ok" : "test-fail"}>
+                                                    {smsTest.ok ? t("settings.testSendOk") : t("settings.testSendFail")}
+                                                    {smsTest.ok && smsTest.mode && (
+                                                        <> ({smsTest.mode === "pattern" ? t("settings.smsTestModePattern") : t("settings.smsTestModeWebservice")})</>
+                                                    )}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSmsProvider} disabled={saving || !loaded} data-save-popup="sms-provider">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "sms-channels"}
+                title={t("settings.notifyChannels.sms")}
+                onClose={() => setPopup(null)}
+            >
+                {channelToggles("sms")}
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSmsChannels} disabled={saving || !loaded} data-save-popup="sms-channels">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "sms-texts"}
+                title={t("settings.notifyTextsTitle")}
+                onClose={() => setPopup(null)}
+                wide
+            >
+                {notifyTextEditor("sms")}
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSmsTexts} disabled={saving || !loaded} data-save-popup="sms-texts">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "email-smtp"}
+                title={t("settings.emailTitle")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                        <h3><Mail size={18} />{t("settings.emailTitle")}</h3>
+                                        <label className="settings-field">
+                                            {t("settings.smtpHost")}
+                                            <input type="text" value={email.smtp_host} onChange={(e) => setEmail((prev) => ({...prev, smtp_host: e.target.value}))} />
+                                        </label>
+                                        <div className="settings-field-row">
+                                            <label className="settings-field">
+                                                {t("settings.smtpPort")}
+                                                <input type="number" min="1" max="65535" value={email.smtp_port} onChange={(e) => setEmail((prev) => ({...prev, smtp_port: e.target.value}))} />
+                                            </label>
+                                            <label className="settings-field">
+                                                {t("settings.smtpEncryption")}
+                                                <select value={email.encryption} onChange={(e) => setEmail((prev) => ({...prev, encryption: e.target.value}))}>
+                                                    <option value="none">{t("settings.encryptionNone")}</option>
+                                                    <option value="tls">TLS</option>
+                                                    <option value="ssl">SSL</option>
+                                                </select>
+                                            </label>
+                                        </div>
+                                        <label className="settings-field">
+                                            {t("settings.smtpUsername")}
+                                            <input type="text" value={email.username} onChange={(e) => setEmail((prev) => ({...prev, username: e.target.value}))} />
+                                        </label>
+                                        <label className="settings-field">
+                                            {t("settings.smtpPassword")}
+                                            <input
+                                                type="password"
+                                                autoComplete="new-password"
+                                                placeholder={email.password_configured ? "••••••••" : ""}
+                                                value={email.password}
+                                                onChange={(e) => setEmail((prev) => ({...prev, password: e.target.value}))}
+                                            />
+                                        </label>
+                                        <p className="hint">{t("settings.smtpPasswordHint")}</p>
+                                        <label className="settings-field">
+                                            {t("settings.emailFromAddress")}
+                                            <input type="email" value={email.from_address} onChange={(e) => setEmail((prev) => ({...prev, from_address: e.target.value}))} />
+                                        </label>
+                                        <label className="settings-field">
+                                            {t("settings.emailFromName")}
+                                            <input type="text" value={email.from_name} onChange={(e) => setEmail((prev) => ({...prev, from_name: e.target.value}))} />
+                                        </label>
+                                    </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveEmailSmtp} disabled={saving || !loaded} data-save-popup="email-smtp">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "email-templates"}
+                title={t("settings.emailTemplatesTitle")}
+                onClose={() => setPopup(null)}
+                wide
+            >
+                <div className="settings-section">
+                                        <h3><FileText size={18} />{t("settings.emailTemplatesTitle")}</h3>
+                                        <p className="hint">{t("settings.emailTemplatesHint")}</p>
+                                        {TEMPLATE_NAMES.map((name) => {
+                                            const tpl = (email.templates && email.templates[name]) || {subject: "", body: ""};
+                                            return (
+                                                <div key={name} className="email-template-card">
+                                                    <h4>{t(`settings.emailTemplates.${name}`)}</h4>
+                                                    <VariableGuide
+                                                        vars={(TEMPLATE_VARIABLES[name] || []).map(varDisplay)}
+                                                        onInsert={(text) => insertEmailVar(name, text)}
+                                                        target={`email:${name}`}
+                                                    />
+                                                    <label className="settings-field">
+                                                        {t("settings.emailTemplateSubject")}
+                                                        <input
+                                                            type="text"
+                                                            data-email-subject={name}
+                                                            ref={(el) => { emailFieldRefs.current[`${name}:subject`] = el; }}
+                                                            onFocus={() => { emailFocusRefs.current[name] = "subject"; }}
+                                                            value={tpl.subject || ""}
+                                                            onChange={(e) => setEmail((prev) => ({
+                                                                ...prev,
+                                                                templates: {...prev.templates, [name]: {...tpl, subject: e.target.value}},
+                                                            }))}
+                                                        />
+                                                    </label>
+                                                    <label className="settings-field">
+                                                        {t("settings.emailTemplateBody")}
+                                                        <textarea
+                                                            rows={4}
+                                                            data-email-body={name}
+                                                            ref={(el) => { emailFieldRefs.current[`${name}:body`] = el; }}
+                                                            onFocus={() => { emailFocusRefs.current[name] = "body"; }}
+                                                            value={tpl.body || ""}
+                                                            onChange={(e) => setEmail((prev) => ({
+                                                                ...prev,
+                                                                templates: {...prev.templates, [name]: {...tpl, body: e.target.value}},
+                                                            }))}
+                                                        />
+                                                    </label>
+                                                    <details className="email-template-preview">
+                                                        <summary>{t("settings.emailTemplatePreview")}</summary>
+                                                        <pre data-email-preview={name}>{renderTemplatePreview(tpl)}</pre>
+                                                    </details>
+                                                </div>
+                                            );
+                                        })}
+                                        <label className="settings-field">
+                                            {t("settings.emailSignature")}
+                                            <textarea
+                                                rows={2}
+                                                value={email.signature}
+                                                onChange={(e) => setEmail((prev) => ({...prev, signature: e.target.value}))}
+                                            />
+                                        </label>
+                                        <div className="row-actions">
+                                            <button type="button" className="btn-ghost" onClick={handleResetTemplates}>{t("settings.emailTemplatesReset")}</button>
+                                        </div>
+                                    </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveEmailTemplates} disabled={saving || !loaded} data-save-popup="email-templates">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "email-channels"}
+                title={t("settings.notifyChannels.email")}
+                onClose={() => setPopup(null)}
+            >
+                {channelToggles("email")}
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveEmailChannels} disabled={saving || !loaded} data-save-popup="email-channels">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "telegram-bot"}
+                title={t("settings.telegramTitle")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                        <h3><Send size={18} />{t("settings.telegramTitle")}</h3>
+                                        <p className="hint">{t("settings.telegramHint")}</p>
+                                        <label className="settings-field">
+                                            {t("settings.telegramBotToken")}
+                                            <input
+                                                type="password"
+                                                autoComplete="new-password"
+                                                placeholder={telegram.token_configured ? "••••••••" : ""}
+                                                value={telegram.bot_token}
+                                                onChange={(e) => setTelegram((prev) => ({...prev, bot_token: e.target.value}))}
+                                            />
+                                        </label>
+                                        <p className="hint">{t("settings.telegramTokenHint")}</p>
+                                        <label className="settings-field">
+                                            {t("settings.telegramBotUsername")}
+                                            <input
+                                                type="text"
+                                                placeholder="my_bot"
+                                                value={telegram.bot_username}
+                                                onChange={(e) => setTelegram((prev) => ({...prev, bot_username: e.target.value}))}
+                                            />
+                                        </label>
+                                        <p className="hint">{t("settings.telegramBotUsernameHint")}</p>
+                                        <label className="settings-field">
+                                            {t("settings.telegramChatIds")}
+                                            <input
+                                                type="text"
+                                                placeholder="123456789, 987654321"
+                                                value={telegram.chat_ids}
+                                                onChange={(e) => setTelegram((prev) => ({...prev, chat_ids: e.target.value}))}
+                                            />
+                                        </label>
+                                        <div className="row-actions">
+                                            <button type="button" className="btn-ghost" onClick={handleTelegramTest} disabled={telegramTest && telegramTest.sending}>
+                                                {t("settings.telegramTestSend")}
+                                            </button>
+                                            {telegramTest && !telegramTest.sending && (
+                                                <span className={telegramTest.ok ? "test-ok" : "test-fail"}>
+                                                    {telegramTest.ok ? t("settings.testSendOk") : t("settings.testSendFail")}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveTelegramBot} disabled={saving || !loaded} data-save-popup="telegram-bot">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "telegram-channels"}
+                title={t("settings.notifyChannels.telegram")}
+                onClose={() => setPopup(null)}
+            >
+                {channelToggles("telegram")}
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveTelegramChannels} disabled={saving || !loaded} data-save-popup="telegram-channels">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "telegram-texts"}
+                title={t("settings.notifyTextsTitle")}
+                onClose={() => setPopup(null)}
+                wide
+            >
+                {notifyTextEditor("telegram")}
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveTelegramTexts} disabled={saving || !loaded} data-save-popup="telegram-texts">{t("common.save")}</button>
+                </div>
+            </Modal>
 
             <ConfirmModal
                 open={confirmReset}

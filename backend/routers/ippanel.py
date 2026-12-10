@@ -2,9 +2,7 @@
 
 Every endpoint requires panel auth (``get_current_user``) and reads the
 IPPanel ``api_key`` from the stored SMS settings; if no key is
-configured the route raises 400 "IPPanel is not configured". The auth
-routes (login / OTP / forgot-password / logout / check-token) take
-credentials in the request body instead of the stored key.
+configured the route raises 400 "IPPanel is not configured".
 
 Credit is NOT duplicated here — GET /api/sms/balance stays the credit
 endpoint (Edge: GET /api/payment/credit/mine).
@@ -52,35 +50,6 @@ async def _read_upload(file: UploadFile):
 
 
 # --- request models (router-local, following routers/sms.py style) ------
-
-class AuthLoginRequest(BaseModel):
-    username: str
-    password: str
-
-
-class AuthOtpRequest(BaseModel):
-    token: str
-
-
-class AuthConfirmOtpRequest(BaseModel):
-    token: str
-    otp: str
-
-
-class AuthForgotRequest(BaseModel):
-    username: str
-    mobile: str
-
-
-class AuthChangePasswordRequest(BaseModel):
-    token: str
-    otp: str
-    password: str
-
-
-class AuthTokenRequest(BaseModel):
-    token: str
-
 
 class SendRequest(BaseModel):
     model_config = {"extra": "allow"}
@@ -241,78 +210,6 @@ class PhonebookOptionUpdateRequest(BaseModel):
 
 class PhonebookOptionsDeleteRequest(BaseModel):
     listOptions: list
-
-
-class DraftGroupRequest(BaseModel):
-    title: str
-
-
-class DraftGroupUpdateRequest(BaseModel):
-    draft_group_id: int
-    title: str
-
-
-class DraftGroupDeleteRequest(BaseModel):
-    draft_group_id: int
-
-
-class DraftCreateRequest(BaseModel):
-    draft_group_id: int
-    message: str
-
-
-class DraftUpdateRequest(BaseModel):
-    draft_id: int
-    message: str
-
-
-class DraftDeleteRequest(BaseModel):
-    draft_ids: list
-
-
-# --- 1. Authentication (credentials in the body, not the stored key) ----
-
-@router.post("/auth/login")
-def ippanel_login(payload: AuthLoginRequest,
-                  _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_login(payload.username, payload.password))
-
-
-@router.post("/auth/send-sms-otp")
-def ippanel_send_sms_otp(payload: AuthOtpRequest,
-                         _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_send_sms_otp(payload.token))
-
-
-@router.post("/auth/confirm-otp")
-def ippanel_confirm_otp(payload: AuthConfirmOtpRequest,
-                        _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_confirm_otp(payload.token, payload.otp))
-
-
-@router.post("/auth/forgot-password")
-def ippanel_forgot_password(payload: AuthForgotRequest,
-                            _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_forgot_password(payload.username, payload.mobile))
-
-
-@router.post("/auth/change-password")
-def ippanel_change_password(payload: AuthChangePasswordRequest,
-                            _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_change_password_by_token(
-        payload.token, payload.otp, payload.password))
-
-
-@router.post("/auth/logout")
-def ippanel_logout(payload: AuthTokenRequest,
-                   _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_logout(payload.token))
-
-
-@router.post("/auth/check-token")
-def ippanel_check_token(payload: AuthTokenRequest,
-                        _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.auth_check_token(payload.token))
 
 
 # --- 2a. Sending ----------------------------------------------------------
@@ -591,12 +488,6 @@ def ippanel_create_user(payload: UserCreateRequest, db: Session = Depends(get_db
     return _wrap(lambda: ippanel.create_user(key, fields))
 
 
-@router.get("/users/tariff")
-def ippanel_user_tariff(db: Session = Depends(get_db),
-                        _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.get_user_tariff(_api_key(db)))
-
-
 @router.post("/users/check-exist")
 def ippanel_check_exist(payload: CheckExistRequest, db: Session = Depends(get_db),
                         _user: User = Depends(get_current_user)):
@@ -807,14 +698,17 @@ def ippanel_delete_options(payload: PhonebookOptionsDeleteRequest,
 async def ippanel_create_ticket(subject: str = Form(...),
                                 category_id: int = Form(...),
                                 description: str = Form(...),
-                                sms_notification: str | None = Form(None),
                                 file: UploadFile | None = File(None),
                                 db: Session = Depends(get_db),
                                 _user: User = Depends(get_current_user)):
     key = _api_key(db)
     parsed = await _read_upload(file) if file is not None else None
-    return _wrap(lambda: ippanel.create_ticket(
-        key, subject, category_id, description, sms_notification, parsed))
+    if parsed is not None:
+        try:
+            ippanel.validate_ticket_attachment(parsed[0], parsed[1])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _wrap(lambda: ippanel.create_ticket(key, subject, category_id, description, None, parsed))
 
 
 @router.get("/tickets")
@@ -822,6 +716,15 @@ def ippanel_list_tickets(page: int | None = None, per_page: int | None = None,
                          db: Session = Depends(get_db),
                          _user: User = Depends(get_current_user)):
     return _wrap(lambda: ippanel.list_tickets(_api_key(db), page, per_page))
+
+
+@router.get("/tickets/categories")
+def ippanel_list_ticket_categories(db: Session = Depends(get_db),
+                                   _user: User = Depends(get_current_user)):
+    # The Edge API has no ticket-categories endpoint and the docs publish
+    # no fixed department list — the departments are the distinct
+    # categories IPPanel reports on this account's own tickets.
+    return _wrap(lambda: ippanel.list_ticket_categories(_api_key(db)))
 
 
 @router.get("/tickets/show")
@@ -838,61 +741,9 @@ async def ippanel_reply_ticket(ticket_id: int = Form(...),
                                _user: User = Depends(get_current_user)):
     key = _api_key(db)
     parsed = await _read_upload(file) if file is not None else None
+    if parsed is not None:
+        try:
+            ippanel.validate_ticket_attachment(parsed[0], parsed[1])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _wrap(lambda: ippanel.reply_ticket(key, ticket_id, description, parsed))
-
-
-# --- 13. Drafts -----------------------------------------------------------
-
-@router.post("/drafts/groups")
-def ippanel_create_draft_group(payload: DraftGroupRequest,
-                               db: Session = Depends(get_db),
-                               _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.create_draft_group(_api_key(db), payload.title))
-
-
-@router.get("/drafts/groups")
-def ippanel_list_draft_groups(db: Session = Depends(get_db),
-                              _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.list_draft_groups(_api_key(db)))
-
-
-@router.put("/drafts/groups")
-def ippanel_update_draft_group(payload: DraftGroupUpdateRequest,
-                               db: Session = Depends(get_db),
-                               _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.update_draft_group(
-        _api_key(db), payload.draft_group_id, payload.title))
-
-
-@router.post("/drafts/groups/delete")
-def ippanel_delete_draft_group(payload: DraftGroupDeleteRequest,
-                               db: Session = Depends(get_db),
-                               _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.delete_draft_group(_api_key(db), payload.draft_group_id))
-
-
-@router.post("/drafts")
-def ippanel_create_draft(payload: DraftCreateRequest, db: Session = Depends(get_db),
-                         _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.create_draft(
-        _api_key(db), payload.draft_group_id, payload.message))
-
-
-@router.get("/drafts")
-def ippanel_list_drafts(draft_group_id: int | None = None,
-                        db: Session = Depends(get_db),
-                        _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.list_drafts(_api_key(db), draft_group_id))
-
-
-@router.put("/drafts")
-def ippanel_update_draft(payload: DraftUpdateRequest, db: Session = Depends(get_db),
-                         _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.update_draft(
-        _api_key(db), payload.draft_id, payload.message))
-
-
-@router.post("/drafts/delete")
-def ippanel_delete_drafts(payload: DraftDeleteRequest, db: Session = Depends(get_db),
-                          _user: User = Depends(get_current_user)):
-    return _wrap(lambda: ippanel.delete_drafts(_api_key(db), payload.draft_ids))

@@ -1,10 +1,10 @@
-import React, {useState, useEffect, useCallback} from "react";
+import React, {useState, useEffect, useCallback, useRef} from "react";
 import {Link} from "react-router-dom";
 import {get, post, put, del} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
-import TabDropdown from "../components/TabDropdown";
+import OverflowTabs from "../components/OverflowTabs";
 import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
 import EmptyState from "../components/EmptyState";
@@ -13,15 +13,15 @@ import DatePicker from "../components/DatePicker";
 import {useCalendarSystem} from "../calendarSystem";
 import {formatDateTimeInSystem, formatCurrency} from "../utils/format";
 import {
-    Send, Inbox, FileText, BookOpen, Hash, Users, User, Ticket,
-    PenLine, Package, KeyRound, MessageSquare,
+    Send, Inbox, FileText, BookOpen, Hash, Users, Ticket,
+    Package, MessageSquare, ChevronDown,
 } from "lucide-react";
 import "../styles/Ippanel.css";
 
-// IPPanel area (v3.0.14): the provider console for /api/ippanel —
+// IPPanel area (v3.0.17): the provider console for /api/ippanel —
 // sending (all 13 sending_type variants + via-URL + cancel + price),
-// reports, inbox, patterns, phonebook, sender numbers, users, the
-// account auth flows, tickets, drafts and packages. Every call goes
+// reports, inbox, patterns, phonebook, sender numbers, users,
+// documents and tickets, and packages. Every call goes
 // through the panel backend (which returns 400 "IPPanel is not
 // configured" when no API key is stored); the backend's error detail
 // is shown verbatim in the inline error line + toast, never replaced
@@ -1555,6 +1555,7 @@ function UsersSection() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [createForm, setCreateForm] = useState({user_name: "", password: "", national_code: "", mobile_number: "", birth_date: "", acl_id: "", name_family: "", email: "", company: ""});
+    const [createOpen, setCreateOpen] = useState(false);
     const [editing, setEditing] = useState(null);
     const [showId, setShowId] = useState("");
     const [showResult, setShowResult] = useState(null);
@@ -1585,6 +1586,7 @@ function UsersSection() {
         try {
             await post("/ippanel/users", {...createForm, acl_id: Number(createForm.acl_id)});
             setCreateForm({user_name: "", password: "", national_code: "", mobile_number: "", birth_date: "", acl_id: "", name_family: "", email: "", company: ""});
+            setCreateOpen(false);
             toast.success(t("ippanel.userCreated"));
             load();
         } catch (err) {
@@ -1607,37 +1609,8 @@ function UsersSection() {
         <div className="ippanel-sections">
             <div className="glass-card settings-section">
                 <h3><Users size={18} />{t("ippanel.section.users")}</h3>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.userName")}>
-                        <input type="text" value={createForm.user_name} onChange={(e) => setCreateForm((p) => ({...p, user_name: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.password")}>
-                        <input type="password" autoComplete="new-password" value={createForm.password} onChange={(e) => setCreateForm((p) => ({...p, password: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.nationalCode")}>
-                        <input type="text" value={createForm.national_code} onChange={(e) => setCreateForm((p) => ({...p, national_code: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.mobileNumber")}>
-                        <input type="tel" value={createForm.mobile_number} onChange={(e) => setCreateForm((p) => ({...p, mobile_number: e.target.value}))} placeholder="+989121234567" />
-                    </Field>
-                    <Field label={t("ippanel.birthDate")}>
-                        <DatePicker value={createForm.birth_date} onChange={(iso) => setCreateForm((p) => ({...p, birth_date: iso}))} lang={lang} testId="ippanel-birth-date" initialSystem={calendarSystem} ariaLabel={t("ippanel.birthDate")} />
-                    </Field>
-                    <Field label={t("ippanel.aclId")}>
-                        <input type="number" value={createForm.acl_id} onChange={(e) => setCreateForm((p) => ({...p, acl_id: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.nameFamily")}>
-                        <input type="text" value={createForm.name_family} onChange={(e) => setCreateForm((p) => ({...p, name_family: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.email")}>
-                        <input type="email" value={createForm.email} onChange={(e) => setCreateForm((p) => ({...p, email: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.company")}>
-                        <input type="text" value={createForm.company} onChange={(e) => setCreateForm((p) => ({...p, company: e.target.value}))} />
-                    </Field>
-                </div>
                 <div className="row-actions">
-                    <button type="button" onClick={handleCreate} disabled={!createForm.user_name || !createForm.password || !createForm.national_code || !createForm.mobile_number || !createForm.birth_date || !createForm.acl_id}>{t("ippanel.createUser")}</button>
+                    <button type="button" onClick={() => setCreateOpen(true)}>{t("ippanel.createUser")}</button>
                     <button type="button" className="btn-ghost" onClick={load}>{t("ippanel.refresh")}</button>
                 </div>
                 <ErrorLine error={error} />
@@ -1746,41 +1719,56 @@ function UsersSection() {
                     </div>
                 </Modal>
             )}
+
+            {createOpen && (
+                <Modal open={createOpen} title={t("ippanel.createUser")} onClose={() => setCreateOpen(false)}>
+                    <div className="ippanel-form-grid">
+                        <Field label={t("ippanel.userName")}>
+                            <input type="text" value={createForm.user_name} onChange={(e) => setCreateForm((p) => ({...p, user_name: e.target.value}))} />
+                        </Field>
+                        <Field label={t("ippanel.password")}>
+                            <input type="password" autoComplete="new-password" value={createForm.password} onChange={(e) => setCreateForm((p) => ({...p, password: e.target.value}))} />
+                        </Field>
+                        <Field label={t("ippanel.nationalCode")}>
+                            <input type="text" value={createForm.national_code} onChange={(e) => setCreateForm((p) => ({...p, national_code: e.target.value}))} />
+                        </Field>
+                        <Field label={t("ippanel.mobileNumber")}>
+                            <input type="tel" value={createForm.mobile_number} onChange={(e) => setCreateForm((p) => ({...p, mobile_number: e.target.value}))} placeholder="+989121234567" />
+                        </Field>
+                        <Field label={t("ippanel.birthDate")}>
+                            <DatePicker value={createForm.birth_date} onChange={(iso) => setCreateForm((p) => ({...p, birth_date: iso}))} lang={lang} testId="ippanel-birth-date" initialSystem={calendarSystem} ariaLabel={t("ippanel.birthDate")} />
+                        </Field>
+                        <Field label={t("ippanel.aclId")}>
+                            <input type="number" value={createForm.acl_id} onChange={(e) => setCreateForm((p) => ({...p, acl_id: e.target.value}))} />
+                        </Field>
+                        <Field label={t("ippanel.nameFamily")}>
+                            <input type="text" value={createForm.name_family} onChange={(e) => setCreateForm((p) => ({...p, name_family: e.target.value}))} />
+                        </Field>
+                        <Field label={t("ippanel.email")}>
+                            <input type="email" value={createForm.email} onChange={(e) => setCreateForm((p) => ({...p, email: e.target.value}))} />
+                        </Field>
+                        <Field label={t("ippanel.company")}>
+                            <input type="text" value={createForm.company} onChange={(e) => setCreateForm((p) => ({...p, company: e.target.value}))} />
+                        </Field>
+                    </div>
+                    <div className="modal-actions">
+                        <button className="btn-ghost" onClick={() => setCreateOpen(false)}>{t("common.cancel")}</button>
+                        <button onClick={handleCreate} disabled={!createForm.user_name || !createForm.password || !createForm.national_code || !createForm.mobile_number || !createForm.birth_date || !createForm.acl_id}>{t("ippanel.createUser")}</button>
+                    </div>
+                </Modal>
+            )}
         </div>
     );
 }
 
-// --- Account (auth flows + my info / tariff / documents) ---------------
+// --- Documents (the former Account tab, documents only) ----------------
 
-function AccountSection() {
+function DocumentsSection() {
     const {t} = useLanguage();
     const {toast} = useToast();
-    const [token, setToken] = useState("");
-    const [loginForm, setLoginForm] = useState({username: "", password: ""});
-    const [otpForm, setOtpForm] = useState({token: "", otp: ""});
-    const [forgotForm, setForgotForm] = useState({username: "", mobile: ""});
-    const [changeForm, setChangeForm] = useState({token: "", otp: "", password: ""});
-    const [result, setResult] = useState(null);
-    const [resultTitle, setResultTitle] = useState("");
-    const [showId, setShowId] = useState("");
-    const [myInfo, setMyInfo] = useState(null);
-    const [tariff, setTariff] = useState(null);
     const [documents, setDocuments] = useState([]);
     const [docId, setDocId] = useState("");
     const [docFile, setDocFile] = useState(null);
-
-    const run = async (title, fn, onOk) => {
-        setResult(null);
-        setResultTitle(title);
-        try {
-            const data = await fn();
-            setResult(data);
-            if (onOk) onOk(data);
-            toast.success(title);
-        } catch (err) {
-            toast.error(err.message || t("common.error"));
-        }
-    };
 
     const loadDocuments = async () => {
         try {
@@ -1795,81 +1783,6 @@ function AccountSection() {
 
     return (
         <div className="ippanel-sections">
-            <div className="glass-card settings-section">
-                <h3><KeyRound size={18} />{t("ippanel.section.account")}</h3>
-                <p className="hint">{t("ippanel.demoCodeHint")}</p>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.username")}>
-                        <input type="text" value={loginForm.username} onChange={(e) => setLoginForm((p) => ({...p, username: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.password")}>
-                        <input type="password" autoComplete="new-password" value={loginForm.password} onChange={(e) => setLoginForm((p) => ({...p, password: e.target.value}))} />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" onClick={() => run(t("ippanel.login"), () => post("/ippanel/auth/login", loginForm), (d) => { if (d.token) setToken(d.token); })} disabled={!loginForm.username || !loginForm.password}>{t("ippanel.login")}</button>
-                </div>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.token")}>
-                        <input type="text" value={token} onChange={(e) => setToken(e.target.value)} placeholder="demo-ippanel-token" dir="ltr" />
-                    </Field>
-                    <Field label={t("ippanel.otp")}>
-                        <input type="text" value={otpForm.otp} onChange={(e) => setOtpForm((p) => ({...p, otp: e.target.value}))} inputMode="numeric" />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.otpSent"), () => post("/ippanel/auth/send-sms-otp", {token}), (d) => { if (d.token) setToken(d.token); })} disabled={!token}>{t("ippanel.sendOtp")}</button>
-                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.otpConfirmed"), () => post("/ippanel/auth/confirm-otp", {token, otp: otpForm.otp}), (d) => { if (d.token) setToken(d.token); })} disabled={!token || !otpForm.otp}>{t("ippanel.confirmOtp")}</button>
-                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.checkToken"), () => post("/ippanel/auth/check-token", {token}))} disabled={!token}>{t("ippanel.checkToken")}</button>
-                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.loggedOut"), () => post("/ippanel/auth/logout", {token}), () => setToken(""))} disabled={!token}>{t("ippanel.logout")}</button>
-                </div>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.username")}>
-                        <input type="text" value={forgotForm.username} onChange={(e) => setForgotForm((p) => ({...p, username: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.mobileNumber")}>
-                        <input type="tel" value={forgotForm.mobile} onChange={(e) => setForgotForm((p) => ({...p, mobile: e.target.value}))} placeholder="+989121234567" />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.otpSent"), () => post("/ippanel/auth/forgot-password", forgotForm))} disabled={!forgotForm.username || !forgotForm.mobile}>{t("ippanel.forgotPassword")}</button>
-                </div>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.token")}>
-                        <input type="text" value={changeForm.token} onChange={(e) => setChangeForm((p) => ({...p, token: e.target.value}))} dir="ltr" />
-                    </Field>
-                    <Field label={t("ippanel.otp")}>
-                        <input type="text" value={changeForm.otp} onChange={(e) => setChangeForm((p) => ({...p, otp: e.target.value}))} inputMode="numeric" />
-                    </Field>
-                    <Field label={t("ippanel.newPassword")}>
-                        <input type="password" autoComplete="new-password" value={changeForm.password} onChange={(e) => setChangeForm((p) => ({...p, password: e.target.value}))} />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" className="btn-ghost" onClick={() => run(t("ippanel.passwordChanged"), () => post("/ippanel/auth/change-password", changeForm))} disabled={!changeForm.token || !changeForm.otp || !changeForm.password}>{t("ippanel.changePassword")}</button>
-                </div>
-                <ResultBox title={resultTitle} data={result} />
-            </div>
-
-            <div className="glass-card settings-section">
-                <h3><User size={18} />{t("ippanel.myInfo")}</h3>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.userId")}>
-                        <input type="number" value={showId} onChange={(e) => setShowId(e.target.value)} placeholder="1" />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" onClick={async () => {
-                        try { setMyInfo(await get(`/ippanel/users/show?user_id=${showId}`)); } catch (err) { toast.error(err.message || t("common.error")); }
-                    }} disabled={!showId}>{t("ippanel.view")}</button>
-                    <button type="button" className="btn-ghost" onClick={async () => {
-                        try { setTariff(await get("/ippanel/users/tariff")); } catch (err) { toast.error(err.message || t("common.error")); }
-                    }}>{t("ippanel.tariff")}</button>
-                </div>
-                <ResultBox title={t("ippanel.myInfo")} data={myInfo} />
-                <ResultBox title={t("ippanel.tariff")} data={tariff} />
-            </div>
-
             <div className="glass-card settings-section">
                 <h3>{t("ippanel.documents")}</h3>
                 <div className="row-actions">
@@ -1939,6 +1852,98 @@ function AccountSection() {
 
 // --- Tickets ------------------------------------------------------------
 
+// Ticket attachments (IPPanel Edge docs, docs/ticket/reply-ticket.md):
+// a zip file or jpg/png, maximum 10 MB.
+// New-ticket attachment rules — copied from the IPPanel site's own
+// «ثبت درخواست» form (saved page HTML): the file input is
+// accept=".jpg,.jpeg,.png,.zip,.pdf,.rar" and the help text reads
+// "* فرمت فایل باید zip ,jpg ,png ,pdf ,rar و حجم آن حداکثر ۱۰ مگابایت
+// باشد." The Edge docs only mention zip/jpg/png — the site wins.
+const TICKET_FILE_ACCEPT = ".jpg,.jpeg,.png,.zip,.pdf,.rar";
+const TICKET_FILE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".zip", ".pdf", ".rar"];
+const TICKET_FILE_MAX_BYTES = 10 * 1024 * 1024;
+
+// «انتخاب موضوع درخواست» — the subject list for the new-ticket popup,
+// EXACTLY as Reza gave it (2026-12-10), in EXACTLY this order. This is
+// the authoritative list; take it from no other source (not the web
+// service, not the zip, not the live page, not guessing). The ids are
+// NOT hardcoded here: each name resolves to its category_id at runtime
+// from the live categories (GET /ippanel/tickets/categories) by exact
+// name match — a name absent from the account's tickets has no known
+// id and its option stays unselectable. Do not reorder, do not invent
+// ids.
+const TICKET_REQUEST_SUBJECTS = [
+    "ارسال به بلک لیست",
+    "ارسال دکل LBS",
+    "مالی",
+    "ویرایش اطلاعات",
+    "مشکلات سامانه",
+    "فنی",
+    "عدم ارسال",
+];
+
+// FAQs per subject, shown in the new-ticket popup when the subject is
+// selected — like the IPPanel site's own «سوالات متداول» sidebar:
+// accordion-style (a clickable question header with a chevron, the
+// answer expanding below, line breaks preserved). VERBATIM text from
+// Reza (2026-12-10) — do not normalise digits, bullets or wording:
+// the blacklist Q3 uses 3000505 in Latin digits, Q4 uses ۳۰۰۰۵۰۵ in
+// Persian digits; the LBS answer keeps its line breaks and its
+// «شرایط» / «نیازمندی‌ها» / «توجه!» sections. ALL SEVEN subjects are
+// populated («ارسال به بلک لیست» 4, «ارسال دکل LBS» 1, «مالی» 5,
+// «ویرایش اطلاعات» 3, «مشکلات سامانه» 6, «فنی» 10, «عدم ارسال» 5) —
+// 34 Q&As total. No subject is left without FAQ.
+const TICKET_SUBJECT_FAQS = {
+    "ارسال به بلک لیست": [
+        {q: "خط تبلیغاتی چیست؟", a: "خط تبلیغاتی یک نوع خط اختصاصی در سامانه پیامکی است که برای ارسال پیامک های تبلیغاتی به مشتریان استفاده می شود. این خطوط معمولاً با پیش شماره های 1000، 2000 یا 5000 شروع می شوند و امکان ارسال پیامک به صورت انبوه را فراهم می کنند."},
+        {q: "خط خدماتی چیست؟", a: "خط خدماتی، خطی پیامکی است که برای ارسال پیامک‌های اطلاع‌رسانی و خدماتی به تمام مشتریان، حتی کسانی که دریافت پیامک‌های تبلیغاتی را مسدود کرده‌اند، استفاده می‌شود. این خطوط برای ارسال پیام‌های مهم مانند تأییدیه‌ها، کد ورود و اطلاعیه‌های سازمانی به‌کار می‌روند."},
+        {q: "چرا بلک‌لیست، درصد بالایی از ارسال‌های من را گرفته است؟", a: "بسیار از مخاطبان با استفاده از کدهای دستوری اپراتور، پیامک‌های تبلیغاتی‌شان را غیرفعال کرده‌اند؛ به‌همین دلیل، شماره آنها در بلک‌لیست قرار گرفته است. برای ارسال پیامک به شماره‌های بلک‌لیست، متناسب با محتوای پیامک باید از این خطوط خدماتی استفاده کنید: • خط 3000505: برای پیامک خدماتی مانند کد تایید و احراز هویت • خط 98event: برای پیامک اطلاع‌رسانی مانند تبریک، تسلیت و اطلاع‌رسانی به اعضای باشگاه مشتریان • خطوط 98bank و 98pro: برای ارسال انبوه پیامک به بلک‌لیست."},
+        {q: "می‌خواهم مخاطبان بلک‌لیست نیز پیامکم را دریافت کنند،‌ از چه خطی استفاده کنم؟", a: "برای ارسال پیامک به شماره‌های بلک‌لیست، متناسب با محتوای پیامک باید از این خطوط خدماتی استفاده کنید: • خط ۳۰۰۰۵۰۵: برای پیامک خدماتی مانند کد تایید و احراز هویت • خط 98event: برای پیامک اطلاع‌رسانی مانند تبریک، تسلیت و اطلاع‌رسانی به اعضای باشگاه مشتریان • خطوط 98bank و 98pro: برای ارسال انبوه پیامک به بلک‌لیست (با تعرفه ویژه!)"},
+    ],
+    "ارسال دکل LBS": [
+        {q: "چگونه ارسال پیامک زنده (LBS) داشته باشم؟", a: "سرویس پیامک زنده یا LBS به شما امکان می‌دهد تا شماره‌های همراه اول را که در موقعیت جغرافیایی خاصی قرار دارند (ورود/خروج/حضور)،‌ مخاطب قرار داده و پیامک‌هایتان را برای آنها ارسال کنید. برای ارسال پیامک زنده کافی است شرایط ارسال را مطالعه کرده و درخواست دهید:\n\nشرایط\n• حداقل تعداد پیامک: ۵,۰۰۰ عدد\n• شعاع پوشش: ۵۰۰-۲۰۰ متر از مختصات موردنظر\n• مخاطبین: فقط شماره‌های روشن و غیربلک‌لیست\n• انتخاب مخاطبین: امکان انتخاب جنسیت، بازه سنی و سیستم‌عامل\n• هزینه: بالاتر از ارسال عادی\n\nنیازمندی‌ها\n• استخراج مختصات GPS از Google Maps\n• ذکرکردن عبارت «لغو 11» در انتهای متن پیامک\n• مهلت ثبت درخواست حداقل ۹۶ ساعت کاری قبل از ارسال\n• تکمیل فرم و ارسال در تیکت\n\nتوجه! هزینه ارسال‌های ناموفق بازگشت داده نمی‌شود."},
+    ],
+    "مالی": [
+        {q: "می‌خواهم هزینه‌ای را که برای شارژ پنل پرداختم، پس بگیرم. چه کنم؟", a: "طبق شرایط و قوانین اعلام‌شده هنگام خرید شارژ، پس از پرداخت، امکان بازگشت هزینه وجود ندارد. لطفاً هنگام پرداخت به مبلغ دقت کنید."},
+        {q: "وضعیت شارژم به «منقضی‌شده» تغییر کرده، چه کنم؟", a: "وضعیت «منقضی‌شده» معمولاً به دلیل پرداخت ناموفق یا پرداخت ناقص ایجاد می‌شود. برای رفع این وضعیت، ابتدا اطلاعات بانک پرداخت‌کننده را بررسی کنید و مطمئن شوید که پرداخت انجام شده است. اگر پرداخت درست بود، اطلاعات زیر را در تیکت ثبت کنید تا کارشناسان ما آن را بررسی کنند: • شماره کارت پرداخت‌کننده • مبلغ پرداختی • تاریخ پرداخت"},
+        {q: "چطور وضعیت پرداخت‌های خود را مشاهده کنم؟", a: "برای مشاهده ریزتراکنش‌ها کافی است وارد کیف پول شوید و تاریخچه تمام تراکنش‌هایتان را ببینید."},
+        {q: "چطور پنل خود را شارژ کنم؟", a: "برای شارژ پنل کافی است وارد کیف پول شوید و به میزان دلخواه پنل خود را شارژ کنید."},
+        {q: "پرداخت کرده‌ام اما پنل شارژ نشده، چه کنم؟", a: "ابتدا اطلاعات بانک پرداخت‌کننده را بررسی کنید و مطمئن شوید که پرداخت انجام شده است. پرداخت خود را با بانک پرداخت‌کننده بررسی کنید. اگر پرداخت درست بود، اطلاعات زیر را در تیکت ثبت کنید تا کارشناسان ما آن را بررسی کنند: • شماره کارت پرداخت‌کننده • مبلغ پرداختی • تاریخ پرداخت"},
+    ],
+    "ویرایش اطلاعات": [
+        {q: "چطور رمز عبور خود را تغییر دهم؟", a: "وارد پروفایل خود شوید و از منوی تنظیمات امنیتی نسبت به تغییر رمز اقدام نمایید."},
+        {q: "چطور شماره موبایل ثبت‌شده در زمان ثبت‌نام را تغییر دهم؟", a: "وارد پروفایل خود شوید و از منوی اطلاعات حساب نسبت به تغییر شماره موبایل ثبت شده اقدام نمایید. توجه نمایید امکان ویرایش کد ملی وجود ندارد و شماره موبایل باید متعلق به کد ملی ثبت شده در هنکام خرید پنل باشد."},
+        {q: "چطور نام کاربری خود را ویرایش کنم؟", a: "متاسفانه به‌دلیل محدودیت‌های زیرساختی، امکان ویرایش نام کاربری وجود ندارد."},
+    ],
+    "مشکلات سامانه": [
+        {q: "چطور پیامک انبوه ارسال کنم؟", a: "برای ارسال پیامک انبوه می‌توانید از ۲ روش استفاده کنید: • ارسال از فایل: فایل شماره‌هایتان را بارگذاری کنید و در کادر متن ، متن پیامک را بنویسید. • بانک‌های شماره پنل: از بانک‌های موقعیت‌جغرافیایی (شهر و استان/کدپستی/نقشه) در منوی ارسال استفاده کنید. برای ارسال انبود، از خطوط 98pro یا 98bank استفاده کنید."},
+        {q: "چرا فایل شماره‌ها در بخش مخاطبین بارگذاری نمی‌شود؟", a: "فایل نمونه را دریافت کرده و فایل شماره‌هایتان را کاملاً بر اساس آن آماده کنید."},
+        {q: "چطور از مخاطبین پیامک دریافت کنم؟", a: "برای دریافت پیامک از مخاطبین، باید خط اختصاصی تهیه کنید."},
+        {q: "چطور تعرفه‌های پنل را ببینم؟", a: "وارد بخش پروفایل شوید در منوی تعرفه‌ها میتوانید تعرفه ارسال با هر اپراتور را مشاهده نمایید."},
+        {q: "هزینه ارسال پیامک چگونه محاسبه می‌شود؟", a: "به پروفایل مراجعه نمایید در قسمت تعرفه ها می توانید تعرفه ارسال هر پیامک برای اپراتور همراه اول و ایرانسل را مشاهده نمایید."},
+        {q: "چطور نتیجه ارسال پیامک‌هایم را ببینم؟", a: "کافی است وارد منوی گزارش ارسال شوید تا گزارش تمام ارسال‌هایتان را با جزئیات ببینید."},
+    ],
+    "فنی": [
+        {q: "در راه‌اندازی افزونه ووکامرس مشکل دارم، راهنمایی‌ام می‌کنید؟", a: "برای راه‌اندازی ووکامرس در سایت: 1. نصب و فعال‌سازی: وارد پیشخوان وردپرس شوید و ووکامرس را از بخش افزونه‌ها نصب و فعال کنید. 2. پیکربندی اولیه: اطلاعات فروشگاه، ارز و روش‌های پرداخت و حمل‌ونقل را تنظیم کنید. 3. افزودن محصولات: محصولات جدید را با جزئیات کامل اضافه کنید. 4. تنظیمات فروشگاه: تنظیمات عمومی، محصولات و ایمیل‌ها را در ووکامرس پیکربندی کنید. 5. انتخاب قالب سازگار: قالبی مانند Storefront یا Astra را برای طراحی بهینه انتخاب کنید. 6. تست فروشگاه: یک خرید تستی انجام دهید تا از عملکرد صحیح فروشگاه مطمئن شوید. این مراحل به شما کمک می‌کنند تا فروشگاه ووکامرس خود را سریع راه‌اندازی کنید."},
+        {q: "در راه‌اندازی افزونه دیجیتس مشکل دارم، راهنمایی‌ام می‌کنید؟", a: "برای راه‌اندازی افزونه دیجیتس (Digits) در وردپرس: 1. نصب و فعال‌سازی: وارد پیشخوان وردپرس شوید، افزونه دیجیتس را از بخش افزونه‌ها نصب و فعال کنید. 2. پیکربندی اولیه: در تنظیمات دیجیتس، کشور پیش‌فرض و قالب فرم‌ها را تنظیم کنید. 3. تنظیم ارائه‌دهنده پیامک: ارائه‌دهنده پیامک را انتخاب کرده و API Key را وارد کنید. 4. تست عملکرد: با یک شماره موبایل تستی، ثبت‌نام و ورود را امتحان کنید. 5. ادغام با ووکامرس (اختیاری): در صورت نیاز، تنظیمات را برای ادغام با ووکامرس فعال کنید. این مراحل به شما کمک می‌کنند تا دیجیتس را سریع و کارآمد راه‌اندازی کنید."},
+        {q: "کدام افزونه‌ها در آی‌پی‌پنل قابل‌استفاده است؟", a: "منوی برنامه نویسان >> افزونه ها تمام افزونه‌های موردتایید آی‌پی‌پنل، را ببینید. به‌جز افزونه‌های موردتایید، هر افزونه‌ای که از API پنل پشتیبانی کند، قابل‌استفاده است."},
+        {q: "مستندات وب سرویس کجاست؟", a: "مستندات وب‌سرویس پنل در منوی برنامه نویسان>> گیت‌هاب در دسترس شماست."},
+        {q: "کجا می‌توانم به API Key دسترسی داشته باشم؟", a: "به منوی برنامه نویسان >> کلید دسترسی مراجعه نمایید."},
+        {q: "از کدام افزونه برای ارسال پیامک‌های سفارش استفاده کنم؟", a: "افزونه ووکامرس برای ارسال پیامک‌های سفارش مناسب است و کاربران بسیاری دارد."},
+        {q: "از کدام افزونه برای ارسال کد ورود استفاده کنم؟", a: "افزونه دیجیتس برای ارسال کد ورود مناسب است و کاربران بسیاری دارد."},
+        {q: "چرا تاخیر در ارسال کد تایید وب‌سایتم وجود دارد؟", a: "ارسال‌های وب‌سرویس نیازمند بررسی محتوا توسط تیم مانیتورینگ هستند، به‌همین دلیل با تاخیر ارسال می‌شوند. برای افزایش سرعت ارسال، کافی است پترن بسازید و کد پترن را در تنظیمات وب‌سایت خود وارد کنید. ارسال‌ پترن فقط یک بار نیاز به تایید دارد و پس از تایید، برای همیشه بدون تاخیر انجام می‌شود."},
+        {q: "چرا پیامک سفارش‌هایم ارسال نمی‌شود؟", a: "ابتدا با مراجعه به تنظیمات از درستی تنظیمات API Key (نام کاربری و رمزعبور پنل) و قراردادن خط ارسال‌کننده روی 3000505 مطمئن شوید. در صورت رفع‌نشدن مشکل، نام افزونه، دسترسی پیشخان یا request/response را در یک فایل ZIP در تیکت ثبت و ارسال کنید."},
+        {q: "چرا کد تایید وب‌سایتم ارسال نمی‌شود؟", a: "ابتدا با مراجعه به تنظیمات از درستی تنظیمات API Key (نام کاربری و رمزعبور پنل) و قراردادن خط ارسال‌کننده روی 3000505 مطمئن شوید. در صورت رفع‌نشدن مشکل، نام افزونه، دسترسی پیشخان یا request/response را در یک فایل ZIP در تیکت ثبت و ارسال کنید."},
+    ],
+    "عدم ارسال": [
+        {q: "چرا ارسال در وضعیت «نرسیده به گوشی» مانده است؟", a: "در ارسال انبوه، نرسیدن بخشی از پیامک‌ها به گوشی طبیعی است و به‌دلایل زیر اتفاق می‌افتد: • در دسترس‌نبودن تلفن همراه مخاطب • خاموش‌بودن تلفن همراه مخاطب • آنتن‌دهی نامناسب اگر تمام یا بخش زیادی از ارسال‌های شما در وضعیت «نرسیده به گوشی» است، شناسه ارسال را در تیکت ثبت کنید تا کارشناسان ما به‌سرعت پیگیری کنند."},
+        {q: "چرا ارسال در وضعیت «رسیده به مخابرات» مانده است؟", a: "وضعیت «رسیده به مخابرات» یعنی ارسال به اپراتور موفقیت‌آمیز بوده است. اگر ۲۴-۶ ساعت پس از ارسال، گزارش به وضعیت «رسیده به گوشی» یا «نرسیده به گوشی» تغییر نکرد، شناسه ارسال را در تیکت ثبت کنید تا کارشناسان ما به‌سرعت رسیدگی کنند."},
+        {q: "علت فعال‌ماندن ارسال چیست؟", a: "برای بررسی وضعیت فعال‌ماندن ارسال، شرایط زیر را بررسی کنید: • زمان کمی از ارسال گذشته: وضعیت تایید ارسال را بررسی کنید. • ارسال در انتظار تایید مانده: تا زمان تایید، وضعیت فعال نمایش داده می‌شود. • مدت ۳۰ دقیقه از زمان ارسال گذشته: ارسال باید دوباره انجام شود. برای پیگیری بیشتر می‌توانید شناسه ارسال خود را در تیکت ثبت کنید."},
+        {q: "چرا ارسال در وضعیت «عدم شارژ کافی» مانده است؟", a: "اگر شارژ پنل شما برای ارسال کافی نباشد، ارسال انجام نخواهد شد. قبل از ارسال، از گزینه محاسبه هزینه استفاده کنید تا از هزینه دقیق مطمئن شوید، سپس پنل را شارژ کنید تا ارسال را انجام دهید. توجه! ارسال‌هایی که به‌دلیل کمبود شارژ انجام نشده است، پس از شارژ پنل به‌طور خودکار انجام نمی‌شود. باید دوباره این ارسال‌ها را ثبت کنید."},
+        {q: "ارسال فعال مونده", a: "اگر زمان کمی از ارسال گذشته و وضعیت فعال است، ابتدا وضعیت تأیید ارسال را بررسی کنید. اگر ارسال در وضعیت در انتظار تأیید باشد، تا زمان تأیید، وضعیت فعال نمایش داده می‌شود. در صورتی که از مدت زمان ارسال 30 دقیقه گذشته باشد و ارسال در حالت فعال باقی مانده باشد ارسال باید مجددا انجام شود برای پیگیری بیشتر می توانید شناسه ارسال خود را از طریق تیکت پشتیبانی ارسال کنید."},
+    ],
+};
+
 function TicketsSection() {
     const {t, lang} = useLanguage();
     const {calendarSystem} = useCalendarSystem();
@@ -1948,8 +1953,14 @@ function TicketsSection() {
     const [page, setPage] = useState(1);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [createForm, setCreateForm] = useState({subject: "", category_id: "", description: "", sms_notification: ""});
+    const [createForm, setCreateForm] = useState({subject: "", category_id: "", description: ""});
     const [ticketFile, setTicketFile] = useState(null);
+    const [ticketFileName, setTicketFileName] = useState("");
+    const ticketFileRef = useRef(null);
+    const [createOpen, setCreateOpen] = useState(false);
+    const [openFaqIndex, setOpenFaqIndex] = useState(null);
+    const [categories, setCategories] = useState([]);
+    const [categoriesError, setCategoriesError] = useState(null);
     const [viewing, setViewing] = useState(null);
     const [replyText, setReplyText] = useState("");
     const PER_PAGE = 10;
@@ -1972,7 +1983,55 @@ function TicketsSection() {
 
     useEffect(() => { load(); }, [load]);
 
+    // The subject dropdown shows Reza's list (TICKET_REQUEST_SUBJECTS)
+    // and resolves each name to its category_id from the live
+    // categories by exact name match. A name with no live id has no
+    // known id — its option is shown but disabled, never submitted
+    // with an invented id.
+    const subjectOptions = TICKET_REQUEST_SUBJECTS.map((name) => {
+        const live = categories.find((c) => c.name === name);
+        return {name, id: live ? String(live.id) : ""};
+    });
+    const unresolvedSubjectCount = subjectOptions.filter((o) => !o.id).length;
+
+    // FAQs for the selected subject (TICKET_SUBJECT_FAQS) — shown only
+    // when the selected subject has FAQs; the other subjects show no
+    // FAQ section.
+    const selectedFaqs = createForm.subject ? (TICKET_SUBJECT_FAQS[createForm.subject] || []) : [];
+
+    // Categories come from IPPanel itself: the distinct categories on
+    // the account's own tickets (GET /ippanel/tickets/categories —
+    // the Edge API has no ticket-categories endpoint and the docs
+    // publish no fixed department list).
+    const loadCategories = useCallback(async () => {
+        try {
+            setCategoriesError(null);
+            setCategories(asList(await get("/ippanel/tickets/categories")));
+        } catch (err) {
+            setCategoriesError(err.message || t("common.error"));
+            setCategories([]);
+        }
+    }, [t]);
+
+    useEffect(() => { loadCategories(); }, [loadCategories]);
+
+    const checkTicketFile = (file) => {
+        if (!file) return true;
+        const name = file.name || "";
+        const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : "";
+        if (!TICKET_FILE_EXTENSIONS.includes(ext)) {
+            toast.error(t("ippanel.fileTypeNotAllowed"));
+            return false;
+        }
+        if (file.size > TICKET_FILE_MAX_BYTES) {
+            toast.error(t("ippanel.fileTooLarge"));
+            return false;
+        }
+        return true;
+    };
+
     const handleCreate = async () => {
+        if (!checkTicketFile(ticketFile)) return;
         try {
             let data;
             if (DEMO_MODE) {
@@ -1982,12 +2041,13 @@ function TicketsSection() {
                 fd.append("subject", createForm.subject);
                 fd.append("category_id", createForm.category_id);
                 fd.append("description", createForm.description);
-                if (createForm.sms_notification) fd.append("sms_notification", createForm.sms_notification);
                 if (ticketFile) fd.append("file", ticketFile);
                 data = await postForm("/ippanel/tickets", fd);
             }
-            setCreateForm({subject: "", category_id: "", description: "", sms_notification: ""});
+            setCreateForm({subject: "", category_id: "", description: ""});
             setTicketFile(null);
+            setTicketFileName("");
+            setCreateOpen(false);
             toast.success(t("ippanel.ticketCreated"));
             load();
             return data;
@@ -2030,25 +2090,8 @@ function TicketsSection() {
         <div className="ippanel-sections">
             <div className="glass-card settings-section">
                 <h3><Ticket size={18} />{t("ippanel.section.tickets")}</h3>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.ticketSubject")}>
-                        <input type="text" value={createForm.subject} onChange={(e) => setCreateForm((p) => ({...p, subject: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.ticketCategory")}>
-                        <input type="number" value={createForm.category_id} onChange={(e) => setCreateForm((p) => ({...p, category_id: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.ticketDescription")}>
-                        <textarea rows={3} value={createForm.description} onChange={(e) => setCreateForm((p) => ({...p, description: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.smsNotification")}>
-                        <input type="text" value={createForm.sms_notification} onChange={(e) => setCreateForm((p) => ({...p, sms_notification: e.target.value}))} placeholder="+989121234567" />
-                    </Field>
-                    <Field label={t("ippanel.uploadFile")}>
-                        <input type="file" onChange={(e) => setTicketFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
-                    </Field>
-                </div>
                 <div className="row-actions">
-                    <button type="button" onClick={handleCreate} disabled={!createForm.subject || !createForm.category_id || !createForm.description}>{t("ippanel.createTicket")}</button>
+                    <button type="button" onClick={() => { loadCategories(); setOpenFaqIndex(null); setCreateOpen(true); }}>{t("ippanel.createTicket")}</button>
                     <button type="button" className="btn-ghost" onClick={load}>{t("ippanel.refresh")}</button>
                 </div>
                 <ErrorLine error={error} />
@@ -2062,7 +2105,7 @@ function TicketsSection() {
                             <thead>
                                 <tr>
                                     <th>{t("ippanel.ticketSubject")}</th>
-                                    <th>{t("ippanel.ticketCategory")}</th>
+                                    <th>{t("ippanel.ticketDepartment")}</th>
                                     <th>{t("ippanel.status")}</th>
                                     <th>{t("ippanel.createdAt")}</th>
                                     <th></th>
@@ -2072,7 +2115,7 @@ function TicketsSection() {
                                 {rows.map((tk) => (
                                     <tr key={tk.id}>
                                         <td>{tk.subject}</td>
-                                        <td>{tk.category_id}</td>
+                                        <td>{(tk.category && tk.category.name) || tk.category_id}</td>
                                         <td><span className="badge">{tk.status}</span></td>
                                         <td>{tk.created_at ? formatDateTimeInSystem(tk.created_at, calendarSystem, lang) : "—"}</td>
                                         <td className="ippanel-row-actions">
@@ -2112,210 +2155,67 @@ function TicketsSection() {
                     </div>
                 </Modal>
             )}
-        </div>
-    );
-}
 
-// --- Drafts -------------------------------------------------------------
-
-function DraftsSection() {
-    const {t, lang} = useLanguage();
-    const {calendarSystem} = useCalendarSystem();
-    const {toast} = useToast();
-    const [groups, setGroups] = useState([]);
-    const [selectedGroup, setSelectedGroup] = useState("");
-    const [newGroupTitle, setNewGroupTitle] = useState("");
-    const [renamingGroup, setRenamingGroup] = useState(null);
-    const [deletingGroup, setDeletingGroup] = useState(null);
-    const [drafts, setDrafts] = useState([]);
-    const [draftsTotal, setDraftsTotal] = useState(0);
-    const [draftsPage, setDraftsPage] = useState(1);
-    const [newDraft, setNewDraft] = useState("");
-    const [editingDraft, setEditingDraft] = useState(null);
-    const [deletingDraft, setDeletingDraft] = useState(null);
-    const PER_PAGE = 10;
-
-    const loadGroups = useCallback(async () => {
-        try {
-            const list = asList(await get("/ippanel/drafts/groups"));
-            setGroups(list);
-            if (list.length > 0 && !selectedGroup) setSelectedGroup(String(list[0].id));
-        } catch (err) {
-            toast.error(err.message || t("common.error"));
-        }
-    }, [selectedGroup, t, toast]);
-
-    useEffect(() => { loadGroups(); }, [loadGroups]);
-
-    const loadDrafts = useCallback(async () => {
-        if (!selectedGroup) return;
-        try {
-            const data = await get(`/ippanel/drafts?draft_group_id=${selectedGroup}&page=${draftsPage}&per_page=${PER_PAGE}`);
-            const list = asList(data);
-            setDrafts(list);
-            setDraftsTotal(asTotal(data, list));
-        } catch (err) {
-            toast.error(err.message || t("common.error"));
-        }
-    }, [selectedGroup, draftsPage, t, toast]);
-
-    useEffect(() => { loadDrafts(); }, [loadDrafts]);
-
-    return (
-        <div className="ippanel-sections">
-            <div className="glass-card settings-section">
-                <h3><PenLine size={18} />{t("ippanel.draftGroups")}</h3>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.groupTitle")}>
-                        <input type="text" value={newGroupTitle} onChange={(e) => setNewGroupTitle(e.target.value)} />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" onClick={async () => {
-                        try {
-                            await post("/ippanel/drafts/groups", {title: newGroupTitle});
-                            setNewGroupTitle("");
-                            toast.success(t("ippanel.groupCreated"));
-                            loadGroups();
-                        } catch (err) { toast.error(err.message || t("common.error")); }
-                    }} disabled={!newGroupTitle.trim()}>{t("ippanel.createGroup")}</button>
-                </div>
-                {groups.length === 0 ? (
-                    <EmptyState title={t("ippanel.noData")} />
-                ) : (
-                    <div className="table-wrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>{t("ippanel.groupTitle")}</th>
-                                    <th></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {groups.map((g) => (
-                                    <tr key={g.id} className={String(g.id) === selectedGroup ? "ippanel-selected-row" : ""}>
-                                        <td>{g.title}</td>
-                                        <td className="ippanel-row-actions">
-                                            <button type="button" className="btn-ghost" onClick={() => { setSelectedGroup(String(g.id)); setDraftsPage(1); }}>{t("ippanel.view")}</button>
-                                            <button type="button" className="btn-ghost" onClick={() => setRenamingGroup({...g})}>{t("ippanel.edit")}</button>
-                                            <button type="button" className="btn-ghost" onClick={() => setDeletingGroup(g)}>{t("ippanel.delete")}</button>
-                                        </td>
-                                    </tr>
+            {createOpen && (
+                <Modal open={createOpen} title={t("ippanel.submitRequest")} onClose={() => setCreateOpen(false)}>
+                    <h4>{t("ippanel.details")}</h4>
+                    <div className="ippanel-form-grid">
+                        <Field label={t("ippanel.chooseRequestSubject")}>
+                            <select value={createForm.category_id} onChange={(e) => {
+                                const id = e.target.value;
+                                const opt = id ? subjectOptions.find((o) => o.id === id) : undefined;
+                                setCreateForm((p) => ({...p, category_id: id, subject: opt ? opt.name : ""}));
+                                setOpenFaqIndex(null);
+                            }}>
+                                <option value="">{t("ippanel.chooseRequestSubject")}</option>
+                                {subjectOptions.map((o) => (
+                                    <option key={o.name} value={o.id} disabled={!o.id}>{o.name}</option>
                                 ))}
-                            </tbody>
-                        </table>
+                            </select>
+                        </Field>
+                        <Field label={t("ippanel.ticketDescription")}>
+                            <textarea rows={7} value={createForm.description} onChange={(e) => setCreateForm((p) => ({...p, description: e.target.value}))} />
+                        </Field>
+                        <div>
+                            <input ref={ticketFileRef} type="file" style={{display: "none"}} accept={TICKET_FILE_ACCEPT} onChange={(e) => {
+                                const f = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+                                if (f && !checkTicketFile(f)) { e.target.value = ""; setTicketFile(null); setTicketFileName(""); return; }
+                                setTicketFile(f);
+                                setTicketFileName(f ? f.name : "");
+                            }} />
+                            <div className="row-actions">
+                                <button type="button" className="btn-ghost" onClick={() => ticketFileRef.current && ticketFileRef.current.click()}>{t("ippanel.uploadFileButton")}</button>
+                                {ticketFileName && <span>{ticketFileName}</span>}
+                            </div>
+                            <p className="hint">{t("ippanel.ticketFileFormatDescription")}</p>
+                        </div>
                     </div>
-                )}
-            </div>
-
-            <div className="glass-card settings-section">
-                <h3>{t("ippanel.section.drafts")}</h3>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.draftGroups")}>
-                        <select value={selectedGroup} onChange={(e) => { setSelectedGroup(e.target.value); setDraftsPage(1); }}>
-                            <option value="">—</option>
-                            {groups.map((g) => (
-                                <option key={g.id} value={g.id}>{g.title}</option>
+                    {categoriesError && <ErrorLine error={categoriesError} />}
+                    {unresolvedSubjectCount > 0 && !categoriesError && (
+                        <p className="hint">{t("ippanel.ticketSubjectUnresolvedHint")}</p>
+                    )}
+                    {selectedFaqs.length > 0 && (
+                        <div>
+                            <h4>{t("ippanel.frequentlyAskedQuestions")}</h4>
+                            {selectedFaqs.map((faq, idx) => (
+                                <div key={idx}>
+                                    <button type="button" className="btn-ghost" style={{display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", textAlign: "start"}} aria-expanded={openFaqIndex === idx} onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}>
+                                        <span>{faq.q}</span>
+                                        <ChevronDown size={16} style={{transform: openFaqIndex === idx ? "rotate(180deg)" : "none", transition: "transform 0.2s", flexShrink: 0}} />
+                                    </button>
+                                    {openFaqIndex === idx && (
+                                        <p className="hint" style={{whiteSpace: "pre-wrap"}}>{faq.a}</p>
+                                    )}
+                                </div>
                             ))}
-                        </select>
-                    </Field>
-                    <Field label={t("ippanel.draftMessage")}>
-                        <textarea rows={3} value={newDraft} onChange={(e) => setNewDraft(e.target.value)} />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" onClick={async () => {
-                        try {
-                            await post("/ippanel/drafts", {draft_group_id: Number(selectedGroup), message: newDraft});
-                            setNewDraft("");
-                            toast.success(t("ippanel.draftCreated"));
-                            loadDrafts();
-                        } catch (err) { toast.error(err.message || t("common.error")); }
-                    }} disabled={!selectedGroup || !newDraft.trim()}>{t("ippanel.createDraft")}</button>
-                </div>
-                {drafts.length === 0 ? (
-                    <EmptyState title={t("ippanel.noData")} />
-                ) : (
-                    <div className="table-wrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>{t("ippanel.draftMessage")}</th>
-                                    <th>{t("ippanel.createdAt")}</th>
-                                    <th></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {drafts.map((d) => (
-                                    <tr key={d.id}>
-                                        <td>{d.message}</td>
-                                        <td>{d.created_at ? formatDateTimeInSystem(d.created_at, calendarSystem, lang) : "—"}</td>
-                                        <td className="ippanel-row-actions">
-                                            <button type="button" className="btn-ghost" onClick={() => setEditingDraft({...d})}>{t("ippanel.edit")}</button>
-                                            <button type="button" className="btn-ghost" onClick={() => setDeletingDraft(d)}>{t("ippanel.delete")}</button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-                <Pager page={draftsPage} total={draftsTotal} perPage={PER_PAGE} onPage={setDraftsPage} />
-            </div>
-
-            {renamingGroup && (
-                <Modal open={!!renamingGroup} title={t("ippanel.edit")} onClose={() => setRenamingGroup(null)}>
-                    <Field label={t("ippanel.groupTitle")}>
-                        <input type="text" value={renamingGroup.title} onChange={(e) => setRenamingGroup((p) => ({...p, title: e.target.value}))} />
-                    </Field>
+                        </div>
+                    )}
                     <div className="modal-actions">
-                        <button className="btn-ghost" onClick={() => setRenamingGroup(null)}>{t("common.cancel")}</button>
-                        <button onClick={async () => {
-                            try {
-                                await put("/ippanel/drafts/groups", {draft_group_id: renamingGroup.id, title: renamingGroup.title});
-                                setRenamingGroup(null);
-                                toast.success(t("ippanel.groupUpdated"));
-                                loadGroups();
-                            } catch (err) { toast.error(err.message || t("common.error")); }
-                        }}>{t("ippanel.save")}</button>
+                        <button className="btn-ghost" onClick={() => setCreateOpen(false)}>{t("common.cancel")}</button>
+                        <button onClick={handleCreate} disabled={!createForm.category_id || !createForm.description.trim()}>{t("ippanel.submit")}</button>
                     </div>
                 </Modal>
             )}
-            <ConfirmModal open={!!deletingGroup} title={t("ippanel.delete")} message={deletingGroup ? deletingGroup.title : ""} onConfirm={async () => {
-                try {
-                    await post("/ippanel/drafts/groups/delete", {draft_group_id: deletingGroup.id});
-                    setDeletingGroup(null);
-                    setSelectedGroup("");
-                    toast.success(t("ippanel.groupDeleted"));
-                    loadGroups();
-                } catch (err) { toast.error(err.message || t("common.error")); }
-            }} onCancel={() => setDeletingGroup(null)} />
-            {editingDraft && (
-                <Modal open={!!editingDraft} title={t("ippanel.edit")} onClose={() => setEditingDraft(null)}>
-                    <Field label={t("ippanel.draftMessage")}>
-                        <textarea rows={4} value={editingDraft.message} onChange={(e) => setEditingDraft((p) => ({...p, message: e.target.value}))} />
-                    </Field>
-                    <div className="modal-actions">
-                        <button className="btn-ghost" onClick={() => setEditingDraft(null)}>{t("common.cancel")}</button>
-                        <button onClick={async () => {
-                            try {
-                                await put("/ippanel/drafts", {draft_id: editingDraft.id, message: editingDraft.message});
-                                setEditingDraft(null);
-                                toast.success(t("ippanel.draftUpdated"));
-                                loadDrafts();
-                            } catch (err) { toast.error(err.message || t("common.error")); }
-                        }}>{t("ippanel.save")}</button>
-                    </div>
-                </Modal>
-            )}
-            <ConfirmModal open={!!deletingDraft} title={t("ippanel.delete")} message={deletingDraft ? deletingDraft.message : ""} onConfirm={async () => {
-                try {
-                    await post("/ippanel/drafts/delete", {draft_ids: [deletingDraft.id]});
-                    setDeletingDraft(null);
-                    toast.success(t("ippanel.draftDeleted"));
-                    loadDrafts();
-                } catch (err) { toast.error(err.message || t("common.error")); }
-            }} onCancel={() => setDeletingDraft(null)} />
         </div>
     );
 }
@@ -2398,9 +2298,8 @@ const SECTIONS = [
     {id: "phonebook", icon: <BookOpen size={16} />},
     {id: "numbers", icon: <Hash size={16} />},
     {id: "users", icon: <Users size={16} />},
-    {id: "account", icon: <KeyRound size={16} />},
+    {id: "documents", labelKey: "ippanel.documents", icon: <FileText size={16} />},
     {id: "tickets", icon: <Ticket size={16} />},
-    {id: "drafts", icon: <PenLine size={16} />},
     {id: "packages", icon: <Package size={16} />},
 ];
 
@@ -2432,11 +2331,12 @@ function Ippanel() {
                 <Link className="btn-ghost" to="/settings?tab=sms">{t("ippanel.openSettings")}</Link>
             </div>
             <div className="ippanel-tabs">
-                <TabDropdown
-                    options={SECTIONS.map((s) => ({value: s.id, label: t(`ippanel.section.${s.id}`), icon: s.icon}))}
+                <OverflowTabs
+                    options={SECTIONS.map((s) => ({value: s.id, label: t(s.labelKey || `ippanel.section.${s.id}`), icon: s.icon}))}
                     value={section}
                     onChange={setSection}
                     ariaLabel={t("ippanel.title")}
+                    moreLabel={t("ippanel.moreSections")}
                 />
             </div>
             {section === "send" && <SendSection />}
@@ -2446,9 +2346,8 @@ function Ippanel() {
             {section === "phonebook" && <PhonebookSection />}
             {section === "numbers" && <NumbersSection />}
             {section === "users" && <UsersSection />}
-            {section === "account" && <AccountSection />}
+            {section === "documents" && <DocumentsSection />}
             {section === "tickets" && <TicketsSection />}
-            {section === "drafts" && <DraftsSection />}
             {section === "packages" && <PackagesSection />}
         </div>
     );

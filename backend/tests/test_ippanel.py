@@ -112,17 +112,17 @@ def _set_ippanel(client, auth_headers, api_key=API_KEY, sender=SENDER):
 # --- envelope handling ----------------------------------------------------
 
 def test_envelope_401_raises_auth_error(monkeypatch):
-    fake = FakeClient({("POST", "/api/acl/auth/login"): _unauthorized()})
+    fake = FakeClient({("POST", "/api/send/cancel"): _unauthorized()})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     with pytest.raises(ippanel.IppanelAuthError):
-        ippanel.auth_login("user", "pass")
+        ippanel.cancel_scheduled(API_KEY, 999)
 
 
 def test_envelope_422_surfaces_code(monkeypatch):
-    fake = FakeClient({("POST", "/api/acl/auth/login"): _unprocessable()})
+    fake = FakeClient({("POST", "/api/send/cancel"): _unprocessable()})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     with pytest.raises(ippanel.IppanelError) as exc:
-        ippanel.auth_login("user", "pass")
+        ippanel.cancel_scheduled(API_KEY, 999)
     assert "400-2" in str(exc.value)
 
 
@@ -149,49 +149,6 @@ def test_raw_token_header_not_bearer(monkeypatch):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     ippanel.get_provinces(API_KEY)
     assert fake.calls[0][2]["headers"]["Authorization"] == API_KEY
-
-
-# --- auth (7) -------------------------------------------------------------
-
-@pytest.mark.parametrize("fn,kwargs,path", [
-    (ippanel.auth_login, {"username": "u", "password": "p"}, "/api/acl/auth/login"),
-    (ippanel.auth_send_sms_otp, {"token": "tmp"}, "/api/acl/auth/send_sms_otp"),
-    (ippanel.auth_confirm_otp, {"token": "tmp", "otp": "123456"}, "/api/acl/auth/confirm_otp"),
-    (ippanel.auth_forgot_password, {"username": "u", "mobile": TO},
-     "/api/acl/auth/forgot_password"),
-    (ippanel.auth_change_password_by_token,
-     {"token": "t", "otp": "123456", "password": "NewPass1!"},
-     "/api/acl/auth/change_password_by_token"),
-])
-def test_auth_endpoints_happy(monkeypatch, fn, kwargs, path):
-    fake = FakeClient({("POST", path): _ok({"token": "final-token", "method": "login"})})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    data = fn(**kwargs)
-    assert data["ok"] is True
-    method, url, call = fake.calls[0]
-    assert method == "POST" and url.endswith(path)
-    # No Authorization header on the credential endpoints.
-    assert "Authorization" not in call["headers"]
-    assert call["json"] == kwargs
-
-
-def test_auth_logout_and_check_token_use_token_header(monkeypatch):
-    fake = FakeClient({
-        ("POST", "/api/acl/auth/logout"): _ok(),
-        ("POST", "/api/acl/auth/check_token"): _ok({"user_name": "u1"}),
-    })
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    ippanel.auth_logout("tok-123")
-    assert fake.calls[0][2]["headers"]["Authorization"] == "tok-123"
-    data = ippanel.auth_check_token("tok-123")
-    assert data["user_name"] == "u1"
-
-
-def test_auth_login_401(monkeypatch):
-    fake = FakeClient({("POST", "/api/acl/auth/login"): _unauthorized()})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    with pytest.raises(ippanel.IppanelAuthError):
-        ippanel.auth_login("bad", "bad")
 
 
 # --- send lookups (11) ----------------------------------------------------
@@ -315,7 +272,6 @@ def test_users(monkeypatch):
         ("GET", "/api/user/parents_tree"): _ok({"tree": []}),
         ("GET", "/api/user/list"): _ok_list([{"user_id": 2}]),
         ("POST", "/api/user/create"): _ok(),
-        ("GET", "/api/user/get_tariff"): _ok_list([{"operator_id": 1}]),
         ("POST", "/api/user/check_exist"): _ok(),
         ("POST", "/api/user/update"): _ok(),
         ("GET", "/api/user/show"): _ok({"user_id": 2}),
@@ -330,18 +286,17 @@ def test_users(monkeypatch):
                                   "national_code": "0012345678",
                                   "mobile_number": TO, "birth_date": "1990-01-01",
                                   "acl_id": 1})
-    assert ippanel.get_user_tariff(API_KEY)[0]["operator_id"] == 1
     ippanel.check_user_exist(API_KEY, "u2")
-    assert fake.calls[4][2]["json"] == {"user_name": "u2"}  # example body field
+    assert fake.calls[3][2]["json"] == {"user_name": "u2"}  # example body field
     ippanel.update_user(API_KEY, 2, {"name": "Ali"})
-    assert fake.calls[5][2]["json"]["name"] == "Ali"  # example body field
+    assert fake.calls[4][2]["json"]["name"] == "Ali"  # example body field
     assert ippanel.show_user(API_KEY, 2)["user_id"] == 2
     assert ippanel.list_user_documents(API_KEY)[0]["id"] == 6
     # Upload/remove are POST (docs say GET) — multipart / JSON respectively.
     ippanel.upload_user_document(API_KEY, 6, [("doc.png", b"PNG", "image/png")])
-    assert "files" in fake.calls[8][2]
+    assert "files" in fake.calls[7][2]
     ippanel.remove_user_document(API_KEY, 6)
-    assert fake.calls[9][2]["json"] == {"document_id": 6}
+    assert fake.calls[8][2]["json"] == {"document_id": 6}
 
 
 def test_package_list(monkeypatch):
@@ -428,7 +383,7 @@ def test_phonebook_add_422(monkeypatch):
         ippanel.add_phonebook_numbers(API_KEY, [{"number": "bad"}])
 
 
-# --- tickets (4) / drafts (8) ---------------------------------------------
+# --- tickets (5: create/list/show/reply + categories) ----------------------
 
 def test_tickets(monkeypatch):
     fake = FakeClient({
@@ -448,36 +403,37 @@ def test_tickets(monkeypatch):
     assert "files" in fake.calls[3][2]
 
 
-def test_drafts(monkeypatch):
-    fake = FakeClient({
-        ("POST", "/api/user/draft/group"): _ok(),
-        ("GET", "/api/user/draft/group/list"): _ok_list([{"draft_group_id": 1}]),
-        ("PUT", "/api/user/draft/group"): _ok(),
-        ("POST", "/api/user/draft/group/delete"): _ok(),
-        ("POST", "/api/user/draft"): _ok(),
-        ("GET", "/api/user/draft/list"): _ok_list([{"draft_id": 2}]),
-        ("PUT", "/api/user/draft"): _ok(),
-        ("POST", "/api/user/draft/delete"): _ok(),
-    })
+def test_ticket_categories_aggregates_from_tickets(monkeypatch):
+    """No ticket-categories endpoint exists in the Edge API — the
+    departments are the distinct categories on the account's tickets."""
+    tickets = [
+        {"ticket_id": 1, "category": {"id": 10, "name": "Plugins, Domains, API"}},
+        {"ticket_id": 2, "category": {"id": 20, "title": "System Errors"}},
+        {"ticket_id": 3, "category": {"id": 10, "name": "Plugins, Domains, API"}},
+        {"ticket_id": 4, "category": {"id": 30, "name": ""}},
+        {"ticket_id": 5},
+    ]
+    fake = FakeClient({("GET", "/api/ticket"): _ok_list(tickets)})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    ippanel.create_draft_group(API_KEY, "g1")
-    assert ippanel.list_draft_groups(API_KEY)[0]["draft_group_id"] == 1
-    ippanel.update_draft_group(API_KEY, 1, "g2")
-    assert fake.calls[2][2]["json"] == {"draft_group_id": 1, "title": "g2"}
-    ippanel.delete_draft_group(API_KEY, 1)
-    ippanel.create_draft(API_KEY, 1, "hello")
-    assert ippanel.list_drafts(API_KEY, 1)[0]["draft_id"] == 2
-    assert fake.calls[5][2]["params"] == {"draft_group_id": 1}
-    ippanel.update_draft(API_KEY, 2, "hello2")
-    ippanel.delete_drafts(API_KEY, [2])
-    assert fake.calls[7][2]["json"] == {"draft_ids": [2]}
+    cats = ippanel.list_ticket_categories(API_KEY)
+    # Duplicates collapse, unnamed / uncategorised tickets are skipped.
+    assert cats == [{"id": 10, "name": "Plugins, Domains, API"}]
+    # One page, API maximum per_page.
+    assert fake.calls[0][2]["params"] == {"page": 1, "per_page": 1000}
 
 
-def test_drafts_401(monkeypatch):
-    fake = FakeClient({("GET", "/api/user/draft/group/list"): _unauthorized()})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    with pytest.raises(ippanel.IppanelAuthError):
-        ippanel.list_draft_groups(API_KEY)
+def test_validate_ticket_attachment(monkeypatch):
+    # Allowed: jpg / jpeg / png / zip / pdf / rar, case-insensitive,
+    # up to 10 MB. (The site's own form allows pdf/rar too — the Edge
+    # docs only mention zip/jpg/png; the site wins.)
+    for name in ("a.zip", "a.jpg", "a.jpeg", "a.PNG", "a.JpG", "a.pdf", "a.rar", "a.PDF", "a.RAR"):
+        ippanel.validate_ticket_attachment(name, b"x" * 100)
+    ippanel.validate_ticket_attachment("a.zip", b"x" * (10 * 1024 * 1024))
+    for name in ("a.exe", "a.txt", "a", "a.zip.exe"):
+        with pytest.raises(ValueError, match="not allowed"):
+            ippanel.validate_ticket_attachment(name, b"x")
+    with pytest.raises(ValueError, match="too large"):
+        ippanel.validate_ticket_attachment("a.zip", b"x" * (10 * 1024 * 1024 + 1))
 
 
 # --- router -----------------------------------------------------------------
@@ -496,18 +452,6 @@ def test_router_not_configured_400(client, auth_headers):
 def test_router_requires_panel_auth(client):
     resp = client.get("/api/ippanel/send/provinces")
     assert resp.status_code == 401
-
-
-def test_router_auth_login_mocked(client, auth_headers, monkeypatch):
-    fake = FakeClient({("POST", "/api/acl/auth/login"):
-                       _ok({"token": "final", "method": "login"})})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    # No stored IPPanel key needed for the login route.
-    resp = client.post("/api/ippanel/auth/login",
-                       json={"username": "u", "password": "p"},
-                       headers=auth_headers)
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["token"] == "final"
 
 
 def test_router_provinces_and_genders_bare(client, auth_headers, monkeypatch):
@@ -569,3 +513,56 @@ def test_router_no_credit_route(client, auth_headers, monkeypatch):
     _set_ippanel(client, auth_headers)
     assert client.get("/api/ippanel/credit", headers=auth_headers).status_code == 404
     assert client.get("/api/ippanel/balance", headers=auth_headers).status_code == 404
+
+
+def test_router_ticket_categories(client, auth_headers, monkeypatch):
+    fake = FakeClient({("GET", "/api/ticket"): _ok_list([
+        {"ticket_id": 1, "category": {"id": 10, "name": "Plugins, Domains, API"}},
+        {"ticket_id": 2, "category": {"id": 10, "name": "Plugins, Domains, API"}},
+        {"ticket_id": 3, "category": {"id": 5, "name": "Billing"}},
+    ])})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    _set_ippanel(client, auth_headers)
+    resp = client.get("/api/ippanel/tickets/categories", headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == [{"id": 5, "name": "Billing"},
+                           {"id": 10, "name": "Plugins, Domains, API"}]
+
+
+def test_router_create_ticket_rejects_bad_attachment(client, auth_headers, monkeypatch):
+    fake = FakeClient({("POST", "/api/ticket"): _ok({"ticket_id": 11})})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    _set_ippanel(client, auth_headers)
+    form = {"subject": "s", "category_id": "1", "description": "d"}
+    # Disallowed type.
+    resp = client.post("/api/ippanel/tickets", data=form,
+                       files={"file": ("bad.exe", b"MZ", "application/octet-stream")},
+                       headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert "not allowed" in resp.json()["detail"]
+    # Over the 10 MB limit.
+    resp = client.post("/api/ippanel/tickets", data=form,
+                       files={"file": ("big.zip", b"x" * (10 * 1024 * 1024 + 1),
+                                      "application/zip")},
+                       headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert "too large" in resp.json()["detail"]
+    # Allowed type + size reaches IPPanel.
+    resp = client.post("/api/ippanel/tickets", data=form,
+                       files={"file": ("ok.zip", b"PK", "application/zip")},
+                       headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ticket_id"] == 11
+
+
+def test_router_reply_ticket_rejects_bad_attachment(client, auth_headers, monkeypatch):
+    fake = FakeClient({("POST", "/api/ticket/interaction"): _ok({"interaction_id": 1})})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    _set_ippanel(client, auth_headers)
+    # pdf is allowed now (the site's own form accepts it); exe is not.
+    resp = client.post("/api/ippanel/tickets/interaction",
+                       data={"ticket_id": "11", "description": "r"},
+                       files={"file": ("bad.exe", b"MZ", "application/octet-stream")},
+                       headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert "not allowed" in resp.json()["detail"]

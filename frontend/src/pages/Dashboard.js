@@ -611,6 +611,21 @@ function Dashboard() {
     // backend too).
     const [layout, setLayout] = useState(() => readLayout(layoutKeyFor(getCurrentUser()?.id)) || DEFAULT_LAYOUT);
     const layoutKeyRef = useRef(layoutKeyFor(getCurrentUser()?.id));
+    // v3.0.24 drag-and-drop state (hooks must sit above the early
+    // returns with the rest of the state): draggingId is the block
+    // being dragged; dragOver is the drop target + insertion side.
+    const [draggingId, setDraggingId] = useState(null);
+    const [dragOver, setDragOver] = useState(null);
+    const dragOverRef = useRef(null);
+    // The element the mouse was pressed on when the current drag
+    // gesture began (see onDragStart below for why a ref is needed).
+    const dragOriginRef = useRef(null);
+    // v3.0.24 (touch): the live touch-drag session, if any — Pointer
+    // Events, because HTML5 drag-and-drop never fires on touch
+    // screens. The session lives in a ref (no re-render per move);
+    // draggingId/dragOver state are reused, so the dragged card fades
+    // and the insertion line shows exactly as for a mouse drag.
+    const touchDragRef = useRef(null);
     // Same guard as the theme provider: the mount-time PUT must stay
     // silent until the server layout for THIS user has loaded, or it
     // would clobber the server layout with local defaults.
@@ -1264,24 +1279,207 @@ function Dashboard() {
         if (dir === "down") return pos + cols < ids.length;
         return false;
     };
-    // v3.0.11 scope addition #2 (user 2026-11-28 09:07): mouse
-    // drag-and-drop — ONLY the grip handle is a drag source (the
-    // wrapper is a drop target only). Dragging from anywhere else —
-    // text, buttons, charts — never starts a drag, so refresh,
-    // collapse, size and direction buttons keep working and text
-    // selection/scrolling are untouched. Drag exists only in
-    // customize mode (the handle renders only there).
+    // v3.0.24: drag-and-drop — the widget HEADER is the drag handle,
+    // always, not only in customize mode (user 2026-12-10: widgets
+    // must be arrangeable with the mouse however he wants). The old
+    // grip-only drag (v3.0.11) stays as an extra handle in customize
+    // mode, but the header is the handle the user can actually find.
+    // draggingId is the block being dragged; dragOver is the drop
+    // target + insertion side ("before"/"after"). The indicator also
+    // lives in a ref, so onDrop reads the position the last dragover
+    // computed even if the setState re-render has not landed yet.
+    // (The state hooks live with the other layout state above the
+    // early returns; only the helpers sit here.)
+    const setDropIndicator = (id, pos) => {
+        const cur = dragOverRef.current;
+        if (cur && cur.id === id && cur.pos === pos) return;
+        if (!cur && !pos) return;
+        dragOverRef.current = pos ? {id, pos} : null;
+        setDragOver(pos ? {id, pos} : null);
+    };
+    // A drag may start from a widget header — the section header
+    // (.block-head), a chart title (h3 inside .chart-card), the
+    // services header, or the customize-mode grip — and never from a
+    // button/link/input (so refresh, collapse, size, move and chart
+    // controls keep working) and never from the body (so text
+    // selection, chart tooltips and list scrolling are untouched).
+    // The wrapper is draggable; onDragStart cancels any drag that
+    // did not start in a header zone. The origin is read from a
+    // mousedown ref, NOT from e.target in dragstart: Chromium fires
+    // dragstart on the draggable element (the wrapper) itself, so
+    // e.target there is always the wrapper and can never tell where
+    // the mouse was pressed (that cancelled every header drag until
+    // this was found). The mousedown that begins a drag always fires
+    // first, so the ref is fresh at dragstart time; it is cleared in
+    // onDragEnd/onDrop.
+    const DRAG_HEADER_SELECTOR = ".block-head, .chart-card h3, .service-status-header, .widget-drag-handle";
+    const isDragOrigin = (target) => {
+        if (!target || !target.closest) return false;
+        if (target.closest("button, a, input, select, textarea, [contenteditable]")) return false;
+        return !!target.closest(DRAG_HEADER_SELECTOR);
+    };
+    // Insertion side from the pointer position inside the drop
+    // target: the pointer's offset from the card centre decides the
+    // side, on the axis it deviates most on. The inline axis is
+    // flipped in RTL (inline-start is the right edge), so "before"
+    // always means earlier in reading/DOM order in both directions —
+    // the drop lands where the line is drawn, never mirrored.
+    const dropPosition = (card, clientX, clientY) => {
+        if (!card || !card.getBoundingClientRect) return null;
+        const r = card.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        const rtl = (typeof window !== "undefined" && window.getComputedStyle(card).direction === "rtl");
+        const fx = (clientX - r.left) / r.width;
+        const fy = (clientY - r.top) / r.height;
+        const inline = rtl ? 1 - fx : fx;
+        const dx = (inline - 0.5) * 2;
+        const dy = (fy - 0.5) * 2;
+        if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? "before" : "after";
+        return dy < 0 ? "before" : "after";
+    };
+    // Shared by the mouse onDrop and the touch pointerup: move
+    // `dragged` before/after `targetId` in layout.order. The guards
+    // mirror onDrop (never move the pinned summary; never a self
+    // drop). Persistence is unchanged: setLayout writes per-admin to
+    // localStorage + PUT /users/me/preferences.
+    const insertWidget = (dragged, targetId, pos) => {
+        if (!dragged || !targetId || dragged === targetId || dragged === "summary") return;
+        setLayout((prev) => {
+            const order = prev.order.filter((x) => x !== dragged);
+            const idx = order.indexOf(targetId);
+            if (idx < 0) return prev;
+            order.splice(pos === "after" ? idx + 1 : idx, 0, dragged);
+            return {...prev, order};
+        });
+    };
+    // Touch drag (Pointer Events) — see the onPointer* handlers in
+    // blockDragProps below. A touch that never moves past this many
+    // pixels is a tap, not a drag: nothing moves and the click is
+    // not swallowed.
+    const TOUCH_MOVE_THRESHOLD = 8;
+    // The [data-block] card under a touch point, if any.
+    const touchTargetAt = (clientX, clientY) => {
+        if (typeof document === "undefined" || !document.elementFromPoint) return null;
+        const el = document.elementFromPoint(clientX, clientY);
+        return el && el.closest ? el.closest("[data-block]") : null;
+    };
+    const clearTouchDrag = () => {
+        touchDragRef.current = null;
+        setDraggingId(null);
+        setDropIndicator(null, null);
+        dragOriginRef.current = null;
+    };
     const blockDragProps = (id) => ({
-        onDragOver: (e) => { if (customizing) e.preventDefault(); },
+        draggable: true,
+        onMouseDown: (e) => { dragOriginRef.current = e.target; },
+        onDragStart: (e) => {
+            if (!isDragOrigin(dragOriginRef.current)) { e.preventDefault(); dragOriginRef.current = null; return; }
+            e.dataTransfer.setData("text/plain", id);
+            e.dataTransfer.effectAllowed = "move";
+            setDraggingId(id);
+            // Drag the whole block card as the ghost image, not the
+            // tiny grip (guarded: setDragImage throws in some heads).
+            try {
+                const card = e.currentTarget.closest("[data-block]");
+                if (card) e.dataTransfer.setDragImage(card, 20, 20);
+            } catch (err) { /* default ghost image */ }
+        },
+        onDragEnd: () => {
+            setDraggingId(null);
+            setDropIndicator(null, null);
+            dragOriginRef.current = null;
+        },
+        onDragEnter: (e) => {
+            e.preventDefault();
+            const pos = dropPosition(e.currentTarget, e.clientX, e.clientY);
+            if (pos) setDropIndicator(id, pos);
+        },
+        onDragOver: (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            const pos = dropPosition(e.currentTarget, e.clientX, e.clientY);
+            if (pos) setDropIndicator(id, pos);
+        },
+        onDragLeave: (e) => {
+            // Only clear when the pointer really leaves the card —
+            // moving between children fires dragleave too, and
+            // relatedTarget inside the card means "still here".
+            if (e.currentTarget.contains(e.relatedTarget)) return;
+            if (dragOverRef.current && dragOverRef.current.id === id) setDropIndicator(null, null);
+        },
         onDrop: (e) => {
             e.preventDefault();
             const dragged = e.dataTransfer.getData("text/plain");
+            setDraggingId(null);
+            setDropIndicator(null, null);
+            dragOriginRef.current = null;
             if (!dragged || dragged === id || dragged === "summary") return;
-            setLayout((prev) => {
-                const order = prev.order.filter((x) => x !== dragged);
-                order.splice(order.indexOf(id), 0, dragged);
-                return {...prev, order};
-            });
+            const pos = (dragOverRef.current && dragOverRef.current.id === id) ? dragOverRef.current.pos : "before";
+            insertWidget(dragged, id, pos);
+        },
+        // --- Touch drag (Pointer Events) ---
+        // HTML5 drag-and-drop never fires on touch screens, so finger
+        // drags use Pointer Events. Mouse pointers are ignored here —
+        // the mouse keeps its HTML5 path untouched. A drag starts only
+        // from a header zone (same isDragOrigin guard as the mouse)
+        // and only after the finger moves past TOUCH_MOVE_THRESHOLD.
+        // While dragging, the same draggingId/dragOver state drives
+        // the fade + insertion line, and the drop reuses insertWidget,
+        // so a touch move persists exactly like a mouse move.
+        // touch-action: none on the header (Dashboard.css) stops the
+        // browser scrolling the page from the handle mid-drag; the
+        // card body still scrolls normally. The compatibility click
+        // after a touch drag lands on the nearest common ancestor of
+        // the touchstart/touchend points (the grid/card), never on a
+        // button — a drag never starts on a button — so no click
+        // guard is needed and taps keep working.
+        onPointerDown: (e) => {
+            if (e.pointerType === "mouse") return;
+            if (!isDragOrigin(e.target)) return;
+            if (id === "summary") return;
+            touchDragRef.current = {id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, active: false};
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* pointer capture unsupported */ }
+        },
+        onPointerMove: (e) => {
+            const s = touchDragRef.current;
+            if (!s || s.id !== id || s.pointerId !== e.pointerId) return;
+            if (!s.active) {
+                if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) <= TOUCH_MOVE_THRESHOLD) return;
+                s.active = true;
+                setDraggingId(id);
+            }
+            const card = touchTargetAt(e.clientX, e.clientY);
+            if (!card || card.dataset.block === id) {
+                // Finger over the dragged card itself (or nowhere):
+                // clear the indicator rather than pointing at ourselves.
+                if (dragOverRef.current) setDropIndicator(null, null);
+                return;
+            }
+            const pos = dropPosition(card, e.clientX, e.clientY);
+            if (pos) setDropIndicator(card.dataset.block, pos);
+        },
+        onPointerUp: (e) => {
+            const s = touchDragRef.current;
+            if (!s || s.id !== id || s.pointerId !== e.pointerId) return;
+            if (!s.active) { clearTouchDrag(); return; }
+            // Drop where the finger lifted: prefer the live indicator,
+            // recompute at the lift point if the last move left none.
+            let targetId = dragOverRef.current ? dragOverRef.current.id : null;
+            let pos = dragOverRef.current ? dragOverRef.current.pos : null;
+            if (!targetId) {
+                const card = touchTargetAt(e.clientX, e.clientY);
+                if (card && card.dataset.block !== id) {
+                    targetId = card.dataset.block;
+                    pos = dropPosition(card, e.clientX, e.clientY) || "before";
+                }
+            }
+            clearTouchDrag();
+            if (targetId) insertWidget(id, targetId, pos || "before");
+        },
+        onPointerCancel: (e) => {
+            const s = touchDragRef.current;
+            if (!s || s.id !== id || s.pointerId !== e.pointerId) return;
+            clearTouchDrag();
         },
     });
     const dragHandleProps = (id) => ({
@@ -1401,7 +1599,7 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
+                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingId === id ? " dragging" : ""}${dragOver && dragOver.id === id ? ` drop-${dragOver.pos}` : ""}`}
                 data-block={id}
                 {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
@@ -1478,7 +1676,7 @@ function Dashboard() {
                 {id === "services" && (
                     <>
                     <div className="chart-card service-status-card">
-                        <div className="service-status-header">
+                        <div className="service-status-header" title={t("dashboard.dragToMove")}>
                             <h3><span className="chart-title-icon">{WIDGET_ICONS.services}</span><span className="chart-title-label" title={t("dashboard.serviceStatusTitle")}>{t("dashboard.serviceStatusTitle")}</span></h3>
                             <div className="service-status-actions">
                                 {/* v3.0.11: the Services re-check IS this widget's
@@ -1636,12 +1834,12 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
+                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingId === id ? " dragging" : ""}${dragOver && dragOver.id === id ? ` drop-${dragOver.pos}` : ""}`}
                 data-block={id}
                 {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >
-                <div className="block-head">
+                <div className="block-head" title={t("dashboard.dragToMove")}>
                     <span className="block-head-title">
                         <span className="chart-title-icon">{iconFor[id]}</span>
                         <span className="chart-title-label" title={blockTitle(id)}>{blockTitle(id)}</span>

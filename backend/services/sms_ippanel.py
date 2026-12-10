@@ -39,6 +39,7 @@ short timeout (15s); failures raise — callers that must not break
 and degrade honestly instead of faking success.
 """
 import logging
+import os
 import time
 
 import httpx
@@ -441,60 +442,6 @@ def _clean(values: dict) -> dict:
     return {k: v for k, v in values.items() if v is not None}
 
 
-# --- 1. Authentication (7) — explicit credentials, NOT the stored key ---
-
-def auth_login(username: str, password: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/login — returns data {method, token}."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/login", "ippanel login",
-                        json_body={"username": username, "password": password}, no_auth=True)
-
-
-def auth_send_sms_otp(token: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/send_sms_otp — (re)send the login SMS OTP."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/send_sms_otp", "ippanel send sms otp",
-                        json_body={"token": token}, no_auth=True)
-
-
-def auth_confirm_otp(token: str, otp: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/confirm_otp — confirm OTP, get the final token."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/confirm_otp", "ippanel confirm otp",
-                        json_body={"token": token, "otp": otp}, no_auth=True)
-
-
-def auth_forgot_password(username: str, mobile: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/forgot_password — request a password-reset token."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/forgot_password",
-                        "ippanel forgot password",
-                        json_body={"username": username, "mobile": mobile}, no_auth=True)
-
-
-def auth_change_password_by_token(token: str, otp: str, password: str,
-                                  client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/change_password_by_token — set a new password."""
-    with _http(client) as http:
-        return _request(http, None, "POST", "/api/acl/auth/change_password_by_token",
-                        "ippanel change password",
-                        json_body={"token": token, "otp": otp, "password": password},
-                        no_auth=True)
-
-
-def auth_logout(token: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/logout — invalidate the (login) token."""
-    with _http(client) as http:
-        return _request(http, token, "POST", "/api/acl/auth/logout", "ippanel logout")
-
-
-def auth_check_token(token: str, client: httpx.Client | None = None) -> dict:
-    """POST /api/acl/auth/check_token — validate a token, identify owner."""
-    with _http(client) as http:
-        return _request(http, token, "POST", "/api/acl/auth/check_token",
-                        "ippanel check token")
-
-
 # --- 2a. Sending (16; webservice + pattern already exist above) ---------
 
 def send_generic(api_key: str, sending_type: str, body: dict,
@@ -894,12 +841,6 @@ def create_user(api_key: str, fields: dict, client: httpx.Client | None = None) 
                         "ippanel create user", json_body=dict(fields))
 
 
-def get_user_tariff(api_key: str, client: httpx.Client | None = None):
-    with _http(client) as http:
-        return _request(http, api_key, "GET", "/api/user/get_tariff",
-                        "ippanel user tariff")
-
-
 def check_user_exist(api_key: str, user_name: str, client: httpx.Client | None = None) -> dict:
     """Example body uses user_name (the parameter table says username)."""
     with _http(client) as http:
@@ -1142,63 +1083,61 @@ def reply_ticket(api_key: str, ticket_id: int, description: str, file=None,
                         "ippanel reply ticket", data=data, files=files)
 
 
-# --- 13. Drafts (8) -------------------------------------------------------
-
-def create_draft_group(api_key: str, title: str, client: httpx.Client | None = None) -> dict:
-    with _http(client) as http:
-        return _request(http, api_key, "POST", "/api/user/draft/group",
-                        "ippanel create draft group", json_body={"title": title})
-
-
-def list_draft_groups(api_key: str, client: httpx.Client | None = None):
-    with _http(client) as http:
-        return _request(http, api_key, "GET", "/api/user/draft/group/list",
-                        "ippanel list draft groups")
-
-
-def update_draft_group(api_key: str, draft_group_id: int, title: str,
-                       client: httpx.Client | None = None) -> dict:
-    with _http(client) as http:
-        return _request(http, api_key, "PUT", "/api/user/draft/group",
-                        "ippanel update draft group",
-                        json_body={"draft_group_id": draft_group_id, "title": title})
+# Ticket attachments. The IPPanel site's own «ثبت درخواست» form is the
+# authority for the form: its file input is
+# accept=".jpg,.jpeg,.png,.zip,.pdf,.rar" and its help text reads
+# "* فرمت فایل باید zip ,jpg ,png ,pdf ,rar و حجم آن حداکثر ۱۰ مگابایت
+# باشد." (verified from the saved page HTML, create-ticket.htm).
+# The Edge docs (docs/ticket/reply-ticket.md) only mention zip/jpg/png
+# at 10 MB — the site allows pdf/rar too, so the site wins here.
+# Maximum file size is 10 MB either way.
+TICKET_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+TICKET_ATTACHMENT_EXTENSIONS = frozenset(
+    {".jpg", ".jpeg", ".png", ".zip", ".pdf", ".rar"})
 
 
-def delete_draft_group(api_key: str, draft_group_id: int,
-                       client: httpx.Client | None = None) -> dict:
-    with _http(client) as http:
-        return _request(http, api_key, "POST", "/api/user/draft/group/delete",
-                        "ippanel delete draft group",
-                        json_body={"draft_group_id": draft_group_id})
+def validate_ticket_attachment(filename: str, content: bytes) -> None:
+    """Reject a ticket attachment IPPanel would not accept.
+
+    Raises ValueError with a clear message (the router maps it to
+    HTTP 400). Checked on both the create and the reply upload paths.
+    """
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext not in TICKET_ATTACHMENT_EXTENSIONS:
+        raise ValueError(
+            "File type not allowed — only JPG, JPEG, PNG, ZIP, PDF and "
+            "RAR files are accepted.")
+    if len(content) > TICKET_ATTACHMENT_MAX_BYTES:
+        raise ValueError("File is too large — maximum 10 MB.")
 
 
-def create_draft(api_key: str, draft_group_id: int, message: str,
-                 client: httpx.Client | None = None) -> dict:
-    with _http(client) as http:
-        return _request(http, api_key, "POST", "/api/user/draft",
-                        "ippanel create draft",
-                        json_body={"draft_group_id": draft_group_id, "message": message})
+def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> list:
+    """Distinct ticket categories (support departments) from this
+    account's own tickets.
 
+    The Edge API has NO ticket-categories endpoint, and the docs publish
+    no fixed department list — so the departments offered in the
+    new-ticket popup are the categories IPPanel reports on the
+    account's tickets (one page, up to 1000 tickets: the API maximum).
+    Returns [{"id": int, "name": str}] sorted by name. Tickets with no
+    named category are skipped, so an account with no tickets sees an
+    empty list — the full department list then only comes from the
+    user's own IPPanel panel. Do NOT hardcode department names here.
 
-def list_drafts(api_key: str, draft_group_id: int | None = None,
-                client: httpx.Client | None = None):
-    with _http(client) as http:
-        return _request(http, api_key, "GET", "/api/user/draft/list",
-                        "ippanel list drafts",
-                        params={"draft_group_id": draft_group_id}
-                        if draft_group_id is not None else None)
-
-
-def update_draft(api_key: str, draft_id: int, message: str,
-                 client: httpx.Client | None = None) -> dict:
-    with _http(client) as http:
-        return _request(http, api_key, "PUT", "/api/user/draft",
-                        "ippanel update draft",
-                        json_body={"draft_id": draft_id, "message": message})
-
-
-def delete_drafts(api_key: str, draft_ids: list, client: httpx.Client | None = None) -> dict:
-    with _http(client) as http:
-        return _request(http, api_key, "POST", "/api/user/draft/delete",
-                        "ippanel delete drafts",
-                        json_body={"draft_ids": list(draft_ids)})
+    The new-ticket popup shows the user's own subject list (Reza,
+    2026-12-10) and resolves each name to its id from THIS list by
+    exact name match at runtime — a name absent from the account's
+    tickets has no id here and its option stays unselectable.
+    """
+    data = list_tickets(api_key, page=1, per_page=1000, client=client)
+    items = data if isinstance(data, list) else (data or {}).get("data") or []
+    seen: dict[int, str] = {}
+    for tk in items if isinstance(items, list) else []:
+        cat = (tk or {}).get("category") or {}
+        cid = cat.get("id")
+        name = (cat.get("name") or "").strip()
+        if cid is None or not name:
+            continue
+        seen[int(cid)] = name
+    return [{"id": cid, "name": seen[cid]}
+            for cid in sorted(seen, key=lambda c: seen[c])]
