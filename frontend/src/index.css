@@ -837,3 +837,51 @@ html[data-accent-cycle] .wizard-step.current .wizard-step-btn {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------ background colour wash
+   (user, 2026-12-10 ~12:22 — the background animation he asked for:
+   the panel + login page backgrounds slowly drift in colour, nothing
+   else moves). Same family as the accent cycle above (same accent
+   palette, same always-on + reduced-motion rules, same
+   html[data-accent-cycle] gate) but slower — 48s per leg (96s round
+   trip) instead of the accents' 24s — and far subtler: the wash only
+   ever moves a few RGB steps away from the plain page background, so
+   text contrast never changes and cards, buttons, text and every
+   other surface keep their own colours exactly.
+   Two keyframe sets because keyframes cannot read theme variables:
+   the light set drifts lavender-white -> rose-white -> blue-white,
+   the dark set drifts violet-navy -> plum-navy -> blue-navy. A theme
+   flip swaps the animation-name, so the wash restarts in the new
+   theme's palette (the flip itself is an instant snap by design, see
+   the .theme-switching note above). */
+@keyframes bg-wash-light {
+  0% { background-color: #F3F0FA; }
+  50% { background-color: #F9E9F7; }
+  100% { background-color: #F0F2FA; }
+}
+@keyframes bg-wash-dark {
+  0% { background-color: #181230; }
+  50% { background-color: #2E142C; }
+  100% { background-color: #121B30; }
+}
+/* Hosts: the page background itself (body — the canvas behind every
+ * page) and the panel shell (.layout — it paints its own var(--bg)
+ * over the body, so the wash has to live there too;
+ * .layout-main/.layout-content are transparent and show it through;
+ * sidebar/topbar glass stays 0.97 opaque, so the wash never tints
+ * the navigation). No other host: no cards, no buttons, no text, no
+ * orbs, no hero. */
+html[data-accent-cycle] body,
+html[data-accent-cycle] .layout {
+  animation: bg-wash-light 48s ease-in-out infinite alternate;
+}
+html[data-theme="dark"][data-accent-cycle] body,
+html[data-theme="dark"][data-accent-cycle] .layout {
+  animation-name: bg-wash-dark;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-accent-cycle] body,
+  html[data-accent-cycle] .layout {
+    animation: none;
+  }
+}

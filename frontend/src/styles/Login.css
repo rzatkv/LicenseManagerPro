@@ -10,6 +10,30 @@
     overflow: hidden;
 }
 
+/* Background colour wash (user, 2026-12-10): the login background
+ * itself slowly drifts in hue with the same accent-hue cycle as the
+ * panel accents (24s, ±16°). The ::before duplicates the hero
+ * gradient and hue-rotates ONLY that layer — it sits under the orbs
+ * (absolute, later in DOM) and under .login-layout (z-index 1) and
+ * .login-top-controls (z-index 2), so no content ever changes
+ * colour; the glass form only ever shows the drifting background
+ * through it, as it already shows the static gradient. The orbs keep
+ * their own drift; this adds the colour drift the plain gradient was
+ * missing. */
+html[data-accent-cycle] .login-container::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--hero-gradient);
+    animation: accent-hue 24s ease-in-out infinite alternate;
+    pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    html[data-accent-cycle] .login-container::before {
+        animation: none;
+    }
+}
+
 /* Floating gradient orbs: slow GPU-friendly drift (transform only). */
 .login-orbs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .login-orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.55; will-change: transform; }
