@@ -518,7 +518,7 @@ function check(name, cond, extra) {
   const replied = await mockRequest("POST", "/ippanel/tickets/interaction", {ticket_id: ticket.id, description: "We are on it."});
   check("ippanel ticket reply appends an interaction", replied && replied.interactions.length === 1 && replied.status === "answered", JSON.stringify(replied && replied.interactions));
   const categories = await mockRequest("GET", "/ippanel/tickets/categories");
-  check("ippanel ticket categories aggregate from demo tickets (Category 1/2)", Array.isArray(categories) && categories.length === 2 && categories[0].id === 1 && categories[0].name === "Category 1" && categories[1].id === 2 && categories[1].name === "Category 2", JSON.stringify(categories));
+  check("ippanel ticket categories are Reza's 7 subjects with demo ids 1-7", Array.isArray(categories) && categories.length === 7 && categories[0].id === 1 && categories[0].name === "ارسال به بلک لیست" && categories[1].id === 2 && categories[1].name === "ارسال دکل LBS" && categories[6].id === 7 && categories[6].name === "عدم ارسال", JSON.stringify(categories));
 
   // v3.0.15: sms-config is IPPanel-only now.
   const smsCfg = await mockRequest("GET", "/settings/sms-config");

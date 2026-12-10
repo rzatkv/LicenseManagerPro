@@ -1,4 +1,4 @@
-import React, {useState, useEffect, useCallback} from "react";
+import React, {useState, useEffect, useCallback, useRef} from "react";
 import {Link} from "react-router-dom";
 import {get, post, put, del} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
@@ -14,7 +14,7 @@ import {useCalendarSystem} from "../calendarSystem";
 import {formatDateTimeInSystem, formatCurrency} from "../utils/format";
 import {
     Send, Inbox, FileText, BookOpen, Hash, Users, Ticket,
-    Package, MessageSquare,
+    Package, MessageSquare, ChevronDown,
 } from "lucide-react";
 import "../styles/Ippanel.css";
 
@@ -1854,9 +1854,95 @@ function DocumentsSection() {
 
 // Ticket attachments (IPPanel Edge docs, docs/ticket/reply-ticket.md):
 // a zip file or jpg/png, maximum 10 MB.
-const TICKET_FILE_ACCEPT = ".zip,.jpg,.jpeg,.png";
-const TICKET_FILE_EXTENSIONS = [".zip", ".jpg", ".jpeg", ".png"];
+// New-ticket attachment rules — copied from the IPPanel site's own
+// «ثبت درخواست» form (saved page HTML): the file input is
+// accept=".jpg,.jpeg,.png,.zip,.pdf,.rar" and the help text reads
+// "* فرمت فایل باید zip ,jpg ,png ,pdf ,rar و حجم آن حداکثر ۱۰ مگابایت
+// باشد." The Edge docs only mention zip/jpg/png — the site wins.
+const TICKET_FILE_ACCEPT = ".jpg,.jpeg,.png,.zip,.pdf,.rar";
+const TICKET_FILE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".zip", ".pdf", ".rar"];
 const TICKET_FILE_MAX_BYTES = 10 * 1024 * 1024;
+
+// «انتخاب موضوع درخواست» — the subject list for the new-ticket popup,
+// EXACTLY as Reza gave it (2026-12-10), in EXACTLY this order. This is
+// the authoritative list; take it from no other source (not the web
+// service, not the zip, not the live page, not guessing). The ids are
+// NOT hardcoded here: each name resolves to its category_id at runtime
+// from the live categories (GET /ippanel/tickets/categories) by exact
+// name match — a name absent from the account's tickets has no known
+// id and its option stays unselectable. Do not reorder, do not invent
+// ids.
+const TICKET_REQUEST_SUBJECTS = [
+    "ارسال به بلک لیست",
+    "ارسال دکل LBS",
+    "مالی",
+    "ویرایش اطلاعات",
+    "مشکلات سامانه",
+    "فنی",
+    "عدم ارسال",
+];
+
+// FAQs per subject, shown in the new-ticket popup when the subject is
+// selected — like the IPPanel site's own «سوالات متداول» sidebar:
+// accordion-style (a clickable question header with a chevron, the
+// answer expanding below, line breaks preserved). VERBATIM text from
+// Reza (2026-12-10) — do not normalise digits, bullets or wording:
+// the blacklist Q3 uses 3000505 in Latin digits, Q4 uses ۳۰۰۰۵۰۵ in
+// Persian digits; the LBS answer keeps its line breaks and its
+// «شرایط» / «نیازمندی‌ها» / «توجه!» sections. ALL SEVEN subjects are
+// populated («ارسال به بلک لیست» 4, «ارسال دکل LBS» 1, «مالی» 5,
+// «ویرایش اطلاعات» 3, «مشکلات سامانه» 6, «فنی» 10, «عدم ارسال» 5) —
+// 34 Q&As total. No subject is left without FAQ.
+const TICKET_SUBJECT_FAQS = {
+    "ارسال به بلک لیست": [
+        {q: "خط تبلیغاتی چیست؟", a: "خط تبلیغاتی یک نوع خط اختصاصی در سامانه پیامکی است که برای ارسال پیامک های تبلیغاتی به مشتریان استفاده می شود. این خطوط معمولاً با پیش شماره های 1000، 2000 یا 5000 شروع می شوند و امکان ارسال پیامک به صورت انبوه را فراهم می کنند."},
+        {q: "خط خدماتی چیست؟", a: "خط خدماتی، خطی پیامکی است که برای ارسال پیامک‌های اطلاع‌رسانی و خدماتی به تمام مشتریان، حتی کسانی که دریافت پیامک‌های تبلیغاتی را مسدود کرده‌اند، استفاده می‌شود. این خطوط برای ارسال پیام‌های مهم مانند تأییدیه‌ها، کد ورود و اطلاعیه‌های سازمانی به‌کار می‌روند."},
+        {q: "چرا بلک‌لیست، درصد بالایی از ارسال‌های من را گرفته است؟", a: "بسیار از مخاطبان با استفاده از کدهای دستوری اپراتور، پیامک‌های تبلیغاتی‌شان را غیرفعال کرده‌اند؛ به‌همین دلیل، شماره آنها در بلک‌لیست قرار گرفته است. برای ارسال پیامک به شماره‌های بلک‌لیست، متناسب با محتوای پیامک باید از این خطوط خدماتی استفاده کنید: • خط 3000505: برای پیامک خدماتی مانند کد تایید و احراز هویت • خط 98event: برای پیامک اطلاع‌رسانی مانند تبریک، تسلیت و اطلاع‌رسانی به اعضای باشگاه مشتریان • خطوط 98bank و 98pro: برای ارسال انبوه پیامک به بلک‌لیست."},
+        {q: "می‌خواهم مخاطبان بلک‌لیست نیز پیامکم را دریافت کنند،‌ از چه خطی استفاده کنم؟", a: "برای ارسال پیامک به شماره‌های بلک‌لیست، متناسب با محتوای پیامک باید از این خطوط خدماتی استفاده کنید: • خط ۳۰۰۰۵۰۵: برای پیامک خدماتی مانند کد تایید و احراز هویت • خط 98event: برای پیامک اطلاع‌رسانی مانند تبریک، تسلیت و اطلاع‌رسانی به اعضای باشگاه مشتریان • خطوط 98bank و 98pro: برای ارسال انبوه پیامک به بلک‌لیست (با تعرفه ویژه!)"},
+    ],
+    "ارسال دکل LBS": [
+        {q: "چگونه ارسال پیامک زنده (LBS) داشته باشم؟", a: "سرویس پیامک زنده یا LBS به شما امکان می‌دهد تا شماره‌های همراه اول را که در موقعیت جغرافیایی خاصی قرار دارند (ورود/خروج/حضور)،‌ مخاطب قرار داده و پیامک‌هایتان را برای آنها ارسال کنید. برای ارسال پیامک زنده کافی است شرایط ارسال را مطالعه کرده و درخواست دهید:\n\nشرایط\n• حداقل تعداد پیامک: ۵,۰۰۰ عدد\n• شعاع پوشش: ۵۰۰-۲۰۰ متر از مختصات موردنظر\n• مخاطبین: فقط شماره‌های روشن و غیربلک‌لیست\n• انتخاب مخاطبین: امکان انتخاب جنسیت، بازه سنی و سیستم‌عامل\n• هزینه: بالاتر از ارسال عادی\n\nنیازمندی‌ها\n• استخراج مختصات GPS از Google Maps\n• ذکرکردن عبارت «لغو 11» در انتهای متن پیامک\n• مهلت ثبت درخواست حداقل ۹۶ ساعت کاری قبل از ارسال\n• تکمیل فرم و ارسال در تیکت\n\nتوجه! هزینه ارسال‌های ناموفق بازگشت داده نمی‌شود."},
+    ],
+    "مالی": [
+        {q: "می‌خواهم هزینه‌ای را که برای شارژ پنل پرداختم، پس بگیرم. چه کنم؟", a: "طبق شرایط و قوانین اعلام‌شده هنگام خرید شارژ، پس از پرداخت، امکان بازگشت هزینه وجود ندارد. لطفاً هنگام پرداخت به مبلغ دقت کنید."},
+        {q: "وضعیت شارژم به «منقضی‌شده» تغییر کرده، چه کنم؟", a: "وضعیت «منقضی‌شده» معمولاً به دلیل پرداخت ناموفق یا پرداخت ناقص ایجاد می‌شود. برای رفع این وضعیت، ابتدا اطلاعات بانک پرداخت‌کننده را بررسی کنید و مطمئن شوید که پرداخت انجام شده است. اگر پرداخت درست بود، اطلاعات زیر را در تیکت ثبت کنید تا کارشناسان ما آن را بررسی کنند: • شماره کارت پرداخت‌کننده • مبلغ پرداختی • تاریخ پرداخت"},
+        {q: "چطور وضعیت پرداخت‌های خود را مشاهده کنم؟", a: "برای مشاهده ریزتراکنش‌ها کافی است وارد کیف پول شوید و تاریخچه تمام تراکنش‌هایتان را ببینید."},
+        {q: "چطور پنل خود را شارژ کنم؟", a: "برای شارژ پنل کافی است وارد کیف پول شوید و به میزان دلخواه پنل خود را شارژ کنید."},
+        {q: "پرداخت کرده‌ام اما پنل شارژ نشده، چه کنم؟", a: "ابتدا اطلاعات بانک پرداخت‌کننده را بررسی کنید و مطمئن شوید که پرداخت انجام شده است. پرداخت خود را با بانک پرداخت‌کننده بررسی کنید. اگر پرداخت درست بود، اطلاعات زیر را در تیکت ثبت کنید تا کارشناسان ما آن را بررسی کنند: • شماره کارت پرداخت‌کننده • مبلغ پرداختی • تاریخ پرداخت"},
+    ],
+    "ویرایش اطلاعات": [
+        {q: "چطور رمز عبور خود را تغییر دهم؟", a: "وارد پروفایل خود شوید و از منوی تنظیمات امنیتی نسبت به تغییر رمز اقدام نمایید."},
+        {q: "چطور شماره موبایل ثبت‌شده در زمان ثبت‌نام را تغییر دهم؟", a: "وارد پروفایل خود شوید و از منوی اطلاعات حساب نسبت به تغییر شماره موبایل ثبت شده اقدام نمایید. توجه نمایید امکان ویرایش کد ملی وجود ندارد و شماره موبایل باید متعلق به کد ملی ثبت شده در هنکام خرید پنل باشد."},
+        {q: "چطور نام کاربری خود را ویرایش کنم؟", a: "متاسفانه به‌دلیل محدودیت‌های زیرساختی، امکان ویرایش نام کاربری وجود ندارد."},
+    ],
+    "مشکلات سامانه": [
+        {q: "چطور پیامک انبوه ارسال کنم؟", a: "برای ارسال پیامک انبوه می‌توانید از ۲ روش استفاده کنید: • ارسال از فایل: فایل شماره‌هایتان را بارگذاری کنید و در کادر متن ، متن پیامک را بنویسید. • بانک‌های شماره پنل: از بانک‌های موقعیت‌جغرافیایی (شهر و استان/کدپستی/نقشه) در منوی ارسال استفاده کنید. برای ارسال انبود، از خطوط 98pro یا 98bank استفاده کنید."},
+        {q: "چرا فایل شماره‌ها در بخش مخاطبین بارگذاری نمی‌شود؟", a: "فایل نمونه را دریافت کرده و فایل شماره‌هایتان را کاملاً بر اساس آن آماده کنید."},
+        {q: "چطور از مخاطبین پیامک دریافت کنم؟", a: "برای دریافت پیامک از مخاطبین، باید خط اختصاصی تهیه کنید."},
+        {q: "چطور تعرفه‌های پنل را ببینم؟", a: "وارد بخش پروفایل شوید در منوی تعرفه‌ها میتوانید تعرفه ارسال با هر اپراتور را مشاهده نمایید."},
+        {q: "هزینه ارسال پیامک چگونه محاسبه می‌شود؟", a: "به پروفایل مراجعه نمایید در قسمت تعرفه ها می توانید تعرفه ارسال هر پیامک برای اپراتور همراه اول و ایرانسل را مشاهده نمایید."},
+        {q: "چطور نتیجه ارسال پیامک‌هایم را ببینم؟", a: "کافی است وارد منوی گزارش ارسال شوید تا گزارش تمام ارسال‌هایتان را با جزئیات ببینید."},
+    ],
+    "فنی": [
+        {q: "در راه‌اندازی افزونه ووکامرس مشکل دارم، راهنمایی‌ام می‌کنید؟", a: "برای راه‌اندازی ووکامرس در سایت: 1. نصب و فعال‌سازی: وارد پیشخوان وردپرس شوید و ووکامرس را از بخش افزونه‌ها نصب و فعال کنید. 2. پیکربندی اولیه: اطلاعات فروشگاه، ارز و روش‌های پرداخت و حمل‌ونقل را تنظیم کنید. 3. افزودن محصولات: محصولات جدید را با جزئیات کامل اضافه کنید. 4. تنظیمات فروشگاه: تنظیمات عمومی، محصولات و ایمیل‌ها را در ووکامرس پیکربندی کنید. 5. انتخاب قالب سازگار: قالبی مانند Storefront یا Astra را برای طراحی بهینه انتخاب کنید. 6. تست فروشگاه: یک خرید تستی انجام دهید تا از عملکرد صحیح فروشگاه مطمئن شوید. این مراحل به شما کمک می‌کنند تا فروشگاه ووکامرس خود را سریع راه‌اندازی کنید."},
+        {q: "در راه‌اندازی افزونه دیجیتس مشکل دارم، راهنمایی‌ام می‌کنید؟", a: "برای راه‌اندازی افزونه دیجیتس (Digits) در وردپرس: 1. نصب و فعال‌سازی: وارد پیشخوان وردپرس شوید، افزونه دیجیتس را از بخش افزونه‌ها نصب و فعال کنید. 2. پیکربندی اولیه: در تنظیمات دیجیتس، کشور پیش‌فرض و قالب فرم‌ها را تنظیم کنید. 3. تنظیم ارائه‌دهنده پیامک: ارائه‌دهنده پیامک را انتخاب کرده و API Key را وارد کنید. 4. تست عملکرد: با یک شماره موبایل تستی، ثبت‌نام و ورود را امتحان کنید. 5. ادغام با ووکامرس (اختیاری): در صورت نیاز، تنظیمات را برای ادغام با ووکامرس فعال کنید. این مراحل به شما کمک می‌کنند تا دیجیتس را سریع و کارآمد راه‌اندازی کنید."},
+        {q: "کدام افزونه‌ها در آی‌پی‌پنل قابل‌استفاده است؟", a: "منوی برنامه نویسان >> افزونه ها تمام افزونه‌های موردتایید آی‌پی‌پنل، را ببینید. به‌جز افزونه‌های موردتایید، هر افزونه‌ای که از API پنل پشتیبانی کند، قابل‌استفاده است."},
+        {q: "مستندات وب سرویس کجاست؟", a: "مستندات وب‌سرویس پنل در منوی برنامه نویسان>> گیت‌هاب در دسترس شماست."},
+        {q: "کجا می‌توانم به API Key دسترسی داشته باشم؟", a: "به منوی برنامه نویسان >> کلید دسترسی مراجعه نمایید."},
+        {q: "از کدام افزونه برای ارسال پیامک‌های سفارش استفاده کنم؟", a: "افزونه ووکامرس برای ارسال پیامک‌های سفارش مناسب است و کاربران بسیاری دارد."},
+        {q: "از کدام افزونه برای ارسال کد ورود استفاده کنم؟", a: "افزونه دیجیتس برای ارسال کد ورود مناسب است و کاربران بسیاری دارد."},
+        {q: "چرا تاخیر در ارسال کد تایید وب‌سایتم وجود دارد؟", a: "ارسال‌های وب‌سرویس نیازمند بررسی محتوا توسط تیم مانیتورینگ هستند، به‌همین دلیل با تاخیر ارسال می‌شوند. برای افزایش سرعت ارسال، کافی است پترن بسازید و کد پترن را در تنظیمات وب‌سایت خود وارد کنید. ارسال‌ پترن فقط یک بار نیاز به تایید دارد و پس از تایید، برای همیشه بدون تاخیر انجام می‌شود."},
+        {q: "چرا پیامک سفارش‌هایم ارسال نمی‌شود؟", a: "ابتدا با مراجعه به تنظیمات از درستی تنظیمات API Key (نام کاربری و رمزعبور پنل) و قراردادن خط ارسال‌کننده روی 3000505 مطمئن شوید. در صورت رفع‌نشدن مشکل، نام افزونه، دسترسی پیشخان یا request/response را در یک فایل ZIP در تیکت ثبت و ارسال کنید."},
+        {q: "چرا کد تایید وب‌سایتم ارسال نمی‌شود؟", a: "ابتدا با مراجعه به تنظیمات از درستی تنظیمات API Key (نام کاربری و رمزعبور پنل) و قراردادن خط ارسال‌کننده روی 3000505 مطمئن شوید. در صورت رفع‌نشدن مشکل، نام افزونه، دسترسی پیشخان یا request/response را در یک فایل ZIP در تیکت ثبت و ارسال کنید."},
+    ],
+    "عدم ارسال": [
+        {q: "چرا ارسال در وضعیت «نرسیده به گوشی» مانده است؟", a: "در ارسال انبوه، نرسیدن بخشی از پیامک‌ها به گوشی طبیعی است و به‌دلایل زیر اتفاق می‌افتد: • در دسترس‌نبودن تلفن همراه مخاطب • خاموش‌بودن تلفن همراه مخاطب • آنتن‌دهی نامناسب اگر تمام یا بخش زیادی از ارسال‌های شما در وضعیت «نرسیده به گوشی» است، شناسه ارسال را در تیکت ثبت کنید تا کارشناسان ما به‌سرعت پیگیری کنند."},
+        {q: "چرا ارسال در وضعیت «رسیده به مخابرات» مانده است؟", a: "وضعیت «رسیده به مخابرات» یعنی ارسال به اپراتور موفقیت‌آمیز بوده است. اگر ۲۴-۶ ساعت پس از ارسال، گزارش به وضعیت «رسیده به گوشی» یا «نرسیده به گوشی» تغییر نکرد، شناسه ارسال را در تیکت ثبت کنید تا کارشناسان ما به‌سرعت رسیدگی کنند."},
+        {q: "علت فعال‌ماندن ارسال چیست؟", a: "برای بررسی وضعیت فعال‌ماندن ارسال، شرایط زیر را بررسی کنید: • زمان کمی از ارسال گذشته: وضعیت تایید ارسال را بررسی کنید. • ارسال در انتظار تایید مانده: تا زمان تایید، وضعیت فعال نمایش داده می‌شود. • مدت ۳۰ دقیقه از زمان ارسال گذشته: ارسال باید دوباره انجام شود. برای پیگیری بیشتر می‌توانید شناسه ارسال خود را در تیکت ثبت کنید."},
+        {q: "چرا ارسال در وضعیت «عدم شارژ کافی» مانده است؟", a: "اگر شارژ پنل شما برای ارسال کافی نباشد، ارسال انجام نخواهد شد. قبل از ارسال، از گزینه محاسبه هزینه استفاده کنید تا از هزینه دقیق مطمئن شوید، سپس پنل را شارژ کنید تا ارسال را انجام دهید. توجه! ارسال‌هایی که به‌دلیل کمبود شارژ انجام نشده است، پس از شارژ پنل به‌طور خودکار انجام نمی‌شود. باید دوباره این ارسال‌ها را ثبت کنید."},
+        {q: "ارسال فعال مونده", a: "اگر زمان کمی از ارسال گذشته و وضعیت فعال است، ابتدا وضعیت تأیید ارسال را بررسی کنید. اگر ارسال در وضعیت در انتظار تأیید باشد، تا زمان تأیید، وضعیت فعال نمایش داده می‌شود. در صورتی که از مدت زمان ارسال 30 دقیقه گذشته باشد و ارسال در حالت فعال باقی مانده باشد ارسال باید مجددا انجام شود برای پیگیری بیشتر می توانید شناسه ارسال خود را از طریق تیکت پشتیبانی ارسال کنید."},
+    ],
+};
 
 function TicketsSection() {
     const {t, lang} = useLanguage();
@@ -1869,7 +1955,10 @@ function TicketsSection() {
     const [error, setError] = useState(null);
     const [createForm, setCreateForm] = useState({subject: "", category_id: "", description: ""});
     const [ticketFile, setTicketFile] = useState(null);
+    const [ticketFileName, setTicketFileName] = useState("");
+    const ticketFileRef = useRef(null);
     const [createOpen, setCreateOpen] = useState(false);
+    const [openFaqIndex, setOpenFaqIndex] = useState(null);
     const [categories, setCategories] = useState([]);
     const [categoriesError, setCategoriesError] = useState(null);
     const [viewing, setViewing] = useState(null);
@@ -1893,6 +1982,22 @@ function TicketsSection() {
     }, [page, t, toast]);
 
     useEffect(() => { load(); }, [load]);
+
+    // The subject dropdown shows Reza's list (TICKET_REQUEST_SUBJECTS)
+    // and resolves each name to its category_id from the live
+    // categories by exact name match. A name with no live id has no
+    // known id — its option is shown but disabled, never submitted
+    // with an invented id.
+    const subjectOptions = TICKET_REQUEST_SUBJECTS.map((name) => {
+        const live = categories.find((c) => c.name === name);
+        return {name, id: live ? String(live.id) : ""};
+    });
+    const unresolvedSubjectCount = subjectOptions.filter((o) => !o.id).length;
+
+    // FAQs for the selected subject (TICKET_SUBJECT_FAQS) — shown only
+    // when the selected subject has FAQs; the other subjects show no
+    // FAQ section.
+    const selectedFaqs = createForm.subject ? (TICKET_SUBJECT_FAQS[createForm.subject] || []) : [];
 
     // Categories come from IPPanel itself: the distinct categories on
     // the account's own tickets (GET /ippanel/tickets/categories —
@@ -1941,6 +2046,7 @@ function TicketsSection() {
             }
             setCreateForm({subject: "", category_id: "", description: ""});
             setTicketFile(null);
+            setTicketFileName("");
             setCreateOpen(false);
             toast.success(t("ippanel.ticketCreated"));
             load();
@@ -1985,7 +2091,7 @@ function TicketsSection() {
             <div className="glass-card settings-section">
                 <h3><Ticket size={18} />{t("ippanel.section.tickets")}</h3>
                 <div className="row-actions">
-                    <button type="button" onClick={() => { loadCategories(); setCreateOpen(true); }}>{t("ippanel.createTicket")}</button>
+                    <button type="button" onClick={() => { loadCategories(); setOpenFaqIndex(null); setCreateOpen(true); }}>{t("ippanel.createTicket")}</button>
                     <button type="button" className="btn-ghost" onClick={load}>{t("ippanel.refresh")}</button>
                 </div>
                 <ErrorLine error={error} />
@@ -2051,37 +2157,62 @@ function TicketsSection() {
             )}
 
             {createOpen && (
-                <Modal open={createOpen} title={t("ippanel.createTicket")} onClose={() => setCreateOpen(false)}>
+                <Modal open={createOpen} title={t("ippanel.submitRequest")} onClose={() => setCreateOpen(false)}>
+                    <h4>{t("ippanel.details")}</h4>
                     <div className="ippanel-form-grid">
-                        <Field label={t("ippanel.ticketDepartment")} hint={t("ippanel.ticketDepartmentHint")}>
-                            <select value={createForm.category_id} onChange={(e) => setCreateForm((p) => ({...p, category_id: e.target.value}))}>
-                                <option value="">{t("ippanel.selectDepartment")}</option>
-                                {categories.map((c) => (
-                                    <option key={c.id} value={c.id}>{c.name}</option>
+                        <Field label={t("ippanel.chooseRequestSubject")}>
+                            <select value={createForm.category_id} onChange={(e) => {
+                                const id = e.target.value;
+                                const opt = id ? subjectOptions.find((o) => o.id === id) : undefined;
+                                setCreateForm((p) => ({...p, category_id: id, subject: opt ? opt.name : ""}));
+                                setOpenFaqIndex(null);
+                            }}>
+                                <option value="">{t("ippanel.chooseRequestSubject")}</option>
+                                {subjectOptions.map((o) => (
+                                    <option key={o.name} value={o.id} disabled={!o.id}>{o.name}</option>
                                 ))}
                             </select>
                         </Field>
-                        <Field label={t("ippanel.ticketSubject")}>
-                            <input type="text" value={createForm.subject} onChange={(e) => setCreateForm((p) => ({...p, subject: e.target.value}))} />
-                        </Field>
                         <Field label={t("ippanel.ticketDescription")}>
-                            <textarea rows={3} value={createForm.description} onChange={(e) => setCreateForm((p) => ({...p, description: e.target.value}))} />
+                            <textarea rows={7} value={createForm.description} onChange={(e) => setCreateForm((p) => ({...p, description: e.target.value}))} />
                         </Field>
-                        <Field label={t("ippanel.uploadFile")}>
-                            <input type="file" accept={TICKET_FILE_ACCEPT} onChange={(e) => {
+                        <div>
+                            <input ref={ticketFileRef} type="file" style={{display: "none"}} accept={TICKET_FILE_ACCEPT} onChange={(e) => {
                                 const f = e.target.files && e.target.files[0] ? e.target.files[0] : null;
-                                if (f && !checkTicketFile(f)) { e.target.value = ""; setTicketFile(null); return; }
+                                if (f && !checkTicketFile(f)) { e.target.value = ""; setTicketFile(null); setTicketFileName(""); return; }
                                 setTicketFile(f);
+                                setTicketFileName(f ? f.name : "");
                             }} />
-                        </Field>
+                            <div className="row-actions">
+                                <button type="button" className="btn-ghost" onClick={() => ticketFileRef.current && ticketFileRef.current.click()}>{t("ippanel.uploadFileButton")}</button>
+                                {ticketFileName && <span>{ticketFileName}</span>}
+                            </div>
+                            <p className="hint">{t("ippanel.ticketFileFormatDescription")}</p>
+                        </div>
                     </div>
                     {categoriesError && <ErrorLine error={categoriesError} />}
-                    {categories.length === 0 && !categoriesError && (
-                        <p className="hint">{t("ippanel.ticketDepartmentEmpty")}</p>
+                    {unresolvedSubjectCount > 0 && !categoriesError && (
+                        <p className="hint">{t("ippanel.ticketSubjectUnresolvedHint")}</p>
+                    )}
+                    {selectedFaqs.length > 0 && (
+                        <div>
+                            <h4>{t("ippanel.frequentlyAskedQuestions")}</h4>
+                            {selectedFaqs.map((faq, idx) => (
+                                <div key={idx}>
+                                    <button type="button" className="btn-ghost" style={{display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", textAlign: "start"}} aria-expanded={openFaqIndex === idx} onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}>
+                                        <span>{faq.q}</span>
+                                        <ChevronDown size={16} style={{transform: openFaqIndex === idx ? "rotate(180deg)" : "none", transition: "transform 0.2s", flexShrink: 0}} />
+                                    </button>
+                                    {openFaqIndex === idx && (
+                                        <p className="hint" style={{whiteSpace: "pre-wrap"}}>{faq.a}</p>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
                     )}
                     <div className="modal-actions">
                         <button className="btn-ghost" onClick={() => setCreateOpen(false)}>{t("common.cancel")}</button>
-                        <button onClick={handleCreate} disabled={!createForm.subject || !createForm.category_id || !createForm.description}>{t("ippanel.createTicket")}</button>
+                        <button onClick={handleCreate} disabled={!createForm.category_id || !createForm.description.trim()}>{t("ippanel.submit")}</button>
                     </div>
                 </Modal>
             )}

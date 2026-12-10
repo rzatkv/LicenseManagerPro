@@ -423,12 +423,13 @@ def test_ticket_categories_aggregates_from_tickets(monkeypatch):
 
 
 def test_validate_ticket_attachment(monkeypatch):
-    # Allowed: jpg / jpeg / png / zip, case-insensitive, up to 10 MB
-    # (IPPanel Edge docs, docs/ticket/reply-ticket.md).
-    for name in ("a.zip", "a.jpg", "a.jpeg", "a.PNG", "a.JpG"):
+    # Allowed: jpg / jpeg / png / zip / pdf / rar, case-insensitive,
+    # up to 10 MB. (The site's own form allows pdf/rar too — the Edge
+    # docs only mention zip/jpg/png; the site wins.)
+    for name in ("a.zip", "a.jpg", "a.jpeg", "a.PNG", "a.JpG", "a.pdf", "a.rar", "a.PDF", "a.RAR"):
         ippanel.validate_ticket_attachment(name, b"x" * 100)
     ippanel.validate_ticket_attachment("a.zip", b"x" * (10 * 1024 * 1024))
-    for name in ("a.exe", "a.txt", "a.pdf", "a.rar", "a", "a.zip.exe"):
+    for name in ("a.exe", "a.txt", "a", "a.zip.exe"):
         with pytest.raises(ValueError, match="not allowed"):
             ippanel.validate_ticket_attachment(name, b"x")
     with pytest.raises(ValueError, match="too large"):
@@ -558,10 +559,10 @@ def test_router_reply_ticket_rejects_bad_attachment(client, auth_headers, monkey
     fake = FakeClient({("POST", "/api/ticket/interaction"): _ok({"interaction_id": 1})})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     _set_ippanel(client, auth_headers)
-    # Disallowed type.
+    # pdf is allowed now (the site's own form accepts it); exe is not.
     resp = client.post("/api/ippanel/tickets/interaction",
                        data={"ticket_id": "11", "description": "r"},
-                       files={"file": ("bad.pdf", b"%PDF", "application/pdf")},
+                       files={"file": ("bad.exe", b"MZ", "application/octet-stream")},
                        headers=auth_headers)
     assert resp.status_code == 400, resp.text
     assert "not allowed" in resp.json()["detail"]

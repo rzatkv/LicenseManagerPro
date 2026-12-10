@@ -21,6 +21,18 @@ const STORAGE_KEY = "lmp-demo-db-v30";
 const DEMO_2FA_SECRET = "DEMO2FASECRET";
 const DEMO_2FA_CODE = "123456";
 const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/releases/download";
+// Demo ticket subjects (Reza, 2026-12-10) — the same 7 names, in the
+// same order, as the new-ticket popup's TICKET_REQUEST_SUBJECTS.
+// Demo ids are 1–7 by position; they are NOT the real IPPanel ids.
+const DEMO_TICKET_SUBJECTS = [
+    "ارسال به بلک لیست",
+    "ارسال دکل LBS",
+    "مالی",
+    "ویرایش اطلاعات",
+    "مشکلات سامانه",
+    "فنی",
+    "عدم ارسال",
+];
 // v3.0.6: panel news — seeded items mirror the repo-root news.json
 // (same ids, titles, bodies and dates). GET /news in the mock returns
 // these; the Dashboard in demo mode tries the live file from
@@ -348,8 +360,8 @@ function seed() {
                 {id: 3, type: "job", title: "Developer"},
             ],
             tickets: [
-                {id: 1, subject: "Sender number not delivering", category_id: 2, description: "Messages from +9810001234 arrive late.", status: "open", created_at: isoDaysAgo(3), interactions: [{id: 1, author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
-                {id: 2, subject: "Invoice question", category_id: 1, description: "Please send the latest invoice.", status: "answered", created_at: isoDaysAgo(6), interactions: []},
+                {id: 1, subject: "Sender number not delivering", category_id: 2, category: {id: 2, name: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "open", created_at: isoDaysAgo(3), interactions: [{id: 1, author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
+                {id: 2, subject: "Invoice question", category_id: 1, category: {id: 1, name: "ارسال به بلک لیست"}, description: "Please send the latest invoice.", status: "answered", created_at: isoDaysAgo(6), interactions: []},
             ],
             outbox: [
                 {id: 101, bulk_id: "demo-bulk-1", from_number: "+9810001234", message: "License LIC-DEMO-1234 for CloudPanel Pro is ready.", recipients: ["+989121234567", "+989352221100"], status: "sent", created_at: isoDaysAgo(1)},
@@ -3260,7 +3272,8 @@ export async function mockRequest(method, endpoint, body) {
         if (method === "POST" && barePath === "/ippanel/tickets") {
             const st = ipState();
             if (!body || !body.subject || body.category_id == null || !body.description) fail(400, "subject, category_id and description are required");
-            const ticket = {id: st.nextTicketId++, subject: body.subject, category_id: Number(body.category_id), description: body.description, sms_notification: body.sms_notification || null, status: "open", created_at: new Date().toISOString(), interactions: []};
+            const categoryName = DEMO_TICKET_SUBJECTS[Number(body.category_id) - 1] || null;
+            const ticket = {id: st.nextTicketId++, subject: body.subject, category_id: Number(body.category_id), category: categoryName ? {id: Number(body.category_id), name: categoryName} : null, description: body.description, sms_notification: body.sms_notification || null, status: "open", created_at: new Date().toISOString(), interactions: []};
             st.tickets.unshift(ticket);
             save();
             return ticket;
@@ -3269,15 +3282,12 @@ export async function mockRequest(method, endpoint, body) {
             return ipPage([...ipState().tickets], query.get("page"), query.get("per_page"));
         }
         if (method === "GET" && barePath === "/ippanel/tickets/categories") {
-            // DEMO ONLY: the demo tickets carry no category names, so
-            // the categories are labelled "Category N" by id. The live
-            // backend returns the real IPPanel category names from the
-            // account's own tickets.
-            const seen = {};
-            for (const tk of ipState().tickets) {
-                if (tk.category_id != null) seen[tk.category_id] = true;
-            }
-            return Object.keys(seen).sort((a, b) => a - b).map((id) => ({id: Number(id), name: `Category ${id}`}));
+            // DEMO ONLY: Reza's subject list (2026-12-10) with demo ids
+            // 1–7 in his exact order. These ids are NOT the real IPPanel
+            // category ids — the live backend resolves the real ids from
+            // the account's own tickets by exact name match. Never copy
+            // these ids into production code.
+            return DEMO_TICKET_SUBJECTS.map((name, i) => ({id: i + 1, name}));
         }
         if (method === "GET" && barePath === "/ippanel/tickets/show") {
             const ticket = ipState().tickets.find((tk) => String(tk.id) === String(query.get("ticket_id")));

@@ -1083,11 +1083,17 @@ def reply_ticket(api_key: str, ticket_id: int, description: str, file=None,
                         "ippanel reply ticket", data=data, files=files)
 
 
-# Ticket attachments (IPPanel Edge docs, docs/ticket/reply-ticket.md):
-# a zip file or jpg/png, maximum 10 MB.
+# Ticket attachments. The IPPanel site's own «ثبت درخواست» form is the
+# authority for the form: its file input is
+# accept=".jpg,.jpeg,.png,.zip,.pdf,.rar" and its help text reads
+# "* فرمت فایل باید zip ,jpg ,png ,pdf ,rar و حجم آن حداکثر ۱۰ مگابایت
+# باشد." (verified from the saved page HTML, create-ticket.htm).
+# The Edge docs (docs/ticket/reply-ticket.md) only mention zip/jpg/png
+# at 10 MB — the site allows pdf/rar too, so the site wins here.
+# Maximum file size is 10 MB either way.
 TICKET_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
 TICKET_ATTACHMENT_EXTENSIONS = frozenset(
-    {".zip", ".jpg", ".jpeg", ".png"})
+    {".jpg", ".jpeg", ".png", ".zip", ".pdf", ".rar"})
 
 
 def validate_ticket_attachment(filename: str, content: bytes) -> None:
@@ -1099,7 +1105,8 @@ def validate_ticket_attachment(filename: str, content: bytes) -> None:
     ext = os.path.splitext(filename or "")[1].lower()
     if ext not in TICKET_ATTACHMENT_EXTENSIONS:
         raise ValueError(
-            "File type not allowed — only ZIP, JPG and PNG files are accepted.")
+            "File type not allowed — only JPG, JPEG, PNG, ZIP, PDF and "
+            "RAR files are accepted.")
     if len(content) > TICKET_ATTACHMENT_MAX_BYTES:
         raise ValueError("File is too large — maximum 10 MB.")
 
@@ -1116,6 +1123,11 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
     named category are skipped, so an account with no tickets sees an
     empty list — the full department list then only comes from the
     user's own IPPanel panel. Do NOT hardcode department names here.
+
+    The new-ticket popup shows the user's own subject list (Reza,
+    2026-12-10) and resolves each name to its id from THIS list by
+    exact name match at runtime — a name absent from the account's
+    tickets has no id here and its option stays unselectable.
     """
     data = list_tickets(api_key, page=1, per_page=1000, client=client)
     items = data if isinstance(data, list) else (data or {}).get("data") or []
