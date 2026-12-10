@@ -620,6 +620,12 @@ function Dashboard() {
     // The element the mouse was pressed on when the current drag
     // gesture began (see onDragStart below for why a ref is needed).
     const dragOriginRef = useRef(null);
+    // v3.0.24 (touch): the live touch-drag session, if any — Pointer
+    // Events, because HTML5 drag-and-drop never fires on touch
+    // screens. The session lives in a ref (no re-render per move);
+    // draggingId/dragOver state are reused, so the dragged card fades
+    // and the insertion line shows exactly as for a mouse drag.
+    const touchDragRef = useRef(null);
     // Same guard as the theme provider: the mount-time PUT must stay
     // silent until the server layout for THIS user has loaded, or it
     // would clobber the server layout with local defaults.
@@ -1331,6 +1337,38 @@ function Dashboard() {
         if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? "before" : "after";
         return dy < 0 ? "before" : "after";
     };
+    // Shared by the mouse onDrop and the touch pointerup: move
+    // `dragged` before/after `targetId` in layout.order. The guards
+    // mirror onDrop (never move the pinned summary; never a self
+    // drop). Persistence is unchanged: setLayout writes per-admin to
+    // localStorage + PUT /users/me/preferences.
+    const insertWidget = (dragged, targetId, pos) => {
+        if (!dragged || !targetId || dragged === targetId || dragged === "summary") return;
+        setLayout((prev) => {
+            const order = prev.order.filter((x) => x !== dragged);
+            const idx = order.indexOf(targetId);
+            if (idx < 0) return prev;
+            order.splice(pos === "after" ? idx + 1 : idx, 0, dragged);
+            return {...prev, order};
+        });
+    };
+    // Touch drag (Pointer Events) — see the onPointer* handlers in
+    // blockDragProps below. A touch that never moves past this many
+    // pixels is a tap, not a drag: nothing moves and the click is
+    // not swallowed.
+    const TOUCH_MOVE_THRESHOLD = 8;
+    // The [data-block] card under a touch point, if any.
+    const touchTargetAt = (clientX, clientY) => {
+        if (typeof document === "undefined" || !document.elementFromPoint) return null;
+        const el = document.elementFromPoint(clientX, clientY);
+        return el && el.closest ? el.closest("[data-block]") : null;
+    };
+    const clearTouchDrag = () => {
+        touchDragRef.current = null;
+        setDraggingId(null);
+        setDropIndicator(null, null);
+        dragOriginRef.current = null;
+    };
     const blockDragProps = (id) => ({
         draggable: true,
         onMouseDown: (e) => { dragOriginRef.current = e.target; },
@@ -1377,13 +1415,71 @@ function Dashboard() {
             dragOriginRef.current = null;
             if (!dragged || dragged === id || dragged === "summary") return;
             const pos = (dragOverRef.current && dragOverRef.current.id === id) ? dragOverRef.current.pos : "before";
-            setLayout((prev) => {
-                const order = prev.order.filter((x) => x !== dragged);
-                const idx = order.indexOf(id);
-                if (idx < 0) return prev;
-                order.splice(pos === "after" ? idx + 1 : idx, 0, dragged);
-                return {...prev, order};
-            });
+            insertWidget(dragged, id, pos);
+        },
+        // --- Touch drag (Pointer Events) ---
+        // HTML5 drag-and-drop never fires on touch screens, so finger
+        // drags use Pointer Events. Mouse pointers are ignored here —
+        // the mouse keeps its HTML5 path untouched. A drag starts only
+        // from a header zone (same isDragOrigin guard as the mouse)
+        // and only after the finger moves past TOUCH_MOVE_THRESHOLD.
+        // While dragging, the same draggingId/dragOver state drives
+        // the fade + insertion line, and the drop reuses insertWidget,
+        // so a touch move persists exactly like a mouse move.
+        // touch-action: none on the header (Dashboard.css) stops the
+        // browser scrolling the page from the handle mid-drag; the
+        // card body still scrolls normally. The compatibility click
+        // after a touch drag lands on the nearest common ancestor of
+        // the touchstart/touchend points (the grid/card), never on a
+        // button — a drag never starts on a button — so no click
+        // guard is needed and taps keep working.
+        onPointerDown: (e) => {
+            if (e.pointerType === "mouse") return;
+            if (!isDragOrigin(e.target)) return;
+            if (id === "summary") return;
+            touchDragRef.current = {id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, active: false};
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* pointer capture unsupported */ }
+        },
+        onPointerMove: (e) => {
+            const s = touchDragRef.current;
+            if (!s || s.id !== id || s.pointerId !== e.pointerId) return;
+            if (!s.active) {
+                if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) <= TOUCH_MOVE_THRESHOLD) return;
+                s.active = true;
+                setDraggingId(id);
+            }
+            const card = touchTargetAt(e.clientX, e.clientY);
+            if (!card || card.dataset.block === id) {
+                // Finger over the dragged card itself (or nowhere):
+                // clear the indicator rather than pointing at ourselves.
+                if (dragOverRef.current) setDropIndicator(null, null);
+                return;
+            }
+            const pos = dropPosition(card, e.clientX, e.clientY);
+            if (pos) setDropIndicator(card.dataset.block, pos);
+        },
+        onPointerUp: (e) => {
+            const s = touchDragRef.current;
+            if (!s || s.id !== id || s.pointerId !== e.pointerId) return;
+            if (!s.active) { clearTouchDrag(); return; }
+            // Drop where the finger lifted: prefer the live indicator,
+            // recompute at the lift point if the last move left none.
+            let targetId = dragOverRef.current ? dragOverRef.current.id : null;
+            let pos = dragOverRef.current ? dragOverRef.current.pos : null;
+            if (!targetId) {
+                const card = touchTargetAt(e.clientX, e.clientY);
+                if (card && card.dataset.block !== id) {
+                    targetId = card.dataset.block;
+                    pos = dropPosition(card, e.clientX, e.clientY) || "before";
+                }
+            }
+            clearTouchDrag();
+            if (targetId) insertWidget(id, targetId, pos || "before");
+        },
+        onPointerCancel: (e) => {
+            const s = touchDragRef.current;
+            if (!s || s.id !== id || s.pointerId !== e.pointerId) return;
+            clearTouchDrag();
         },
     });
     const dragHandleProps = (id) => ({

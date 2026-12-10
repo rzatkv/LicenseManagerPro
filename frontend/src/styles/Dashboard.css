@@ -346,6 +346,12 @@
    visible before release. The line sits mid-gap (gap is 16px). */
 .dashboard-block .block-head, .dashboard-widget .chart-card h3, .dashboard-widget .service-status-header { cursor: grab; }
 .dashboard-block .block-head:active, .dashboard-widget .chart-card h3:active, .dashboard-widget .service-status-header:active { cursor: grabbing; }
+/* v3.0.24 (touch): the header is the touch-drag handle — touch-action:
+   none lets Pointer Events track a finger drag instead of the browser
+   scrolling the page from the handle. Only the handle: the card body
+   still scrolls normally, and taps on header buttons still work
+   (touch-action does not block taps). */
+.dashboard-block .block-head, .dashboard-widget .chart-card h3, .dashboard-widget .service-status-header, .widget-drag-handle { touch-action: none; }
 [data-block].dragging { opacity: 0.45; }
 [data-block].drop-before, [data-block].drop-after { position: relative; }
 [data-block].drop-before::before, [data-block].drop-after::before { content: ""; position: absolute; left: 0; right: 0; height: 4px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 8px var(--accent); z-index: 3; pointer-events: none; }
