@@ -1,9 +1,9 @@
-import React, {useState, useEffect, useRef, useLayoutEffect} from "react";
+import React, {useState, useEffect, useRef, useLayoutEffect, useCallback} from "react";
 import {NavLink, Outlet, useLocation} from "react-router-dom";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
 import {getCurrentUser} from "../utils/auth";
-import {get} from "../utils/api";
+import {get, put} from "../utils/api";
 import NotificationsBell from "./NotificationsBell";
 import CalendarPopover from "./CalendarPopover";
 import GlobalSearch from "./GlobalSearch";
@@ -17,6 +17,7 @@ import {
   LayoutDashboard, Package, Lock, KeyRound, Users, ShieldCheck, Globe,
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
+  ChevronsLeft, ChevronsRight,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -71,6 +72,77 @@ function Layout() {
   const location = useLocation();
   const user = getCurrentUser();
   const role = user && user.role ? user.role : "viewer";
+
+  // Desktop sidebar collapse (v3.0.40): per-admin, same pattern as the
+  // per-admin theme (theme.js) and dashboard layout (Dashboard.js) — a
+  // per-user localStorage key for the fast first paint, the server
+  // preference as the source of truth across devices and logins. The
+  // legacy browser-global key is retired: one admin's choice leaked
+  // into the next admin on the same browser. Server key "sidebar",
+  // value {collapsed: bool}; no backend change needed (PUT
+  // /users/me/preferences stores arbitrary keys, validating only
+  // "theme" and "calendar_system").
+  const SIDEBAR_KEY_PREFIX = "lmp-sidebar-collapsed";
+  const LEGACY_SIDEBAR_KEY = "lmp-sidebar-collapsed";
+  const sidebarKeyFor = (userId) => (userId != null ? `${SIDEBAR_KEY_PREFIX}-${userId}` : LEGACY_SIDEBAR_KEY);
+  const normalizeSidebar = (value) => {
+    if (value && typeof value === "object") return value.collapsed === true;
+    if (typeof value === "boolean") return value;
+    return null;
+  };
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      const u = getCurrentUser();
+      return localStorage.getItem(sidebarKeyFor(u && u.id)) === "true";
+    } catch (e) { return false; }
+  });
+  const sidebarKeyRef = useRef(sidebarKeyFor(user && user.id));
+  const sidebarServerReadyRef = useRef(false);
+  const syncSidebarFromServer = useCallback(async () => {
+    const u = getCurrentUser();
+    const key = sidebarKeyFor(u && u.id);
+    sidebarKeyRef.current = key;
+    sidebarServerReadyRef.current = false;
+    if (!u || u.id == null) {
+      setSidebarCollapsed(false);
+      sidebarServerReadyRef.current = true;
+      return;
+    }
+    // Migrate a legacy browser-global value once, then drop it so a
+    // second admin on this browser never inherits it.
+    try {
+      if (localStorage.getItem(key) === null) {
+        const legacy = localStorage.getItem(LEGACY_SIDEBAR_KEY);
+        if (legacy === "true" || legacy === "false") localStorage.setItem(key, legacy);
+      }
+      localStorage.removeItem(LEGACY_SIDEBAR_KEY);
+    } catch (e) {}
+    try { setSidebarCollapsed(localStorage.getItem(key) === "true"); } catch (e) {}
+    try {
+      const data = await get("/users/me/preferences");
+      const saved = normalizeSidebar(data && data.preferences && data.preferences.sidebar);
+      if (saved !== null) setSidebarCollapsed(saved);
+    } catch (e) {
+      // Offline / backend down: keep the local cache.
+    }
+    sidebarServerReadyRef.current = true;
+  }, []);
+  useEffect(() => {
+    syncSidebarFromServer();
+    window.addEventListener("lmp-auth-change", syncSidebarFromServer);
+    return () => window.removeEventListener("lmp-auth-change", syncSidebarFromServer);
+  }, [syncSidebarFromServer]);
+
+  // Persist every collapse change (local per-user key + backend,
+  // fire-and-forget). The backend PUT stays silent until the server
+  // value for this user has loaded (see sidebarServerReadyRef), so the
+  // initial default never overwrites the stored preference.
+  useEffect(() => {
+    try { localStorage.setItem(sidebarKeyRef.current, sidebarCollapsed ? "true" : "false"); } catch (e) {}
+    if (sidebarServerReadyRef.current && getCurrentUser() && getCurrentUser().id != null) {
+      put("/users/me/preferences", {key: "sidebar", value: {collapsed: sidebarCollapsed}}).catch(() => {});
+    }
+  }, [sidebarCollapsed]);
 
   // Branding (site_name / logo_url) comes from the public branding
   // endpoint — ONE shared source for the login page and the sidebar
@@ -211,13 +283,26 @@ function Layout() {
     const visible = items.filter((i) => i.show);
     if (visible.length === 0) return null;
     const open = isGroupOpen(id, active);
+    // Collapsed rail: no room for the sub-menu — clicking a group
+    // parent expands the sidebar and opens the group instead of
+    // toggling it in place (toggling a hidden menu would look dead).
+    // The title tooltip names the group while its label is hidden.
+    const handleGroupClick = () => {
+      if (sidebarCollapsed) {
+        setSidebarCollapsed(false);
+        setOpenGroups((g) => ({...g, [id]: true}));
+      } else {
+        toggleGroup(id, active);
+      }
+    };
     return (
       <div key={id} className="layout-nav-group">
         <button
           type="button"
           className={`layout-nav-group-btn${open ? " open" : ""}${active ? " active-group" : ""}`}
           aria-expanded={open}
-          onClick={() => toggleGroup(id, active)}
+          title={sidebarCollapsed ? label : undefined}
+          onClick={handleGroupClick}
         >
           <span className="layout-nav-icon">{icon}</span>
           <span>{label}</span>
@@ -260,7 +345,7 @@ function Layout() {
   }, [location.pathname, lang]);
 
   return (
-    <div className="layout">
+    <div className={`layout${sidebarCollapsed ? " layout-collapsed" : ""}`}>
       <aside className={`layout-sidebar ${sidebarOpen ? "open" : ""}`}>
         <button className="layout-sidebar-close" aria-label={t("common.close")} onClick={() => setSidebarOpen(false)}>
           ×
@@ -280,7 +365,7 @@ function Layout() {
               the one configuration area, a different kind of thing from
               every group. IPPanel used to sit next to it; v3.0.23 moved
               it into the Add-ons group. */}
-          <NavLink to="/settings" className={({isActive}) => `layout-nav-link${isActive ? " active" : ""}`} onClick={() => setSidebarOpen(false)}>
+          <NavLink to="/settings" className={({isActive}) => `layout-nav-link${isActive ? " active" : ""}`} title={sidebarCollapsed ? t("nav.settings") : undefined} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.settings}</span>
             <span>{t("nav.settings")}</span>
           </NavLink>
@@ -296,6 +381,24 @@ function Layout() {
         }}
       >
         <header className="layout-topbar">
+          {/* Desktop collapse toggle (v3.0.40): same slot as the mobile
+              hamburger, but the opposite breakpoint — visible only
+              above 1024px, where the sidebar is docked. The chevron
+              points toward the sidebar edge to collapse (right in RTL,
+              left in LTR) and toward the content to expand. The mobile
+              hamburger below stays the drawer toggle. */}
+          <button
+            className="layout-collapse-toggle"
+            type="button"
+            aria-label={sidebarCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+            title={sidebarCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+            aria-expanded={!sidebarCollapsed}
+            onClick={() => setSidebarCollapsed((v) => !v)}
+          >
+            {sidebarCollapsed
+              ? (lang === "fa" ? <ChevronsLeft size={18} /> : <ChevronsRight size={18} />)
+              : (lang === "fa" ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />)}
+          </button>
           <button className="layout-hamburger" aria-label={t("nav.menu")} onClick={() => setSidebarOpen((v) => !v)}>
             <span /><span /><span />
           </button>
