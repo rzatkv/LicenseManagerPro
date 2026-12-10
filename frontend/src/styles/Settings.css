@@ -79,6 +79,19 @@ table td button {
 .settings-section h3 { margin: 0; }
 .settings-section h4 { margin: 8px 0 0; }
 
+/* Tiles (v3.0.24): one glass tile per settings section — the
+   multi-section tabs (general, security, sms, email, telegram) show
+   tiles; each tile opens a Modal with that section's form and its own
+   save button. Same glass treatment as the theme presets; the grid
+   flows RTL like the rest of the panel. */
+.settings-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.settings-tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 12px; border-radius: 18px; border: 1px solid var(--glass-border); background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease; text-align: center; }
+.settings-tile:hover { border-color: var(--accent); }
+.settings-tile:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.settings-tile-icon { color: var(--accent); display: flex; }
+.settings-tile-icon svg { flex-shrink: 0; }
+.settings-tile-label { line-height: 1.4; }
+
 /* Language picker: one row per language, check on the active one. */
 .language-picker { display: flex; flex-direction: column; gap: 10px; }
 .language-option { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: var(--text); font-size: 15px; cursor: pointer; transition: border-color 0.2s ease, box-shadow 0.2s ease; text-align: start; }
