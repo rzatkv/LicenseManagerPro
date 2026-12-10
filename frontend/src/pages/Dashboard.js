@@ -611,6 +611,15 @@ function Dashboard() {
     // backend too).
     const [layout, setLayout] = useState(() => readLayout(layoutKeyFor(getCurrentUser()?.id)) || DEFAULT_LAYOUT);
     const layoutKeyRef = useRef(layoutKeyFor(getCurrentUser()?.id));
+    // v3.0.24 drag-and-drop state (hooks must sit above the early
+    // returns with the rest of the state): draggingId is the block
+    // being dragged; dragOver is the drop target + insertion side.
+    const [draggingId, setDraggingId] = useState(null);
+    const [dragOver, setDragOver] = useState(null);
+    const dragOverRef = useRef(null);
+    // The element the mouse was pressed on when the current drag
+    // gesture began (see onDragStart below for why a ref is needed).
+    const dragOriginRef = useRef(null);
     // Same guard as the theme provider: the mount-time PUT must stay
     // silent until the server layout for THIS user has loaded, or it
     // would clobber the server layout with local defaults.
@@ -1264,22 +1273,115 @@ function Dashboard() {
         if (dir === "down") return pos + cols < ids.length;
         return false;
     };
-    // v3.0.11 scope addition #2 (user 2026-11-28 09:07): mouse
-    // drag-and-drop — ONLY the grip handle is a drag source (the
-    // wrapper is a drop target only). Dragging from anywhere else —
-    // text, buttons, charts — never starts a drag, so refresh,
-    // collapse, size and direction buttons keep working and text
-    // selection/scrolling are untouched. Drag exists only in
-    // customize mode (the handle renders only there).
+    // v3.0.24: drag-and-drop — the widget HEADER is the drag handle,
+    // always, not only in customize mode (user 2026-12-10: widgets
+    // must be arrangeable with the mouse however he wants). The old
+    // grip-only drag (v3.0.11) stays as an extra handle in customize
+    // mode, but the header is the handle the user can actually find.
+    // draggingId is the block being dragged; dragOver is the drop
+    // target + insertion side ("before"/"after"). The indicator also
+    // lives in a ref, so onDrop reads the position the last dragover
+    // computed even if the setState re-render has not landed yet.
+    // (The state hooks live with the other layout state above the
+    // early returns; only the helpers sit here.)
+    const setDropIndicator = (id, pos) => {
+        const cur = dragOverRef.current;
+        if (cur && cur.id === id && cur.pos === pos) return;
+        if (!cur && !pos) return;
+        dragOverRef.current = pos ? {id, pos} : null;
+        setDragOver(pos ? {id, pos} : null);
+    };
+    // A drag may start from a widget header — the section header
+    // (.block-head), a chart title (h3 inside .chart-card), the
+    // services header, or the customize-mode grip — and never from a
+    // button/link/input (so refresh, collapse, size, move and chart
+    // controls keep working) and never from the body (so text
+    // selection, chart tooltips and list scrolling are untouched).
+    // The wrapper is draggable; onDragStart cancels any drag that
+    // did not start in a header zone. The origin is read from a
+    // mousedown ref, NOT from e.target in dragstart: Chromium fires
+    // dragstart on the draggable element (the wrapper) itself, so
+    // e.target there is always the wrapper and can never tell where
+    // the mouse was pressed (that cancelled every header drag until
+    // this was found). The mousedown that begins a drag always fires
+    // first, so the ref is fresh at dragstart time; it is cleared in
+    // onDragEnd/onDrop.
+    const DRAG_HEADER_SELECTOR = ".block-head, .chart-card h3, .service-status-header, .widget-drag-handle";
+    const isDragOrigin = (target) => {
+        if (!target || !target.closest) return false;
+        if (target.closest("button, a, input, select, textarea, [contenteditable]")) return false;
+        return !!target.closest(DRAG_HEADER_SELECTOR);
+    };
+    // Insertion side from the pointer position inside the drop
+    // target: the pointer's offset from the card centre decides the
+    // side, on the axis it deviates most on. The inline axis is
+    // flipped in RTL (inline-start is the right edge), so "before"
+    // always means earlier in reading/DOM order in both directions —
+    // the drop lands where the line is drawn, never mirrored.
+    const dropPosition = (card, clientX, clientY) => {
+        if (!card || !card.getBoundingClientRect) return null;
+        const r = card.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        const rtl = (typeof window !== "undefined" && window.getComputedStyle(card).direction === "rtl");
+        const fx = (clientX - r.left) / r.width;
+        const fy = (clientY - r.top) / r.height;
+        const inline = rtl ? 1 - fx : fx;
+        const dx = (inline - 0.5) * 2;
+        const dy = (fy - 0.5) * 2;
+        if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? "before" : "after";
+        return dy < 0 ? "before" : "after";
+    };
     const blockDragProps = (id) => ({
-        onDragOver: (e) => { if (customizing) e.preventDefault(); },
+        draggable: true,
+        onMouseDown: (e) => { dragOriginRef.current = e.target; },
+        onDragStart: (e) => {
+            if (!isDragOrigin(dragOriginRef.current)) { e.preventDefault(); dragOriginRef.current = null; return; }
+            e.dataTransfer.setData("text/plain", id);
+            e.dataTransfer.effectAllowed = "move";
+            setDraggingId(id);
+            // Drag the whole block card as the ghost image, not the
+            // tiny grip (guarded: setDragImage throws in some heads).
+            try {
+                const card = e.currentTarget.closest("[data-block]");
+                if (card) e.dataTransfer.setDragImage(card, 20, 20);
+            } catch (err) { /* default ghost image */ }
+        },
+        onDragEnd: () => {
+            setDraggingId(null);
+            setDropIndicator(null, null);
+            dragOriginRef.current = null;
+        },
+        onDragEnter: (e) => {
+            e.preventDefault();
+            const pos = dropPosition(e.currentTarget, e.clientX, e.clientY);
+            if (pos) setDropIndicator(id, pos);
+        },
+        onDragOver: (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            const pos = dropPosition(e.currentTarget, e.clientX, e.clientY);
+            if (pos) setDropIndicator(id, pos);
+        },
+        onDragLeave: (e) => {
+            // Only clear when the pointer really leaves the card —
+            // moving between children fires dragleave too, and
+            // relatedTarget inside the card means "still here".
+            if (e.currentTarget.contains(e.relatedTarget)) return;
+            if (dragOverRef.current && dragOverRef.current.id === id) setDropIndicator(null, null);
+        },
         onDrop: (e) => {
             e.preventDefault();
             const dragged = e.dataTransfer.getData("text/plain");
+            setDraggingId(null);
+            setDropIndicator(null, null);
+            dragOriginRef.current = null;
             if (!dragged || dragged === id || dragged === "summary") return;
+            const pos = (dragOverRef.current && dragOverRef.current.id === id) ? dragOverRef.current.pos : "before";
             setLayout((prev) => {
                 const order = prev.order.filter((x) => x !== dragged);
-                order.splice(order.indexOf(id), 0, dragged);
+                const idx = order.indexOf(id);
+                if (idx < 0) return prev;
+                order.splice(pos === "after" ? idx + 1 : idx, 0, dragged);
                 return {...prev, order};
             });
         },
@@ -1401,7 +1503,7 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
+                className={`dashboard-widget widget-size-${size.toLowerCase()}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingId === id ? " dragging" : ""}${dragOver && dragOver.id === id ? ` drop-${dragOver.pos}` : ""}`}
                 data-block={id}
                 {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
@@ -1478,7 +1580,7 @@ function Dashboard() {
                 {id === "services" && (
                     <>
                     <div className="chart-card service-status-card">
-                        <div className="service-status-header">
+                        <div className="service-status-header" title={t("dashboard.dragToMove")}>
                             <h3><span className="chart-title-icon">{WIDGET_ICONS.services}</span><span className="chart-title-label" title={t("dashboard.serviceStatusTitle")}>{t("dashboard.serviceStatusTitle")}</span></h3>
                             <div className="service-status-actions">
                                 {/* v3.0.11: the Services re-check IS this widget's
@@ -1636,12 +1738,12 @@ function Dashboard() {
         return (
             <motion.div
                 key={id}
-                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}`}
+                className={`dashboard-block widget-size-${size.toLowerCase()} ${sectionDensityClass(id)}${customizing ? " widget-customizing" : ""}${collapsed ? " widget-collapsed" : ""}${draggingId === id ? " dragging" : ""}${dragOver && dragOver.id === id ? ` drop-${dragOver.pos}` : ""}`}
                 data-block={id}
                 {...blockDragProps(id)}
                 {...cardMotion(Math.min(index * 0.05, 0.4))}
             >
-                <div className="block-head">
+                <div className="block-head" title={t("dashboard.dragToMove")}>
                     <span className="block-head-title">
                         <span className="chart-title-icon">{iconFor[id]}</span>
                         <span className="chart-title-label" title={blockTitle(id)}>{blockTitle(id)}</span>
