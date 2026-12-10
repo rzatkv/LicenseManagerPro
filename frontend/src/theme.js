@@ -548,17 +548,25 @@ export function ThemeProvider({children}) {
   // values from themeRef (kept in sync by the apply effect), never
   // from a stale closure.
   const setMode = useCallback((m) => { themeChangedRef.current = true; if (!serverReadyRef.current) markThemeDirty(); try { applyThemeDom(m, themeRef.current.preset, themeRef.current.custom); } catch (e) {} setModeState(m); }, []);
-  // The quick toggle is a LIGHT ↔ DARK switch (v3.0.29): one tap
-  // always flips the VISIBLE theme. The old 3-cycle (light → dark →
-  // auto) stranded dark-OS users: from dark, one tap landed on "auto",
-  // which resolves to dark on their system — the label flipped but the
-  // chrome stayed dark navy, exactly the v3.0.28 live-check report.
-  // "auto" stays available in Settings → Theme (segmented picker).
+  // The quick toggle cycles LIGHT → DARK → AUTO → LIGHT (restored
+  // 2026-12-10, user order: "auto" existed before and was removed,
+  // bring it back). This is the pre-v3.0.29 3-cycle, adapted to the
+  // current synchronous-apply API (applyThemeDom first, then
+  // setModeState — same pattern as setMode/setPreset/setCustom).
+  // Known trade-off, kept deliberately: from dark, one tap lands on
+  // "auto", which on a dark OS resolves to dark — the chrome does not
+  // visibly change on that tap. The v3.0.29 light↔dark flip removed
+  // "auto" from the toggle to avoid exactly that; the user has now
+  // ordered "auto" back, so the toggle shows the true mode instead:
+  // the "A" badge and the title/aria-label ("Switch theme: Auto")
+  // always name the mode, and the next tap (auto → light) visibly
+  // flips. "auto" is also available in Settings → Theme (segmented
+  // picker), as before.
   const cycle = useCallback(() => {
     themeChangedRef.current = true;
     if (!serverReadyRef.current) markThemeDirty();
     const cur = themeRef.current;
-    const next = resolve(cur.mode) === "dark" ? "light" : "dark";
+    const next = cur.mode === "light" ? "dark" : cur.mode === "dark" ? "auto" : "light";
     try { applyThemeDom(next, cur.preset, cur.custom); } catch (e) {}
     setModeState(next);
   }, []);
