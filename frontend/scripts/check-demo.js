@@ -680,7 +680,7 @@ function check(name, cond, extra) {
   check("social buttons are taller with a hover lift + focus ring", loginCss.includes("min-height: 48px") && loginCss.includes("translateY(-2px)") && loginCss.includes("outline: 2px solid var(--accent)"));
   check("brand buttons carry their own shadows", socialCss.includes("box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35)") && socialCss.includes("box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35)"));
   const themeJs = fs.readFileSync(path.join(__dirname, "..", "src", "theme.js"), "utf8");
-  check("theme applies synchronously + quick toggle is light/dark", themeJs.includes("applyThemeDom") && themeJs.includes('resolve(cur.mode) === "dark" ? "light" : "dark"') && themeJs.includes("theme-switching") && !themeJs.includes('classList.add("theme-animating")') && !themeJs.includes('classList.remove("theme-animating")'));
+  check("theme applies synchronously + quick toggle is light/dark/auto", themeJs.includes("applyThemeDom") && themeJs.includes('const THEME_MODES = ["light", "dark", "auto"]') && themeJs.includes('cur.mode === "light" ? "dark" : cur.mode === "dark" ? "auto" : "light"') && themeJs.includes("theme-switching") && !themeJs.includes('classList.add("theme-animating")') && !themeJs.includes('classList.remove("theme-animating")'));
   // v3.0.17 (site-name fix): the tab title follows site_name, and a
   // Settings save broadcasts the new name immediately (no reload).
   // The live behaviour is covered by verify-v317.cjs.
@@ -712,8 +712,8 @@ function check(name, cond, extra) {
   check("Login refetches branding on focus + visibilitychange", loginSrc.includes('addEventListener("focus", refetch)') && loginSrc.includes('addEventListener("visibilitychange", onVisibility)') && loginSrc.includes('document.visibilityState === "visible"'));
   check("Login branding fetch is shared between mount and refetch", loginSrc.includes("const fetchBranding = useCallback") && loginSrc.includes("useEffect(() => fetchBranding(), [fetchBranding])"));
   const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
-  check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteNameFa: nextGeneral.site_name_fa.trim(), siteNameEn: nextGeneral.site_name_en.trim()"));
-  check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: nextGeneral.logo_url"));
+  check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteNameFa: nextBranding.site_name_fa.trim(), siteNameEn: nextBranding.site_name_en.trim()"));
+  check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: nextBranding.logo_url"));
   // v3.0.19 (per-theme logo upload): each logo field has its own
   // upload button, and each upload writes ONLY to its own field —
   // the old handler wrote the same data URL into all three.
@@ -739,7 +739,7 @@ function check(name, cond, extra) {
   check("logo file serving is traversal-safe", logoServiceSrc.includes("_NAME_RE = re.compile") && logoServiceSrc.includes("startswith(LOGO_DIR + os.sep)"));
   check("logo downscale uses window.Image, not the shadowed lucide import", settingsSrc.includes("new window.Image()") && !settingsSrc.includes("const img = new Image();"));
   check("Settings uploads pending logos as files before the settings PUTs", settingsSrc.includes("await uploadLogoFile(field, pending)") && settingsSrc.includes("postForm(`/settings/logo/${field}`") && settingsSrc.includes("pendingLogosRef.current[field] = resized"));
-  check("Settings migrates stored data URLs to files on save (atob, not fetch — CSP blocks fetch(data:))", settingsSrc.includes('startsWith("data:image/")') && settingsSrc.includes("dataUrlToBlob(nextGeneral[field])") && settingsSrc.includes("await uploadLogoFile(field, blob)"));
+  check("Settings migrates stored data URLs to files on save (atob, not fetch — CSP blocks fetch(data:))", settingsSrc.includes('startsWith("data:image/")') && settingsSrc.includes("dataUrlToBlob(nextBranding[field])") && settingsSrc.includes("await uploadLogoFile(field, blob)"));
   check("Settings skips a failed logo field and saves the rest with a clear message", settingsSrc.includes("failedLogoFields") && settingsSrc.includes('toast.error(t("settings.logoUploadFailed"))') && settingsSrc.includes("if (failedLogoFields.has(key)) continue"));
   check("demo mode keeps data URLs (static hosting cannot serve uploads)", settingsSrc.includes("if (DEMO_MODE)") && settingsSrc.includes("reader.readAsDataURL(resized)"));
   check("each logo field shows its own preview thumb", settingsSrc.includes("branding-logo-thumb-light") && settingsSrc.includes("branding-logo-thumb-dark") && settingsSrc.includes('className="branding-logo-thumb"'));
