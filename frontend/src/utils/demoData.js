@@ -325,7 +325,7 @@ function seed() {
         // v3.0.14: per-user linked social accounts (demo: single user).
         socialLinks: {telegram_linked: false, google_linked: false, github_linked: false},
         // v3.0.14: IPPanel demo state — patterns, phonebooks, tickets,
-        // drafts, outbox/inbox, numbers, users, packages. The mock
+        // outbox/inbox, numbers, users, packages. The mock
         // routes below read/write these; the demo DB persists them.
         ippanel: {
             patterns: [
@@ -351,14 +351,6 @@ function seed() {
                 {id: 1, subject: "Sender number not delivering", category_id: 2, description: "Messages from +9810001234 arrive late.", status: "open", created_at: isoDaysAgo(3), interactions: [{id: 1, author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
                 {id: 2, subject: "Invoice question", category_id: 1, description: "Please send the latest invoice.", status: "answered", created_at: isoDaysAgo(6), interactions: []},
             ],
-            draftGroups: [
-                {id: 1, title: "Promotions"},
-                {id: 2, title: "Reminders"},
-            ],
-            drafts: [
-                {id: 1, draft_group_id: 1, message: "Special offer: 20% off CloudPanel Pro this week!", created_at: isoDaysAgo(4)},
-                {id: 2, draft_group_id: 2, message: "Your license expires in 3 days — renew now.", created_at: isoDaysAgo(2)},
-            ],
             outbox: [
                 {id: 101, bulk_id: "demo-bulk-1", from_number: "+9810001234", message: "License LIC-DEMO-1234 for CloudPanel Pro is ready.", recipients: ["+989121234567", "+989352221100"], status: "sent", created_at: isoDaysAgo(1)},
                 {id: 102, bulk_id: "demo-bulk-2", from_number: "+9810001234", message: "Your verification code is 123456.", recipients: ["+989121234567"], status: "delivered", created_at: isoDaysAgo(2)},
@@ -374,7 +366,6 @@ function seed() {
             users: [
                 {id: 1, user_name: "demo", name_family: "Demo User", mobile_number: "+989121234567", email: "demo@demo.com", company: "Demo Co", status: "active", created_at: isoDaysAgo(30)},
             ],
-            tariff: {name: "Standard", price_per_sms: 120, currency: "rial", discount: 0},
             documents: [
                 {id: 1, title: "National ID card", status: "approved"},
                 {id: 2, title: "Business licence", status: "pending"},
@@ -389,8 +380,6 @@ function seed() {
             nextOptionId: 4,
             nextTicketId: 3,
             nextInteractionId: 2,
-            nextDraftGroupId: 3,
-            nextDraftId: 3,
             nextOutboxId: 103,
             nextUserId: 2,
         },
@@ -2899,40 +2888,7 @@ export async function mockRequest(method, endpoint, body) {
         const IP_GENDERS = [{id: 1, title: "Male"}, {id: 2, title: "Female"}];
         const IP_JOB_CATEGORIES = [{id: 1, title: "IT & Software"}, {id: 2, title: "Healthcare"}, {id: 3, title: "Education"}];
         const IP_JOB_SUB = {1: [{id: 11, title: "Developer"}, {id: 12, title: "DevOps"}], 2: [{id: 21, title: "Doctor"}, {id: 22, title: "Nurse"}], 3: [{id: 31, title: "Teacher"}]};
-        const DEMO_IPPANEL_TOKEN = "demo-ippanel-token";
         const rest = parts.slice(1);
-
-        // Auth (credentials in the body, not the stored key).
-        if (method === "POST" && barePath === "/ippanel/auth/login") {
-            if (!body || !body.username || !body.password) fail(400, "username and password are required");
-            return {token: DEMO_IPPANEL_TOKEN, user: {username: body.username}, expires_at: isoDaysFromNow(1)};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/send-sms-otp") {
-            if (!body || !body.token) fail(400, "token is required");
-            return {sent: true, demo_code: DEMO_2FA_CODE};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/confirm-otp") {
-            if (!body || !body.token || !body.otp) fail(400, "token and otp are required");
-            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
-            return {token: DEMO_IPPANEL_TOKEN, confirmed: true};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/forgot-password") {
-            if (!body || !body.username || !body.mobile) fail(400, "username and mobile are required");
-            return {sent: true, demo_code: DEMO_2FA_CODE};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/change-password") {
-            if (!body || !body.token || !body.otp || !body.password) fail(400, "token, otp and password are required");
-            if (String(body.otp).trim() !== DEMO_2FA_CODE) fail(401, "Invalid OTP code");
-            return {changed: true};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/logout") {
-            if (!body || !body.token) fail(400, "token is required");
-            return {logged_out: true};
-        }
-        if (method === "POST" && barePath === "/ippanel/auth/check-token") {
-            if (!body || !body.token) fail(400, "token is required");
-            return {valid: body.token === DEMO_IPPANEL_TOKEN, username: body.token === DEMO_IPPANEL_TOKEN ? "demo" : null};
-        }
 
         // Send lookups.
         if (method === "GET" && barePath === "/ippanel/send/provinces") return IP_PROVINCES;
@@ -3118,7 +3074,6 @@ export async function mockRequest(method, endpoint, body) {
             save();
             return user;
         }
-        if (method === "GET" && barePath === "/ippanel/users/tariff") return {...ipState().tariff};
         if (method === "POST" && barePath === "/ippanel/users/check-exist") {
             if (!body || !body.user_name) fail(400, "user_name is required");
             return {exists: ipState().users.some((u) => u.user_name === body.user_name), user_name: body.user_name};
@@ -3313,6 +3268,17 @@ export async function mockRequest(method, endpoint, body) {
         if (method === "GET" && barePath === "/ippanel/tickets") {
             return ipPage([...ipState().tickets], query.get("page"), query.get("per_page"));
         }
+        if (method === "GET" && barePath === "/ippanel/tickets/categories") {
+            // DEMO ONLY: the demo tickets carry no category names, so
+            // the categories are labelled "Category N" by id. The live
+            // backend returns the real IPPanel category names from the
+            // account's own tickets.
+            const seen = {};
+            for (const tk of ipState().tickets) {
+                if (tk.category_id != null) seen[tk.category_id] = true;
+            }
+            return Object.keys(seen).sort((a, b) => a - b).map((id) => ({id: Number(id), name: `Category ${id}`}));
+        }
         if (method === "GET" && barePath === "/ippanel/tickets/show") {
             const ticket = ipState().tickets.find((tk) => String(tk.id) === String(query.get("ticket_id")));
             if (!ticket) fail(404, "Ticket not found");
@@ -3328,64 +3294,6 @@ export async function mockRequest(method, endpoint, body) {
             if (ticket.status === "open") ticket.status = "answered";
             save();
             return ticket;
-        }
-
-        // Drafts.
-        if (method === "POST" && barePath === "/ippanel/drafts/groups") {
-            const st = ipState();
-            if (!body || !body.title) fail(400, "title is required");
-            const group = {id: st.nextDraftGroupId++, title: body.title};
-            st.draftGroups.unshift(group);
-            save();
-            return group;
-        }
-        if (method === "GET" && barePath === "/ippanel/drafts/groups") {
-            return [...ipState().draftGroups];
-        }
-        if (method === "PUT" && barePath === "/ippanel/drafts/groups") {
-            const st = ipState();
-            const group = st.draftGroups.find((g) => g.id === Number(body && body.draft_group_id));
-            if (!group) fail(404, "Draft group not found");
-            group.title = body.title;
-            save();
-            return group;
-        }
-        if (method === "POST" && barePath === "/ippanel/drafts/groups/delete") {
-            const st = ipState();
-            const id = Number(body && body.draft_group_id);
-            st.draftGroups = st.draftGroups.filter((g) => g.id !== id);
-            st.drafts = st.drafts.filter((d) => d.draft_group_id !== id);
-            save();
-            return {deleted: true, draft_group_id: id};
-        }
-        if (method === "POST" && barePath === "/ippanel/drafts") {
-            const st = ipState();
-            if (!body || body.draft_group_id == null || !body.message) fail(400, "draft_group_id and message are required");
-            const draft = {id: st.nextDraftId++, draft_group_id: Number(body.draft_group_id), message: body.message, created_at: new Date().toISOString()};
-            st.drafts.unshift(draft);
-            save();
-            return draft;
-        }
-        if (method === "GET" && barePath === "/ippanel/drafts") {
-            let list = [...ipState().drafts];
-            if (query.get("draft_group_id")) list = list.filter((d) => d.draft_group_id === Number(query.get("draft_group_id")));
-            return ipPage(list, query.get("page"), query.get("per_page"));
-        }
-        if (method === "PUT" && barePath === "/ippanel/drafts") {
-            const st = ipState();
-            const draft = st.drafts.find((d) => d.id === Number(body && body.draft_id));
-            if (!draft) fail(404, "Draft not found");
-            draft.message = body.message;
-            save();
-            return draft;
-        }
-        if (method === "POST" && barePath === "/ippanel/drafts/delete") {
-            const st = ipState();
-            const ids = new Set(((body && body.draft_ids) || []).map(Number));
-            const before = st.drafts.length;
-            st.drafts = st.drafts.filter((d) => !ids.has(d.id));
-            save();
-            return {deleted: before - st.drafts.length};
         }
 
         fail(404, `Demo API has no route ${method} ${path}`);
