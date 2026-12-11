@@ -721,9 +721,9 @@ def ippanel_list_tickets(page: int | None = None, per_page: int | None = None,
 @router.get("/tickets/categories")
 def ippanel_list_ticket_categories(db: Session = Depends(get_db),
                                    _user: User = Depends(get_current_user)):
-    # The Edge API has no ticket-categories endpoint and the docs publish
-    # no fixed department list — the departments are the distinct
-    # categories IPPanel reports on this account's own tickets.
+    # Primary source is the panel's own category list (GET
+    # /api/ticket/category); if that call fails, the service falls back
+    # to the distinct categories on the account's own tickets.
     return _wrap(lambda: ippanel.list_ticket_categories(_api_key(db)))
 
 

@@ -1111,24 +1111,73 @@ def validate_ticket_attachment(filename: str, content: bytes) -> None:
         raise ValueError("File is too large — maximum 10 MB.")
 
 
-def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> list:
-    """Distinct ticket categories (support departments) from this
-    account's own tickets.
+def _normalise_ticket_categories(data) -> list:
+    """Normalise a ticket-category list to [{"id": int, "name": str}].
 
-    The Edge API has NO ticket-categories endpoint, and the docs publish
-    no fixed department list — so the departments offered in the
-    new-ticket popup are the categories IPPanel reports on the
-    account's tickets (one page, up to 1000 tickets: the API maximum).
-    Returns [{"id": int, "name": str}] sorted by name. Tickets with no
-    named category are skipped, so an account with no tickets sees an
-    empty list — the full department list then only comes from the
-    user's own IPPanel panel. Do NOT hardcode department names here.
-
-    The new-ticket popup shows the user's own subject list (Reza,
-    2026-12-10) and resolves each name to its id from THIS list by
-    exact name match at runtime — a name absent from the account's
-    tickets has no id here and its option stays unselectable.
+    Accepts a bare list or a dict wrapping one ("items" / "categories" /
+    "list" / "data"), and a label under "name" or "title". Skips
+    unnamed or unidentified entries, collapses duplicates by id,
+    sorts by name.
     """
+    if isinstance(data, dict):
+        for key in ("items", "categories", "list", "data"):
+            if isinstance(data.get(key), list):
+                data = data[key]
+                break
+        else:
+            return []
+    if not isinstance(data, list):
+        return []
+    seen: dict[int, str] = {}
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        cid = item.get("id")
+        name = (item.get("name") or item.get("title") or "").strip()
+        if cid is None or not name:
+            continue
+        try:
+            cid = int(cid)
+        except (TypeError, ValueError):
+            continue
+        seen[cid] = name
+    return [{"id": cid, "name": seen[cid]}
+            for cid in sorted(seen, key=lambda c: seen[c])]
+
+
+def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> list:
+    """Full ticket-category (support department) list for this account.
+
+    Primary source: GET /api/ticket/category — the IPPanel panel's own
+    category list. The site's create-ticket form loads its subject
+    dropdown from exactly this endpoint (TicketCategory in the saved
+    page bundle, a plain GET with no parameters), and it lists EVERY
+    department — including ones this account has never ticketed in.
+    That is what the new-ticket popup needs: Reza's seven subjects
+    resolve by exact name match, and a subject with no ticket yet
+    must still be selectable.
+
+    The Edge API docs publish no ticket-categories endpoint, so if
+    this call fails for any reason (404 / 401 / timeout / non-JSON)
+    fall back to the distinct categories on the account's own tickets
+    (one page, up to 1000 tickets: the API maximum) — the previous
+    behaviour, which left ticket-less subjects unselectable. Returns
+    [{"id": int, "name": str}] sorted by name. Do NOT hardcode
+    department names here.
+
+    NOTE: this is the ticket/category endpoint, NOT the float-hint
+    service (panel/float-hint/*) — that one must never be called.
+    """
+    try:
+        with _http(client) as http:
+            data = _request(http, api_key, "GET", "/api/ticket/category",
+                            "ippanel list ticket categories")
+        items = _normalise_ticket_categories(data)
+        if items:
+            return items
+    except IppanelError:
+        pass
+    # Fallback: distinct categories on the account's own tickets.
     data = list_tickets(api_key, page=1, per_page=1000, client=client)
     items = data if isinstance(data, list) else (data or {}).get("data") or []
     seen: dict[int, str] = {}

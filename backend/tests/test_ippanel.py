@@ -403,9 +403,31 @@ def test_tickets(monkeypatch):
     assert "files" in fake.calls[3][2]
 
 
-def test_ticket_categories_aggregates_from_tickets(monkeypatch):
-    """No ticket-categories endpoint exists in the Edge API — the
-    departments are the distinct categories on the account's tickets."""
+def test_ticket_categories_from_category_endpoint(monkeypatch):
+    """GET /api/ticket/category is the panel's own full list (the
+    site's create-ticket form loads its subjects from it) — it lists
+    every department, including ones with no tickets yet."""
+    fake = FakeClient({("GET", "/api/ticket/category"): _ok_list([
+        {"id": 7, "title": "مالی"},
+        {"id": "3", "name": "فنی"},
+        {"id": 7, "title": "مالی"},
+        {"id": 9, "name": ""},
+        {"id": None, "name": "No id"},
+        {"id": 5},
+    ])})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    # name/title both accepted, string ids coerced, duplicates collapse,
+    # unnamed / unidentified entries skipped, sorted by name.
+    assert cats == [{"id": 3, "name": "فنی"}, {"id": 7, "name": "مالی"}]
+    # Only the category endpoint is called — no tickets fetch.
+    assert len(fake.calls) == 1
+    assert fake.calls[0][1].endswith("/api/ticket/category")
+
+
+def test_ticket_categories_fall_back_to_tickets(monkeypatch):
+    """If the category endpoint fails, the departments are the distinct
+    categories on the account's tickets (the previous behaviour)."""
     tickets = [
         {"ticket_id": 1, "category": {"id": 10, "name": "Plugins, Domains, API"}},
         {"ticket_id": 2, "category": {"id": 20, "title": "System Errors"}},
@@ -413,13 +435,17 @@ def test_ticket_categories_aggregates_from_tickets(monkeypatch):
         {"ticket_id": 4, "category": {"id": 30, "name": ""}},
         {"ticket_id": 5},
     ]
-    fake = FakeClient({("GET", "/api/ticket"): _ok_list(tickets)})
+    fake = FakeClient({
+        ("GET", "/api/ticket/category"): _not_found(),
+        ("GET", "/api/ticket"): _ok_list(tickets),
+    })
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
     # Duplicates collapse, unnamed / uncategorised tickets are skipped.
     assert cats == [{"id": 10, "name": "Plugins, Domains, API"}]
-    # One page, API maximum per_page.
-    assert fake.calls[0][2]["params"] == {"page": 1, "per_page": 1000}
+    # Category endpoint tried first, then one page of tickets, API max.
+    assert fake.calls[0][1].endswith("/api/ticket/category")
+    assert fake.calls[1][2]["params"] == {"page": 1, "per_page": 1000}
 
 
 def test_validate_ticket_attachment(monkeypatch):
@@ -516,10 +542,9 @@ def test_router_no_credit_route(client, auth_headers, monkeypatch):
 
 
 def test_router_ticket_categories(client, auth_headers, monkeypatch):
-    fake = FakeClient({("GET", "/api/ticket"): _ok_list([
-        {"ticket_id": 1, "category": {"id": 10, "name": "Plugins, Domains, API"}},
-        {"ticket_id": 2, "category": {"id": 10, "name": "Plugins, Domains, API"}},
-        {"ticket_id": 3, "category": {"id": 5, "name": "Billing"}},
+    fake = FakeClient({("GET", "/api/ticket/category"): _ok_list([
+        {"id": 10, "title": "Plugins, Domains, API"},
+        {"id": 5, "name": "Billing"},
     ])})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     _set_ippanel(client, auth_headers)

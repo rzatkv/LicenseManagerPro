@@ -844,25 +844,28 @@ html[data-accent-cycle] .wizard-step.current .wizard-step-btn {
    else moves). Same family as the accent cycle above (same accent
    palette, same always-on + reduced-motion rules, same
    html[data-accent-cycle] gate) but slower — 48s per leg (96s round
-   trip) instead of the accents' 24s — and far subtler: the wash only
-   ever moves a few RGB steps away from the plain page background, so
-   text contrast never changes and cards, buttons, text and every
-   other surface keep their own colours exactly.
+   trip) instead of the accents' 24s. Strengthened 2026-12-11: the
+   first wash only moved ~7-9 RGB steps, so in the light theme it
+   was effectively invisible and looked undone — the drift is now
+   ~30 RGB steps (light stops stay pastel, every channel >= 220),
+   plainly visible within seconds while text contrast stays
+   unchanged; cards, buttons, text and every other surface keep
+   their own colours exactly.
    Two keyframe sets because keyframes cannot read theme variables:
-   the light set drifts lavender-white -> rose-white -> blue-white,
+   the light set drifts lavender -> rose -> blue,
    the dark set drifts violet-navy -> plum-navy -> blue-navy. A theme
    flip swaps the animation-name, so the wash restarts in the new
    theme's palette (the flip itself is an instant snap by design, see
    the .theme-switching note above). */
 @keyframes bg-wash-light {
-  0% { background-color: #F3F0FA; }
-  50% { background-color: #F9E9F7; }
-  100% { background-color: #F0F2FA; }
+  0% { background-color: #E7DEF8; }
+  50% { background-color: #FADCEF; }
+  100% { background-color: #DCE7FB; }
 }
 @keyframes bg-wash-dark {
-  0% { background-color: #181230; }
-  50% { background-color: #2E142C; }
-  100% { background-color: #121B30; }
+  0% { background-color: #1D1338; }
+  50% { background-color: #3A1538; }
+  100% { background-color: #122242; }
 }
 /* Hosts: the page background itself (body — the canvas behind every
  * page) and the panel shell (.layout — it paints its own var(--bg)

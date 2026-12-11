@@ -1869,9 +1869,10 @@ const TICKET_FILE_MAX_BYTES = 10 * 1024 * 1024;
 // service, not the zip, not the live page, not guessing). The ids are
 // NOT hardcoded here: each name resolves to its category_id at runtime
 // from the live categories (GET /ippanel/tickets/categories) by exact
-// name match — a name absent from the account's tickets has no known
-// id and its option stays unselectable. Do not reorder, do not invent
-// ids.
+// name match — the live list is the panel's own full category list,
+// so every subject has an id; a name absent from that list has no
+// known id and its option stays unselectable. Do not reorder, do not
+// invent ids.
 const TICKET_REQUEST_SUBJECTS = [
     "ارسال به بلک لیست",
     "ارسال دکل LBS",
@@ -1999,10 +2000,10 @@ function TicketsSection() {
     // FAQ section.
     const selectedFaqs = createForm.subject ? (TICKET_SUBJECT_FAQS[createForm.subject] || []) : [];
 
-    // Categories come from IPPanel itself: the distinct categories on
-    // the account's own tickets (GET /ippanel/tickets/categories —
-    // the Edge API has no ticket-categories endpoint and the docs
-    // publish no fixed department list).
+    // Categories come from IPPanel itself (GET
+    // /ippanel/tickets/categories): the panel's own full category
+    // list, with a fallback to the distinct categories on the
+    // account's own tickets if that call fails.
     const loadCategories = useCallback(async () => {
         try {
             setCategoriesError(null);
