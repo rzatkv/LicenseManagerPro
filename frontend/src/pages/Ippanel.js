@@ -1868,11 +1868,11 @@ const TICKET_FILE_MAX_BYTES = 10 * 1024 * 1024;
 // the authoritative list; take it from no other source (not the web
 // service, not the zip, not the live page, not guessing). The ids are
 // NOT hardcoded here: each name resolves to its category_id at runtime
-// from the live categories (GET /ippanel/tickets/categories) by exact
-// name match — the live list is the panel's own full category list,
-// so every subject has an id; a name absent from that list has no
-// known id and its option stays unselectable. Do not reorder, do not
-// invent ids.
+// from the live categories (GET /ippanel/tickets/categories) by
+// normalised name match — the live list is the panel's own full
+// category list, so every subject has an id; a name absent from that
+// list has no known id and its option stays unselectable. Do not
+// reorder, do not invent ids.
 const TICKET_REQUEST_SUBJECTS = [
     "ارسال به بلک لیست",
     "ارسال دکل LBS",
@@ -1882,6 +1882,19 @@ const TICKET_REQUEST_SUBJECTS = [
     "فنی",
     "عدم ارسال",
 ];
+
+// Normalise a ticket-subject name for lookup only: strip ZWNJ/ZWJ,
+// collapse whitespace, unify Arabic ي/ك to Persian ی/ک. Displayed
+// names are never passed through this — they stay Reza's exact
+// strings.
+function normaliseTicketSubjectName(name) {
+    return String(name || "")
+        .replace(/[\u200C\u200D]/g, "")
+        .replace(/\u064A/g, "\u06CC")
+        .replace(/\u0643/g, "\u06A9")
+        .replace(/\s+/g, " ")
+        .trim();
+}
 
 // FAQs per subject, shown in the new-ticket popup when the subject is
 // selected — like the IPPanel site's own «سوالات متداول» sidebar:
@@ -1986,11 +1999,16 @@ function TicketsSection() {
 
     // The subject dropdown shows Reza's list (TICKET_REQUEST_SUBJECTS)
     // and resolves each name to its category_id from the live
-    // categories by exact name match. A name with no live id has no
+    // categories by normalised name match. Live names can differ
+    // from the dictated spellings by invisible characters (ZWNJ/ZWJ),
+    // extra spaces, or Arabic vs Persian letters (ي/ك vs ی/ک) —
+    // normalise both sides for the lookup only; displayed names
+    // stay Reza's exact strings. A name with no live id has no
     // known id — its option is shown but disabled, never submitted
     // with an invented id.
     const subjectOptions = TICKET_REQUEST_SUBJECTS.map((name) => {
-        const live = categories.find((c) => c.name === name);
+        const wanted = normaliseTicketSubjectName(name);
+        const live = categories.find((c) => normaliseTicketSubjectName(c.name) === wanted);
         return {name, id: live ? String(live.id) : ""};
     });
     const unresolvedSubjectCount = subjectOptions.filter((o) => !o.id).length;

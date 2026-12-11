@@ -448,6 +448,80 @@ def test_ticket_categories_fall_back_to_tickets(monkeypatch):
     assert fake.calls[1][2]["params"] == {"page": 1, "per_page": 1000}
 
 
+def test_ticket_categories_bare_list_primary(monkeypatch):
+    """A 200 with a bare list (no envelope) is normalised directly —
+    the generic envelope path would raise on it."""
+    fake = FakeClient({("GET", "/api/ticket/category"): FakeResp(200, [
+        {"id": 1, "name": "مالی"},
+        {"id": 2, "name": "فنی"},
+    ])})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    assert cats == [{"id": 2, "name": "فنی"}, {"id": 1, "name": "مالی"}]
+    # Only the category endpoint is called — no tickets fetch.
+    assert len(fake.calls) == 1
+
+
+def test_ticket_categories_id_name_mapping(monkeypatch):
+    """A dict mapping id -> name (under the envelope's data) is a
+    valid category payload."""
+    fake = FakeClient({("GET", "/api/ticket/category"): FakeResp(200, {
+        "data": {"7": "مالی", "3": "فنی"},
+        "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+    })})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    assert cats == [{"id": 3, "name": "فنی"}, {"id": 7, "name": "مالی"}]
+    assert len(fake.calls) == 1
+
+
+def test_ticket_categories_category_id_label_fields(monkeypatch):
+    """Items may carry the id under category_id/categoryId and the
+    label under label."""
+    fake = FakeClient({("GET", "/api/ticket/category"): _ok_list([
+        {"category_id": "4", "label": "مشکلات سامانه"},
+        {"categoryId": 5, "label": "عدم ارسال"},
+        {"id": 6, "name": "ویرایش اطلاعات"},
+    ])})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    assert cats == [
+        {"id": 5, "name": "عدم ارسال"},
+        {"id": 4, "name": "مشکلات سامانه"},
+        {"id": 6, "name": "ویرایش اطلاعات"},
+    ]
+    assert len(fake.calls) == 1
+
+
+def test_ticket_categories_result_wrapped_list(monkeypatch):
+    """A list wrapped under "result" inside the envelope's data is
+    unwrapped."""
+    fake = FakeClient({("GET", "/api/ticket/category"): FakeResp(200, {
+        "data": {"result": [{"id": 1, "name": "مالی"}]},
+        "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+    })})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    assert cats == [{"id": 1, "name": "مالی"}]
+    assert len(fake.calls) == 1
+
+
+def test_ticket_categories_auth_failure_falls_back(monkeypatch):
+    """A 401 on the category endpoint still falls back to the
+    account's own tickets instead of failing the popup."""
+    fake = FakeClient({
+        ("GET", "/api/ticket/category"): _unauthorized(),
+        ("GET", "/api/ticket"): _ok_list([
+            {"ticket_id": 1, "category": {"id": 10, "name": "مالی"}},
+        ]),
+    })
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    assert cats == [{"id": 10, "name": "مالی"}]
+    assert fake.calls[0][1].endswith("/api/ticket/category")
+    assert fake.calls[1][2]["params"] == {"page": 1, "per_page": 1000}
+
+
 def test_validate_ticket_attachment(monkeypatch):
     # Allowed: jpg / jpeg / png / zip / pdf / rar, case-insensitive,
     # up to 10 MB. (The site's own form allows pdf/rar too — the Edge

@@ -1114,17 +1114,34 @@ def validate_ticket_attachment(filename: str, content: bytes) -> None:
 def _normalise_ticket_categories(data) -> list:
     """Normalise a ticket-category list to [{"id": int, "name": str}].
 
-    Accepts a bare list or a dict wrapping one ("items" / "categories" /
-    "list" / "data"), and a label under "name" or "title". Skips
+    Accepts a bare list; a dict wrapping one ("items" / "categories" /
+    "list" / "data" / "result"); or a dict mapping id -> name
+    (e.g. {"1": "مالی"}). Item ids live under "id" / "category_id" /
+    "categoryId", labels under "name" / "title" / "label". Skips
     unnamed or unidentified entries, collapses duplicates by id,
     sorts by name.
     """
     if isinstance(data, dict):
-        for key in ("items", "categories", "list", "data"):
+        for key in ("items", "categories", "list", "data", "result"):
             if isinstance(data.get(key), list):
                 data = data[key]
                 break
         else:
+            # id -> name mapping, e.g. {"1": "مالی", "2": "فنی"}.
+            mapping: dict[int, str] = {}
+            for key, value in data.items():
+                if not isinstance(value, str):
+                    continue
+                name = value.strip()
+                if not name:
+                    continue
+                try:
+                    mapping[int(key)] = name
+                except (TypeError, ValueError):
+                    continue
+            if mapping:
+                return [{"id": cid, "name": mapping[cid]}
+                        for cid in sorted(mapping, key=lambda c: mapping[c])]
             return []
     if not isinstance(data, list):
         return []
@@ -1133,7 +1150,12 @@ def _normalise_ticket_categories(data) -> list:
         if not isinstance(item, dict):
             continue
         cid = item.get("id")
-        name = (item.get("name") or item.get("title") or "").strip()
+        if cid is None:
+            cid = item.get("category_id")
+        if cid is None:
+            cid = item.get("categoryId")
+        name = (item.get("name") or item.get("title")
+                or item.get("label") or "").strip()
         if cid is None or not name:
             continue
         try:
@@ -1154,29 +1176,87 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
     page bundle, a plain GET with no parameters), and it lists EVERY
     department — including ones this account has never ticketed in.
     That is what the new-ticket popup needs: Reza's seven subjects
-    resolve by exact name match, and a subject with no ticket yet
+    resolve by name match, and a subject with no ticket yet
     must still be selectable.
 
-    The Edge API docs publish no ticket-categories endpoint, so if
-    this call fails for any reason (404 / 401 / timeout / non-JSON)
-    fall back to the distinct categories on the account's own tickets
+    The primary call is a manual GET (not the generic ``_request``):
+    a 200 with a bare list is normalised directly, a dict payload
+    goes through the envelope first — the endpoint's shape is
+    undocumented and has varied (bare list / envelope / id->name
+    mapping), and the generic path raises on a bare list. The Edge
+    API docs publish no ticket-categories endpoint, so if this call
+    fails for any reason (404 / 401 / timeout / non-JSON) fall back
+    to the distinct categories on the account's own tickets
     (one page, up to 1000 tickets: the API maximum) — the previous
     behaviour, which left ticket-less subjects unselectable. Returns
     [{"id": int, "name": str}] sorted by name. Do NOT hardcode
     department names here.
 
+    Logging (counts and reasons only, never the API key) records
+    which source answered, so a live panel that still shows only
+    one subject can be diagnosed from the service journal.
+
     NOTE: this is the ticket/category endpoint, NOT the float-hint
     service (panel/float-hint/*) — that one must never be called.
     """
+    action = "ippanel list ticket categories"
     try:
         with _http(client) as http:
-            data = _request(http, api_key, "GET", "/api/ticket/category",
-                            "ippanel list ticket categories")
+            try:
+                resp = http.get(f"{BASE_URL}/api/ticket/category",
+                                headers=_headers(api_key), timeout=_TIMEOUT)
+            except httpx.TimeoutException as exc:
+                raise IppanelError(f"{action} timed out after {_TIMEOUT}s") from exc
+            except httpx.HTTPError as exc:
+                raise IppanelError(f"{action} request failed: {exc}") from exc
+            if resp.status_code == 401:
+                # 401 with no usable envelope: still an auth failure.
+                try:
+                    _check_envelope(resp.json(), action)
+                except IppanelError:
+                    raise
+                raise IppanelAuthError(
+                    f"{action} failed: invalid or expired API key",
+                    status_code=401)
+            if resp.status_code not in (200, 201):
+                # A 4xx/5xx usually still carries the meta envelope
+                # (e.g. 422 + code "400-2") — surface its code/message
+                # instead of a bare HTTP status; fall back to the
+                # status only when the body is not a parseable envelope.
+                try:
+                    _check_envelope(resp.json(), action)
+                except IppanelError as exc:
+                    if not exc.status_code:
+                        exc.status_code = resp.status_code
+                    raise
+                except ValueError:
+                    pass
+                raise IppanelError(
+                    f"{action} failed: HTTP {resp.status_code}",
+                    status_code=resp.status_code)
+            try:
+                payload = resp.json()
+            except ValueError as exc:
+                raise IppanelError(
+                    f"{action} failed: non-JSON response from ippanel") from exc
+            if isinstance(payload, list):
+                data = payload
+            elif isinstance(payload, dict):
+                data = _check_envelope(payload, action)
+            else:
+                raise IppanelError(f"{action} failed: unexpected response")
         items = _normalise_ticket_categories(data)
         if items:
+            logger.info("ippanel ticket categories: primary returned %d",
+                        len(items))
             return items
-    except IppanelError:
-        pass
+        logger.warning(
+            "ippanel ticket categories: primary returned no categories, "
+            "falling back to tickets")
+    except IppanelError as exc:
+        logger.warning(
+            "ippanel ticket categories: primary failed (%s), "
+            "falling back to tickets", exc)
     # Fallback: distinct categories on the account's own tickets.
     data = list_tickets(api_key, page=1, per_page=1000, client=client)
     items = data if isinstance(data, list) else (data or {}).get("data") or []
@@ -1188,5 +1268,8 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
         if cid is None or not name:
             continue
         seen[int(cid)] = name
-    return [{"id": cid, "name": seen[cid]}
-            for cid in sorted(seen, key=lambda c: seen[c])]
+    fallback = [{"id": cid, "name": seen[cid]}
+                for cid in sorted(seen, key=lambda c: seen[c])]
+    logger.info("ippanel ticket categories: fallback returned %d",
+                len(fallback))
+    return fallback
