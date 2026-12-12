@@ -30,13 +30,32 @@ import "../styles/Ippanel.css";
 // down). There is deliberately NO voice-call section: only VOTP
 // (voice OTP) exists on the provider side.
 
+// Accept every list shape the backend (or a raw Edge-shaped payload)
+// can produce: bare list; data/items/tickets/list/results/rows; or a
+// Laravel-style paginator nested one level deeper (data.data). The
+// live ticket list rendered empty because the rows nested under a key
+// this did not look at — do not add a shape here without a test.
 const asList = (data) => {
     if (Array.isArray(data)) return data;
-    if (data && Array.isArray(data.data)) return data.data;
-    if (data && Array.isArray(data.items)) return data.items;
+    if (data && typeof data === "object") {
+        for (const key of ["data", "items", "tickets", "list", "results", "rows"]) {
+            if (Array.isArray(data[key])) return data[key];
+        }
+        if (data.data && typeof data.data === "object") return asList(data.data);
+    }
     return [];
 };
-const asTotal = (data, list) => (data && data.total != null ? data.total : list.length);
+const asTotal = (data, list) => {
+    if (data && data.total != null) return data.total;
+    if (data && data.data && data.data.total != null) return data.data.total;
+    return list.length;
+};
+// Edge ticket rows carry state/category as {id, name} objects on the
+// list endpoint (docs/ticket/list-ticket.md) and as plain strings on
+// the details endpoint — accept both. There is no `status` field on
+// list rows, which is why the status badge rendered blank.
+const ticketStateName = (tk) => (typeof tk.state === "string" ? tk.state : (tk.state && tk.state.name)) || tk.status || "—";
+const ticketCategoryName = (tk) => (typeof tk.category === "string" ? tk.category : (tk.category && tk.category.name)) || tk.category_id || "—";
 const splitList = (value) => String(value || "").split(/[\n,]+/).map((v) => v.trim()).filter(Boolean);
 const parseJson = (value, fallback) => {
     try {
@@ -2163,8 +2182,8 @@ function TicketsSection() {
                                 {rows.map((tk) => (
                                     <tr key={tk.id}>
                                         <td>{tk.subject}</td>
-                                        <td>{(tk.category && tk.category.name) || tk.category_id}</td>
-                                        <td><span className="badge">{tk.status}</span></td>
+                                        <td>{ticketCategoryName(tk)}</td>
+                                        <td><span className="badge">{ticketStateName(tk)}</span></td>
                                         <td>{tk.created_at ? formatDateTimeInSystem(tk.created_at, calendarSystem, lang) : "—"}</td>
                                         <td className="ippanel-row-actions">
                                             <button type="button" className="btn-ghost" onClick={() => openTicket(tk.id)}>{t("ippanel.view")}</button>

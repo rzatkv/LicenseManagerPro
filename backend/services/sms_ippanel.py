@@ -1077,9 +1077,29 @@ def create_ticket(api_key: str, subject: str, category_id: int, description: str
 
 def list_tickets(api_key: str, page: int | None = None, per_page: int | None = None,
                  client: httpx.Client | None = None):
+    """List tickets, normalised to {"items": [...], "total": int}.
+
+    The raw Edge shape is normalised by _normalise_ticket_list (the
+    docs show a bare list in data, but the live list rendered empty —
+    so every plausible nesting is accepted). The router returns this
+    dict as-is; the frontend reads items/total from it.
+    """
     with _http(client) as http:
-        return _request(http, api_key, "GET", "/api/ticket", "ippanel list tickets",
-                        params=_clean({"page": page, "per_page": per_page}) or None)
+        raw = _request(http, api_key, "GET", "/api/ticket", "ippanel list tickets",
+                       params=_clean({"page": page, "per_page": per_page}) or None)
+    result = _normalise_ticket_list(raw, page=page, per_page=per_page)
+    # TEMPORARY (remove once the live shape is confirmed): log the raw
+    # shape only — types, keys and counts, never ticket content — so the
+    # live response shape can be proven from the server log.
+    inner_keys = (sorted(raw["data"].keys())
+                  if isinstance(raw, dict) and isinstance(raw.get("data"), dict)
+                  else "-")
+    logger.info(
+        "ippanel ticket list: raw type=%s keys=%s inner_data_keys=%s normalised=%d",
+        type(raw).__name__,
+        sorted(raw.keys()) if isinstance(raw, dict) else "-",
+        inner_keys, len(result["items"]))
+    return result
 
 
 def show_ticket(api_key: str, ticket_id, client: httpx.Client | None = None) -> dict:
@@ -1123,6 +1143,48 @@ def validate_ticket_attachment(filename: str, content: bytes) -> None:
             "RAR files are accepted.")
     if len(content) > TICKET_ATTACHMENT_MAX_BYTES:
         raise ValueError("File is too large — maximum 10 MB.")
+
+
+_TICKET_LIST_KEYS = ("data", "items", "tickets", "list", "results", "rows")
+
+
+def _normalise_ticket_list(data, page=None, per_page=None) -> dict:
+    """Normalise any ticket-list shape to {"items", "total", "page", "per_page"}.
+
+    The Edge docs (docs/ticket/list-ticket.md in ippanelcom/Edge-Document)
+    show data as a bare list with pagination in meta — but the live list
+    rendered empty, so the live shape must nest the rows somewhere the
+    old code did not look. Accept: a bare list; a dict with the list under
+    data / items / tickets / list / results / rows; or a Laravel-style
+    paginator nested one level deeper (data: {data: [...], total}).
+    Total comes from the same level as the list (total / count) when
+    present, else the list length. Never raises on an unknown shape —
+    it yields an empty list.
+    """
+    items: list = []
+    total = None
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        for key in _TICKET_LIST_KEYS:
+            value = data.get(key)
+            if isinstance(value, list):
+                items = value
+                total = data.get("total", data.get("count"))
+                break
+            if isinstance(value, dict):
+                inner = _normalise_ticket_list(value)
+                if inner["items"] or inner["total"]:
+                    items = inner["items"]
+                    total = inner["total"]
+                    break
+    if total is None:
+        total = len(items)
+    try:
+        total = int(total)
+    except (TypeError, ValueError):
+        total = len(items)
+    return {"items": items, "total": total, "page": page, "per_page": per_page}
 
 
 def _normalise_ticket_categories(data) -> list:
@@ -1426,8 +1488,10 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
             "ippanel ticket categories: primary failed (%s), "
             "falling back to tickets", exc)
     # Fallback: distinct categories on the account's own tickets.
-    data = list_tickets(api_key, page=1, per_page=1000, client=client)
-    items = data if isinstance(data, list) else (data or {}).get("data") or []
+    # list_tickets already normalises every list shape to
+    # {"items": [...], "total": ...}.
+    result = list_tickets(api_key, page=1, per_page=1000, client=client)
+    items = result.get("items") if isinstance(result, dict) else (result or [])
     seen: dict[int, str] = {}
     for tk in items if isinstance(items, list) else []:
         cat = (tk or {}).get("category") or {}

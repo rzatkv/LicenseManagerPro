@@ -399,7 +399,7 @@ def test_tickets(monkeypatch):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     assert ippanel.create_ticket(API_KEY, "s", 1, "d")["ticket_id"] == 11
     assert "files" not in fake.calls[0][2]  # no attachment -> no multipart files
-    assert ippanel.list_tickets(API_KEY)[0]["ticket_id"] == 11
+    assert ippanel.list_tickets(API_KEY)["items"][0]["ticket_id"] == 11
     assert ippanel.show_ticket(API_KEY, 11)["ticket_id"] == 11
     assert fake.calls[2][2]["params"] == {"ticket_id": 11}
     assert ippanel.reply_ticket(API_KEY, 11, "reply",
@@ -470,6 +470,52 @@ def test_json_body_still_sends_json():
                          {"message": "hi", "recipients": [TO]}, client=client)
     req = captured[0]
     assert req.headers["content-type"] == "application/json"
+
+
+def test_ticket_list_shapes(monkeypatch):
+    """list_tickets normalises every plausible live shape to
+    {"items", "total"} — the live list rendered empty because the rows
+    nested under a key the old code did not look at. Each case is a raw
+    Edge envelope (data + meta.status true) with a different data shape.
+    """
+    rows = [{"ticket_id": 11, "subject": "a"}, {"ticket_id": 12, "subject": "b"}]
+    cases = [
+        # (raw data in the envelope, expected items, expected total)
+        (rows, rows, 2),                          # bare list (docs shape)
+        ({"data": rows}, rows, 2),
+        ({"items": rows}, rows, 2),
+        ({"tickets": rows}, rows, 2),
+        ({"list": rows}, rows, 2),
+        ({"results": rows}, rows, 2),
+        ({"rows": rows}, rows, 2),
+        ({"data": {"data": rows, "total": 30}}, rows, 30),  # Laravel paginator
+        ({"data": {"items": rows, "total": 7}}, rows, 7),
+        ({"data": []}, [], 0),
+        ([], [], 0),
+    ]
+    for raw, expected_items, total in cases:
+        fake = FakeClient({("GET", "/api/ticket"): FakeResp(200, {
+            "data": raw,
+            "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+        })})
+        monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+        result = ippanel.list_tickets(API_KEY, page=1, per_page=10)
+        assert result["items"] == expected_items, raw
+        assert result["total"] == total, raw
+        assert result["page"] == 1 and result["per_page"] == 10
+
+
+def test_ticket_list_unknown_shape_is_empty_not_an_error(monkeypatch):
+    """An unrecognised shape yields an empty list (and the temporary
+    shape log), never an exception — the panel shows an empty state
+    instead of crashing the tickets tab."""
+    fake = FakeClient({("GET", "/api/ticket"): FakeResp(200, {
+        "data": {"something_else": {"weird": True}},
+        "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+    })})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    result = ippanel.list_tickets(API_KEY)
+    assert result == {"items": [], "total": 0, "page": None, "per_page": None}
 
 
 def test_ticket_categories_from_category_endpoint(monkeypatch):
