@@ -691,11 +691,11 @@ def test_ticket_categories_faq_envelope_shape(monkeypatch):
     ]
 
 
-def test_ticket_categories_subject_resolution_log(monkeypatch, caplog):
-    """The temporary resolution log shows where each of Reza's
-    seven subjects resolved — sub, top, faq — or UNMATCHED, with
-    the same priority as the frontend lookup (sub-categories
-    first, then top-level, then FAQ categories)."""
+def test_ticket_categories_no_temporary_resolution_logs(monkeypatch, caplog):
+    """The temporary subject-resolution + FAQ-names logs are gone
+    (live mapping confirmed 2026-12-12: all seven subjects resolve,
+    none unmatched) — the categories response keeps its shape, and
+    neither log line appears anymore."""
     def sub_categories(fake, kwargs):
         cid = kwargs.get("params", {}).get("category_id")
         if cid == 3:
@@ -715,17 +715,16 @@ def test_ticket_categories_subject_resolution_log(monkeypatch, caplog):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     with caplog.at_level(logging.INFO, logger="services.sms_ippanel"):
         result = ippanel.list_ticket_categories(API_KEY)
+    assert result["categories"] == [
+        {"id": 3, "name": "فنی",
+         "sub_categories": [{"id": 31, "name": "ارسال دکل LBS"}]},
+        {"id": 7, "name": "مالی", "sub_categories": []},
+    ]
     assert result["faq_categories"] == [
         {"id": 91, "name": "ارسال به بلک لیست"},
     ]
-    assert "ippanel ticket categories: subject resolution=" in caplog.text
-    assert "'ارسال دکل LBS': 'sub:ارسال دکل LBS(31)'" in caplog.text
-    assert "'مالی': 'top:مالی(7)'" in caplog.text
-    assert "'فنی': 'top:فنی(3)'" in caplog.text
-    assert "'ارسال به بلک لیست': 'faq:ارسال به بلک لیست(91)'" in caplog.text
-    assert "'ویرایش اطلاعات': 'UNMATCHED'" in caplog.text
-    assert "'مشکلات سامانه': 'UNMATCHED'" in caplog.text
-    assert "'عدم ارسال': 'UNMATCHED'" in caplog.text
+    assert "ippanel ticket categories: subject resolution=" not in caplog.text
+    assert "ippanel ticket categories: faq category names=" not in caplog.text
 
 
 def test_validate_ticket_attachment(monkeypatch):

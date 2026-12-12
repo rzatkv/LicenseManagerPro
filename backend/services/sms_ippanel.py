@@ -1167,68 +1167,6 @@ def _normalise_ticket_categories(data) -> list:
             for cid in sorted(seen, key=lambda c: seen[c])]
 
 
-# Reza's seven ticket subjects (dictated 2026-12-10, same order as
-# TICKET_REQUEST_SUBJECTS in frontend/src/pages/Ippanel.js). Used
-# ONLY by the temporary subject-resolution log below — never to
-# invent ids or to fuzzy-match: a subject matches a live name only
-# by exact normalised equality.
-_TICKET_REQUEST_SUBJECTS = [
-    "ارسال به بلک لیست",
-    "ارسال دکل LBS",
-    "مالی",
-    "ویرایش اطلاعات",
-    "مشکلات سامانه",
-    "فنی",
-    "عدم ارسال",
-]
-
-
-def _normalise_ticket_subject_name(name) -> str:
-    """Mirror of the frontend normaliseTicketSubjectName (Ippanel.js):
-    strip ZWNJ/ZWJ, Arabic ي/ك -> Persian ی/ک, collapse whitespace.
-    Used only by the temporary subject-resolution log."""
-    text = str(name or "").replace("\u200c", "").replace("\u200d", "")
-    text = text.replace("\u064a", "\u06cc").replace("\u0643", "\u06a9")
-    return " ".join(text.split())
-
-
-def _log_ticket_subject_resolution(items, faq_categories) -> None:
-    """TEMPORARY — remove once the live mapping is confirmed.
-    Logs, for each of Reza's seven subjects, where it resolved —
-    "sub:<name>(<id>)", "top:<name>(<id>)", "faq:<name>(<id>)" —
-    or UNMATCHED. Mirrors the frontend subjectOptions lookup
-    (sub-categories first, then top-level, then FAQ categories)
-    with the same normalisation, so the log predicts exactly what
-    the popup enables. Near-misses are NOT matches: ویرایش کاربری
-    ≠ ویرایش اطلاعات, سایر مشکلات ≠ مشکلات سامانه, درخواست و
-    پیشنهاد فنی ≠ فنی, مشکل نرسیدن پیامک ≠ عدم ارسال, LBS ≠ ارسال
-    دکل LBS (live 2026-12-12)."""
-    resolution = {}
-    for subject in _TICKET_REQUEST_SUBJECTS:
-        wanted = _normalise_ticket_subject_name(subject)
-        found = None
-        for c in items:
-            sub = next((s for s in c.get("sub_categories", [])
-                        if _normalise_ticket_subject_name(s.get("name")) == wanted),
-                       None)
-            if sub is not None:
-                found = f"sub:{sub['name']}({sub['id']})"
-                break
-        if found is None:
-            top = next((c for c in items
-                        if _normalise_ticket_subject_name(c.get("name")) == wanted),
-                       None)
-            if top is not None:
-                found = f"top:{top['name']}({top['id']})"
-        if found is None:
-            faq = next((f for f in faq_categories
-                        if _normalise_ticket_subject_name(f.get("name")) == wanted),
-                       None)
-            if faq is not None:
-                found = f"faq:{faq['name']}({faq['id']})"
-        resolution[subject] = found if found is not None else "UNMATCHED"
-    logger.info("ippanel ticket categories: subject resolution=%s", resolution)
-
 
 def _fetch_ticket_sub_categories(http, api_key: str, category_id: int) -> list:
     """Sub-categories of one top-level ticket category.
@@ -1357,14 +1295,9 @@ def _ticket_categories_response(items, api_key, client):
     {"categories": [...], "faq_categories": [...]} — the FAQ
     categories are fetched independently of the primary/fallback
     source, so they are present even when the category list fell
-    back to the account's tickets. Logs the FAQ names and the
-    per-subject resolution once at INFO (TEMPORARY — remove both
-    lines once the live mapping is confirmed on the panel).
+    back to the account's tickets.
     """
     faq = list_ticket_faq_categories(api_key, client)
-    logger.info("ippanel ticket categories: faq category names=%s",
-                [f["name"] for f in faq])
-    _log_ticket_subject_resolution(items, faq)
     return {"categories": items, "faq_categories": faq}
 
 
