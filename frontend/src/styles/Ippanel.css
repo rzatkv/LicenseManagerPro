@@ -54,4 +54,8 @@
 .ippanel-faq-item { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .ippanel-faq-question { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 16px; min-height: 40px; padding: 8px 16px; border: 0; background: transparent; color: var(--text); font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer; text-align: start; }
 .ippanel-faq-question svg { flex-shrink: 0; color: var(--muted); }
-.ippanel-faq-answer { margin: 0; padding: 0 16px 12px; color: var(--text); font-size: 14px; line-height: 1.8; }
+/* NOTE: the selector carries .modal-card on purpose — index.css has a
+   blanket `.modal-card p { color: var(--muted); ... }` rule (specificity
+   0,1,1) that outranks a bare class, so a plain .ippanel-faq-answer
+   would still render muted inside this modal. */
+.modal-card .ippanel-faq-answer { margin: 0; padding: 0 16px 12px; color: var(--text); font-size: 14px; line-height: 1.8; }
