@@ -568,7 +568,7 @@ function check(name, cond, extra) {
   check("ippanel ticket create works with a sub-category id", ticket && ticket.status === "open" && ticket.category && ticket.category.id === 103 && ticket.category.name === "ارسال به بلک لیست", JSON.stringify(ticket && ticket.category));
   check("ippanel ticket create returns an Edge-shaped waiting state", ticket && ticket.state && ticket.state.id === 2, JSON.stringify(ticket && ticket.state));
   const tickets = await mockRequest("GET", "/ippanel/tickets?page=1&per_page=10");
-  check("ippanel tickets list the new ticket first", tickets.items && tickets.items[0].id === ticket.id && tickets.total === 3, JSON.stringify(tickets && tickets.total));
+  check("ippanel tickets list the new ticket first", tickets.items && tickets.items[0].id === ticket.id && tickets.total === 4, JSON.stringify(tickets && tickets.total));
   const shownTicket = await mockRequest("GET", `/ippanel/tickets/show?ticket_id=${ticket.id}`);
   check("ippanel ticket show works", shownTicket && shownTicket.subject === "Demo ticket", JSON.stringify(shownTicket && shownTicket.id));
   let emptySubjectFailed = false;
@@ -601,11 +601,27 @@ function check(name, cond, extra) {
   // list-ticket.md) render as Persian labels with badge tones in the
   // list AND the details popup — the old ticketStateName showed the raw
   // English name. The seeded rows cover ids 2 and 3; id 3's name is the
-  // docs-verified "replied", not "answered".
-  check("tickets table + details use ticketStatusInfo with Persian labels for all five Edge states", ticketDetailsSrc.includes("ticketStatusInfo(tk, t)") && ticketDetailsSrc.includes("ticketStatusInfo(viewing, t)") && ticketDetailsSrc.includes("ticketStatusWaitingResponse") && ticketDetailsSrc.includes("ticketStatusWaitingSupport") && ticketDetailsSrc.includes("ticketStatusAnswered") && ticketDetailsSrc.includes("ticketStatusClosed") && ticketDetailsSrc.includes("ticketStatusForwarded") && !ticketDetailsSrc.includes("ticketStateName"), "ticket status mapping");
+  // docs-verified "replied", not "answered". Live 2026-12-12: Edge also
+  // returned the undocumented state name "forward_for_more_review" with
+  // no documented state_id (IPPanel's own page renders it as «ارجاع به
+  // واحد مربوطه») — the id-5 branch maps that name explicitly, and the
+  // seeded ticket id 3 pins the name-only shape.
+  check("tickets table + details use ticketStatusInfo with Persian labels for all five Edge states", ticketDetailsSrc.includes("ticketStatusInfo(tk, t)") && ticketDetailsSrc.includes("ticketStatusInfo(viewing, t)") && ticketDetailsSrc.includes("ticketStatusWaitingResponse") && ticketDetailsSrc.includes("ticketStatusWaitingSupport") && ticketDetailsSrc.includes("ticketStatusAnswered") && ticketDetailsSrc.includes("ticketStatusClosed") && ticketDetailsSrc.includes("ticketStatusForwarded") && ticketDetailsSrc.includes("forward_for_more_review") && !ticketDetailsSrc.includes("ticketStateName"), "ticket status mapping");
   check("ippanel seeded tickets carry Edge-shaped state objects (id 3 is 'replied')", firstSeeded && firstSeeded.state && firstSeeded.state.id === 3 && firstSeeded.state.name === "replied" && tickets.items.find((tk) => tk.id === 2) && tickets.items.find((tk) => tk.id === 2).state && tickets.items.find((tk) => tk.id === 2).state.id === 2, JSON.stringify(tickets.items.map((tk) => [tk.id, tk.state])));
+  const forwardedSeeded = tickets.items.find((tk) => tk.id === 3);
+  check("ippanel seeded forwarded ticket carries the live forward_for_more_review state name with no id", forwardedSeeded && forwardedSeeded.state && forwardedSeeded.state.name === "forward_for_more_review" && forwardedSeeded.state.id == null && forwardedSeeded.state_id == null, JSON.stringify(forwardedSeeded && forwardedSeeded.state));
+  const shownForwarded = await mockRequest("GET", "/ippanel/tickets/show?ticket_id=3");
+  check("ippanel ticket show returns the forward_for_more_review state for the forwarded seed", shownForwarded && shownForwarded.state && shownForwarded.state.name === "forward_for_more_review", JSON.stringify(shownForwarded && shownForwarded.state));
   const ticketDetailsCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Ippanel.css"), "utf8");
   check("ticket details styles exist (layout + own bubbles + reply bar)", ticketDetailsCss.includes(".ippanel-ticket-details") && ticketDetailsCss.includes(".ippanel-chat-bubble.own") && ticketDetailsCss.includes(".ippanel-replybar"), "details styles");
+  // Reply-bar paperclip (2026-12-12): the icon was invisible because
+  // `.btn-ghost` (same specificity, later in the bundle) overrode the
+  // attach button's `padding: 0` with `10px 18px`, squeezing the SVG
+  // to 0px wide. The fix beats .btn-ghost on specificity
+  // (`.ippanel-replybar button.ippanel-replybar-attach`), keeps the
+  // 36px circle, and pins the icon at 18px with flex 0 0 auto + an
+  // explicit var(--text) color in both themes.
+  check("reply-bar attach button beats .btn-ghost on specificity (paperclip keeps its 36px circle)", ticketDetailsCss.includes(".ippanel-replybar button.ippanel-replybar-attach") && ticketDetailsCss.includes(".ippanel-replybar button.ippanel-replybar-attach svg") && ticketDetailsCss.includes("flex: 0 0 auto; width: 18px; height: 18px; color: var(--text)"), "attach button CSS");
   // Documents + sender numbers (2026-12-12): Edge-shaped rows render
   // real Persian statuses — documents derive theirs from
   // user_document, numbers from gets (send/assignee stay "unknown"

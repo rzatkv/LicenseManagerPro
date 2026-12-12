@@ -63,6 +63,12 @@ const asTotal = (data, list) => {
 // An unknown value renders as-is with a neutral badge — never invent
 // a mapping. The legacy `status` string ("open"/"answered") is only a
 // fallback for old demo rows.
+// Live 2026-12-12: Edge returned the state name
+// "forward_for_more_review" (IPPanel's own ticket page renders it as
+// «ارجاع به واحد مربوطه») — it is NOT in the Edge docs, which list
+// only the five state_ids and the example name "replied", and it
+// arrived without a matching state_id, so the id-5 branch missed it.
+// Map the name explicitly to the Forwarded label.
 const ticketStatusInfo = (tk, t) => {
     const raw = tk ? (tk.state ?? tk.status) : null;
     const rawName = raw && typeof raw === "object" ? raw.name : raw;
@@ -73,7 +79,7 @@ const ticketStatusInfo = (tk, t) => {
     if (idNum === 2 || key === "waiting for support") return {label: t("ippanel.ticketStatusWaitingSupport"), tone: "badge-warning"};
     if (idNum === 3 || key === "replied" || key === "answered") return {label: t("ippanel.ticketStatusAnswered"), tone: "badge-success"};
     if (idNum === 4 || key === "closed") return {label: t("ippanel.ticketStatusClosed"), tone: ""};
-    if (idNum === 5 || key === "forwarded to another department" || key === "forwarded") return {label: t("ippanel.ticketStatusForwarded"), tone: "badge-warning"};
+    if (idNum === 5 || key === "forwarded to another department" || key === "forwarded" || key === "forward_for_more_review") return {label: t("ippanel.ticketStatusForwarded"), tone: "badge-warning"};
     if (key === "open") return {label: t("ippanel.ticketStatusOpen"), tone: "badge-warning"};
     if (key === "pending") return {label: t("ippanel.ticketStatusWaitingResponse"), tone: "badge-warning"};
     if (rawName != null && String(rawName) !== "") return {label: String(rawName), tone: ""};

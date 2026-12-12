@@ -397,6 +397,15 @@ function seed() {
             tickets: [
                 {id: 1, subject: "Sender number not delivering", category_id: 17, category: {id: 17, name: "مشکل در ارسال"}, sub_category_id: 105, sub_category: {id: 105, title: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "answered", state: {id: 3, name: "replied"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(3), updated_at: isoDaysAgo(2), interactions: [{id: 1, agent_id: 300001, agent_username: "پشتیبانی", username: "پشتیبانی", author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
                 {id: 2, subject: "Invoice question", category_id: 13, category: {id: 13, name: "تائید یا رد محتوای پیامک"}, sub_category_id: 103, sub_category: {id: 103, title: "ارسال به بلک لیست"}, description: "Please send the latest invoice.", status: "open", state: {id: 2, name: "waiting"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(6), updated_at: isoDaysAgo(5), interactions: []},
+                // Live 2026-12-12: Edge returned the state name
+                // "forward_for_more_review" with NO documented state_id
+                // (the docs list only 1-5) — the panel rendered the raw
+                // English name. The mock pins the name-only path: the
+                // state object carries the name and no id, so only the
+                // forward_for_more_review key maps it to «ارجاع به واحد
+                // مربوطه». The details endpoint returns the same state
+                // as a plain string; ticketStatusInfo accepts both.
+                {id: 3, subject: "Forwarded for more review", category_id: 10, category: {id: 10, name: "Plugins, Domains, API"}, sub_category_id: 20, sub_category: {id: 20, title: "System Errors"}, description: "Edge forwarded this ticket for more review.", status: "forward_for_more_review", state: {name: "forward_for_more_review"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1), interactions: []},
             ],
             outbox: [
                 {id: 101, bulk_id: "demo-bulk-1", from_number: "+9810001234", message: "License LIC-DEMO-1234 for CloudPanel Pro is ready.", recipients: ["+989121234567", "+989352221100"], status: "sent", created_at: isoDaysAgo(1)},
@@ -441,7 +450,7 @@ function seed() {
             nextPhonebookId: 3,
             nextContactId: 5,
             nextOptionId: 4,
-            nextTicketId: 3,
+            nextTicketId: 4,
             nextInteractionId: 2,
             nextOutboxId: 103,
             nextUserId: 2,

@@ -648,6 +648,36 @@ def test_ticket_list_shapes(monkeypatch):
         assert result["page"] == 1 and result["per_page"] == 10
 
 
+def test_ticket_forward_for_more_review_state_passes_through_unnormalized(monkeypatch):
+    """Live 2026-12-12: Edge returned a ticket whose state name is
+    "forward_for_more_review" with NO documented state_id (the docs
+    list only 1-5). The backend must pass that row through exactly as
+    Edge sent it — the frontend maps the name to «ارجاع به واحد
+    مربوطه», and it can only do that if the backend neither drops nor
+    rewrites the state. Covers both endpoint shapes: the list row
+    (state as {name} object) and the show row (state as plain string).
+    """
+    row = {"ticket_id": 994218, "subject": "forwarded",
+           "state": {"name": "forward_for_more_review"}}
+    fake = FakeClient({("GET", "/api/ticket"): FakeResp(200, {
+        "data": [row],
+        "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+    })})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    result = ippanel.list_tickets(API_KEY)
+    assert result["items"] == [row]
+    assert result["items"][0]["state"] == {"name": "forward_for_more_review"}
+
+    fake_show = FakeClient({("GET", "/api/ticket/show"): FakeResp(200, {
+        "data": {"ticket_id": 994218, "subject": "forwarded",
+                 "state": "forward_for_more_review", "state_id": None},
+        "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+    })})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake_show)
+    shown = ippanel.show_ticket(API_KEY, 994218)
+    assert shown["state"] == "forward_for_more_review"
+
+
 def test_ticket_list_unknown_shape_is_empty_not_an_error(monkeypatch):
     """An unrecognised shape yields an empty list, never an exception
     — the panel shows an empty state instead of crashing the tickets
