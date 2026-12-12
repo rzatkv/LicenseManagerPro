@@ -238,6 +238,12 @@ def seed_settings(db):
         # set, free-text SMS) + the variable name carrying the code.
         "twofa_sms_pattern": "",
         "twofa_sms_pattern_var": "code",
+        # Login SMS (phone login): its own pattern + variable +
+        # free-text template, separate from the 2FA settings. The
+        # template defaults to Persian and must contain {code}.
+        "login_sms_pattern": "",
+        "login_sms_pattern_var": "code",
+        "login_sms_text": "کد ورود شما: {code}",
         # System encoding (v3.0): response charset; utf-8 default. This
         # NEVER changes the database charset or stored data.
         "system_encoding": "utf-8",

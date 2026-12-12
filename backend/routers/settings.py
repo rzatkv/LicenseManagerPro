@@ -433,11 +433,13 @@ def update_system_setting(
             detail="Only the main admin can change the 2FA model",
         )
     # v3.0.14: the 2FA SMS pattern is part of the same 2FA model —
-    # main admin only, like twofa_channel.
-    if key in ("twofa_sms_pattern", "twofa_sms_pattern_var") and current_user.role != "admin":
+    # main admin only, like twofa_channel. The login SMS pattern /
+    # text is the same kind of security-sensitive sending setting —
+    # main admin only too.
+    if key in ("twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text") and current_user.role != "admin":
         raise HTTPException(
             status_code=403,
-            detail="Only the main admin can change the 2FA SMS pattern",
+            detail="Only the main admin can change the SMS pattern settings",
         )
     # v3.0.16: the brute-force limits are a global security policy —
     # main admin only, like twofa_channel.

@@ -60,6 +60,9 @@ function check(name, cond, extra) {
   // backend) — the branding endpoint falls back to the custom legacy
   // name, else the per-language defaults.
   check("seed carries no per-language panel names (backend parity)", settings.site_name_fa === undefined && settings.site_name_en === undefined, JSON.stringify({fa: settings.site_name_fa, en: settings.site_name_en}));
+  // NOTE: the login-SMS settings checks live at the end of this
+  // file — their PUTs append audit rows, and the audit-log seed
+  // check above asserts an exact total of 16.
   const seedBranding = await mockRequest("GET", "/auth/branding");
   check("public branding serves both per-language names", seedBranding.site_name_fa === "لایسنس منیجر پرو" && seedBranding.site_name_en === "LicenseManagerPro" && seedBranding.site_name === "License Manager Pro", JSON.stringify(seedBranding));
 
@@ -895,6 +898,25 @@ function check(name, cond, extra) {
   check("calendar events page wires the DatePicker with the display system", calendarEventsSrc.includes('testId="calendar-events-date"') && calendarEventsSrc.includes("initialSystem={calendarSystem}") && !calendarEventsSrc.includes('type="date"'));
   check("IPPanel wires the DatePicker for birth date and send time", ippanelSrc.includes('testId="ippanel-birth-date"') && ippanelSrc.includes('testId="ippanel-send-date"') && ippanelSrc.includes('data-testid="ippanel-send-time"') && !ippanelSrc.includes('type="datetime-local"') && !ippanelSrc.includes('type="date"'));
   check("license list renders dates in the display system", licenseListSrc.includes("formatDateInSystem(license.created_at, calendarSystem, lang)") && licenseListSrc.includes("formatDateInSystem(editing.expires_at, calendarSystem, lang)") && !licenseListSrc.includes("formatDate("));
+
+  // Login SMS settings (phone login) — at the end on purpose: the
+  // PUTs below append audit rows, and the audit-log seed check
+  // above asserts an exact total of 16. Seeded Persian default
+  // text, empty pattern/var; a text without {code} is rejected.
+  check("seed login_sms_text is the Persian default", settings.login_sms_text === "کد ورود شما: {code}", JSON.stringify(settings.login_sms_text));
+  check("seed login_sms_pattern/var empty", settings.login_sms_pattern === "" && settings.login_sms_pattern_var === "", JSON.stringify({p: settings.login_sms_pattern, v: settings.login_sms_pattern_var}));
+  let loginTextRejected = false;
+  try { await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود شما"}); } catch (e) { loginTextRejected = e.status === 400; }
+  check("login_sms_text without {code} rejected", loginTextRejected);
+  await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود: {code}"});
+  const loginText = await mockRequest("GET", "/settings/login_sms_text");
+  check("login_sms_text saves with {code}", loginText.value === "کد ورود: {code}", JSON.stringify(loginText.value));
+  await mockRequest("PUT", "/settings/login_sms_pattern", {value: "login-pat"});
+  const loginPat = await mockRequest("GET", "/settings/login_sms_pattern");
+  check("login_sms_pattern saves", loginPat.value === "login-pat", JSON.stringify(loginPat.value));
+  // Restore the seed values.
+  await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود شما: {code}"});
+  await mockRequest("PUT", "/settings/login_sms_pattern", {value: ""});
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

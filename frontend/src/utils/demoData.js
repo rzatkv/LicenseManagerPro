@@ -278,6 +278,11 @@ function seed() {
             twofa_channel: "totp",
             twofa_sms_pattern: "",
             twofa_sms_pattern_var: "",
+            // Login SMS (phone login): its own pattern + variable +
+            // free-text template, separate from the 2FA settings.
+            login_sms_pattern: "",
+            login_sms_pattern_var: "",
+            login_sms_text: "کد ورود شما: {code}",
             // v3.0.16: brute-force limits (main-admin-only).
             bruteforce_max_attempts: "5",
             bruteforce_ban_minutes: "15",
@@ -704,7 +709,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
@@ -735,6 +740,15 @@ function validateSettingValue(key, value) {
     } else if (key === "twofa_sms_pattern_var") {
         // Blank is allowed and means "code" (mirrors the backend).
         if (value && !/^[A-Za-z0-9_]{1,64}$/.test(String(value))) fail(400, "twofa_sms_pattern_var must be blank or 1-64 letters, digits or underscores");
+    } else if (key === "login_sms_pattern") {
+        if (String(value).length > 200) fail(400, "login_sms_pattern must be at most 200 characters");
+    } else if (key === "login_sms_pattern_var") {
+        if (String(value).length > 100) fail(400, "login_sms_pattern_var must be at most 100 characters");
+    } else if (key === "login_sms_text") {
+        // A non-empty template must carry the {code} placeholder;
+        // empty means "use the built-in Persian default" (backend).
+        if (String(value).length > 1000) fail(400, "login_sms_text must be at most 1000 characters");
+        if (String(value).trim() && !String(value).includes("{code}")) fail(400, "login_sms_text must contain {code}");
     } else if (key === "bruteforce_max_attempts") {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 1 || n > 100) fail(400, "bruteforce_max_attempts must be between 1 and 100");
@@ -2406,7 +2420,8 @@ export async function mockRequest(method, endpoint, body) {
                 // v3.0.4: the 2FA MODEL is a global policy set ONLY by the
                 // main admin — a manager holds settings:write but gets 403.
                 // v3.0.16: the brute-force limits are main-admin-only too.
-                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
+                // The login SMS pattern/text is main-admin-only as well.
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");

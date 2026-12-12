@@ -318,6 +318,11 @@ function Settings() {
     // (sms channel only; blank variable means "code").
     const [twofaSmsPattern, setTwofaSmsPattern] = useState("");
     const [twofaSmsPatternVar, setTwofaSmsPatternVar] = useState("");
+    // Login SMS (phone login): its own IPPanel pattern + variable +
+    // free-text template, separate from the 2FA SMS settings above.
+    const [loginSmsPattern, setLoginSmsPattern] = useState("");
+    const [loginSmsPatternVar, setLoginSmsPatternVar] = useState("");
+    const [loginSmsText, setLoginSmsText] = useState("");
     // v3.0.16: brute-force protection — admin-set threshold + ban
     // duration (main-admin-only, like the 2FA model) + the live list
     // of banned IPs with a manual unban.
@@ -396,6 +401,9 @@ function Settings() {
         setTwofaChannel(data.twofa_channel ?? "totp");
         setTwofaSmsPattern(data.twofa_sms_pattern ?? "");
         setTwofaSmsPatternVar(data.twofa_sms_pattern_var ?? "");
+        setLoginSmsPattern(data.login_sms_pattern ?? "");
+        setLoginSmsPatternVar(data.login_sms_pattern_var ?? "");
+        setLoginSmsText(data.login_sms_text ?? "");
         setBruteforceMaxAttempts(String(data.bruteforce_max_attempts ?? "5"));
         setBruteforceBanMinutes(String(data.bruteforce_ban_minutes ?? "15"));
         setWidgets({news_visible: String(data.widget_news_visible ?? "2"), list_rows: String(data.widget_list_rows ?? "5")});
@@ -789,6 +797,32 @@ function Settings() {
                 }
             }
             await put("/settings/sms-config", {active_provider: "ippanel", providers});
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSmsLogin = async () => {
+        // The login SMS pattern/text is main-admin-only (like the
+        // 2FA pattern): never send it from a non-admin save — the
+        // backend would 403. The popup save button is disabled for
+        // anyone else; this guard is the backstop.
+        if (!isMainAdmin) return;
+        // Client-side {code} check first: the backend rejects a
+        // text without it, and the three saves run in order — a
+        // late failure would leave a half-saved state behind.
+        if (loginSmsText.trim() && !loginSmsText.includes("{code}")) {
+            toast.error(t("settings.loginSmsTextCodeRequired"));
+            return;
+        }
+        setSaving(true);
+        try {
+            await saveSetting("login_sms_pattern", loginSmsPattern);
+            await saveSetting("login_sms_pattern_var", loginSmsPatternVar);
+            await saveSetting("login_sms_text", loginSmsText);
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -1450,6 +1484,7 @@ function Settings() {
                     <p className="hint">{t("settings.tilesHint")}</p>
                     <div className="settings-tiles">
                         {settingsTile("sms-provider", <MessageSquare size={22} />, t("settings.smsTitle"), () => setPopup("sms-provider"))}
+                        {settingsTile("sms-login", <KeyRound size={22} />, t("settings.loginSmsTitle"), () => setPopup("sms-login"))}
                         {settingsTile("sms-channels", <Bell size={22} />, t("settings.notifyChannels.sms"), () => setPopup("sms-channels"))}
                         {settingsTile("sms-texts", <FileText size={22} />, t("settings.notifyTextsTitle"), () => setPopup("sms-texts"))}
                     </div>
@@ -2059,6 +2094,54 @@ function Settings() {
                                     </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveSmsProvider} disabled={saving || !loaded} data-save-popup="sms-provider">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "sms-login"}
+                title={t("settings.loginSmsTitle")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                    <h3><KeyRound size={18} />{t("settings.loginSmsTitle")}</h3>
+                    <p className="hint">{t("settings.loginSmsHint")}</p>
+                    {!isMainAdmin && (
+                        <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                    )}
+                    <label className="settings-field">
+                        {t("settings.loginSmsPattern")}
+                        <input
+                            type="text"
+                            disabled={!isMainAdmin}
+                            value={loginSmsPattern}
+                            onChange={(e) => setLoginSmsPattern(e.target.value)}
+                        />
+                    </label>
+                    <p className="hint">{t("settings.loginSmsPatternHint")}</p>
+                    <label className="settings-field">
+                        {t("settings.loginSmsPatternVar")}
+                        <input
+                            type="text"
+                            disabled={!isMainAdmin}
+                            placeholder="code"
+                            value={loginSmsPatternVar}
+                            onChange={(e) => setLoginSmsPatternVar(e.target.value)}
+                        />
+                    </label>
+                    <p className="hint">{t("settings.loginSmsPatternVarHint")}</p>
+                    <label className="settings-field">
+                        {t("settings.loginSmsText")}
+                        <textarea
+                            rows={3}
+                            disabled={!isMainAdmin}
+                            value={loginSmsText}
+                            onChange={(e) => setLoginSmsText(e.target.value)}
+                        />
+                    </label>
+                    <p className="hint">{t("settings.loginSmsTextHint")}</p>
+                </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSmsLogin} disabled={saving || !loaded || !isMainAdmin} data-save-popup="sms-login">{t("common.save")}</button>
                 </div>
             </Modal>
 

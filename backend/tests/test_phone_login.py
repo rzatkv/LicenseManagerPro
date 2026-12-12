@@ -220,3 +220,88 @@ def test_verify_rate_limited(client, auth_headers, monkeypatch):
         ).status_code
         == 429
     )
+
+
+# --- Login SMS uses the LOGIN settings, not the 2FA ones ---------------------
+
+def _set_sms_config_ippanel():
+    import json
+
+    from database import SessionLocal
+    from services.settings import update_setting
+
+    db = SessionLocal()
+    try:
+        update_setting(
+            db,
+            "sms_config",
+            json.dumps(
+                {
+                    "active_provider": "ippanel",
+                    "providers": {"ippanel": {"api_key": "test-key", "sender": "1000"}},
+                }
+            ),
+        )
+    finally:
+        db.close()
+
+
+def _set_setting(key, value):
+    from database import SessionLocal
+    from services.settings import update_setting
+
+    db = SessionLocal()
+    try:
+        update_setting(db, key, value)
+    finally:
+        db.close()
+
+
+def test_request_code_uses_login_pattern(client, auth_headers, monkeypatch):
+    """POST /phone/request-code sends through the LOGIN pattern —
+    a differently set 2FA pattern is ignored."""
+    pattern_calls = []
+    free_calls = []
+    monkeypatch.setattr(
+        "services.sms.send_pattern_sms",
+        lambda db, to, pattern, params: pattern_calls.append((to, pattern, params)) or True,
+    )
+    monkeypatch.setattr(
+        "services.sms.send_sms",
+        lambda db, to, text: free_calls.append((to, text)) or True,
+    )
+    _set_phone(client, auth_headers, "09121234567")
+    _set_sms_config_ippanel()
+    _set_setting("twofa_sms_pattern", "twofa-pat")
+    _set_setting("login_sms_pattern", "login-pat-9")
+    _set_setting("login_sms_pattern_var", "login_code")
+    resp = _request_code(client, "09121234567")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sent"] is True
+    assert len(pattern_calls) == 1
+    assert pattern_calls[0][0] == "09121234567"
+    assert pattern_calls[0][1] == "login-pat-9"
+    assert set(pattern_calls[0][2]) == {"login_code"}
+    assert free_calls == []
+
+
+def test_request_code_uses_login_text_template(client, auth_headers, monkeypatch):
+    """No login pattern: the login SMS text comes from the
+    login_sms_text template with {code} substituted."""
+    free_calls = []
+    monkeypatch.setattr(
+        "services.sms.send_sms",
+        lambda db, to, text: free_calls.append((to, text)) or True,
+    )
+    monkeypatch.setattr(
+        "services.sms.send_pattern_sms",
+        lambda db, to, pattern, params: True,
+    )
+    uid = _set_phone(client, auth_headers, "09121234567")
+    _set_sms_config_ippanel()
+    _set_setting("login_sms_text", "کد ورود: {code}")
+    resp = _request_code(client, "09121234567")
+    assert resp.status_code == 200, resp.text
+    assert len(free_calls) == 1
+    code = delivery.pending_code_for(uid)
+    assert free_calls[0][1] == f"کد ورود: {code}"

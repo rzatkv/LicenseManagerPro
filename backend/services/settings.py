@@ -58,6 +58,13 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         # variable name carrying the code (default "code").
         "twofa_sms_pattern",
         "twofa_sms_pattern_var",
+        # Login SMS (phone login, /phone/request-code): its own
+        # IPPanel pattern + variable + free-text template, separate
+        # from the 2FA SMS settings so login and 2FA never share
+        # one setting — the login code is a different message.
+        "login_sms_pattern",
+        "login_sms_pattern_var",
+        "login_sms_text",
         # System encoding (v3.0): utf-8 | windows-1256 | iso-8859-1.
         "system_encoding",
         # Product & license notes (v3.0): on | off (default on).
@@ -243,6 +250,35 @@ def validate_setting_value(key: str, value: str) -> None:
             raise HTTPException(
                 status_code=400,
                 detail="twofa_sms_pattern_var must be at most 100 characters",
+            )
+    elif key == "login_sms_pattern":
+        # Same light validation as the 2FA pattern: a plain string
+        # (the IPPanel pattern code); empty means "not set".
+        if len(str(value)) > 200:
+            raise HTTPException(
+                status_code=400,
+                detail="login_sms_pattern must be at most 200 characters",
+            )
+    elif key == "login_sms_pattern_var":
+        # Light validation: a plain string; blank means "code".
+        if len(str(value)) > 100:
+            raise HTTPException(
+                status_code=400,
+                detail="login_sms_pattern_var must be at most 100 characters",
+            )
+    elif key == "login_sms_text":
+        # The free-text template for the login SMS: it must carry
+        # the {code} placeholder (an empty value is allowed and
+        # means "use the built-in Persian default").
+        if len(str(value)) > 1000:
+            raise HTTPException(
+                status_code=400,
+                detail="login_sms_text must be at most 1000 characters",
+            )
+        if str(value).strip() and "{code}" not in str(value):
+            raise HTTPException(
+                status_code=400,
+                detail="login_sms_text must contain {code}",
             )
     elif key == "system_encoding":
         # Whitelist only; anything else is rejected. The value is

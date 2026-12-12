@@ -964,8 +964,9 @@ def phone_request_code(
 ):
     """Send an SMS login code to a phone number. Rate-limited per IP
     (rate_limit_auth) and per phone; the code goes through
-    twofa_delivery.send_code("sms") so the IPPanel pattern setting
-    applies. 404 when no account has the number; 400 when two
+    twofa_delivery.send_code("sms", purpose="login") so the LOGIN
+    SMS settings (login_sms_pattern / login_sms_text) apply — never
+    the 2FA settings. 404 when no account has the number; 400 when two
     accounts share it (never pick one silently)."""
     from services import social_auth
     from services import twofa_delivery as twofa_delivery_service
@@ -983,7 +984,7 @@ def phone_request_code(
             detail="This phone number is linked to more than one account — ask an admin to fix it",
         )
     user = users[0]
-    ok, error = twofa_delivery_service.send_code(db, user, "sms")
+    ok, error = twofa_delivery_service.send_code(db, user, "sms", purpose="login")
     if not ok:
         raise HTTPException(
             status_code=400, detail=error or "Could not send the verification code"

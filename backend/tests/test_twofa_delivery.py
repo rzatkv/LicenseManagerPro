@@ -733,3 +733,189 @@ def test_sms_channel_regenerate_with_delivered_code(client, auth_headers, monkey
     assert set(new_codes).isdisjoint(set(old_codes))
     status = client.get("/api/auth/2fa/status", headers=auth_headers)
     assert status.json()["backup_codes_remaining"] == 8
+
+
+# --- Login SMS settings (phone login, separate from 2FA) ---------------------
+
+def test_login_sms_settings_main_admin_only(client, auth_headers):
+    """The login SMS keys are main-admin-only like the 2FA pattern
+    keys; a non-empty text template without {code} is rejected, and
+    over-long pattern/var values are rejected."""
+    manager_headers = _make_manager_headers(client, auth_headers)
+    for key in ("login_sms_pattern", "login_sms_pattern_var", "login_sms_text"):
+        resp = client.put(
+            f"/api/settings/{key}",
+            json={"key": key, "value": "abc"},
+            headers=manager_headers,
+        )
+        assert resp.status_code == 403, resp.text
+    resp = client.put(
+        "/api/settings/login_sms_pattern",
+        json={"key": "login_sms_pattern", "value": "login-pat"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    resp = client.put(
+        "/api/settings/login_sms_text",
+        json={"key": "login_sms_text", "value": "کد ورود شما: {code}"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert (
+        client.put(
+            "/api/settings/login_sms_text",
+            json={"key": "login_sms_text", "value": "کد ورود شما"},
+            headers=auth_headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.put(
+            "/api/settings/login_sms_pattern",
+            json={"key": "login_sms_pattern", "value": "x" * 201},
+            headers=auth_headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.put(
+            "/api/settings/login_sms_pattern_var",
+            json={"key": "login_sms_pattern_var", "value": "x" * 101},
+            headers=auth_headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get("/api/settings/login_sms_pattern", headers=auth_headers).json()["value"]
+        == "login-pat"
+    )
+
+
+def test_login_sms_pattern_send_uses_login_pattern(client, auth_headers, monkeypatch):
+    """purpose="login" reads login_sms_pattern/var — a differently
+    set twofa pattern is ignored for login."""
+    from services.settings import update_setting
+
+    pattern_calls = []
+    free_calls = []
+    monkeypatch.setattr(
+        "services.sms.send_pattern_sms",
+        lambda db, to, pattern, params: pattern_calls.append((to, pattern, params)) or True,
+    )
+    monkeypatch.setattr(
+        "services.sms.send_sms",
+        lambda db, to, text: free_calls.append((to, text)) or True,
+    )
+    user, db = _sms_user_and_db(client, auth_headers)
+    try:
+        _set_sms_config_ippanel(db)
+        update_setting(db, "twofa_sms_pattern", "twofa-pat")
+        update_setting(db, "login_sms_pattern", "login-pat-7")
+        update_setting(db, "login_sms_pattern_var", "login_code")
+        ok, error = delivery.send_code(db, user, "sms", purpose="login")
+        assert ok is True and error is None, error
+        assert len(pattern_calls) == 1
+        to, pattern, params = pattern_calls[0]
+        assert to == "+989121234567"
+        assert pattern == "login-pat-7"
+        assert set(params) == {"login_code"}
+        assert params["login_code"] == delivery.pending_code_for(user.id)
+        assert free_calls == []
+    finally:
+        db.close()
+
+
+def test_login_sms_free_text_uses_template(client, auth_headers, monkeypatch):
+    """No login pattern: the free text comes from login_sms_text
+    with {code} substituted; a cleared template falls back to the
+    built-in Persian default."""
+    from services.settings import update_setting
+
+    free_calls = []
+    monkeypatch.setattr(
+        "services.sms.send_pattern_sms",
+        lambda db, to, pattern, params: True,
+    )
+    monkeypatch.setattr(
+        "services.sms.send_sms",
+        lambda db, to, text: free_calls.append((to, text)) or True,
+    )
+    user, db = _sms_user_and_db(client, auth_headers)
+    try:
+        _set_sms_config_ippanel(db)
+        update_setting(db, "login_sms_text", "کد شما برای ورود: {code} — منقضی در ۵ دقیقه")
+        ok, error = delivery.send_code(db, user, "sms", purpose="login")
+        assert ok is True and error is None, error
+        assert len(free_calls) == 1
+        code = delivery.pending_code_for(user.id)
+        assert free_calls[0][1] == f"کد شما برای ورود: {code} — منقضی در ۵ دقیقه"
+        # Cleared template -> the Persian default.
+        delivery._store.clear()
+        update_setting(db, "login_sms_text", "")
+        ok, error = delivery.send_code(db, user, "sms", purpose="login")
+        assert ok is True and error is None, error
+        assert len(free_calls) == 2
+        code = delivery.pending_code_for(user.id)
+        assert free_calls[1][1] == f"کد ورود شما: {code}"
+    finally:
+        db.close()
+
+
+def test_login_sms_pattern_failure_no_fallback(client, auth_headers, monkeypatch):
+    """A failed login pattern send is an error and does NOT fall
+    back to free text; no code is stored."""
+    from services.settings import update_setting
+
+    free_calls = []
+    monkeypatch.setattr("services.sms.send_pattern_sms", lambda db, to, p, params: False)
+    monkeypatch.setattr(
+        "services.sms.send_sms",
+        lambda db, to, text: free_calls.append((to, text)) or True,
+    )
+    user, db = _sms_user_and_db(client, auth_headers)
+    try:
+        _set_sms_config_ippanel(db)
+        update_setting(db, "login_sms_pattern", "login-pat-7")
+        ok, error = delivery.send_code(db, user, "sms", purpose="login")
+        assert ok is False
+        assert error and "pattern" in error.lower()
+        assert free_calls == []
+        assert delivery.pending_code_for(user.id) is None
+    finally:
+        db.close()
+
+
+def test_twofa_ignores_login_pattern(client, auth_headers, monkeypatch):
+    """2FA keeps its own settings: with only a login pattern set,
+    a 2FA send goes out as free text (English, as before); with
+    both set, 2FA uses the twofa pattern."""
+    from services.settings import update_setting
+
+    pattern_calls = []
+    free_calls = []
+    monkeypatch.setattr(
+        "services.sms.send_pattern_sms",
+        lambda db, to, pattern, params: pattern_calls.append((to, pattern, params)) or True,
+    )
+    monkeypatch.setattr(
+        "services.sms.send_sms",
+        lambda db, to, text: free_calls.append((to, text)) or True,
+    )
+    user, db = _sms_user_and_db(client, auth_headers)
+    try:
+        _set_sms_config_ippanel(db)
+        update_setting(db, "login_sms_pattern", "login-pat-7")
+        ok, error = delivery.send_code(db, user, "sms")
+        assert ok is True and error is None, error
+        assert pattern_calls == []
+        assert len(free_calls) == 1
+        assert free_calls[0][1].startswith("Your verification code is: ")
+        # Both set: 2FA uses the twofa pattern, login still its own.
+        delivery._store.clear()
+        update_setting(db, "twofa_sms_pattern", "twofa-pat")
+        ok, error = delivery.send_code(db, user, "sms")
+        assert ok is True and error is None, error
+        assert len(pattern_calls) == 1
+        assert pattern_calls[0][1] == "twofa-pat"
+    finally:
+        db.close()

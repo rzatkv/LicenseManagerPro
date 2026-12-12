@@ -51,10 +51,19 @@ def _generate_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def send_code(db: Session, user: User, channel: str) -> tuple[bool, str | None]:
+def send_code(
+    db: Session, user: User, channel: str, purpose: str = "2fa"
+) -> tuple[bool, str | None]:
     """Send a fresh 6-digit code to `user` via `channel` ("email" or
     "sms"). Returns (ok, error): error is a human-readable string when
-    the send could not happen (no email/SMS configured, no phone)."""
+    the send could not happen (no email/SMS configured, no phone).
+
+    `purpose` selects which SMS settings apply: "2fa" (the default,
+    the 2FA flows) uses twofa_sms_pattern / twofa_sms_pattern_var and
+    the hardcoded English free text; "login" (the phone-login flow,
+    POST /phone/request-code) uses login_sms_pattern /
+    login_sms_pattern_var and the login_sms_text template (Persian
+    default). The two flows never share a setting."""
     if channel not in ("email", "sms"):
         return False, "Unknown 2FA channel"
     code = _generate_code()
@@ -75,26 +84,49 @@ def send_code(db: Session, user: User, channel: str) -> tuple[bool, str | None]:
         from services import sms as sms_service
         from services.settings import get_setting_default
 
+        # Login and 2FA use DIFFERENT SMS settings (see the send_code
+        # docstring): the login flow reads login_sms_*; every 2FA
+        # flow reads twofa_sms_*.
+        if purpose == "login":
+            pattern_key, var_key = "login_sms_pattern", "login_sms_pattern_var"
+            free_text_default = "کد ورود شما: {code}"
+            free_text_key = "login_sms_text"
+        else:
+            pattern_key, var_key = "twofa_sms_pattern", "twofa_sms_pattern_var"
+            free_text_default = "Your verification code is: {code}"
+            free_text_key = None
+
         # v3.0.14: when an IPPanel pattern code is configured AND
         # IPPanel is the active SMS provider, send the code as a
         # pattern SMS (the code goes under the configured variable
         # name, default "code"). A failed pattern attempt is an error
         # — it never silently falls back to free text.
-        pattern = (get_setting_default(db, "twofa_sms_pattern", "") or "").strip()
+        pattern = (get_setting_default(db, pattern_key, "") or "").strip()
         if pattern and sms_service.active_provider(db) == "ippanel":
             var_name = (
-                get_setting_default(db, "twofa_sms_pattern_var", "code") or ""
+                get_setting_default(db, var_key, "code") or ""
             ).strip() or "code"
             ok = sms_service.send_pattern_sms(
                 db, user.phone, pattern, {var_name: code}
             )
             _log_2fa_send(db, "sms", ok, user.phone)
             if not ok:
-                return False, "SMS pattern send failed (Settings → SMS / 2FA pattern)"
+                return False, (
+                    "SMS pattern send failed (Settings → SMS / "
+                    "login SMS pattern)"
+                    if purpose == "login"
+                    else "SMS pattern send failed (Settings → SMS / 2FA pattern)"
+                )
         else:
-            ok = sms_service.send_sms(
-                db, user.phone, f"Your verification code is: {code}"
-            )
+            if free_text_key is not None:
+                template = (
+                    get_setting_default(db, free_text_key, free_text_default)
+                    or ""
+                ).strip() or free_text_default
+                text = template.replace("{code}", code)
+            else:
+                text = f"Your verification code is: {code}"
+            ok = sms_service.send_sms(db, user.phone, text)
             _log_2fa_send(db, "sms", ok, user.phone)
             if not ok:
                 return False, "SMS is not configured (Settings → SMS)"
