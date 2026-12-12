@@ -54,7 +54,31 @@ const asTotal = (data, list) => {
 // list endpoint (docs/ticket/list-ticket.md) and as plain strings on
 // the details endpoint — accept both. There is no `status` field on
 // list rows, which is why the status badge rendered blank.
-const ticketStateName = (tk) => (typeof tk.state === "string" ? tk.state : (tk.state && tk.state.name)) || tk.status || "—";
+// Ticket state (docs/ticket/list-ticket.md, state_id table): 1 Waiting
+// for response, 2 Waiting for support, 3 Answered, 4 Closed, 5
+// Forwarded to another department. The list examples show the name
+// for id 3 as "replied" (the show endpoint returns state "replied"
+// with state_id 3). Match the id first; the name only for the
+// documented "replied" and the short forms of the documented labels.
+// An unknown value renders as-is with a neutral badge — never invent
+// a mapping. The legacy `status` string ("open"/"answered") is only a
+// fallback for old demo rows.
+const ticketStatusInfo = (tk, t) => {
+    const raw = tk ? (tk.state ?? tk.status) : null;
+    const rawName = raw && typeof raw === "object" ? raw.name : raw;
+    const id = tk ? (tk.state_id ?? (raw && raw.id)) : null;
+    const key = String(rawName ?? "").trim().toLowerCase();
+    const idNum = id == null ? null : Number(id);
+    if (idNum === 1 || key === "waiting for response") return {label: t("ippanel.ticketStatusWaitingResponse"), tone: "badge-warning"};
+    if (idNum === 2 || key === "waiting for support") return {label: t("ippanel.ticketStatusWaitingSupport"), tone: "badge-warning"};
+    if (idNum === 3 || key === "replied" || key === "answered") return {label: t("ippanel.ticketStatusAnswered"), tone: "badge-success"};
+    if (idNum === 4 || key === "closed") return {label: t("ippanel.ticketStatusClosed"), tone: ""};
+    if (idNum === 5 || key === "forwarded to another department" || key === "forwarded") return {label: t("ippanel.ticketStatusForwarded"), tone: "badge-warning"};
+    if (key === "open") return {label: t("ippanel.ticketStatusOpen"), tone: "badge-warning"};
+    if (key === "pending") return {label: t("ippanel.ticketStatusWaitingResponse"), tone: "badge-warning"};
+    if (rawName != null && String(rawName) !== "") return {label: String(rawName), tone: ""};
+    return {label: "—", tone: ""};
+};
 const ticketCategoryName = (tk) => (typeof tk.category === "string" ? tk.category : (tk.category && tk.category.name)) || tk.category_id || "—";
 
 // Edge pattern rows (docs/pattern/list-pattern.md) carry pattern_*
@@ -2405,17 +2429,20 @@ function TicketsSection() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {rows.map((tk) => (
+                                {rows.map((tk) => {
+                                    const st = ticketStatusInfo(tk, t);
+                                    return (
                                     <tr key={tk.id}>
                                         <td>{tk.subject}</td>
                                         <td>{ticketCategoryName(tk)}</td>
-                                        <td><span className="badge">{ticketStateName(tk)}</span></td>
+                                        <td><span className={`badge ${st.tone}`.trim()}>{st.label}</span></td>
                                         <td>{tk.created_at ? formatDateTimeInSystem(tk.created_at, calendarSystem, lang) : "—"}</td>
                                         <td className="ippanel-row-actions">
                                             <button type="button" className="btn-ghost" onClick={() => openTicket(tk)}>{t("ippanel.view")}</button>
                                         </td>
                                     </tr>
-                                ))}
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -2438,7 +2465,7 @@ function TicketsSection() {
                                 </div>
                                 <div className="ippanel-ticket-side-cell">
                                     <span className="ippanel-ticket-side-label">{t("ippanel.status")}</span>
-                                    <span className="badge badge-warning">{ticketStateName(viewing)}</span>
+                                    <span className={`badge ${ticketStatusInfo(viewing, t).tone}`.trim()}>{ticketStatusInfo(viewing, t).label}</span>
                                 </div>
                                 <div className="ippanel-ticket-side-cell">
                                     <span className="ippanel-ticket-side-label">{t("ippanel.ticketCategory")}</span>

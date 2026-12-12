@@ -41,6 +41,7 @@ and degrade honestly instead of faking success.
 import logging
 import os
 import time
+from datetime import datetime, timezone
 
 import httpx
 
@@ -1064,15 +1065,109 @@ def delete_phonebook_options(api_key: str, list_options: list,
 
 # --- 12. Tickets (4) ------------------------------------------------------
 
+def _parse_ticket_created_at(value):
+    """Parse an Edge created_at ("2025-01-01T10:00:00.000000Z", or with
+    an offset) to an aware datetime; None when missing/unparseable."""
+    if not value or not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _find_recent_ticket(items, subject, category_id, window_minutes=10):
+    """The ticket Edge just created, if it is in a re-fetched list:
+    same subject (stripped) and category_id, created within the last
+    ``window_minutes`` minutes. The newest match wins; rows without a
+    parseable recent created_at never match, so an old ticket with the
+    same subject cannot be mistaken for the new one."""
+    wanted_subject = (subject or "").strip()
+    try:
+        wanted_category = int(category_id)
+    except (TypeError, ValueError):
+        wanted_category = None
+    now = datetime.now(timezone.utc)
+    best = None
+    best_at = None
+    for row in items or []:
+        if not isinstance(row, dict):
+            continue
+        if (row.get("subject") or "").strip() != wanted_subject:
+            continue
+        try:
+            row_category = int(row.get("category_id"))
+        except (TypeError, ValueError):
+            continue
+        if wanted_category is not None and row_category != wanted_category:
+            continue
+        created = _parse_ticket_created_at(row.get("created_at"))
+        if created is None:
+            continue
+        if (now - created).total_seconds() > window_minutes * 60:
+            continue
+        if best_at is None or created > best_at:
+            best, best_at = row, created
+    return best
+
+
 def create_ticket(api_key: str, subject: str, category_id: int, description: str,
                   sms_notification: str | None = None, file=None,
                   client: httpx.Client | None = None) -> dict:
+    """Create a ticket. Live 2026-12-12 Edge answered POST /api/ticket
+    with HTTP 500 AFTER creating the ticket row (list 4 -> 5) — a 5xx
+    here therefore does NOT mean "not created". On a 5xx the list is
+    re-fetched and a ticket matching the just-submitted subject +
+    category, created in the last 10 minutes, is returned as the
+    created ticket instead of failing. Only when no such ticket is
+    found does the call fail, with a clear Persian message — never a
+    bare "HTTP 500"."""
     data = _str_data({"subject": subject, "category_id": category_id,
                       "description": description, "sms_notification": sms_notification})
     files = _multipart_files("file", [file]) if file else None
     with _http(client) as http:
-        return _request(http, api_key, "POST", "/api/ticket", "ippanel create ticket",
-                        data=data, files=files)
+        try:
+            return _request(http, api_key, "POST", "/api/ticket", "ippanel create ticket",
+                            data=data, files=files)
+        except IppanelError as exc:
+            status = exc.status_code or 0
+            if status < 500:
+                logger.error("ippanel create ticket failed: Edge HTTP %s", status)
+                raise
+            # Edge 5xx after create: verify against the live list
+            # before reporting failure — the ticket may already exist.
+            try:
+                items = list_tickets(api_key, client=http)["items"]
+            except Exception as list_exc:  # noqa: BLE001 — re-fetch is best-effort
+                logger.error(
+                    "ippanel create ticket failed: Edge HTTP %s and list "
+                    "re-fetch failed: %s", status, list_exc)
+                raise IppanelError(
+                    "ایجاد تیکت در آی‌پی‌پنل ناموفق بود — سرور آی‌پی‌پنل خطا داد "
+                    f"(کد {status}) و بررسی لیست تیکت‌ها هم ممکن نشد. لطفاً لیست "
+                    "تیکت‌ها را بررسی کنید و در صورت نیاز دوباره تلاش کنید.",
+                    status_code=status) from exc
+            found = _find_recent_ticket(items, subject, category_id)
+            if found is not None:
+                ticket_id = found.get("ticket_id") or found.get("id")
+                logger.warning(
+                    "ippanel create ticket: Edge HTTP %s after create; recovered "
+                    "ticket_id=%s from re-fetched list", status, ticket_id)
+                return found
+            logger.error(
+                "ippanel create ticket failed: Edge HTTP %s, no matching ticket "
+                "in re-fetched list", status)
+            raise IppanelError(
+                "ایجاد تیکت در آی‌پی‌پنل ناموفق بود — سرور آی‌پی‌پنل خطا داد "
+                f"(کد {status}) و تیکت جدیدی در لیست پیدا نشد. لطفاً دوباره "
+                "تلاش کنید.",
+                status_code=status) from exc
 
 
 def list_tickets(api_key: str, page: int | None = None, per_page: int | None = None,
@@ -1080,25 +1175,15 @@ def list_tickets(api_key: str, page: int | None = None, per_page: int | None = N
     """List tickets, normalised to {"items": [...], "total": int}.
 
     The raw Edge shape is normalised by _normalise_ticket_list (the
-    docs show a bare list in data, but the live list rendered empty —
-    so every plausible nesting is accepted). The router returns this
+    docs show a bare list in data; live 2026-12-12 the raw shape IS a
+    bare list — raw type=list, normalised=4 then 5 — but every
+    plausible nesting is still accepted). The router returns this
     dict as-is; the frontend reads items/total from it.
     """
     with _http(client) as http:
         raw = _request(http, api_key, "GET", "/api/ticket", "ippanel list tickets",
                        params=_clean({"page": page, "per_page": per_page}) or None)
     result = _normalise_ticket_list(raw, page=page, per_page=per_page)
-    # TEMPORARY (remove once the live shape is confirmed): log the raw
-    # shape only — types, keys and counts, never ticket content — so the
-    # live response shape can be proven from the server log.
-    inner_keys = (sorted(raw["data"].keys())
-                  if isinstance(raw, dict) and isinstance(raw.get("data"), dict)
-                  else "-")
-    logger.info(
-        "ippanel ticket list: raw type=%s keys=%s inner_data_keys=%s normalised=%d",
-        type(raw).__name__,
-        sorted(raw.keys()) if isinstance(raw, dict) else "-",
-        inner_keys, len(result["items"]))
     return result
 
 

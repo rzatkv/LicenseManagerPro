@@ -9,6 +9,7 @@ and the router's "not configured" 400.
 """
 import logging
 import urllib.parse
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -461,6 +462,100 @@ def test_ticket_reply_without_file_sends_form_data():
     assert fields == {"ticket_id": ["11"], "description": ["reply"]}
 
 
+def _ticket_500_client(list_rows, list_status=200):
+    """MockTransport client for the live 2026-12-12 create shape: POST
+    /api/ticket -> HTTP 500 with a JSON envelope (Edge 500s AFTER
+    creating the ticket), GET /api/ticket -> the given rows."""
+    def handler(request):
+        if request.method == "POST" and request.url.path.endswith("/api/ticket"):
+            return httpx.Response(500, json={
+                "data": None,
+                "meta": {"status": False, "message": "Internal Server Error",
+                         "message_code": "500-1", "errors": {}},
+            })
+        if request.method == "GET" and request.url.path.endswith("/api/ticket"):
+            return httpx.Response(list_status, json={
+                "data": list_rows,
+                "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+            })
+        return httpx.Response(404, json={"meta": {"status": False}})
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_ticket_create_edge_500_after_create_recovers_from_list():
+    """Live 2026-12-12: Edge answered POST /api/ticket with HTTP 500
+    AFTER creating the ticket (list 4 -> 5). create_ticket re-fetches
+    the list and returns the just-created ticket instead of failing."""
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [
+        {"ticket_id": 99, "subject": "s", "category_id": 1, "created_at": now},
+        {"ticket_id": 11, "subject": "old", "category_id": 1,
+         "created_at": "2025-01-01T10:00:00.000000Z"},
+    ]
+    client = _ticket_500_client(rows)
+    result = ippanel.create_ticket(API_KEY, "s", 1, "d", client=client)
+    assert result["ticket_id"] == 99
+
+
+def test_ticket_create_edge_500_non_json_body_recovers():
+    """The other live shape of the 500: a non-JSON body (e.g. an HTML
+    error page) — _request raises "HTTP 500" and the recovery still
+    finds the ticket in the re-fetched list."""
+    def handler(request):
+        if request.method == "POST":
+            return httpx.Response(500, content=b"<html>error</html>")
+        return httpx.Response(200, json={
+            "data": [{"ticket_id": 99, "subject": "s", "category_id": 1,
+                      "created_at": datetime.now(timezone.utc).isoformat()}],
+            "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+        })
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert ippanel.create_ticket(API_KEY, "s", 1, "d", client=client)["ticket_id"] == 99
+
+
+def test_ticket_create_edge_500_without_new_ticket_is_clear_persian_error():
+    """Edge 500 and no matching recent ticket in the re-fetched list:
+    a clear Persian error, never a bare "HTTP 500"."""
+    old = [{"ticket_id": 11, "subject": "other", "category_id": 2,
+            "created_at": "2025-01-01T10:00:00.000000Z"}]
+    client = _ticket_500_client(old)
+    with pytest.raises(ippanel.IppanelError) as excinfo:
+        ippanel.create_ticket(API_KEY, "s", 1, "d", client=client)
+    assert "HTTP 500" not in str(excinfo.value)
+    assert "آی‌پی‌پنل" in str(excinfo.value)
+    assert excinfo.value.status_code == 500
+
+
+def test_ticket_create_edge_500_stale_same_subject_is_not_a_match():
+    """An old ticket with the same subject + category (created days
+    ago) must NOT be mistaken for the just-created one — the recovery
+    only accepts tickets created in the last 10 minutes."""
+    stale = [{"ticket_id": 11, "subject": "s", "category_id": 1,
+              "created_at": "2025-12-09T10:00:00.000000Z"}]
+    client = _ticket_500_client(stale)
+    with pytest.raises(ippanel.IppanelError) as excinfo:
+        ippanel.create_ticket(API_KEY, "s", 1, "d", client=client)
+    assert "HTTP 500" not in str(excinfo.value)
+    assert "آی‌پی‌پنل" in str(excinfo.value)
+
+
+def test_ticket_create_edge_500_and_list_refetch_fails():
+    """Edge 500 on create AND the list re-fetch fails too: still a
+    clear Persian error, not a crash."""
+    def handler(request):
+        return httpx.Response(500, json={
+            "data": None,
+            "meta": {"status": False, "message": "Internal Server Error",
+                     "message_code": "500-1", "errors": {}},
+        })
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(ippanel.IppanelError) as excinfo:
+        ippanel.create_ticket(API_KEY, "s", 1, "d", client=client)
+    assert "HTTP 500" not in str(excinfo.value)
+    assert "آی‌پی‌پنل" in str(excinfo.value)
+    assert excinfo.value.status_code == 500
+
+
 def test_json_body_still_sends_json():
     """Guard the other side of the header rule: a json_body call still
     sends application/json."""
@@ -506,9 +601,9 @@ def test_ticket_list_shapes(monkeypatch):
 
 
 def test_ticket_list_unknown_shape_is_empty_not_an_error(monkeypatch):
-    """An unrecognised shape yields an empty list (and the temporary
-    shape log), never an exception — the panel shows an empty state
-    instead of crashing the tickets tab."""
+    """An unrecognised shape yields an empty list, never an exception
+    — the panel shows an empty state instead of crashing the tickets
+    tab."""
     fake = FakeClient({("GET", "/api/ticket"): FakeResp(200, {
         "data": {"something_else": {"weird": True}},
         "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
@@ -516,6 +611,17 @@ def test_ticket_list_unknown_shape_is_empty_not_an_error(monkeypatch):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     result = ippanel.list_tickets(API_KEY)
     assert result == {"items": [], "total": 0, "page": None, "per_page": None}
+
+
+def test_ticket_list_temporary_shape_log_removed(monkeypatch, caplog):
+    """The temporary keys-only list-shape log is gone (live shape
+    confirmed 2026-12-12: raw type=list, normalised=4 then 5) — the
+    ordinary category-count log stays, this line must not appear."""
+    fake = FakeClient({("GET", "/api/ticket"): _ok_list([{"ticket_id": 11}])})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    with caplog.at_level(logging.INFO, logger="services.sms_ippanel"):
+        ippanel.list_tickets(API_KEY)
+    assert "ippanel ticket list: raw type=" not in caplog.text
 
 
 def test_ticket_categories_from_category_endpoint(monkeypatch):

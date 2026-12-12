@@ -547,6 +547,7 @@ function check(name, cond, extra) {
 
   const ticket = await mockRequest("POST", "/ippanel/tickets", {subject: "Demo ticket", category_id: 103, description: "Demo issue"});
   check("ippanel ticket create works with a sub-category id", ticket && ticket.status === "open" && ticket.category && ticket.category.id === 103 && ticket.category.name === "ارسال به بلک لیست", JSON.stringify(ticket && ticket.category));
+  check("ippanel ticket create returns an Edge-shaped waiting state", ticket && ticket.state && ticket.state.id === 2, JSON.stringify(ticket && ticket.state));
   const tickets = await mockRequest("GET", "/ippanel/tickets?page=1&per_page=10");
   check("ippanel tickets list the new ticket first", tickets.items && tickets.items[0].id === ticket.id && tickets.total === 3, JSON.stringify(tickets && tickets.total));
   const shownTicket = await mockRequest("GET", `/ippanel/tickets/show?ticket_id=${ticket.id}`);
@@ -568,7 +569,7 @@ function check(name, cond, extra) {
   check("ippanel seeded ticket carries state object + sub-category + updated_at + owner", firstSeeded && firstSeeded.state && firstSeeded.state.id === 3 && firstSeeded.sub_category && firstSeeded.sub_category.id === 105 && firstSeeded.updated_at && firstSeeded.user && firstSeeded.user.uname === "rzatkv", JSON.stringify(firstSeeded && {state: firstSeeded.state, sub: firstSeeded.sub_category, user: firstSeeded.user}));
   check("ippanel seeded support interaction carries agent fields", firstSeeded && firstSeeded.interactions.length === 1 && firstSeeded.interactions[0].agent_id !== firstSeeded.user_id && (firstSeeded.interactions[0].agent_username || firstSeeded.interactions[0].username), JSON.stringify(firstSeeded && firstSeeded.interactions[0]));
   const shownSeeded = await mockRequest("GET", "/ippanel/tickets/show?ticket_id=1");
-  check("ippanel ticket show returns state + sub-category + owner", shownSeeded && shownSeeded.state && shownSeeded.state.name === "answered" && shownSeeded.sub_category && shownSeeded.sub_category.title === "ارسال دکل LBS" && shownSeeded.user && shownSeeded.user.uname === "rzatkv", JSON.stringify(shownSeeded && shownSeeded.sub_category));
+  check("ippanel ticket show returns state + sub-category + owner", shownSeeded && shownSeeded.state && shownSeeded.state.name === "replied" && shownSeeded.sub_category && shownSeeded.sub_category.title === "ارسال دکل LBS" && shownSeeded.user && shownSeeded.user.uname === "rzatkv", JSON.stringify(shownSeeded && shownSeeded.sub_category));
   check("ippanel ticket reply is the owner's own message (agent_id === user_id)", replied && replied.interactions.length === 1 && replied.interactions[0].agent_id === replied.user_id && replied.interactions[0].agent_username === "rzatkv" && replied.updated_at, JSON.stringify(replied && replied.interactions[0]));
   // Static source checks for the restyled details modal — the rendered
   // layout itself is covered by the Playwright probe.
@@ -577,6 +578,13 @@ function check(name, cond, extra) {
   check("ticket details modal distinguishes own vs support replies", ticketDetailsSrc.includes("isOwnInteraction") && ticketDetailsSrc.includes("agent_id"), "isOwnInteraction");
   check("ticket details modal has the reply bar (placeholder + paperclip + send)", ticketDetailsSrc.includes("ippanel.replyPlaceholder") && ticketDetailsSrc.includes("Paperclip") && ticketDetailsSrc.includes("ippanel.send"), "reply bar");
   check("ticket details modal shows sub-category only when known", ticketDetailsSrc.includes("ticketSubCategoryName(viewing, categories)"), "sub-category lookup");
+  // Ticket status mapping (2026-12-12): Edge state_ids 1-5 (docs/ticket/
+  // list-ticket.md) render as Persian labels with badge tones in the
+  // list AND the details popup — the old ticketStateName showed the raw
+  // English name. The seeded rows cover ids 2 and 3; id 3's name is the
+  // docs-verified "replied", not "answered".
+  check("tickets table + details use ticketStatusInfo with Persian labels for all five Edge states", ticketDetailsSrc.includes("ticketStatusInfo(tk, t)") && ticketDetailsSrc.includes("ticketStatusInfo(viewing, t)") && ticketDetailsSrc.includes("ticketStatusWaitingResponse") && ticketDetailsSrc.includes("ticketStatusWaitingSupport") && ticketDetailsSrc.includes("ticketStatusAnswered") && ticketDetailsSrc.includes("ticketStatusClosed") && ticketDetailsSrc.includes("ticketStatusForwarded") && !ticketDetailsSrc.includes("ticketStateName"), "ticket status mapping");
+  check("ippanel seeded tickets carry Edge-shaped state objects (id 3 is 'replied')", firstSeeded && firstSeeded.state && firstSeeded.state.id === 3 && firstSeeded.state.name === "replied" && tickets.items.find((tk) => tk.id === 2) && tickets.items.find((tk) => tk.id === 2).state && tickets.items.find((tk) => tk.id === 2).state.id === 2, JSON.stringify(tickets.items.map((tk) => [tk.id, tk.state])));
   const ticketDetailsCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Ippanel.css"), "utf8");
   check("ticket details styles exist (layout + own bubbles + reply bar)", ticketDetailsCss.includes(".ippanel-ticket-details") && ticketDetailsCss.includes(".ippanel-chat-bubble.own") && ticketDetailsCss.includes(".ippanel-replybar"), "details styles");
   const categories = await mockRequest("GET", "/ippanel/tickets/categories");

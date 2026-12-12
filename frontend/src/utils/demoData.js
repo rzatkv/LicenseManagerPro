@@ -388,7 +388,7 @@ function seed() {
                 {id: 3, type: "job", title: "Developer"},
             ],
             tickets: [
-                {id: 1, subject: "Sender number not delivering", category_id: 17, category: {id: 17, name: "مشکل در ارسال"}, sub_category_id: 105, sub_category: {id: 105, title: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "answered", state: {id: 3, name: "answered"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(3), updated_at: isoDaysAgo(2), interactions: [{id: 1, agent_id: 300001, agent_username: "پشتیبانی", username: "پشتیبانی", author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
+                {id: 1, subject: "Sender number not delivering", category_id: 17, category: {id: 17, name: "مشکل در ارسال"}, sub_category_id: 105, sub_category: {id: 105, title: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "answered", state: {id: 3, name: "replied"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(3), updated_at: isoDaysAgo(2), interactions: [{id: 1, agent_id: 300001, agent_username: "پشتیبانی", username: "پشتیبانی", author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
                 {id: 2, subject: "Invoice question", category_id: 13, category: {id: 13, name: "تائید یا رد محتوای پیامک"}, sub_category_id: 103, sub_category: {id: 103, title: "ارسال به بلک لیست"}, description: "Please send the latest invoice.", status: "open", state: {id: 2, name: "waiting"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(6), updated_at: isoDaysAgo(5), interactions: []},
             ],
             outbox: [
@@ -3403,7 +3403,7 @@ export async function mockRequest(method, endpoint, body) {
             const interaction = {id: st.nextInteractionId++, agent_id: ticket.user_id || null, agent_username: (ticket.user && ticket.user.uname) || "demo", username: (ticket.user && ticket.user.uname) || "demo", author: "admin", description: body.description, created_at: now};
             ticket.interactions.push(interaction);
             ticket.updated_at = now;
-            if (ticket.status === "open") { ticket.status = "answered"; ticket.state = {id: 3, name: "answered"}; }
+            if (ticket.status === "open") { ticket.status = "answered"; ticket.state = {id: 3, name: "replied"}; }
             save();
             return ticket;
         }
