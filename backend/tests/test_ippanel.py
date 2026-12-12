@@ -8,7 +8,9 @@ bare-data response, the Country V2 sending_type override, cancel 404,
 and the router's "not configured" 400.
 """
 import logging
+import urllib.parse
 
+import httpx
 import pytest
 
 from services import sms_ippanel as ippanel
@@ -403,6 +405,71 @@ def test_tickets(monkeypatch):
     assert ippanel.reply_ticket(API_KEY, 11, "reply",
                                 ("a.png", b"PNG", "image/png"))["interaction_id"] == 1
     assert "files" in fake.calls[3][2]
+
+
+def _wire_client(captured):
+    """Real httpx client whose transport records the exact wire request
+    (headers + body) instead of answering — the shape of the request
+    is what Edge validates."""
+    def handler(request):
+        captured.append(request)
+        return httpx.Response(200, json={
+            "data": {"ticket_id": 11, "interaction_id": 1},
+            "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
+        })
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_ticket_create_without_file_sends_form_data():
+    """No attachment -> the three fields go as urlencoded form data
+    with a form content type, NOT application/json. Live 2026-12-12
+    Edge rejected the create with all three fields "required" because
+    _request sent application/json with a form-encoded body, so Edge
+    parsed nothing."""
+    captured = []
+    client = _wire_client(captured)
+    assert ippanel.create_ticket(API_KEY, "s", 1, "d", client=client)["ticket_id"] == 11
+    req = captured[0]
+    assert req.headers["content-type"].startswith("application/x-www-form-urlencoded")
+    fields = urllib.parse.parse_qs(req.content.decode())
+    assert fields == {"subject": ["s"], "category_id": ["1"], "description": ["d"]}
+
+
+def test_ticket_create_with_file_sends_multipart():
+    """With an attachment the fields ride along as multipart (this
+    path already worked live — the JSON header was omitted for files)."""
+    captured = []
+    client = _wire_client(captured)
+    assert ippanel.create_ticket(API_KEY, "s", 1, "d",
+                                 file=("a.png", b"PNG", "image/png"),
+                                 client=client)["ticket_id"] == 11
+    req = captured[0]
+    assert req.headers["content-type"].startswith("multipart/form-data")
+    assert b"subject" in req.content and b"category_id" in req.content
+    assert b"description" in req.content
+
+
+def test_ticket_reply_without_file_sends_form_data():
+    """reply_ticket shares the create path (data=, files=None) and had
+    the same JSON-content-type bug."""
+    captured = []
+    client = _wire_client(captured)
+    assert ippanel.reply_ticket(API_KEY, 11, "reply", client=client)["interaction_id"] == 1
+    req = captured[0]
+    assert req.headers["content-type"].startswith("application/x-www-form-urlencoded")
+    fields = urllib.parse.parse_qs(req.content.decode())
+    assert fields == {"ticket_id": ["11"], "description": ["reply"]}
+
+
+def test_json_body_still_sends_json():
+    """Guard the other side of the header rule: a json_body call still
+    sends application/json."""
+    captured = []
+    client = _wire_client(captured)
+    ippanel.send_generic(API_KEY, "webservice",
+                         {"message": "hi", "recipients": [TO]}, client=client)
+    req = captured[0]
+    assert req.headers["content-type"] == "application/json"
 
 
 def test_ticket_categories_from_category_endpoint(monkeypatch):

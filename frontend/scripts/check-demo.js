@@ -518,6 +518,13 @@ function check(name, cond, extra) {
   check("ippanel tickets list the new ticket first", tickets.items && tickets.items[0].id === ticket.id && tickets.total === 3, JSON.stringify(tickets && tickets.total));
   const shownTicket = await mockRequest("GET", `/ippanel/tickets/show?ticket_id=${ticket.id}`);
   check("ippanel ticket show works", shownTicket && shownTicket.subject === "Demo ticket", JSON.stringify(shownTicket && shownTicket.id));
+  let emptySubjectFailed = false;
+  try {
+    await mockRequest("POST", "/ippanel/tickets", {category_id: 103, description: "No subject"});
+  } catch (e) {
+    emptySubjectFailed = e && e.status === 400;
+  }
+  check("ippanel ticket create without subject fails 400", emptySubjectFailed);
   const replied = await mockRequest("POST", "/ippanel/tickets/interaction", {ticket_id: ticket.id, description: "We are on it."});
   check("ippanel ticket reply appends an interaction", replied && replied.interactions.length === 1 && replied.status === "answered", JSON.stringify(replied && replied.interactions));
   const categories = await mockRequest("GET", "/ippanel/tickets/categories");

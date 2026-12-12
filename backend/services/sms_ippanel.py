@@ -361,14 +361,28 @@ def _request(
     and multipart POSTs as well. ``files`` is a list of httpx-style
     ``(field, (filename, content, content_type))`` tuples; when given,
     the JSON Content-Type header is omitted so httpx sets multipart.
+    The JSON Content-Type is sent ONLY with a ``json_body`` — for
+    ``data=`` (form) or bodyless requests it is omitted so httpx sets
+    the form content type itself. Sending ``application/json`` with a
+    form-encoded body made Edge discard every field: live 2026-12-12
+    a ticket create with no attachment came back 400 with subject /
+    category_id / description ALL "required", although the panel had
+    sent all three.
     """
     url = f"{BASE_URL}{path}"
     if no_auth:
         headers: dict = {}
     elif files is not None:
         headers = {"Authorization": api_key or ""}
-    else:
+    elif json_body is not None:
         headers = _headers(api_key or "")
+    else:
+        # Form (data=) or bodyless (GET) request: Authorization only.
+        # httpx sets application/x-www-form-urlencoded for data= on
+        # its own; an explicit application/json here would make Edge
+        # parse the body as JSON, find nothing, and reject every
+        # required field.
+        headers = {"Authorization": api_key or ""}
     kwargs: dict = {"headers": headers, "timeout": _TIMEOUT}
     if params:
         kwargs["params"] = {k: v for k, v in params.items() if v is not None}
