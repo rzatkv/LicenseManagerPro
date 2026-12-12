@@ -1974,6 +1974,7 @@ function TicketsSection() {
     const [createOpen, setCreateOpen] = useState(false);
     const [openFaqIndex, setOpenFaqIndex] = useState(null);
     const [categories, setCategories] = useState([]);
+    const [faqCategories, setFaqCategories] = useState([]);
     const [categoriesError, setCategoriesError] = useState(null);
     const [viewing, setViewing] = useState(null);
     const [replyText, setReplyText] = useState("");
@@ -1999,18 +2000,21 @@ function TicketsSection() {
 
     // The subject dropdown shows Reza's list (TICKET_REQUEST_SUBJECTS)
     // and resolves each name to its category_id from the live
-    // categories by normalised name match. The live top-level names
-    // do NOT match his subjects (diagnosed 2026-12-12: only «مالی»
-    // coincides) — his seven are SUB-categories, so each name is
-    // looked up in the sub-categories first and only falls back to
-    // the top-level names; the submitted category_id is the id that
-    // matched (a sub-category id when matched there). Live names
-    // can differ from the dictated spellings by invisible characters
-    // (ZWNJ/ZWJ), extra spaces, or Arabic vs Persian letters (ي/ك
-    // vs ی/ک) — normalise both sides for the lookup only; displayed
-    // names stay Reza's exact strings. A name with no live id has no
-    // known id — its option is shown but disabled, never submitted
-    // with an invented id.
+    // categories by normalised name match. The live top-level AND
+    // sub-category names do NOT match his subjects (diagnosed
+    // 2026-12-12: only «مالی» matches anything — the sub-category
+    // hypothesis is dead), so each name is looked up in the
+    // sub-categories first, then the top-level names, then the FAQ
+    // categories (the site's FAQ sidebar loads its categories from
+    // GET /api/ticket/faq/category?section=ticket, and his seven
+    // subjects group his 34 FAQs); the submitted category_id is the
+    // id that matched. Live names can differ from the dictated
+    // spellings by invisible characters (ZWNJ/ZWJ), extra spaces,
+    // or Arabic vs Persian letters (ي/ك vs ی/ک) — normalise both
+    // sides for the lookup only; displayed names stay Reza's exact
+    // strings. A name with no live id has no known id — its option
+    // is shown but disabled, never submitted with an invented id.
+    // Near-misses are NOT matches — exact normalised equality only.
     const subjectOptions = TICKET_REQUEST_SUBJECTS.map((name) => {
         const wanted = normaliseTicketSubjectName(name);
         let live = null;
@@ -2022,6 +2026,10 @@ function TicketsSection() {
         if (!live) {
             live = categories.find(
                 (c) => normaliseTicketSubjectName(c.name) === wanted);
+        }
+        if (!live) {
+            live = faqCategories.find(
+                (f) => normaliseTicketSubjectName(f.name) === wanted);
         }
         return {name, id: live ? String(live.id) : ""};
     });
@@ -2035,14 +2043,21 @@ function TicketsSection() {
     // Categories come from IPPanel itself (GET
     // /ippanel/tickets/categories): the panel's own full category
     // list, with a fallback to the distinct categories on the
-    // account's own tickets if that call fails.
+    // account's own tickets if that call fails. The response is
+    // {categories: [...], faq_categories: [...]} — a bare list
+    // still works (older backend / other mocks).
     const loadCategories = useCallback(async () => {
         try {
             setCategoriesError(null);
-            setCategories(asList(await get("/ippanel/tickets/categories")));
+            const data = await get("/ippanel/tickets/categories");
+            const tree = (data && Array.isArray(data.categories)) ? data.categories : asList(data);
+            const faq = (data && Array.isArray(data.faq_categories)) ? data.faq_categories : [];
+            setCategories(tree);
+            setFaqCategories(faq);
         } catch (err) {
             setCategoriesError(err.message || t("common.error"));
             setCategories([]);
+            setFaqCategories([]);
         }
     }, [t]);
 

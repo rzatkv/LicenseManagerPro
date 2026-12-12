@@ -518,8 +518,10 @@ function check(name, cond, extra) {
   const replied = await mockRequest("POST", "/ippanel/tickets/interaction", {ticket_id: ticket.id, description: "We are on it."});
   check("ippanel ticket reply appends an interaction", replied && replied.interactions.length === 1 && replied.status === "answered", JSON.stringify(replied && replied.interactions));
   const categories = await mockRequest("GET", "/ippanel/tickets/categories");
-  const categoryNames = Array.isArray(categories) ? categories.flatMap((c) => [c.name, ...((c.sub_categories || []).map((s) => s.name))]) : [];
-  check("ippanel ticket categories are two-level with Reza's 7 subjects as sub-categories", Array.isArray(categories) && categories.length === 7 && ["ارسال به بلک لیست", "ارسال دکل LBS", "مالی", "ویرایش اطلاعات", "مشکلات سامانه", "فنی", "عدم ارسال"].every((n) => categoryNames.includes(n)) && categories.find((c) => c.name === "مالی") && categories.find((c) => c.name === "مشکل در ارسال").sub_categories.length === 2, JSON.stringify(categories));
+  const ticketTree = Array.isArray(categories) ? categories : categories.categories;
+  const faqCategories = (categories && Array.isArray(categories.faq_categories)) ? categories.faq_categories : [];
+  const categoryNames = Array.isArray(ticketTree) ? ticketTree.flatMap((c) => [c.name, ...((c.sub_categories || []).map((s) => s.name))]) : [];
+  check("ippanel ticket categories are two-level with Reza's 7 subjects as sub-categories and carry FAQ categories", Array.isArray(ticketTree) && ticketTree.length === 7 && ["ارسال به بلک لیست", "ارسال دکل LBS", "مالی", "ویرایش اطلاعات", "مشکلات سامانه", "فنی", "عدم ارسال"].every((n) => categoryNames.includes(n)) && ticketTree.find((c) => c.name === "مالی") && ticketTree.find((c) => c.name === "مشکل در ارسال").sub_categories.length === 2 && faqCategories.length === 3, JSON.stringify(categories));
 
   // v3.0.15: sms-config is IPPanel-only now.
   const smsCfg = await mockRequest("GET", "/settings/sms-config");

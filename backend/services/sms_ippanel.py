@@ -1167,6 +1167,69 @@ def _normalise_ticket_categories(data) -> list:
             for cid in sorted(seen, key=lambda c: seen[c])]
 
 
+# Reza's seven ticket subjects (dictated 2026-12-10, same order as
+# TICKET_REQUEST_SUBJECTS in frontend/src/pages/Ippanel.js). Used
+# ONLY by the temporary subject-resolution log below — never to
+# invent ids or to fuzzy-match: a subject matches a live name only
+# by exact normalised equality.
+_TICKET_REQUEST_SUBJECTS = [
+    "ارسال به بلک لیست",
+    "ارسال دکل LBS",
+    "مالی",
+    "ویرایش اطلاعات",
+    "مشکلات سامانه",
+    "فنی",
+    "عدم ارسال",
+]
+
+
+def _normalise_ticket_subject_name(name) -> str:
+    """Mirror of the frontend normaliseTicketSubjectName (Ippanel.js):
+    strip ZWNJ/ZWJ, Arabic ي/ك -> Persian ی/ک, collapse whitespace.
+    Used only by the temporary subject-resolution log."""
+    text = str(name or "").replace("\u200c", "").replace("\u200d", "")
+    text = text.replace("\u064a", "\u06cc").replace("\u0643", "\u06a9")
+    return " ".join(text.split())
+
+
+def _log_ticket_subject_resolution(items, faq_categories) -> None:
+    """TEMPORARY — remove once the live mapping is confirmed.
+    Logs, for each of Reza's seven subjects, where it resolved —
+    "sub:<name>(<id>)", "top:<name>(<id>)", "faq:<name>(<id>)" —
+    or UNMATCHED. Mirrors the frontend subjectOptions lookup
+    (sub-categories first, then top-level, then FAQ categories)
+    with the same normalisation, so the log predicts exactly what
+    the popup enables. Near-misses are NOT matches: ویرایش کاربری
+    ≠ ویرایش اطلاعات, سایر مشکلات ≠ مشکلات سامانه, درخواست و
+    پیشنهاد فنی ≠ فنی, مشکل نرسیدن پیامک ≠ عدم ارسال, LBS ≠ ارسال
+    دکل LBS (live 2026-12-12)."""
+    resolution = {}
+    for subject in _TICKET_REQUEST_SUBJECTS:
+        wanted = _normalise_ticket_subject_name(subject)
+        found = None
+        for c in items:
+            sub = next((s for s in c.get("sub_categories", [])
+                        if _normalise_ticket_subject_name(s.get("name")) == wanted),
+                       None)
+            if sub is not None:
+                found = f"sub:{sub['name']}({sub['id']})"
+                break
+        if found is None:
+            top = next((c for c in items
+                        if _normalise_ticket_subject_name(c.get("name")) == wanted),
+                       None)
+            if top is not None:
+                found = f"top:{top['name']}({top['id']})"
+        if found is None:
+            faq = next((f for f in faq_categories
+                        if _normalise_ticket_subject_name(f.get("name")) == wanted),
+                       None)
+            if faq is not None:
+                found = f"faq:{faq['name']}({faq['id']})"
+        resolution[subject] = found if found is not None else "UNMATCHED"
+    logger.info("ippanel ticket categories: subject resolution=%s", resolution)
+
+
 def _fetch_ticket_sub_categories(http, api_key: str, category_id: int) -> list:
     """Sub-categories of one top-level ticket category.
 
@@ -1223,22 +1286,89 @@ def _attach_ticket_sub_categories(items: list, api_key: str,
     """Attach each top-level category's sub-categories, in place.
 
     One GET /api/ticket/sub_category per category; a failure leaves
-    that category with an empty list. Logs the sub-category names
-    once at INFO (temporary — same style as the primary names log
-    it replaces): the live names decide which of Reza's subjects
-    match, so they are needed until the live mapping is confirmed
-    on the panel. Remove once confirmed.
+    that category with an empty list. (The sub-category names log
+    that used to live here was removed 2026-12-12 — the live names
+    were proven by Reza's repair and the sub-category hypothesis
+    is dead: only «مالی» matches anything.)
     """
     with _http(client) as http:
         for item in items:
             item["sub_categories"] = _fetch_ticket_sub_categories(
                 http, api_key, item["id"])
-    logger.info("ippanel ticket categories: sub-category names=%s",
-                {it["name"]: [s["name"] for s in it.get("sub_categories", [])]
-                 for it in items})
 
 
-def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> list:
+def _fetch_ticket_faq_categories(http, api_key: str) -> list:
+    """FAQ categories for the ticket section.
+
+    GET /api/ticket/faq/category?section=ticket (CategoryFaq in the
+    saved page bundle — the site's FAQ sidebar loads its categories
+    from exactly this endpoint). Same shape-tolerant parsing as the
+    category list (bare list / envelope / id->name mapping). Any
+    failure (timeout / HTTP error / non-200 / non-JSON / envelope
+    error) returns [] — the FAQ categories are a third resolution
+    source for the popup subjects, never a hard dependency.
+    """
+    action = "ippanel ticket faq categories"
+    try:
+        resp = http.get(f"{BASE_URL}/api/ticket/faq/category",
+                        headers=_headers(api_key),
+                        params={"section": "ticket"},
+                        timeout=_TIMEOUT)
+    except httpx.TimeoutException:
+        logger.warning("%s timed out after %ss", action, _TIMEOUT)
+        return []
+    except httpx.HTTPError as exc:
+        logger.warning("%s request failed: %s", action, exc)
+        return []
+    if resp.status_code not in (200, 201):
+        logger.warning("%s failed: HTTP %s", action, resp.status_code)
+        return []
+    try:
+        payload = resp.json()
+    except ValueError:
+        logger.warning("%s failed: non-JSON response", action)
+        return []
+    if isinstance(payload, list):
+        data = payload
+    elif isinstance(payload, dict):
+        try:
+            data = _check_envelope(payload, action)
+        except IppanelError as exc:
+            logger.warning("%s failed: %s", action, exc)
+            return []
+    else:
+        logger.warning("%s failed: unexpected response", action)
+        return []
+    return _normalise_ticket_categories(data)
+
+
+def list_ticket_faq_categories(api_key: str,
+                               client: httpx.Client | None = None) -> list:
+    """FAQ categories for the ticket section (GET
+    /api/ticket/faq/category?section=ticket). Fail-closed: any
+    failure returns [] and logs a warning, never raising."""
+    with _http(client) as http:
+        return _fetch_ticket_faq_categories(http, api_key)
+
+
+def _ticket_categories_response(items, api_key, client):
+    """Compose the GET /ippanel/tickets/categories response.
+
+    {"categories": [...], "faq_categories": [...]} — the FAQ
+    categories are fetched independently of the primary/fallback
+    source, so they are present even when the category list fell
+    back to the account's tickets. Logs the FAQ names and the
+    per-subject resolution once at INFO (TEMPORARY — remove both
+    lines once the live mapping is confirmed on the panel).
+    """
+    faq = list_ticket_faq_categories(api_key, client)
+    logger.info("ippanel ticket categories: faq category names=%s",
+                [f["name"] for f in faq])
+    _log_ticket_subject_resolution(items, faq)
+    return {"categories": items, "faq_categories": faq}
+
+
+def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> dict:
     """Full ticket-category (support department) list for this account.
 
     Primary source: GET /api/ticket/category — the IPPanel panel's own
@@ -1253,12 +1383,19 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
     Each top-level category then gets its sub-categories from GET
     /api/ticket/sub_category?category_id=X (TicketSubCategory in
     the saved page bundle — the site's form loads sub-categories
-    only once a category is picked). The live top-level names do
-    NOT match Reza's seven subjects (diagnosed 2026-12-12: only
-    «مالی» coincides) — the seven are sub-categories, so the popup
-    resolves each subject against sub-category names first and
-    falls back to top-level names. A category whose sub-category
-    call fails keeps an empty list and never breaks the others.
+    only once a category is picked). The live top-level AND
+    sub-category names do NOT match Reza's seven subjects
+    (diagnosed 2026-12-12: only «مالی» matches anything — the
+    sub-category hypothesis is dead), so the popup resolves each
+    subject against sub-category names first, then top-level
+    names, then the FAQ categories from GET
+    /api/ticket/faq/category?section=ticket (CategoryFaq in the
+    saved page bundle — the site's FAQ sidebar loads its
+    categories from it, and Reza's seven subjects group his 34
+    FAQs, so the FAQ list is the prime suspect for where they
+    come from). A category whose sub-category call fails keeps an
+    empty list and never breaks the others; a failed FAQ call
+    leaves faq_categories empty and never breaks the popup.
 
     The primary call is a manual GET (not the generic ``_request``):
     a 200 with a bare list is normalised directly, a dict payload
@@ -1270,8 +1407,9 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
     to the distinct categories on the account's own tickets
     (one page, up to 1000 tickets: the API maximum) — the previous
     behaviour, which left ticket-less subjects unselectable. Returns
-    [{"id": int, "name": str, "sub_categories": [{"id": int,
-    "name": str}]}] sorted by name. Do NOT hardcode
+    {"categories": [{"id": int, "name": str, "sub_categories":
+    [{"id": int, "name": str}]}], "faq_categories": [{"id": int,
+    "name": str}]} — categories sorted by name. Do NOT hardcode
     department names here.
 
     Logging (counts and reasons only, never the API key) records
@@ -1332,7 +1470,7 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
             logger.info("ippanel ticket categories: primary returned %d",
                         len(items))
             _attach_ticket_sub_categories(items, api_key, client)
-            return items
+            return _ticket_categories_response(items, api_key, client)
         logger.warning(
             "ippanel ticket categories: primary returned no categories, "
             "falling back to tickets")
@@ -1355,4 +1493,4 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
                 for cid in sorted(seen, key=lambda c: seen[c])]
     logger.info("ippanel ticket categories: fallback returned %d",
                 len(fallback))
-    return fallback
+    return _ticket_categories_response(fallback, api_key, client)
