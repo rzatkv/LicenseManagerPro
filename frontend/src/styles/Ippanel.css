@@ -41,3 +41,17 @@
 .ippanel-interactions { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .ippanel-interactions li { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
 .ippanel-interactions li p { margin: 6px 0 0; }
+/* New-ticket FAQ accordion (2026-12-12): IPPanel's own «سوالات متداول»
+   renders each question as a card — surface background, rounded
+   corners, visible border, gaps between items. The old markup (a bare
+   ghost button + a faint 12-13px .hint answer, no card at all) was
+   effectively unreadable on the glass background, especially in the
+   light theme. Question row and answer both use full-contrast
+   --text; --muted is only the chevron. No animation beyond the
+   existing 0.2s chevron rotate. */
+.ippanel-faq { display: flex; flex-direction: column; gap: 12px; }
+.ippanel-faq h4 { margin: 0; }
+.ippanel-faq-item { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.ippanel-faq-question { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 16px; min-height: 40px; padding: 8px 16px; border: 0; background: transparent; color: var(--text); font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer; text-align: start; }
+.ippanel-faq-question svg { flex-shrink: 0; color: var(--muted); }
+.ippanel-faq-answer { margin: 0; padding: 0 16px 12px; color: var(--text); font-size: 14px; line-height: 1.8; }

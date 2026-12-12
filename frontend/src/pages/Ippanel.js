@@ -2214,16 +2214,16 @@ function TicketsSection() {
                         <p className="hint">{t("ippanel.ticketSubjectUnresolvedHint")}</p>
                     )}
                     {selectedFaqs.length > 0 && (
-                        <div>
+                        <div className="ippanel-faq">
                             <h4>{t("ippanel.frequentlyAskedQuestions")}</h4>
                             {selectedFaqs.map((faq, idx) => (
-                                <div key={idx}>
-                                    <button type="button" className="btn-ghost" style={{display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", textAlign: "start"}} aria-expanded={openFaqIndex === idx} onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}>
+                                <div key={idx} className="ippanel-faq-item">
+                                    <button type="button" className="ippanel-faq-question" aria-expanded={openFaqIndex === idx} onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}>
                                         <span>{faq.q}</span>
                                         <ChevronDown size={16} style={{transform: openFaqIndex === idx ? "rotate(180deg)" : "none", transition: "transform 0.2s", flexShrink: 0}} />
                                     </button>
                                     {openFaqIndex === idx && (
-                                        <p className="hint" style={{whiteSpace: "pre-wrap"}}>{faq.a}</p>
+                                        <p className="ippanel-faq-answer" style={{whiteSpace: "pre-wrap"}}>{faq.a}</p>
                                     )}
                                 </div>
                             ))}
