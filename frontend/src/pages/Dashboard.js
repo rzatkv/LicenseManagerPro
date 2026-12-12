@@ -869,40 +869,32 @@ function Dashboard() {
     // repo root. News must never break the dashboard.
     // v3.0.11: extracted to a callback so the per-widget refresh
     // button can re-fetch it.
-    // v3.0.19 (live news): the raw route is NOT fresh on the user's
-    // network (GitHub's raw host serves a cached copy for hours, and
-    // query-string cache-busters do not work there — the installer hit
-    // the same wall), so the GitHub API contents route is tried FIRST:
-    // it is the reliable fresh route on that network (the same route
-    // the installer uses for a fresh install.sh), with cache:
-    // "no-store" so the browser never serves a stored copy either. The
-    // raw route is the fallback (stale-tolerant), then the mock seed.
-    // The API route needs no auth for a public repo (60 req/hour per
-    // IP); a 403/429 falls through to the raw route, never an error.
+    // 403 root fix (2026-12-12): the demo fetch used to try the GitHub
+    // API contents route FIRST — one anonymous call (60/hour per IP)
+    // per dashboard load, and the API route is also what the server's
+    // repair/update checks use, so the shared IP hit the quota and
+    // everything 403d. The browser NEVER calls the GitHub API host now:
+    // demo mode reads the raw route only (quota-free; a few minutes
+    // of raw caching is acceptable for news), and the live panel
+    // reads GET /news from its own backend (which itself fetches raw
+    // first, cached, with the local file as fallback).
     const fetchNews = useCallback(async () => {
         setNewsLoading(true);
         try {
             if (DEMO_MODE) {
-                const urls = [
-                    "https://api.github.com/repos/rzatkv/LicenseManagerPro/contents/news.json",
-                    "https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json",
-                ];
-                for (const url of urls) {
-                    try {
-                        const ctrl = new AbortController();
-                        const timer = setTimeout(() => ctrl.abort(), 4000);
-                        const res = await fetch(url, {
-                            signal: ctrl.signal,
-                            cache: "no-store",
-                            headers: url.includes("api.github.com") ? {Accept: "application/vnd.github.raw"} : {},
-                        });
-                        clearTimeout(timer);
-                        if (res.ok) {
-                            const data = await res.json();
-                            if (data && Array.isArray(data.items)) { setNewsItems(data.items); return; }
-                        }
-                    } catch (e) { /* next route, then the mock */ }
-                }
+                try {
+                    const ctrl = new AbortController();
+                    const timer = setTimeout(() => ctrl.abort(), 4000);
+                    const res = await fetch("https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json", {
+                        signal: ctrl.signal,
+                        cache: "no-store",
+                    });
+                    clearTimeout(timer);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && Array.isArray(data.items)) { setNewsItems(data.items); return; }
+                    }
+                } catch (e) { /* raw route failed, then the mock */ }
             }
             try {
                 const data = await get("/news");
@@ -2012,6 +2004,7 @@ function Dashboard() {
         connected: "var(--success)",
         not_configured: "var(--muted-2)",
         auth_failed: "var(--warning)",
+        degraded: "var(--warning)",
         unreachable: "var(--danger)",
     }[status] || "var(--muted-2)");
 

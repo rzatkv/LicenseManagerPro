@@ -27,13 +27,16 @@ def _reset_rate_limits():
     """Each test starts with a clean rate-limiter store, so the shared
     TestClient IP ("testclient") never carries hits over from another test."""
     from services import password_reset as password_reset_service
+    from services import updates as update_service
     from utils.rate_limit import reset_rate_limits
 
     reset_rate_limits()
     password_reset_service.reset_store()
+    update_service.clear_release_cache()
     yield
     reset_rate_limits()
     password_reset_service.reset_store()
+    update_service.clear_release_cache()
 
 
 @pytest.fixture()

@@ -44,8 +44,10 @@ def _gzip_bytes(payload: bytes = b"fake tarball") -> bytes:
     return buffer.getvalue()
 
 
-def _mock_client(monkeypatch, release=None, tarball_bytes=None, api_status=200, raise_error=None):
+def _mock_client(monkeypatch, release=None, tarball_bytes=None, api_status=200, raise_error=None, record=None):
     def handler(request):
+        if record is not None:
+            record.append((request.method, str(request.url), dict(request.headers)))
         if raise_error is not None:
             raise raise_error
         url = str(request.url)
@@ -211,6 +213,78 @@ def test_stage_update_refuses_foreign_tarball_host(client, auth_headers, monkeyp
     resp = client.post("/api/system/update", headers=auth_headers)
     assert resp.status_code == 400, resp.text
     assert "unexpected host" in resp.json()["detail"]
+
+
+def test_update_check_is_cached_one_call_per_hour(client, auth_headers, monkeypatch):
+    """403 root fix (2026-12-12): the latest release is cached for an
+    hour — two update checks in a row cost one GitHub API call, not
+    two. Without the cache every check burned one of the 60/hour
+    anonymous calls."""
+    calls = []
+    _mock_client(monkeypatch, record=calls)
+    first = client.get("/api/system/update-check", headers=auth_headers)
+    second = client.get("/api/system/update-check", headers=auth_headers)
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.json()["latest_version"] == "3.1.0"
+    assert second.json()["latest_version"] == "3.1.0"
+    release_calls = [c for c in calls if c[1].endswith("/releases/latest")]
+    assert len(release_calls) == 1, release_calls
+
+
+def test_update_check_rate_limit_degrades_and_caches(client, auth_headers, monkeypatch):
+    """403 root fix (2026-12-12): a 403/429 is a graceful degraded
+    answer, never a crash — and it is cached, so a limited IP does
+    not retry-storm the API on every check."""
+    calls = []
+    _mock_client(monkeypatch, api_status=403, record=calls)
+    first = client.get("/api/system/update-check", headers=auth_headers)
+    second = client.get("/api/system/update-check", headers=auth_headers)
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.json()["update_available"] is False
+    assert "rate limit" in (first.json()["error"] or "").lower()
+    assert second.json()["error"] == first.json()["error"]
+    release_calls = [c for c in calls if c[1].endswith("/releases/latest")]
+    assert len(release_calls) == 1, release_calls
+
+
+def test_update_check_sends_github_token_when_configured(client, auth_headers, monkeypatch):
+    """403 root fix (2026-12-12): with GITHUB_TOKEN set, the releases
+    call is authenticated (5,000/hour instead of 60/hour) — and the
+    token itself never leaks into any response."""
+    calls = []
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token-123")
+    _mock_client(monkeypatch, record=calls)
+    response = client.get("/api/system/update-check", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["latest_version"] == "3.1.0"
+    release_calls = [c for c in calls if c[1].endswith("/releases/latest")]
+    assert len(release_calls) == 1
+    assert release_calls[0][2].get("authorization") == "Bearer test-token-123"
+    assert "test-token-123" not in response.text
+
+
+def test_stage_update_downloads_from_codeload_not_api(client, auth_headers, monkeypatch, tmp_path):
+    """403 root fix (2026-12-12): the API tarball URL is rewritten to
+    codeload for the actual download — the archive is identical, but
+    codeload costs no API quota."""
+    calls = []
+    _mock_client(monkeypatch, record=calls)
+    staged = update_service.UPDATES_DIR / "license-manager-pro-3.1.0.tar.gz"
+    if staged.exists():
+        staged.unlink()
+    try:
+        response = client.post("/api/system/update", headers=auth_headers)
+        assert response.status_code == 200, response.text
+        assert response.json()["staged"] is True
+        downloads = [c for c in calls if "codeload.github.com" in c[1]]
+        assert len(downloads) == 1, calls
+        assert downloads[0][1] == (
+            "https://codeload.github.com/rzatkv/LicenseManagerPro/tar.gz/refs/tags/v3.1.0"
+        )
+        assert not [c for c in calls if "api.github.com" in c[1] and "tarball" in c[1]]
+    finally:
+        if staged.exists():
+            staged.unlink()
 
 
 def test_stage_update_allows_github_tarball_host(client, auth_headers, monkeypatch):

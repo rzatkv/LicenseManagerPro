@@ -888,6 +888,14 @@ User=$SERVICE_USER
 Group=$SERVICE_USER
 WorkingDirectory=$INSTALL_DIR/backend
 EnvironmentFile=$INSTALL_DIR/backend/.env
+# Optional GitHub token for the update check (403 root fix, 2026-12-12):
+# anonymous GitHub API calls are 60/hour per IP and the server's
+# repair/update checks share that quota; GITHUB_TOKEN here raises it
+# to 5,000/hour. The "-" prefix means a missing file is fine (the
+# backend works without a token, cached + graceful on 403). Never put
+# a real token in this script or the repo — create the file by hand
+# (root-only, 600) with one line: GITHUB_TOKEN=<token>.
+EnvironmentFile=-/etc/license-manager/github.env
 # Nginx (same host) sets X-Forwarded-For, and uvicorn must honour it -
 # otherwise every client looks like 127.0.0.1 to the app, so the per-IP
 # rate limits are shared by all users and module-key IP allowlists see

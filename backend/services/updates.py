@@ -28,6 +28,7 @@ from config import (
     GITHUB_REPO,
     LMP_ALLOW_SELF_UPDATE,
 )
+from services.github_token import github_api_headers
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,67 @@ UPDATE_SCRIPT = REPO_ROOT / "scripts" / "update.sh"
 
 GITHUB_TIMEOUT_SECONDS = 10.0
 DOWNLOAD_TIMEOUT_SECONDS = 60.0
+
+# --- Latest-release cache (403 root fix, 2026-12-12) ----------------------
+# Anonymous GitHub API calls are 60/hour per IP; without a cache every
+# update check (and every background-job resolve) burns one. The latest
+# release is cached for at most one hour (a release is a rare event),
+# keyed by repo. A 403/429 (rate limit) is cached too — until
+# X-RateLimit-Reset, or Retry-After, or one hour — so a limited IP
+# never retry-storms. Other failures are cached briefly (5 minutes).
+# Tests clear this via clear_release_cache() (conftest does it before
+# every test); the cache is in-memory only, so a restart clears it.
+_RELEASE_CACHE_TTL_SECONDS = 3600
+_RELEASE_CACHE_ERROR_TTL_SECONDS = 300
+_RELEASE_CACHE = {"repo": None, "expires_at": 0.0, "result": None}
+_RELEASE_CACHE_LOCK = threading.Lock()
+
+
+def clear_release_cache() -> None:
+    """Drop the cached latest release (tests; never used in production
+    code — the TTL handles expiry there)."""
+    with _RELEASE_CACHE_LOCK:
+        _RELEASE_CACHE.update({"repo": None, "expires_at": 0.0, "result": None})
+
+
+def _cache_release(repo: str, result: dict, ttl_seconds: float) -> dict:
+    import time as _time
+
+    with _RELEASE_CACHE_LOCK:
+        _RELEASE_CACHE.update(
+            {"repo": repo, "expires_at": _time.time() + ttl_seconds, "result": dict(result)}
+        )
+    return dict(result)
+
+
+def _cached_release(repo: str) -> dict | None:
+    import time as _time
+
+    with _RELEASE_CACHE_LOCK:
+        if _RELEASE_CACHE["repo"] == repo and _time.time() < _RELEASE_CACHE["expires_at"]:
+            return dict(_RELEASE_CACHE["result"])
+    return None
+
+
+def _rate_limit_wait_seconds(response) -> float:
+    """How long to stay away from the API after a 403/429: Retry-After
+    (seconds) or X-RateLimit-Reset (epoch), floored at 60s so a
+    missing/garbage header still backs off. Never negative."""
+    import time as _time
+
+    now = _time.time()
+    try:
+        retry_after = float(response.headers.get("Retry-After") or 0)
+    except (TypeError, ValueError):
+        retry_after = 0
+    wait = max(60.0, retry_after)
+    try:
+        reset = float(response.headers.get("X-RateLimit-Reset") or 0)
+    except (TypeError, ValueError):
+        reset = 0
+    if reset > now:
+        wait = max(wait, reset - now)
+    return wait
 
 
 def create_github_client(timeout: float = GITHUB_TIMEOUT_SECONDS) -> httpx.Client:
@@ -61,20 +123,54 @@ def parse_version(value: str) -> tuple[int, ...]:
 
 def fetch_latest_release(repo: str = GITHUB_REPO) -> dict:
     """Call the GitHub releases API; returns a dict with either the
-    release fields or an 'error' key. Never raises."""
+    release fields or an 'error' key. Never raises. The result is
+    cached (see _RELEASE_CACHE): at most one API call per hour per
+    repo, and a 403/429 rate limit is cached until the reset time, so
+    a limited IP never retry-storms. With a GITHUB_TOKEN configured
+    the call is authenticated (5,000/hour); without one it stays
+    anonymous and degrades gracefully."""
+    cached = _cached_release(repo)
+    if cached is not None:
+        return cached
     try:
         with create_github_client() as client:
-            response = client.get(f"{GITHUB_API_BASE_URL}/repos/{repo}/releases/latest")
+            response = client.get(
+                f"{GITHUB_API_BASE_URL}/repos/{repo}/releases/latest",
+                headers=github_api_headers(),
+            )
+        if response.status_code in (403, 429):
+            # Rate-limited: log once (the cache stops repeats) and
+            # report a plain-language error; never raise, never retry.
+            wait = _rate_limit_wait_seconds(response)
+            logger.warning(
+                "GitHub update check rate-limited (HTTP %d); "
+                "pausing update checks for ~%d seconds",
+                response.status_code,
+                int(wait),
+            )
+            return _cache_release(
+                repo,
+                {"error": "GitHub API rate limit reached — update check paused, try again later"},
+                wait,
+            )
         if response.status_code != 200:
-            return {"error": f"GitHub API returned HTTP {response.status_code}"}
+            return _cache_release(
+                repo,
+                {"error": f"GitHub API returned HTTP {response.status_code}"},
+                _RELEASE_CACHE_ERROR_TTL_SECONDS,
+            )
         data = response.json()
-        return {
-            "latest_version": (data.get("tag_name") or "").lstrip("vV") or None,
-            "release_url": data.get("html_url"),
-            "release_notes": data.get("body"),
-            "published_at": data.get("published_at"),
-            "tarball_url": data.get("tarball_url"),
-        }
+        return _cache_release(
+            repo,
+            {
+                "latest_version": (data.get("tag_name") or "").lstrip("vV") or None,
+                "release_url": data.get("html_url"),
+                "release_notes": data.get("body"),
+                "published_at": data.get("published_at"),
+                "tarball_url": data.get("tarball_url"),
+            },
+            _RELEASE_CACHE_TTL_SECONDS,
+        )
     except Exception as exc:
         # v3.0.6 (security): the detail stays in the server log only.
         # The old code returned str(exc) to the caller, so an internal
@@ -83,7 +179,9 @@ def fetch_latest_release(repo: str = GITHUB_REPO) -> dict:
         # stage_update, in the apply-update 400 detail. Callers get a
         # generic message; nothing internal ever leaves the server.
         logger.warning("GitHub update check failed: %s", exc)
-        return {"error": "GitHub update check failed"}
+        return _cache_release(
+            repo, {"error": "GitHub update check failed"}, _RELEASE_CACHE_ERROR_TTL_SECONDS
+        )
 
 
 def check_update(db: Session | None = None, repo: str = GITHUB_REPO) -> dict:
@@ -257,9 +355,28 @@ def _resolve_release(repo: str = GITHUB_REPO) -> tuple[str, str]:
     # response, so only the hosts GitHub itself uses are allowed —
     # a compromised/moved repo must not redirect the updater at an
     # arbitrary server.
+    # 403 root fix (2026-12-12): prefer codeload for the actual
+    # download. The API tarball URL
+    # (api.github.com/repos/<owner>/<repo>/tarball/<ref>) is itself an
+    # anonymous API call against the 60/hour quota; the identical
+    # archive is served quota-free from
+    # codeload.github.com/<owner>/<repo>/tar.gz/refs/tags/<ref>, so
+    # rewrite it (derived from the validated API URL's own path, never
+    # from an untrusted string). api.github.com stays in the allowlist
+    # below so a non-API-shaped tarball URL still works.
     from urllib.parse import urlparse
 
     tarball_host = urlparse(tarball_url).hostname
+    if tarball_host == "api.github.com":
+        match = re.fullmatch(
+            r"/repos/([^/]+)/([^/]+)/tarball/([^/]+)", urlparse(tarball_url).path or ""
+        )
+        if match:
+            owner, name, ref = match.groups()
+            tarball_url = (
+                f"https://codeload.github.com/{owner}/{name}/tar.gz/refs/tags/{ref}"
+            )
+            tarball_host = "codeload.github.com"
     if tarball_host not in {"api.github.com", "github.com", "codeload.github.com"}:
         raise ValueError(
             f"Refusing to download a tarball from an unexpected host: {tarball_host!r}"
@@ -275,7 +392,9 @@ def _download_tarball(latest: str, tarball_url: str, on_progress=None) -> Path:
     target = UPDATES_DIR / f"license-manager-pro-{latest}.tar.gz"
     try:
         with create_github_client(timeout=DOWNLOAD_TIMEOUT_SECONDS) as client:
-            with client.stream("GET", tarball_url) as response:
+            with client.stream(
+                "GET", tarball_url, headers=github_api_headers()
+            ) as response:
                 if response.status_code != 200:
                     raise ValueError(
                         f"Tarball download failed (HTTP {response.status_code})"

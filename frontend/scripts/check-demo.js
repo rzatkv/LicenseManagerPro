@@ -655,18 +655,17 @@ function check(name, cond, extra) {
   check("Profile change-password form opens in a portaled modal", profileSrc.includes("<Modal open={pwOpen} title={t(\"profile.changePassword\")} onClose={closePwModal}>"));
   check("Profile change-password form is unchanged inside the modal (same fields + submit)", profileSrc.includes('id="profile-current-password"') && profileSrc.includes('id="profile-new-password"') && profileSrc.includes('id="profile-confirm-password"') && profileSrc.includes("onClick={handleChangePassword}"));
   const dashboardCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Dashboard.css"), "utf8");
-  // v3.0.19: news is read FRESH on every dashboard load — the GitHub
-  // API contents route first (the reliable fresh route on the user's
-  // network, where raw.githubusercontent.com is cached by path),
-  // cache: "no-store" so the browser never serves a stored copy, the
-  // raw route as fallback. The live behaviour (a stubbed fresh item
-  // shows without a hard refresh) is covered by verify-v319.cjs.
+  // 403 root fix (2026-12-12): the browser NEVER calls api.github.com
+  // — the old API-first news route burned the anonymous 60/hour quota
+  // the server's repair/update checks share. Demo mode reads the raw
+  // route only (quota-free); the live panel reads GET /news from its
+  // own backend. The live behaviour (a stubbed fresh item shows
+  // without a hard refresh) is covered by verify-v319.cjs.
   const dashboardSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Dashboard.js"), "utf8");
-  const apiAt = dashboardSrc.indexOf("api.github.com/repos/rzatkv/LicenseManagerPro/contents/news.json");
-  const rawAt = dashboardSrc.indexOf("raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json");
-  check("dashboard fetches news from the GitHub API route first, raw route as fallback", apiAt > 0 && rawAt > apiAt);
+  check("dashboard never calls api.github.com from the browser", !dashboardSrc.includes("api.github.com"));
+  check("dashboard fetches news from the raw route in demo mode", dashboardSrc.includes("raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json"));
   check("dashboard news fetch uses cache no-store", dashboardSrc.includes('cache: "no-store"'));
-  check("dashboard news fetch sends the raw Accept header to the API route", dashboardSrc.includes('Accept: "application/vnd.github.raw"'));
+  check("dashboard news falls back to the backend /news endpoint", dashboardSrc.includes('get("/news")'));
   check("dashboard caps lists by measured rows (applyListCaps)", dashboardSrc.includes("applyListCaps") && dashboardSrc.includes("widgetNewsVisible") && dashboardSrc.includes("widgetListRows"));
   check("dashboard no longer truncates the recent lists", !dashboardSrc.includes("recentCount") && !dashboardSrc.includes(".slice(0, recentCount)"));
   check("news list and table wraps scroll once capped", dashboardCss.includes(".news-list") && dashboardCss.includes("overflow-y: auto") && dashboardCss.includes(".table-wrap"));

@@ -7,8 +7,10 @@ Each check runs with a SHORT timeout (5s) and they run CONCURRENTLY
 answers in ~5s worst case. Config is read once, up front, in the
 request thread — the workers only receive plain dicts (a SQLAlchemy
 Session is not thread-safe). No secrets ever appear in a response:
-statuses are connected / not_configured / auth_failed / unreachable
-with a generic detail string.
+statuses are connected / not_configured / auth_failed / unreachable /
+degraded with a generic detail string. "degraded" is a soft state
+(GitHub rate-limited: update checks paused, nothing broken) — it is
+never written to the audit log as a failure.
 
 Check fidelity, stated honestly:
 - database: a real SELECT 1.
@@ -20,7 +22,10 @@ Check fidelity, stated honestly:
   provider (v3.0.14); any other stored provider name is reported as
   not configured.
 - telegram: real getMe call (validates the bot token).
-- github: GET https://api.github.com (update-check upstream).
+- github: GET https://api.github.com/rate_limit — the quota-free
+  endpoint (it does not count against the 60/hour anonymous limit);
+  a 403/429 there means the IP is rate-limited and is reported as
+  "degraded", not a failure.
 """
 import logging
 import smtplib
@@ -159,10 +164,27 @@ def _check_telegram(cfg: dict) -> dict:
 
 
 def _check_github() -> dict:
+    # 403 root fix (2026-12-12): the old check GET https://api.github.com
+    # burned one anonymous call (60/hour per IP) per status refresh.
+    # /rate_limit is the quota-free endpoint (it does not count against
+    # the limit) and a 200 there still proves GitHub is reachable. A
+    # 403/429 here means the IP is rate-limited: report "degraded"
+    # (update checks paused), NOT a failure — and it is never written
+    # to the audit log (check_all_services only logs "unreachable" /
+    # "auth_failed"), so a limited IP never spams the log.
     try:
-        resp = httpx.get("https://api.github.com", timeout=_TIMEOUT, trust_env=False)
+        resp = httpx.get(
+            "https://api.github.com/rate_limit", timeout=_TIMEOUT, trust_env=False
+        )
         if resp.status_code == 200:
             return _item("github", "GitHub (updates)", "connected", "GitHub reachable")
+        if resp.status_code in (403, 429):
+            return _item(
+                "github",
+                "GitHub (updates)",
+                "degraded",
+                "GitHub rate-limited — update checks paused",
+            )
         return _item("github", "GitHub (updates)", "unreachable", f"GitHub HTTP {resp.status_code}")
     except Exception as exc:  # noqa: BLE001
         logger.warning("Service check failed for github: %s", exc)
