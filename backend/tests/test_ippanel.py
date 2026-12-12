@@ -418,11 +418,19 @@ def test_ticket_categories_from_category_endpoint(monkeypatch):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
     # name/title both accepted, string ids coerced, duplicates collapse,
-    # unnamed / unidentified entries skipped, sorted by name.
-    assert cats == [{"id": 3, "name": "فنی"}, {"id": 7, "name": "مالی"}]
-    # Only the category endpoint is called — no tickets fetch.
-    assert len(fake.calls) == 1
+    # unnamed / unidentified entries skipped, sorted by name; each item
+    # carries its sub-categories (empty here — the sub-category route
+    # is unmocked, so those fetches fail closed).
+    assert cats == [{"id": 3, "name": "فنی", "sub_categories": []},
+                    {"id": 7, "name": "مالی", "sub_categories": []}]
+    # Category endpoint once, then one sub-category fetch per category
+    # (with the category id as a query param) — no tickets fetch.
+    assert len(fake.calls) == 3
     assert fake.calls[0][1].endswith("/api/ticket/category")
+    assert fake.calls[1][1].endswith("/api/ticket/sub_category")
+    assert fake.calls[1][2]["params"] == {"category_id": 3}
+    assert fake.calls[2][1].endswith("/api/ticket/sub_category")
+    assert fake.calls[2][2]["params"] == {"category_id": 7}
 
 
 def test_ticket_categories_fall_back_to_tickets(monkeypatch):
@@ -442,7 +450,10 @@ def test_ticket_categories_fall_back_to_tickets(monkeypatch):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
     # Duplicates collapse, unnamed / uncategorised tickets are skipped.
-    assert cats == [{"id": 10, "name": "Plugins, Domains, API"}]
+    # Fallback items carry no sub-categories (no fetch is attempted
+    # for them).
+    assert cats == [{"id": 10, "name": "Plugins, Domains, API",
+                     "sub_categories": []}]
     # Category endpoint tried first, then one page of tickets, API max.
     assert fake.calls[0][1].endswith("/api/ticket/category")
     assert fake.calls[1][2]["params"] == {"page": 1, "per_page": 1000}
@@ -457,9 +468,11 @@ def test_ticket_categories_bare_list_primary(monkeypatch):
     ])})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
-    assert cats == [{"id": 2, "name": "فنی"}, {"id": 1, "name": "مالی"}]
-    # Only the category endpoint is called — no tickets fetch.
-    assert len(fake.calls) == 1
+    assert cats == [{"id": 2, "name": "فنی", "sub_categories": []},
+                    {"id": 1, "name": "مالی", "sub_categories": []}]
+    # Category endpoint once, then one sub-category fetch per category
+    # — no tickets fetch.
+    assert len(fake.calls) == 3
 
 
 def test_ticket_categories_id_name_mapping(monkeypatch):
@@ -471,8 +484,9 @@ def test_ticket_categories_id_name_mapping(monkeypatch):
     })})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
-    assert cats == [{"id": 3, "name": "فنی"}, {"id": 7, "name": "مالی"}]
-    assert len(fake.calls) == 1
+    assert cats == [{"id": 3, "name": "فنی", "sub_categories": []},
+                    {"id": 7, "name": "مالی", "sub_categories": []}]
+    assert len(fake.calls) == 3
 
 
 def test_ticket_categories_category_id_label_fields(monkeypatch):
@@ -486,11 +500,11 @@ def test_ticket_categories_category_id_label_fields(monkeypatch):
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
     assert cats == [
-        {"id": 5, "name": "عدم ارسال"},
-        {"id": 4, "name": "مشکلات سامانه"},
-        {"id": 6, "name": "ویرایش اطلاعات"},
+        {"id": 5, "name": "عدم ارسال", "sub_categories": []},
+        {"id": 4, "name": "مشکلات سامانه", "sub_categories": []},
+        {"id": 6, "name": "ویرایش اطلاعات", "sub_categories": []},
     ]
-    assert len(fake.calls) == 1
+    assert len(fake.calls) == 4
 
 
 def test_ticket_categories_result_wrapped_list(monkeypatch):
@@ -502,8 +516,8 @@ def test_ticket_categories_result_wrapped_list(monkeypatch):
     })})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
-    assert cats == [{"id": 1, "name": "مالی"}]
-    assert len(fake.calls) == 1
+    assert cats == [{"id": 1, "name": "مالی", "sub_categories": []}]
+    assert len(fake.calls) == 2
 
 
 def test_ticket_categories_auth_failure_falls_back(monkeypatch):
@@ -517,9 +531,75 @@ def test_ticket_categories_auth_failure_falls_back(monkeypatch):
     })
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     cats = ippanel.list_ticket_categories(API_KEY)
-    assert cats == [{"id": 10, "name": "مالی"}]
+    assert cats == [{"id": 10, "name": "مالی", "sub_categories": []}]
     assert fake.calls[0][1].endswith("/api/ticket/category")
     assert fake.calls[1][2]["params"] == {"page": 1, "per_page": 1000}
+
+
+def test_ticket_categories_sub_categories_attached(monkeypatch):
+    """Sub-categories come from GET /api/ticket/sub_category per
+    top-level category (bare list and envelope shapes both work),
+    and attach to their parent in the returned list."""
+    def sub_categories(fake, kwargs):
+        cid = kwargs.get("params", {}).get("category_id")
+        if cid == 3:
+            return FakeResp(200, [
+                {"id": 31, "name": "ارسال دکل LBS"},
+                {"id": 32, "name": "عدم ارسال"},
+            ])
+        if cid == 7:
+            return _ok_list([{"id": 71, "name": "ویرایش اطلاعات"}])
+        return _not_found()
+
+    fake = FakeClient({
+        ("GET", "/api/ticket/category"): _ok_list([
+            {"id": 7, "name": "مالی"},
+            {"id": 3, "name": "فنی"},
+        ]),
+        ("GET", "/api/ticket/sub_category"): sub_categories,
+    })
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    assert cats == [
+        {"id": 3, "name": "فنی", "sub_categories": [
+            {"id": 31, "name": "ارسال دکل LBS"},
+            {"id": 32, "name": "عدم ارسال"},
+        ]},
+        {"id": 7, "name": "مالی", "sub_categories": [
+            {"id": 71, "name": "ویرایش اطلاعات"},
+        ]},
+    ]
+    # One sub-category fetch per top-level category, with the
+    # category id as a query param — no tickets fetch.
+    assert len(fake.calls) == 3
+    assert fake.calls[1][2]["params"] == {"category_id": 3}
+    assert fake.calls[2][2]["params"] == {"category_id": 7}
+
+
+def test_ticket_categories_sub_category_failure_isolated(monkeypatch):
+    """A category whose sub-categories fail (404 here) keeps an
+    empty list and never breaks the other categories or the popup."""
+    def sub_categories(fake, kwargs):
+        cid = kwargs.get("params", {}).get("category_id")
+        if cid == 7:
+            return _ok_list([{"id": 71, "name": "ویرایش اطلاعات"}])
+        return _not_found()
+
+    fake = FakeClient({
+        ("GET", "/api/ticket/category"): _ok_list([
+            {"id": 3, "name": "فنی"},
+            {"id": 7, "name": "مالی"},
+        ]),
+        ("GET", "/api/ticket/sub_category"): sub_categories,
+    })
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    cats = ippanel.list_ticket_categories(API_KEY)
+    assert cats == [
+        {"id": 3, "name": "فنی", "sub_categories": []},
+        {"id": 7, "name": "مالی", "sub_categories": [
+            {"id": 71, "name": "ویرایش اطلاعات"},
+        ]},
+    ]
 
 
 def test_validate_ticket_attachment(monkeypatch):
@@ -624,8 +704,9 @@ def test_router_ticket_categories(client, auth_headers, monkeypatch):
     _set_ippanel(client, auth_headers)
     resp = client.get("/api/ippanel/tickets/categories", headers=auth_headers)
     assert resp.status_code == 200, resp.text
-    assert resp.json() == [{"id": 5, "name": "Billing"},
-                           {"id": 10, "name": "Plugins, Domains, API"}]
+    assert resp.json() == [{"id": 5, "name": "Billing", "sub_categories": []},
+                           {"id": 10, "name": "Plugins, Domains, API",
+                            "sub_categories": []}]
 
 
 def test_router_create_ticket_rejects_bad_attachment(client, auth_headers, monkeypatch):

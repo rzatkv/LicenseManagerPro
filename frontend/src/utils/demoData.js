@@ -21,17 +21,21 @@ const STORAGE_KEY = "lmp-demo-db-v30";
 const DEMO_2FA_SECRET = "DEMO2FASECRET";
 const DEMO_2FA_CODE = "123456";
 const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/releases/download";
-// Demo ticket subjects (Reza, 2026-12-10) — the same 7 names, in the
-// same order, as the new-ticket popup's TICKET_REQUEST_SUBJECTS.
-// Demo ids are 1–7 by position; they are NOT the real IPPanel ids.
-const DEMO_TICKET_SUBJECTS = [
-    "ارسال به بلک لیست",
-    "ارسال دکل LBS",
-    "مالی",
-    "ویرایش اطلاعات",
-    "مشکلات سامانه",
-    "فنی",
-    "عدم ارسال",
+// Demo IPPanel ticket categories (two levels, like the live account):
+// the 7 top-level departments are the live names (2026-12-12), and
+// Reza's 7 subjects live one level down as sub-categories under
+// plausible parents — «مالی» matches at the top level. The
+// sub-category names are Reza's exact strings, in the same order as
+// the new-ticket popup's TICKET_REQUEST_SUBJECTS. Demo ids are NOT
+// the real IPPanel ids.
+const DEMO_TICKET_CATEGORIES = [
+    {id: 11, name: "ارسال مدارک و ویرایش کاربری", sub_categories: [{id: 101, name: "ویرایش اطلاعات"}]},
+    {id: 12, name: "افزونه\u200cها، دامنه ها، api", sub_categories: [{id: 102, name: "فنی"}]},
+    {id: 13, name: "تائید یا رد محتوای پیامک", sub_categories: [{id: 103, name: "ارسال به بلک لیست"}]},
+    {id: 14, name: "خرید، تمدید، استعلام خط", sub_categories: []},
+    {id: 15, name: "سؤالات سامانه", sub_categories: [{id: 104, name: "مشکلات سامانه"}]},
+    {id: 16, name: "مالی", sub_categories: []},
+    {id: 17, name: "مشکل در ارسال", sub_categories: [{id: 105, name: "ارسال دکل LBS"}, {id: 106, name: "عدم ارسال"}]},
 ];
 // v3.0.6: panel news — seeded items mirror the repo-root news.json
 // (same ids, titles, bodies and dates). GET /news in the mock returns
@@ -3272,7 +3276,15 @@ export async function mockRequest(method, endpoint, body) {
         if (method === "POST" && barePath === "/ippanel/tickets") {
             const st = ipState();
             if (!body || !body.subject || body.category_id == null || !body.description) fail(400, "subject, category_id and description are required");
-            const categoryName = DEMO_TICKET_SUBJECTS[Number(body.category_id) - 1] || null;
+            const categoryName = (() => {
+                const cid = Number(body.category_id);
+                for (const c of DEMO_TICKET_CATEGORIES) {
+                    if (c.id === cid) return c.name;
+                    const sub = (c.sub_categories || []).find((s) => s.id === cid);
+                    if (sub) return sub.name;
+                }
+                return null;
+            })();
             const ticket = {id: st.nextTicketId++, subject: body.subject, category_id: Number(body.category_id), category: categoryName ? {id: Number(body.category_id), name: categoryName} : null, description: body.description, sms_notification: body.sms_notification || null, status: "open", created_at: new Date().toISOString(), interactions: []};
             st.tickets.unshift(ticket);
             save();
@@ -3282,12 +3294,12 @@ export async function mockRequest(method, endpoint, body) {
             return ipPage([...ipState().tickets], query.get("page"), query.get("per_page"));
         }
         if (method === "GET" && barePath === "/ippanel/tickets/categories") {
-            // DEMO ONLY: Reza's subject list (2026-12-10) with demo ids
-            // 1–7 in his exact order. These ids are NOT the real IPPanel
-            // category ids — the live backend resolves the real ids from
-            // the account's own tickets by exact name match. Never copy
-            // these ids into production code.
-            return DEMO_TICKET_SUBJECTS.map((name, i) => ({id: i + 1, name}));
+            // DEMO ONLY: the live two-level category tree (see
+            // DEMO_TICKET_CATEGORIES) — top-level departments with
+            // Reza's subjects as sub-categories. Demo ids are NOT
+            // the real IPPanel ids. Never copy these ids into
+            // production code.
+            return DEMO_TICKET_CATEGORIES;
         }
         if (method === "GET" && barePath === "/ippanel/tickets/show") {
             const ticket = ipState().tickets.find((tk) => String(tk.id) === String(query.get("ticket_id")));

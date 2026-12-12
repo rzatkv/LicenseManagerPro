@@ -1999,16 +1999,30 @@ function TicketsSection() {
 
     // The subject dropdown shows Reza's list (TICKET_REQUEST_SUBJECTS)
     // and resolves each name to its category_id from the live
-    // categories by normalised name match. Live names can differ
-    // from the dictated spellings by invisible characters (ZWNJ/ZWJ),
-    // extra spaces, or Arabic vs Persian letters (ي/ك vs ی/ک) —
-    // normalise both sides for the lookup only; displayed names
-    // stay Reza's exact strings. A name with no live id has no
+    // categories by normalised name match. The live top-level names
+    // do NOT match his subjects (diagnosed 2026-12-12: only «مالی»
+    // coincides) — his seven are SUB-categories, so each name is
+    // looked up in the sub-categories first and only falls back to
+    // the top-level names; the submitted category_id is the id that
+    // matched (a sub-category id when matched there). Live names
+    // can differ from the dictated spellings by invisible characters
+    // (ZWNJ/ZWJ), extra spaces, or Arabic vs Persian letters (ي/ك
+    // vs ی/ک) — normalise both sides for the lookup only; displayed
+    // names stay Reza's exact strings. A name with no live id has no
     // known id — its option is shown but disabled, never submitted
     // with an invented id.
     const subjectOptions = TICKET_REQUEST_SUBJECTS.map((name) => {
         const wanted = normaliseTicketSubjectName(name);
-        const live = categories.find((c) => normaliseTicketSubjectName(c.name) === wanted);
+        let live = null;
+        for (const c of categories) {
+            const sub = (c.sub_categories || []).find(
+                (s) => normaliseTicketSubjectName(s.name) === wanted);
+            if (sub) { live = sub; break; }
+        }
+        if (!live) {
+            live = categories.find(
+                (c) => normaliseTicketSubjectName(c.name) === wanted);
+        }
         return {name, id: live ? String(live.id) : ""};
     });
     const unresolvedSubjectCount = subjectOptions.filter((o) => !o.id).length;

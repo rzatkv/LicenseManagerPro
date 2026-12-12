@@ -509,8 +509,8 @@ function check(name, cond, extra) {
   const pkgs = await mockRequest("GET", "/ippanel/packages?page=1&per_page=10");
   check("ippanel packages seeded (2)", pkgs.items && pkgs.items.length === 2 && pkgs.items[0].name === "Starter", JSON.stringify(pkgs && pkgs.total));
 
-  const ticket = await mockRequest("POST", "/ippanel/tickets", {subject: "Demo ticket", category_id: 1, description: "Demo issue"});
-  check("ippanel ticket create works", ticket && ticket.status === "open", JSON.stringify(ticket && ticket.id));
+  const ticket = await mockRequest("POST", "/ippanel/tickets", {subject: "Demo ticket", category_id: 103, description: "Demo issue"});
+  check("ippanel ticket create works with a sub-category id", ticket && ticket.status === "open" && ticket.category && ticket.category.id === 103 && ticket.category.name === "ارسال به بلک لیست", JSON.stringify(ticket && ticket.category));
   const tickets = await mockRequest("GET", "/ippanel/tickets?page=1&per_page=10");
   check("ippanel tickets list the new ticket first", tickets.items && tickets.items[0].id === ticket.id && tickets.total === 3, JSON.stringify(tickets && tickets.total));
   const shownTicket = await mockRequest("GET", `/ippanel/tickets/show?ticket_id=${ticket.id}`);
@@ -518,7 +518,8 @@ function check(name, cond, extra) {
   const replied = await mockRequest("POST", "/ippanel/tickets/interaction", {ticket_id: ticket.id, description: "We are on it."});
   check("ippanel ticket reply appends an interaction", replied && replied.interactions.length === 1 && replied.status === "answered", JSON.stringify(replied && replied.interactions));
   const categories = await mockRequest("GET", "/ippanel/tickets/categories");
-  check("ippanel ticket categories are Reza's 7 subjects with demo ids 1-7", Array.isArray(categories) && categories.length === 7 && categories[0].id === 1 && categories[0].name === "ارسال به بلک لیست" && categories[1].id === 2 && categories[1].name === "ارسال دکل LBS" && categories[6].id === 7 && categories[6].name === "عدم ارسال", JSON.stringify(categories));
+  const categoryNames = Array.isArray(categories) ? categories.flatMap((c) => [c.name, ...((c.sub_categories || []).map((s) => s.name))]) : [];
+  check("ippanel ticket categories are two-level with Reza's 7 subjects as sub-categories", Array.isArray(categories) && categories.length === 7 && ["ارسال به بلک لیست", "ارسال دکل LBS", "مالی", "ویرایش اطلاعات", "مشکلات سامانه", "فنی", "عدم ارسال"].every((n) => categoryNames.includes(n)) && categories.find((c) => c.name === "مالی") && categories.find((c) => c.name === "مشکل در ارسال").sub_categories.length === 2, JSON.stringify(categories));
 
   // v3.0.15: sms-config is IPPanel-only now.
   const smsCfg = await mockRequest("GET", "/settings/sms-config");
