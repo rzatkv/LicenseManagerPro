@@ -14,7 +14,7 @@ import {useCalendarSystem} from "../calendarSystem";
 import {formatDateTimeInSystem, formatCurrency} from "../utils/format";
 import {
     Send, Inbox, FileText, BookOpen, Hash, Users, Ticket,
-    Package, MessageSquare, ChevronDown,
+    Package, MessageSquare, ChevronDown, Paperclip,
 } from "lucide-react";
 import "../styles/Ippanel.css";
 
@@ -56,6 +56,35 @@ const asTotal = (data, list) => {
 // list rows, which is why the status badge rendered blank.
 const ticketStateName = (tk) => (typeof tk.state === "string" ? tk.state : (tk.state && tk.state.name)) || tk.status || "—";
 const ticketCategoryName = (tk) => (typeof tk.category === "string" ? tk.category : (tk.category && tk.category.name)) || tk.category_id || "—";
+
+// Interaction author display: Edge show rows carry agent_username /
+// username / partner_title; older shapes carry author.
+const interactionAuthorName = (it) => (it && (it.agent_username || it.username || it.partner_title || it.author)) || "";
+// Own vs support, Edge-documented: an interaction is the account
+// owner's own reply when its agent_id equals the ticket's user_id.
+// Legacy/demo shapes without agent_id fall back to the demo reply
+// author ("admin") — the demo reply flow authors its own replies so.
+const isOwnInteraction = (tk, it) => {
+    if (!it) return false;
+    if (it.agent_id != null && tk && tk.user_id != null) return Number(it.agent_id) === Number(tk.user_id);
+    return it.author === "admin";
+};
+// Sub-category name for the details sidebar. Edge show rows carry only
+// sub_category_id (no name); list rows carry the sub_category object
+// ({id, title}). Resolve an id against the loaded category tree —
+// never invent a name: no match means no row.
+const ticketSubCategoryName = (tk, cats) => {
+    if (!tk) return "";
+    if (typeof tk.sub_category === "string") return tk.sub_category;
+    if (tk.sub_category && (tk.sub_category.title || tk.sub_category.name)) return tk.sub_category.title || tk.sub_category.name;
+    const sid = tk.sub_category_id;
+    if (sid == null) return "";
+    for (const c of cats || []) {
+        const sub = (c.sub_categories || []).find((s) => String(s.id) === String(sid));
+        if (sub) return sub.name || sub.title || "";
+    }
+    return "";
+};
 const splitList = (value) => String(value || "").split(/[\n,]+/).map((v) => v.trim()).filter(Boolean);
 const parseJson = (value, fallback) => {
     try {
@@ -1997,6 +2026,9 @@ function TicketsSection() {
     const [categoriesError, setCategoriesError] = useState(null);
     const [viewing, setViewing] = useState(null);
     const [replyText, setReplyText] = useState("");
+    const [replyFile, setReplyFile] = useState(null);
+    const [replyFileName, setReplyFileName] = useState("");
+    const replyFileRef = useRef(null);
     const PER_PAGE = 10;
 
     const load = useCallback(async () => {
@@ -2124,28 +2156,46 @@ function TicketsSection() {
         }
     };
 
-    const openTicket = async (id) => {
+    const openTicket = async (row) => {
         try {
-            setViewing(await get(`/ippanel/tickets/show?ticket_id=${id}`));
+            const shown = await get(`/ippanel/tickets/show?ticket_id=${row.id}`);
+            // Show rows carry no updated_at / owner name; keep the list
+            // row's values where the show response is silent — show wins
+            // everywhere else (state/category as strings, interactions).
+            setViewing({...row, ...shown});
             setReplyText("");
+            setReplyFile(null);
+            setReplyFileName("");
+            if (replyFileRef.current) replyFileRef.current.value = "";
         } catch (err) {
             toast.error(err.message || t("common.error"));
         }
     };
 
     const handleReply = async () => {
+        if (!checkTicketFile(replyFile)) return;
         try {
-            let updated;
             if (DEMO_MODE) {
-                updated = await post("/ippanel/tickets/interaction", {ticket_id: viewing.id, description: replyText});
+                await post("/ippanel/tickets/interaction", {ticket_id: viewing.id, description: replyText, file_name: replyFile ? replyFile.name : undefined});
             } else {
                 const fd = new FormData();
                 fd.append("ticket_id", String(viewing.id));
                 fd.append("description", replyText);
-                updated = await postForm("/ippanel/tickets/interaction", fd);
+                if (replyFile) fd.append("file", replyFile);
+                await postForm("/ippanel/tickets/interaction", fd);
             }
-            setViewing(updated);
+            // Edge's interaction response carries no ticket body, so
+            // re-read the ticket — the modal keeps showing it with the
+            // new reply instead of going blank. (The demo mock returns
+            // the full ticket; re-reading it is the same ticket.)
+            try {
+                const refreshed = await get(`/ippanel/tickets/show?ticket_id=${viewing.id}`);
+                setViewing((prev) => ({...prev, ...refreshed}));
+            } catch (e) { /* keep the previous ticket shown */ }
             setReplyText("");
+            setReplyFile(null);
+            setReplyFileName("");
+            if (replyFileRef.current) replyFileRef.current.value = "";
             toast.success(t("ippanel.replied"));
             load();
         } catch (err) {
@@ -2186,7 +2236,7 @@ function TicketsSection() {
                                         <td><span className="badge">{ticketStateName(tk)}</span></td>
                                         <td>{tk.created_at ? formatDateTimeInSystem(tk.created_at, calendarSystem, lang) : "—"}</td>
                                         <td className="ippanel-row-actions">
-                                            <button type="button" className="btn-ghost" onClick={() => openTicket(tk.id)}>{t("ippanel.view")}</button>
+                                            <button type="button" className="btn-ghost" onClick={() => openTicket(tk)}>{t("ippanel.view")}</button>
                                         </td>
                                     </tr>
                                 ))}
@@ -2198,27 +2248,101 @@ function TicketsSection() {
             </div>
 
             {viewing && (
-                <Modal open={!!viewing} title={viewing.subject} onClose={() => setViewing(null)}>
-                    <p className="hint">{viewing.description}</p>
-                    <h4>{t("ippanel.interactions")}</h4>
-                    {(viewing.interactions || []).length === 0 ? (
-                        <EmptyState title={t("ippanel.noData")} />
-                    ) : (
-                        <ul className="ippanel-interactions">
-                            {(viewing.interactions || []).map((it) => (
-                                <li key={it.id}>
-                                    <strong>{it.author}</strong> · {it.created_at ? formatDateTimeInSystem(it.created_at, calendarSystem, lang) : ""}
-                                    <p>{it.description}</p>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    <Field label={t("ippanel.reply")}>
-                        <textarea rows={3} value={replyText} onChange={(e) => setReplyText(e.target.value)} />
-                    </Field>
-                    <div className="modal-actions">
-                        <button className="btn-ghost" onClick={() => setViewing(null)}>{t("ippanel.close")}</button>
-                        <button onClick={handleReply} disabled={!replyText.trim()}>{t("ippanel.reply")}</button>
+                <Modal open={!!viewing} title={viewing.subject} onClose={() => setViewing(null)} wide>
+                    <div className="ippanel-ticket-details">
+                        <aside className="ippanel-ticket-side">
+                            <div className="ippanel-ticket-side-title">
+                                <span className="ippanel-ticket-side-label">{t("ippanel.ticketTitle")}</span>
+                                <span className="ippanel-ticket-side-value">{viewing.subject}</span>
+                            </div>
+                            <div className="ippanel-ticket-side-grid">
+                                <div className="ippanel-ticket-side-cell">
+                                    <span className="ippanel-ticket-side-label">{t("ippanel.ticketNumber")}</span>
+                                    <span className="ippanel-ticket-side-value">{viewing.ticket_id || viewing.id}</span>
+                                </div>
+                                <div className="ippanel-ticket-side-cell">
+                                    <span className="ippanel-ticket-side-label">{t("ippanel.status")}</span>
+                                    <span className="badge badge-warning">{ticketStateName(viewing)}</span>
+                                </div>
+                                <div className="ippanel-ticket-side-cell">
+                                    <span className="ippanel-ticket-side-label">{t("ippanel.ticketCategory")}</span>
+                                    <span className="ippanel-ticket-side-value">{ticketCategoryName(viewing)}</span>
+                                </div>
+                                {ticketSubCategoryName(viewing, categories) && (
+                                    <div className="ippanel-ticket-side-cell">
+                                        <span className="ippanel-ticket-side-label">{t("ippanel.ticketSubCategory")}</span>
+                                        <span className="ippanel-ticket-side-value">{ticketSubCategoryName(viewing, categories)}</span>
+                                    </div>
+                                )}
+                                <div className="ippanel-ticket-side-cell">
+                                    <span className="ippanel-ticket-side-label">{t("ippanel.ticketCreatedAt")}</span>
+                                    <span className="ippanel-ticket-side-value">{viewing.created_at ? formatDateTimeInSystem(viewing.created_at, calendarSystem, lang) : "—"}</span>
+                                </div>
+                                {viewing.updated_at && (
+                                    <div className="ippanel-ticket-side-cell">
+                                        <span className="ippanel-ticket-side-label">{t("ippanel.ticketUpdatedAt")}</span>
+                                        <span className="ippanel-ticket-side-value">{formatDateTimeInSystem(viewing.updated_at, calendarSystem, lang)}</span>
+                                    </div>
+                                )}
+                            </div>
+                        </aside>
+                        <div className="ippanel-ticket-chat">
+                            <h4>{t("ippanel.ticketConversation")}</h4>
+                            <div className="ippanel-chat-list">
+                                <div className="ippanel-chat-msg own">
+                                    <span className="ippanel-chat-avatar">{((viewing.user && viewing.user.uname) || "?").slice(0, 1)}</span>
+                                    <div className="ippanel-chat-bubble own">
+                                        {viewing.user && viewing.user.uname && <div className="ippanel-chat-author">{viewing.user.uname}</div>}
+                                        <div className="ippanel-chat-text">{viewing.description}</div>
+                                        <div className="ippanel-chat-time">{viewing.created_at ? formatDateTimeInSystem(viewing.created_at, calendarSystem, lang) : ""}</div>
+                                    </div>
+                                </div>
+                                {(viewing.interactions || []).map((it) => {
+                                    const own = isOwnInteraction(viewing, it);
+                                    const author = interactionAuthorName(it);
+                                    return (
+                                        <div key={it.id} className={`ippanel-chat-msg${own ? " own" : " support"}`}>
+                                            {own ? (
+                                                <>
+                                                    <span className="ippanel-chat-avatar">{(author || "?").slice(0, 1)}</span>
+                                                    <div className="ippanel-chat-bubble own">
+                                                        {author && <div className="ippanel-chat-author">{author}</div>}
+                                                        <div className="ippanel-chat-text">{it.description}</div>
+                                                        <div className="ippanel-chat-time">{it.created_at ? formatDateTimeInSystem(it.created_at, calendarSystem, lang) : ""}</div>
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <div className="ippanel-chat-bubble">
+                                                        {author && <div className="ippanel-chat-author">{author}</div>}
+                                                        <div className="ippanel-chat-text">{it.description}</div>
+                                                        <div className="ippanel-chat-time">{it.created_at ? formatDateTimeInSystem(it.created_at, calendarSystem, lang) : ""}</div>
+                                                    </div>
+                                                    <span className="ippanel-chat-avatar">{(author || "?").slice(0, 1)}</span>
+                                                </>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            {replyFileName && (
+                                <div className="ippanel-replyfile">
+                                    <span>{replyFileName}</span>
+                                    <button type="button" className="btn-ghost" onClick={() => { setReplyFile(null); setReplyFileName(""); if (replyFileRef.current) replyFileRef.current.value = ""; }} aria-label={t("ippanel.removeFile")}>×</button>
+                                </div>
+                            )}
+                            <div className="ippanel-replybar">
+                                <input type="text" placeholder={t("ippanel.replyPlaceholder")} value={replyText} onChange={(e) => setReplyText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && replyText.trim()) handleReply(); }} />
+                                <input ref={replyFileRef} type="file" style={{display: "none"}} accept={TICKET_FILE_ACCEPT} onChange={(e) => {
+                                    const f = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+                                    if (f && !checkTicketFile(f)) { e.target.value = ""; setReplyFile(null); setReplyFileName(""); return; }
+                                    setReplyFile(f);
+                                    setReplyFileName(f ? f.name : "");
+                                }} />
+                                <button type="button" className="btn-ghost ippanel-replybar-attach" onClick={() => replyFileRef.current && replyFileRef.current.click()} aria-label={t("ippanel.uploadFileButton")}><Paperclip size={18} /></button>
+                                <button type="button" onClick={handleReply} disabled={!replyText.trim()}><Send size={16} /> {t("ippanel.send")}</button>
+                            </div>
+                        </div>
                     </div>
                 </Modal>
             )}

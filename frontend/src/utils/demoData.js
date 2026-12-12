@@ -380,8 +380,8 @@ function seed() {
                 {id: 3, type: "job", title: "Developer"},
             ],
             tickets: [
-                {id: 1, subject: "Sender number not delivering", category_id: 2, category: {id: 2, name: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "open", created_at: isoDaysAgo(3), interactions: [{id: 1, author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
-                {id: 2, subject: "Invoice question", category_id: 1, category: {id: 1, name: "ارسال به بلک لیست"}, description: "Please send the latest invoice.", status: "answered", created_at: isoDaysAgo(6), interactions: []},
+                {id: 1, subject: "Sender number not delivering", category_id: 17, category: {id: 17, name: "مشکل در ارسال"}, sub_category_id: 105, sub_category: {id: 105, title: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "answered", state: {id: 3, name: "answered"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(3), updated_at: isoDaysAgo(2), interactions: [{id: 1, agent_id: 300001, agent_username: "پشتیبانی", username: "پشتیبانی", author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
+                {id: 2, subject: "Invoice question", category_id: 13, category: {id: 13, name: "تائید یا رد محتوای پیامک"}, sub_category_id: 103, sub_category: {id: 103, title: "ارسال به بلک لیست"}, description: "Please send the latest invoice.", status: "open", state: {id: 2, name: "waiting"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(6), updated_at: isoDaysAgo(5), interactions: []},
             ],
             outbox: [
                 {id: 101, bulk_id: "demo-bulk-1", from_number: "+9810001234", message: "License LIC-DEMO-1234 for CloudPanel Pro is ready.", recipients: ["+989121234567", "+989352221100"], status: "sent", created_at: isoDaysAgo(1)},
@@ -3302,18 +3302,20 @@ export async function mockRequest(method, endpoint, body) {
         if (method === "POST" && barePath === "/ippanel/tickets") {
             const st = ipState();
             if (!body || !body.subject || body.category_id == null || !body.description) fail(400, "subject, category_id and description are required");
-            const categoryName = (() => {
+            const categoryMatch = (() => {
                 const cid = Number(body.category_id);
                 for (const c of DEMO_TICKET_CATEGORIES) {
-                    if (c.id === cid) return c.name;
+                    if (c.id === cid) return {name: c.name, sub: null};
                     const sub = (c.sub_categories || []).find((s) => s.id === cid);
-                    if (sub) return sub.name;
+                    if (sub) return {name: sub.name, sub: {id: sub.id, title: sub.name}};
                 }
                 const faq = DEMO_TICKET_FAQ_CATEGORIES.find((f) => f.id === cid);
-                if (faq) return faq.name;
-                return null;
+                if (faq) return {name: faq.name, sub: null};
+                return {name: null, sub: null};
             })();
-            const ticket = {id: st.nextTicketId++, subject: body.subject, category_id: Number(body.category_id), category: categoryName ? {id: Number(body.category_id), name: categoryName} : null, description: body.description, sms_notification: body.sms_notification || null, status: "open", created_at: new Date().toISOString(), interactions: []};
+            const categoryName = categoryMatch.name;
+            const now = new Date().toISOString();
+            const ticket = {id: st.nextTicketId++, subject: body.subject, category_id: Number(body.category_id), category: categoryName ? {id: Number(body.category_id), name: categoryName} : null, sub_category_id: categoryMatch.sub ? categoryMatch.sub.id : null, sub_category: categoryMatch.sub, description: body.description, sms_notification: body.sms_notification || null, status: "open", state: {id: 2, name: "waiting"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: now, updated_at: now, interactions: []};
             st.tickets.unshift(ticket);
             save();
             return ticket;
@@ -3341,9 +3343,13 @@ export async function mockRequest(method, endpoint, body) {
             if (!body || body.ticket_id == null || !body.description) fail(400, "ticket_id and description are required");
             const ticket = st.tickets.find((tk) => tk.id === Number(body.ticket_id));
             if (!ticket) fail(404, "Ticket not found");
-            const interaction = {id: st.nextInteractionId++, author: "admin", description: body.description, created_at: new Date().toISOString()};
+            // The reply is the account owner's own message: Edge marks it
+            // with agent_id === the ticket's user_id.
+            const now = new Date().toISOString();
+            const interaction = {id: st.nextInteractionId++, agent_id: ticket.user_id || null, agent_username: (ticket.user && ticket.user.uname) || "demo", username: (ticket.user && ticket.user.uname) || "demo", author: "admin", description: body.description, created_at: now};
             ticket.interactions.push(interaction);
-            if (ticket.status === "open") ticket.status = "answered";
+            ticket.updated_at = now;
+            if (ticket.status === "open") { ticket.status = "answered"; ticket.state = {id: 3, name: "answered"}; }
             save();
             return ticket;
         }

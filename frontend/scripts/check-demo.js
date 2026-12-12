@@ -527,6 +527,25 @@ function check(name, cond, extra) {
   check("ippanel ticket create without subject fails 400", emptySubjectFailed);
   const replied = await mockRequest("POST", "/ippanel/tickets/interaction", {ticket_id: ticket.id, description: "We are on it."});
   check("ippanel ticket reply appends an interaction", replied && replied.interactions.length === 1 && replied.status === "answered", JSON.stringify(replied && replied.interactions));
+  // Ticket details popup data (2026-12-12): the restyled details modal
+  // needs the Edge show shape — state object, sub-category, updated_at
+  // and the ticket owner — plus own-vs-support author data on
+  // interactions (agent_id === user_id means the owner's own reply).
+  const firstSeeded = tickets.items.find((tk) => tk.id === 1);
+  check("ippanel seeded ticket carries state object + sub-category + updated_at + owner", firstSeeded && firstSeeded.state && firstSeeded.state.id === 3 && firstSeeded.sub_category && firstSeeded.sub_category.id === 105 && firstSeeded.updated_at && firstSeeded.user && firstSeeded.user.uname === "rzatkv", JSON.stringify(firstSeeded && {state: firstSeeded.state, sub: firstSeeded.sub_category, user: firstSeeded.user}));
+  check("ippanel seeded support interaction carries agent fields", firstSeeded && firstSeeded.interactions.length === 1 && firstSeeded.interactions[0].agent_id !== firstSeeded.user_id && (firstSeeded.interactions[0].agent_username || firstSeeded.interactions[0].username), JSON.stringify(firstSeeded && firstSeeded.interactions[0]));
+  const shownSeeded = await mockRequest("GET", "/ippanel/tickets/show?ticket_id=1");
+  check("ippanel ticket show returns state + sub-category + owner", shownSeeded && shownSeeded.state && shownSeeded.state.name === "answered" && shownSeeded.sub_category && shownSeeded.sub_category.title === "ارسال دکل LBS" && shownSeeded.user && shownSeeded.user.uname === "rzatkv", JSON.stringify(shownSeeded && shownSeeded.sub_category));
+  check("ippanel ticket reply is the owner's own message (agent_id === user_id)", replied && replied.interactions.length === 1 && replied.interactions[0].agent_id === replied.user_id && replied.interactions[0].agent_username === "rzatkv" && replied.updated_at, JSON.stringify(replied && replied.interactions[0]));
+  // Static source checks for the restyled details modal — the rendered
+  // layout itself is covered by the Playwright probe.
+  const ticketDetailsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
+  check("ticket details modal uses the IPPanel two-column layout", ticketDetailsSrc.includes("ippanel-ticket-details") && ticketDetailsSrc.includes("ippanel-ticket-side") && ticketDetailsSrc.includes("ippanel-chat-bubble") && ticketDetailsSrc.includes("ippanel-replybar"), "details/side/chat/replybar classes");
+  check("ticket details modal distinguishes own vs support replies", ticketDetailsSrc.includes("isOwnInteraction") && ticketDetailsSrc.includes("agent_id"), "isOwnInteraction");
+  check("ticket details modal has the reply bar (placeholder + paperclip + send)", ticketDetailsSrc.includes("ippanel.replyPlaceholder") && ticketDetailsSrc.includes("Paperclip") && ticketDetailsSrc.includes("ippanel.send"), "reply bar");
+  check("ticket details modal shows sub-category only when known", ticketDetailsSrc.includes("ticketSubCategoryName(viewing, categories)"), "sub-category lookup");
+  const ticketDetailsCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Ippanel.css"), "utf8");
+  check("ticket details styles exist (layout + own bubbles + reply bar)", ticketDetailsCss.includes(".ippanel-ticket-details") && ticketDetailsCss.includes(".ippanel-chat-bubble.own") && ticketDetailsCss.includes(".ippanel-replybar"), "details styles");
   const categories = await mockRequest("GET", "/ippanel/tickets/categories");
   const ticketTree = Array.isArray(categories) ? categories : categories.categories;
   const faqCategories = (categories && Array.isArray(categories.faq_categories)) ? categories.faq_categories : [];
