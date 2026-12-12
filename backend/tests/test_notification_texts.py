@@ -45,15 +45,15 @@ def test_defaults_reproduce_hardcoded_output():
     assert telegram == f"{TITLE}\n{MESSAGE}"
     for event in texts.EVENTS:
         assert texts.DEFAULT_TEXTS[event] == {
-            "sms": "{title}: {message}",
-            "telegram": "{title}\n{message}",
+            "sms": "%title%: %message%",
+            "telegram": "%title%\n%message%",
         }
 
 
 def test_custom_template_renders_title_message_and_context():
     rendered = texts.render_notification_text(
-        "Hi {title} — key {license_key} ({product_name}) expires {expiry_date}, "
-        "{days_left} days left, {user_email} / {role} @ {site_name}",
+        "Hi %title% — key %license% (%product%) expires %expiry%, "
+        "%days% days left, %email% / %role% @ %site_name%",
         TITLE, MESSAGE, CTX, fallback="FALLBACK",
     )
     assert rendered == (
@@ -68,7 +68,7 @@ def test_custom_template_renders_title_message_and_context():
 
 def test_unknown_placeholder_left_literal_and_logged(caplog):
     rendered = texts.render_notification_text(
-        "{title} {nope} {message}", TITLE, MESSAGE, CTX, fallback="FALLBACK"
+        "%title% {nope} %message%", TITLE, MESSAGE, CTX, fallback="FALLBACK"
     )
     assert rendered == f"{TITLE} {{nope}} {MESSAGE}"
     assert "nope" in caplog.text
@@ -80,7 +80,7 @@ def test_render_never_crashes_on_bad_context():
             raise RuntimeError("boom")
 
     rendered = texts.render_notification_text(
-        "{title} {license_key}", TITLE, MESSAGE, {"license_key": Exploding()},
+        "%title% %license%", TITLE, MESSAGE, {"license_key": Exploding()},
         fallback="FALLBACK",
     )
     assert rendered == "FALLBACK"
@@ -92,20 +92,20 @@ def test_get_texts_defaults_and_merge(client, auth_headers):
     ).json()
     assert set(matrix) == set(texts.EVENTS)
     assert matrix["license_created"] == {
-        "sms": "{title}: {message}",
-        "telegram": "{title}\n{message}",
+        "sms": "%title%: %message%",
+        "telegram": "%title%\n%message%",
     }
     # Partial PUT merges over the defaults, returns the merged matrix.
     resp = client.put(
         "/api/settings/notification-texts",
-        json={"license_created": {"sms": "NEW {title}"}},
+        json={"license_created": {"sms": "NEW %title%"}},
         headers=auth_headers,
     )
     assert resp.status_code == 200, resp.text
     merged = resp.json()
-    assert merged["license_created"]["sms"] == "NEW {title}"
-    assert merged["license_created"]["telegram"] == "{title}\n{message}"
-    assert merged["license_expired"]["sms"] == "{title}: {message}"
+    assert merged["license_created"]["sms"] == "NEW %title%"
+    assert merged["license_created"]["telegram"] == "%title%\n%message%"
+    assert merged["license_expired"]["sms"] == "%title%: %message%"
 
 
 def test_put_rejects_unknown_event_channel_and_bad_values(client, auth_headers):
@@ -153,7 +153,7 @@ def test_edited_sms_text_is_sent(client, auth_headers, monkeypatch):
     )
     resp = client.put(
         "/api/settings/notification-texts",
-        json={"user_created": {"sms": "Welcome {user_email} ({role}) — {title}"}},
+        json={"user_created": {"sms": "Welcome %email% (%role%) — %title%"}},
         headers=auth_headers,
     )
     assert resp.status_code == 200, resp.text
@@ -180,7 +180,7 @@ def test_edited_telegram_text_is_sent(client, auth_headers, monkeypatch):
     )
     resp = client.put(
         "/api/settings/notification-texts",
-        json={"user_created": {"telegram": "TG: {title}\n{user_email}"}},
+        json={"user_created": {"telegram": "TG: %title%\n%email%"}},
         headers=auth_headers,
     )
     assert resp.status_code == 200, resp.text

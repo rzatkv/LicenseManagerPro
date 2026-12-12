@@ -54,31 +54,31 @@ CHANNELS = ("email", "sms", "telegram")
 # Editable SMS/Telegram texts (v3.0.7): per event × channel, stored as
 # one JSON setting, `notification_texts`:
 #
-#     {"license_created": {"sms": "{title}: {message}",
-#                          "telegram": "{title}\n{message}"}, ...}
+#     {"license_created": {"sms": "%title%: %message%",
+#                          "telegram": "%title%\n%message%"}, ...}
 #
 # Defaults reproduce the pre-v3.0.7 hardcoded output byte-for-byte
-# (SMS "{title}: {message}", Telegram "{title}\n{message}").
+# (SMS "%title%: %message%", Telegram "%title%\n%message%").
 # Placeholders (v3.0.8, shared renderer in services/template_render):
-# %var% (WHMCS-style), {var} and {{var}} all work in every channel.
-# {title} and {message} always, plus the event's context variables
-# (see NOTIFY_TEXT_VARIABLES), plus %client% — always available, it
-# derives from the license owner's name / user_email local-part with
-# a «مشتری گرامی» fallback, so it is not part of the per-event lists.
-# Unknown placeholders are left literal (never a crash) and logged;
-# a failed render never breaks the triggering action — the default
-# format is used instead.
+# %var% is the written form (WHMCS-style); {var} and {{var}} still
+# render for older saved texts. %title% and %message% always, plus
+# the event's context variables (see NOTIFY_TEXT_VARIABLES), plus
+# %client% — always available, it derives from the license owner's
+# name / user_email local-part with a «مشتری گرامی» fallback, so it
+# is not part of the per-event lists. Unknown placeholders are left
+# literal (never a crash) and logged; a failed render never breaks
+# the triggering action — the default format is used instead.
 TEXT_CHANNELS = ("sms", "telegram")
 MAX_TEXT_LENGTH = 2000
 
 DEFAULT_TEXTS = {
-    event: {"sms": "{title}: {message}", "telegram": "{title}\n{message}"}
+    event: {"sms": "%title%: %message%", "telegram": "%title%\n%message%"}
     for event in EVENTS
 }
 
 # Context variables each event provides to its templates (mirrors the
 # `context=` argument at every notify_event() call site). The Settings
-# UI shows exactly these per event, plus {title} and {message}.
+# UI shows exactly these per event, plus %title% and %message%.
 NOTIFY_TEXT_VARIABLES = {
     "license_created": ["license_key", "product_name", "expiry_date", "user_email"],
     "license_reissued": ["license_key", "product_name", "expiry_date", "user_email"],
@@ -319,8 +319,9 @@ def render_notification_text(
     template: str, title: str, message: str, context: dict, fallback: str
 ) -> str:
     """Render an SMS/Telegram template through the shared renderer
-    (v3.0.8): %var%, {var} and {{var}} all work; {title} and {message}
-    are always available; context variables (license_key, product_name,
+    (v3.0.8): %var% is the written form; {var} and {{var}} still
+    render for older saved texts. %title% and %message% are always
+    available; context variables (license_key, product_name,
     expiry_date, days_left, user_email, role, site_name) substitute
     when provided; %client% always resolves (see template_render).
     Unknown placeholders are left literal and logged; any render

@@ -89,7 +89,7 @@ def send_code(
         # flow reads twofa_sms_*.
         if purpose == "login":
             pattern_key, var_key = "login_sms_pattern", "login_sms_pattern_var"
-            free_text_default = "کد ورود شما: {code}"
+            free_text_default = "کد ورود شما: %code%"
             free_text_key = "login_sms_text"
         else:
             pattern_key, var_key = "twofa_sms_pattern", "twofa_sms_pattern_var"
@@ -123,7 +123,7 @@ def send_code(
                     get_setting_default(db, free_text_key, free_text_default)
                     or ""
                 ).strip() or free_text_default
-                text = template.replace("{code}", code)
+                text = template.replace("%code%", code)
             else:
                 text = f"Your verification code is: {code}"
             ok = sms_service.send_sms(db, user.phone, text)

@@ -739,7 +739,7 @@ def test_sms_channel_regenerate_with_delivered_code(client, auth_headers, monkey
 
 def test_login_sms_settings_main_admin_only(client, auth_headers):
     """The login SMS keys are main-admin-only like the 2FA pattern
-    keys; a non-empty text template without {code} is rejected, and
+    keys; a non-empty text template without %code% is rejected, and
     over-long pattern/var values are rejected."""
     manager_headers = _make_manager_headers(client, auth_headers)
     for key in ("login_sms_pattern", "login_sms_pattern_var", "login_sms_text"):
@@ -757,7 +757,7 @@ def test_login_sms_settings_main_admin_only(client, auth_headers):
     assert resp.status_code == 200, resp.text
     resp = client.put(
         "/api/settings/login_sms_text",
-        json={"key": "login_sms_text", "value": "کد ورود شما: {code}"},
+        json={"key": "login_sms_text", "value": "کد ورود شما: %code%"},
         headers=auth_headers,
     )
     assert resp.status_code == 200, resp.text
@@ -827,7 +827,7 @@ def test_login_sms_pattern_send_uses_login_pattern(client, auth_headers, monkeyp
 
 def test_login_sms_free_text_uses_template(client, auth_headers, monkeypatch):
     """No login pattern: the free text comes from login_sms_text
-    with {code} substituted; a cleared template falls back to the
+    with %code% substituted; a cleared template falls back to the
     built-in Persian default."""
     from services.settings import update_setting
 
@@ -843,7 +843,7 @@ def test_login_sms_free_text_uses_template(client, auth_headers, monkeypatch):
     user, db = _sms_user_and_db(client, auth_headers)
     try:
         _set_sms_config_ippanel(db)
-        update_setting(db, "login_sms_text", "کد شما برای ورود: {code} — منقضی در ۵ دقیقه")
+        update_setting(db, "login_sms_text", "کد شما برای ورود: %code% — منقضی در ۵ دقیقه")
         ok, error = delivery.send_code(db, user, "sms", purpose="login")
         assert ok is True and error is None, error
         assert len(free_calls) == 1

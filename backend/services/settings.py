@@ -268,17 +268,17 @@ def validate_setting_value(key: str, value: str) -> None:
             )
     elif key == "login_sms_text":
         # The free-text template for the login SMS: it must carry
-        # the {code} placeholder (an empty value is allowed and
+        # the %code% placeholder (an empty value is allowed and
         # means "use the built-in Persian default").
         if len(str(value)) > 1000:
             raise HTTPException(
                 status_code=400,
                 detail="login_sms_text must be at most 1000 characters",
             )
-        if str(value).strip() and "{code}" not in str(value):
+        if str(value).strip() and "%code%" not in str(value):
             raise HTTPException(
                 status_code=400,
-                detail="login_sms_text must contain {code}",
+                detail="login_sms_text must contain %code%",
             )
     elif key == "system_encoding":
         # Whitelist only; anything else is rejected. The value is

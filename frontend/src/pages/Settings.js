@@ -42,8 +42,8 @@ const SMS_PROVIDER_FIELDS = {
 };
 const NOTIFY_EVENTS = ["license_created", "license_reissued", "license_expiring", "license_expired", "webhook_failed", "webhook_blocked", "user_created", "api_key_expiring"];
 // v3.0.7: context variables each event provides to its SMS/Telegram
-// templates (mirrors backend NOTIFY_TEXT_VARIABLES). {title} and
-// {message} are always available on top of these.
+// templates (mirrors backend NOTIFY_TEXT_VARIABLES). %title% and
+// %message% are always available on top of these.
 const NOTIFY_TEXT_VARIABLES = {
     license_created: ["license_key", "product_name", "expiry_date", "user_email"],
     license_reissued: ["license_key", "product_name", "expiry_date", "user_email"],
@@ -55,7 +55,7 @@ const NOTIFY_TEXT_VARIABLES = {
     api_key_expiring: [],
 };
 // v3.0.7: defaults reproduce the pre-v3.0.7 hardcoded output exactly.
-const DEFAULT_NOTIFY_TEXT = {sms: "{title}: {message}", telegram: "{title}\n{message}"};
+const DEFAULT_NOTIFY_TEXT = {sms: "%title%: %message%", telegram: "%title%\n%message%"};
 const TEMPLATE_NAMES = ["twofa_code", "license_created", "license_renewed", "license_expiring", "license_expired", "user_created"];
 const TEMPLATE_VARIABLES = {
     twofa_code: ["code"],
@@ -811,10 +811,10 @@ function Settings() {
         // backend would 403. The popup save button is disabled for
         // anyone else; this guard is the backstop.
         if (!isMainAdmin) return;
-        // Client-side {code} check first: the backend rejects a
+        // Client-side %code% check first: the backend rejects a
         // text without it, and the three saves run in order — a
         // late failure would leave a half-saved state behind.
-        if (loginSmsText.trim() && !loginSmsText.includes("{code}")) {
+        if (loginSmsText.trim() && !loginSmsText.includes("%code%")) {
             toast.error(t("settings.loginSmsTextCodeRequired"));
             return;
         }
@@ -1230,7 +1230,7 @@ function Settings() {
                                     />
                                 </label>
                                 <p className="hint">
-                                    {t("settings.notifyPatternHint")}: {vars.map((v) => `{${v}}`).join(" ")}
+                                    {t("settings.notifyPatternHint")}: {vars.map((v) => `%${v}%`).join(" ")}
                                 </p>
                             </>
                         )}

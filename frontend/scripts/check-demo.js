@@ -367,9 +367,9 @@ function check(name, cond, extra) {
 
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
-  check("notification texts default to the hardcoded output", texts0.license_created.sms === "{title}: {message}" && texts0.license_created.telegram === "{title}\n{message}" && Object.keys(texts0).length === 8, JSON.stringify(texts0.license_created));
-  const texts1 = await mockRequest("PUT", "/settings/notification-texts", {license_created: {sms: "Key {license_key} for {product_name} — {title}"}});
-  check("edited notification text persists", texts1.license_created.sms === "Key {license_key} for {product_name} — {title}" && texts1.license_created.telegram === "{title}\n{message}", JSON.stringify(texts1.license_created));
+  check("notification texts default to the hardcoded output", texts0.license_created.sms === "%title%: %message%" && texts0.license_created.telegram === "%title%\n%message%" && Object.keys(texts0).length === 8, JSON.stringify(texts0.license_created));
+  const texts1 = await mockRequest("PUT", "/settings/notification-texts", {license_created: {sms: "Key %license% for %product% — %title%"}});
+  check("edited notification text persists", texts1.license_created.sms === "Key %license% for %product% — %title%" && texts1.license_created.telegram === "%title%\n%message%", JSON.stringify(texts1.license_created));
   let badTextRejected = false;
   try { await mockRequest("PUT", "/settings/notification-texts", {no_such_event: {sms: "x"}}); } catch (e) { badTextRejected = e.status === 400; }
   check("notification texts reject an unknown event", badTextRejected);
@@ -421,7 +421,7 @@ function check(name, cond, extra) {
   // 36. v3.0.15: IPPanel demo mocks — the full /api/ippanel/* surface.
   const ipPatterns = await mockRequest("GET", "/ippanel/patterns?page=1&per_page=10");
   check("ippanel patterns seeded (2)", ipPatterns.items && ipPatterns.items.length === 2 && ipPatterns.total === 2 && ipPatterns.items[0].code === "lic-new", JSON.stringify(ipPatterns && ipPatterns.total));
-  const newPattern = await mockRequest("POST", "/ippanel/patterns", {description: "Demo pattern", message: "Hi {code}", variable: ["code"]});
+  const newPattern = await mockRequest("POST", "/ippanel/patterns", {description: "Demo pattern", message: "Hi %code%", variable: ["code"]});
   check("ippanel pattern create returns a code", newPattern && typeof newPattern.code === "string" && newPattern.state === "pending", JSON.stringify(newPattern && newPattern.code));
   const gotPattern = await mockRequest("GET", `/ippanel/patterns/${newPattern.code}`);
   check("ippanel pattern get by code", gotPattern && gotPattern.code === newPattern.code, JSON.stringify(gotPattern && gotPattern.code));
@@ -902,20 +902,20 @@ function check(name, cond, extra) {
   // Login SMS settings (phone login) — at the end on purpose: the
   // PUTs below append audit rows, and the audit-log seed check
   // above asserts an exact total of 16. Seeded Persian default
-  // text, empty pattern/var; a text without {code} is rejected.
-  check("seed login_sms_text is the Persian default", settings.login_sms_text === "کد ورود شما: {code}", JSON.stringify(settings.login_sms_text));
+  // text, empty pattern/var; a text without %code% is rejected.
+  check("seed login_sms_text is the Persian default", settings.login_sms_text === "کد ورود شما: %code%", JSON.stringify(settings.login_sms_text));
   check("seed login_sms_pattern/var empty", settings.login_sms_pattern === "" && settings.login_sms_pattern_var === "", JSON.stringify({p: settings.login_sms_pattern, v: settings.login_sms_pattern_var}));
   let loginTextRejected = false;
   try { await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود شما"}); } catch (e) { loginTextRejected = e.status === 400; }
-  check("login_sms_text without {code} rejected", loginTextRejected);
-  await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود: {code}"});
+  check("login_sms_text without %code% rejected", loginTextRejected);
+  await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود: %code%"});
   const loginText = await mockRequest("GET", "/settings/login_sms_text");
-  check("login_sms_text saves with {code}", loginText.value === "کد ورود: {code}", JSON.stringify(loginText.value));
+  check("login_sms_text saves with %code%", loginText.value === "کد ورود: %code%", JSON.stringify(loginText.value));
   await mockRequest("PUT", "/settings/login_sms_pattern", {value: "login-pat"});
   const loginPat = await mockRequest("GET", "/settings/login_sms_pattern");
   check("login_sms_pattern saves", loginPat.value === "login-pat", JSON.stringify(loginPat.value));
   // Restore the seed values.
-  await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود شما: {code}"});
+  await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود شما: %code%"});
   await mockRequest("PUT", "/settings/login_sms_pattern", {value: ""});
 
   console.log(`\n${passed} passed, ${failed} failed.`);

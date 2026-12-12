@@ -287,7 +287,7 @@ def test_request_code_uses_login_pattern(client, auth_headers, monkeypatch):
 
 def test_request_code_uses_login_text_template(client, auth_headers, monkeypatch):
     """No login pattern: the login SMS text comes from the
-    login_sms_text template with {code} substituted."""
+    login_sms_text template with %code% substituted."""
     free_calls = []
     monkeypatch.setattr(
         "services.sms.send_sms",
@@ -299,7 +299,7 @@ def test_request_code_uses_login_text_template(client, auth_headers, monkeypatch
     )
     uid = _set_phone(client, auth_headers, "09121234567")
     _set_sms_config_ippanel()
-    _set_setting("login_sms_text", "کد ورود: {code}")
+    _set_setting("login_sms_text", "کد ورود: %code%")
     resp = _request_code(client, "09121234567")
     assert resp.status_code == 200, resp.text
     assert len(free_calls) == 1

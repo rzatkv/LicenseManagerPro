@@ -122,12 +122,12 @@ def test_sms_telegram_texts_use_the_shared_renderer():
     # but now understands %var% too — and title/message still win over
     # a context key of the same name.
     rendered = texts.render_notification_text(
-        "%client% عزیز: {message} (%license%)",
+        "%client% عزیز: %message% (%license%)",
         TITLE, MESSAGE, CTX, fallback="FALLBACK",
     )
     assert rendered == "buyer عزیز: License LIC-1 for Widget was created. (LIC-1)"
     assert texts.render_notification_text(
-        "{title}", TITLE, MESSAGE, {"title": "FAKE"}, fallback="FALLBACK"
+        "%title%", TITLE, MESSAGE, {"title": "FAKE"}, fallback="FALLBACK"
     ) == TITLE
     # The v3.0.7 defaults still reproduce the hardcoded output.
     assert texts.render_notification_text(

@@ -282,7 +282,7 @@ function seed() {
             // free-text template, separate from the 2FA settings.
             login_sms_pattern: "",
             login_sms_pattern_var: "",
-            login_sms_text: "کد ورود شما: {code}",
+            login_sms_text: "کد ورود شما: %code%",
             // v3.0.16: brute-force limits (main-admin-only).
             bruteforce_max_attempts: "5",
             bruteforce_ban_minutes: "15",
@@ -362,7 +362,7 @@ function seed() {
         ippanel: {
             patterns: [
                 {code: "lic-new", title: "License created", description: "Sent when a license is created", message: "License {license_key} for {product_name} is ready. Expires {expiry_date}.", variable: ["license_key", "product_name", "expiry_date"], is_share: false, state: "approved", type: "normal", created_at: isoDaysAgo(10)},
-                {code: "twofa-code", title: "2FA code", description: "Two-factor login code", message: "Your verification code is {code}.", variable: ["code"], is_share: false, state: "approved", type: "normal", created_at: isoDaysAgo(20)},
+                {code: "twofa-code", title: "2FA code", description: "Two-factor login code", message: "Your verification code is %code%.", variable: ["code"], is_share: false, state: "approved", type: "normal", created_at: isoDaysAgo(20)},
             ],
             phonebooks: [
                 {id: 1, title: "Customers", created_at: isoDaysAgo(15)},
@@ -745,10 +745,10 @@ function validateSettingValue(key, value) {
     } else if (key === "login_sms_pattern_var") {
         if (String(value).length > 100) fail(400, "login_sms_pattern_var must be at most 100 characters");
     } else if (key === "login_sms_text") {
-        // A non-empty template must carry the {code} placeholder;
+        // A non-empty template must carry the %code% placeholder;
         // empty means "use the built-in Persian default" (backend).
         if (String(value).length > 1000) fail(400, "login_sms_text must be at most 1000 characters");
-        if (String(value).trim() && !String(value).includes("{code}")) fail(400, "login_sms_text must contain {code}");
+        if (String(value).trim() && !String(value).includes("%code%")) fail(400, "login_sms_text must contain %code%");
     } else if (key === "bruteforce_max_attempts") {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 1 || n > 100) fail(400, "bruteforce_max_attempts must be between 1 and 100");
@@ -898,7 +898,7 @@ function notificationChannels() {
 // ---- Notification texts (v3.0.7): editable SMS/Telegram templates ----
 // Defaults reproduce the pre-v3.0.7 hardcoded output byte-for-byte.
 const NOTIFY_TEXT_CHANNELS = ["sms", "telegram"];
-const DEFAULT_NOTIFY_TEXT = {sms: "{title}: {message}", telegram: "{title}\n{message}"};
+const DEFAULT_NOTIFY_TEXT = {sms: "%title%: %message%", telegram: "%title%\n%message%"};
 const MAX_NOTIFY_TEXT_LENGTH = 2000;
 
 function notificationTexts() {
