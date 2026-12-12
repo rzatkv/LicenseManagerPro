@@ -670,12 +670,19 @@ def test_ticket_forward_for_more_review_state_passes_through_unnormalized(monkey
 
     fake_show = FakeClient({("GET", "/api/ticket/show"): FakeResp(200, {
         "data": {"ticket_id": 994218, "subject": "forwarded",
-                 "state": "forward_for_more_review", "state_id": None},
+                 "state": "forward_for_more_review", "state_id": None,
+                 "interactions": [{"id": 1, "description": "We are on it.",
+                                   "time": "1747808125"}]},
         "meta": {"status": True, "message": "انجام شد", "message_code": "200-1"},
     })})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake_show)
     shown = ippanel.show_ticket(API_KEY, 994218)
     assert shown["state"] == "forward_for_more_review"
+    # The interaction row's Edge unix-seconds `time` must survive too —
+    # the frontend's interactionTime fallback reads it when the row
+    # carries no created_at (the live shape that rendered blank).
+    assert shown["interactions"] == [{"id": 1, "description": "We are on it.",
+                                      "time": "1747808125"}]
 
 
 def test_ticket_list_unknown_shape_is_empty_not_an_error(monkeypatch):

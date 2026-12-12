@@ -586,7 +586,15 @@ function check(name, cond, extra) {
   // interactions (agent_id === user_id means the owner's own reply).
   const firstSeeded = tickets.items.find((tk) => tk.id === 1);
   check("ippanel seeded ticket carries state object + sub-category + updated_at + owner", firstSeeded && firstSeeded.state && firstSeeded.state.id === 3 && firstSeeded.sub_category && firstSeeded.sub_category.id === 105 && firstSeeded.updated_at && firstSeeded.user && firstSeeded.user.uname === "rzatkv", JSON.stringify(firstSeeded && {state: firstSeeded.state, sub: firstSeeded.sub_category, user: firstSeeded.user}));
-  check("ippanel seeded support interaction carries agent fields", firstSeeded && firstSeeded.interactions.length === 1 && firstSeeded.interactions[0].agent_id !== firstSeeded.user_id && (firstSeeded.interactions[0].agent_username || firstSeeded.interactions[0].username), JSON.stringify(firstSeeded && firstSeeded.interactions[0]));
+  check("ippanel seeded support interaction carries agent fields", firstSeeded && firstSeeded.interactions.length === 2 && firstSeeded.interactions[0].agent_id !== firstSeeded.user_id && (firstSeeded.interactions[0].agent_username || firstSeeded.interactions[0].username), JSON.stringify(firstSeeded && firstSeeded.interactions[0]));
+  // Interaction timestamps (2026-12-12): live rows show no time — the
+  // docs example carries `created_at` but live rows evidently do not.
+  // interactionTime reads `created_at` first, then Edge's unix-seconds
+  // `time` (the inbox/outbox-report convention, same conversion as
+  // patternCreatedAt), and renders through formatDateTimeInSystem, so
+  // both shapes show Shamsi times. The second seeded reply pins the
+  // `time`-only shape: no created_at, unix seconds only.
+  check("ippanel seeded second reply carries a time-only timestamp (unix seconds, no created_at)", firstSeeded && firstSeeded.interactions[1] && firstSeeded.interactions[1].time && !firstSeeded.interactions[1].created_at && Number.isFinite(Number(firstSeeded.interactions[1].time)), JSON.stringify(firstSeeded && firstSeeded.interactions[1]));
   const shownSeeded = await mockRequest("GET", "/ippanel/tickets/show?ticket_id=1");
   check("ippanel ticket show returns state + sub-category + owner", shownSeeded && shownSeeded.state && shownSeeded.state.name === "replied" && shownSeeded.sub_category && shownSeeded.sub_category.title === "ارسال دکل LBS" && shownSeeded.user && shownSeeded.user.uname === "rzatkv", JSON.stringify(shownSeeded && shownSeeded.sub_category));
   check("ippanel ticket reply is the owner's own message (agent_id === user_id)", replied && replied.interactions.length === 1 && replied.interactions[0].agent_id === replied.user_id && replied.interactions[0].agent_username === "rzatkv" && replied.updated_at, JSON.stringify(replied && replied.interactions[0]));
@@ -607,6 +615,13 @@ function check(name, cond, extra) {
   // واحد مربوطه») — the id-5 branch maps that name explicitly, and the
   // seeded ticket id 3 pins the name-only shape.
   check("tickets table + details use ticketStatusInfo with Persian labels for all five Edge states", ticketDetailsSrc.includes("ticketStatusInfo(tk, t)") && ticketDetailsSrc.includes("ticketStatusInfo(viewing, t)") && ticketDetailsSrc.includes("ticketStatusWaitingResponse") && ticketDetailsSrc.includes("ticketStatusWaitingSupport") && ticketDetailsSrc.includes("ticketStatusAnswered") && ticketDetailsSrc.includes("ticketStatusClosed") && ticketDetailsSrc.includes("ticketStatusForwarded") && ticketDetailsSrc.includes("forward_for_more_review") && !ticketDetailsSrc.includes("ticketStateName"), "ticket status mapping");
+  // Interaction timestamps (2026-12-12): live rows show no time — the
+  // docs example carries `created_at` but live rows evidently do not.
+  // interactionTime reads `created_at` first, then Edge's unix-seconds
+  // `time` (the inbox/outbox-report convention, same conversion as
+  // patternCreatedAt), and renders through formatDateTimeInSystem, so
+  // both shapes show Shamsi times.
+  check("ticket conversation renders times via interactionTime (created_at, then unix-seconds time)", ticketDetailsSrc.includes("interactionTime(it)") && ticketDetailsSrc.includes("it.created_at") && ticketDetailsSrc.includes("Number(it.time) * 1000") && ticketDetailsSrc.includes("formatDateTimeInSystem(ts, calendarSystem, lang)"), "interactionTime");
   check("ippanel seeded tickets carry Edge-shaped state objects (id 3 is 'replied')", firstSeeded && firstSeeded.state && firstSeeded.state.id === 3 && firstSeeded.state.name === "replied" && tickets.items.find((tk) => tk.id === 2) && tickets.items.find((tk) => tk.id === 2).state && tickets.items.find((tk) => tk.id === 2).state.id === 2, JSON.stringify(tickets.items.map((tk) => [tk.id, tk.state])));
   const forwardedSeeded = tickets.items.find((tk) => tk.id === 3);
   check("ippanel seeded forwarded ticket carries the live forward_for_more_review state name with no id", forwardedSeeded && forwardedSeeded.state && forwardedSeeded.state.name === "forward_for_more_review" && forwardedSeeded.state.id == null && forwardedSeeded.state_id == null, JSON.stringify(forwardedSeeded && forwardedSeeded.state));

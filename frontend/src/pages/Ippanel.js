@@ -228,6 +228,23 @@ const patternMessageVars = (message) => {
 // Interaction author display: Edge show rows carry agent_username /
 // username / partner_title; older shapes carry author.
 const interactionAuthorName = (it) => (it && (it.agent_username || it.username || it.partner_title || it.author)) || "";
+// Interaction timestamp (2026-12-12): live rows show NO time — the
+// docs example carries `created_at`, but the live rows evidently do
+// not, so the panel rendered blank. Edge message rows elsewhere
+// (inbox/outbox reports, docs/report/) carry the time as unix seconds
+// in `time`, and patternCreatedAt already converts that shape — so
+// read `created_at` first, then `time` (seconds -> ISO). No `date`
+// timestamp field exists anywhere in the Edge docs, so no other key
+// is read; a row with neither shows no time, never an invented one.
+// The returned ISO string goes through the panel's usual
+// formatDateTimeInSystem, so it renders Shamsi (jalali default) like
+// the ticket created/updated dates in the sidebar.
+const interactionTime = (it) => {
+    if (!it) return "";
+    if (it.created_at) return it.created_at;
+    if (it.time != null && it.time !== "" && Number.isFinite(Number(it.time))) return new Date(Number(it.time) * 1000).toISOString();
+    return "";
+};
 // Own vs support, Edge-documented: an interaction is the account
 // owner's own reply when its agent_id equals the ticket's user_id.
 // Legacy/demo shapes without agent_id fall back to the demo reply
@@ -2638,6 +2655,7 @@ function TicketsSection() {
                                 {(viewing.interactions || []).map((it) => {
                                     const own = isOwnInteraction(viewing, it);
                                     const author = interactionAuthorName(it);
+                                    const ts = interactionTime(it);
                                     return (
                                         <div key={it.id} className={`ippanel-chat-msg${own ? " own" : " support"}`}>
                                             {own ? (
@@ -2646,7 +2664,7 @@ function TicketsSection() {
                                                     <div className="ippanel-chat-bubble own">
                                                         {author && <div className="ippanel-chat-author">{author}</div>}
                                                         <div className="ippanel-chat-text">{it.description}</div>
-                                                        <div className="ippanel-chat-time">{it.created_at ? formatDateTimeInSystem(it.created_at, calendarSystem, lang) : ""}</div>
+                                                        <div className="ippanel-chat-time">{ts ? formatDateTimeInSystem(ts, calendarSystem, lang) : ""}</div>
                                                     </div>
                                                 </>
                                             ) : (
@@ -2654,7 +2672,7 @@ function TicketsSection() {
                                                     <div className="ippanel-chat-bubble">
                                                         {author && <div className="ippanel-chat-author">{author}</div>}
                                                         <div className="ippanel-chat-text">{it.description}</div>
-                                                        <div className="ippanel-chat-time">{it.created_at ? formatDateTimeInSystem(it.created_at, calendarSystem, lang) : ""}</div>
+                                                        <div className="ippanel-chat-time">{ts ? formatDateTimeInSystem(ts, calendarSystem, lang) : ""}</div>
                                                     </div>
                                                     <span className="ippanel-chat-avatar">{(author || "?").slice(0, 1)}</span>
                                                 </>

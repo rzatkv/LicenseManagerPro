@@ -395,7 +395,11 @@ function seed() {
                 {id: 3, type: "job", title: "Developer"},
             ],
             tickets: [
-                {id: 1, subject: "Sender number not delivering", category_id: 17, category: {id: 17, name: "مشکل در ارسال"}, sub_category_id: 105, sub_category: {id: 105, title: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "answered", state: {id: 3, name: "replied"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(3), updated_at: isoDaysAgo(2), interactions: [{id: 1, agent_id: 300001, agent_username: "پشتیبانی", username: "پشتیبانی", author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}]},
+                // Ticket 1's second reply carries its time ONLY as
+                // Edge's unix-seconds `time` (no created_at) — the
+                // live shape that rendered blank; interactionTime
+                // must still show it, in Shamsi like the first reply.
+                {id: 1, subject: "Sender number not delivering", category_id: 17, category: {id: 17, name: "مشکل در ارسال"}, sub_category_id: 105, sub_category: {id: 105, title: "ارسال دکل LBS"}, description: "Messages from +9810001234 arrive late.", status: "answered", state: {id: 3, name: "replied"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(3), updated_at: isoDaysAgo(2), interactions: [{id: 1, agent_id: 300001, agent_username: "پشتیبانی", username: "پشتیبانی", author: "support", description: "We are checking the route.", created_at: isoDaysAgo(2)}, {id: 2, agent_id: 300001, agent_username: "پشتیبانی", username: "پشتیبانی", author: "support", description: "The route is fixed now.", time: Math.floor(Date.now() / 1000) - 86400}]},
                 {id: 2, subject: "Invoice question", category_id: 13, category: {id: 13, name: "تائید یا رد محتوای پیامک"}, sub_category_id: 103, sub_category: {id: 103, title: "ارسال به بلک لیست"}, description: "Please send the latest invoice.", status: "open", state: {id: 2, name: "waiting"}, user_id: 200001, user: {user_id: 200001, uname: "rzatkv"}, created_at: isoDaysAgo(6), updated_at: isoDaysAgo(5), interactions: []},
                 // Live 2026-12-12: Edge returned the state name
                 // "forward_for_more_review" with NO documented state_id
