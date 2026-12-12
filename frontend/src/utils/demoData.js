@@ -855,6 +855,10 @@ const DEFAULT_TEMPLATES = {
     license_expiring: {subject: "Your license for {{product_name}} expires soon", body: "Hello,\n\nYour license expires in {{days_left}} day(s).\n\nLicense key: {{license_key}}\nProduct: {{product_name}}\nExpires: {{expiry_date}}\n\nPlease renew it before it expires.\n"},
     license_expired: {subject: "Your license for {{product_name}} has expired", body: "Hello,\n\nYour license has expired.\n\nLicense key: {{license_key}}\nProduct: {{product_name}}\nExpired: {{expiry_date}}\n"},
     user_created: {subject: "Your account on {{site_name}}", body: "Hello,\n\nAn account was created for you on {{site_name}}.\n\nEmail: {{user_email}}\nRole: {{role}}\n"},
+    // Test-send template (demo mirrors the backend default): Persian,
+    // %var% placeholders — the Settings → Email test box renders it
+    // with the same sample values the backend uses.
+    test_email: {subject: "ایمیل آزمایشی از %site_name%", body: "سلام %client%،\n\nاین یک ایمیل آزمایشی است. اگر این پیام را دریافت کرده‌اید، تنظیمات ایمیل (SMTP) سامانه %site_name% درست کار می‌کند.\n\nنمونه متغیرها:\nلایسنس: %license%\nکد: %code%\n"},
 };
 
 function emailTemplates() {
@@ -2517,6 +2521,22 @@ export async function mockRequest(method, endpoint, body) {
             logAudit("setting.update", "setting", "email_config", {});
             save();
             return publicEmailConfig();
+        }
+        // Test-send (demo: clearly mocked — no real email is ever sent.
+        // sent is true only when an SMTP host is configured, mirroring
+        // the /sms/test demo mock; the demo seeds no SMTP host, so the
+        // honest first answer is sent:false + not_configured until the
+        // admin saves one. The audit row matches the real endpoint's
+        // notify.email_sent/failed entry, event "email_test").
+        if (method === "POST" && parts.length === 3 && parts[2] === "test") {
+            requireRole(["admin"]);
+            const to = String((body && body.to) || "").trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) fail(400, "Invalid email address");
+            const cfg = emailConfig();
+            const sent = Boolean((cfg.smtp_host || "").trim());
+            logAudit(`notify.email_${sent ? "sent" : "failed"}`, "notification", null, {event: "email_test", channel: "email", to}, "system");
+            save();
+            return {sent, demo: true, error: sent ? null : "not_configured"};
         }
     }
     if (parts[0] === "settings" && parts[1] === "telegram-config") {

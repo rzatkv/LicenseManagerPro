@@ -400,6 +400,26 @@ function check(name, cond, extra) {
   check("sms test with a pattern event reports mode=pattern", patTest.sent === true && patTest.mode === "pattern" && patTest.event === "license_created", JSON.stringify(patTest));
   const freeTest = await mockRequest("POST", "/sms/test", {to: "+989121234567", event: "user_created"});
   check("sms test without a pattern reports mode=webservice", freeTest.sent === true && freeTest.mode === "webservice" && freeTest.event === "user_created", JSON.stringify(freeTest));
+  // Email test-send: the test_email template is listed, editable, and
+  // the test endpoint is honest in demo — sent:false + not_configured
+  // with no SMTP host (the demo seeds none, and no real email is ever
+  // sent), sent:true once an SMTP host is saved; a bad address 400s.
+  const emailCfg0 = await mockRequest("GET", "/settings/email-config");
+  check("email config lists the test_email template (%var% Persian defaults)", emailCfg0.templates && emailCfg0.templates.test_email && emailCfg0.templates.test_email.subject.includes("%site_name%") && emailCfg0.templates.test_email.body.includes("%client%") && emailCfg0.templates.test_email.body.includes("%license%") && emailCfg0.templates.test_email.body.includes("%code%"), JSON.stringify(emailCfg0.templates && emailCfg0.templates.test_email));
+  const emailTest0 = await mockRequest("POST", "/settings/email-config/test", {to: "admin@example.com"});
+  check("email test without SMTP reports sent:false + not_configured (demo)", emailTest0.sent === false && emailTest0.error === "not_configured" && emailTest0.demo === true, JSON.stringify(emailTest0));
+  let emailTestBad = false;
+  try { await mockRequest("POST", "/settings/email-config/test", {to: "not-an-email"}); } catch (e) { emailTestBad = e.status === 400; }
+  check("email test rejects a bad address", emailTestBad);
+  await mockRequest("PUT", "/settings/email-config", {smtp_host: "smtp.demo.local"});
+  const emailTest1 = await mockRequest("POST", "/settings/email-config/test", {to: "admin@example.com"});
+  check("email test with SMTP configured reports sent:true (demo, mocked)", emailTest1.sent === true && emailTest1.demo === true, JSON.stringify(emailTest1));
+  const emailRows = await mockRequest("GET", "/audit-logs?channel=email&skip=0&limit=50");
+  const emailTestRow = (emailRows.items || []).find((r) => r.action === "notify.email_sent" && r.details && r.details.event === "email_test");
+  check("email test writes a notify.email_sent audit row (event email_test)", !!emailTestRow && emailTestRow.details.to === "admin@example.com", JSON.stringify(emailTestRow && emailTestRow.details));
+  const emailCfg1 = await mockRequest("PUT", "/settings/email-config", {templates: {test_email: {subject: "CUSTOM %site_name%", body: "CUSTOM %code%"}}});
+  check("test_email template edit persists", emailCfg1.templates.test_email.subject === "CUSTOM %site_name%" && emailCfg1.templates.test_email.body === "CUSTOM %code%", JSON.stringify(emailCfg1.templates.test_email));
+  await mockRequest("PUT", "/settings/email-config", {reset_templates: true});
 
   // 35. v3.0.9: notification template variables — %var% aliases,
   // %client% derivation, unknown placeholders stay literal (demo mock

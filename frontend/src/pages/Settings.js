@@ -9,7 +9,7 @@ import ConfirmModal from "../components/ConfirmModal";
 import Modal from "../components/Modal";
 import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE} from "../config";
-import {getCurrentRole} from "../utils/auth";
+import {getCurrentRole, getCurrentUser} from "../utils/auth";
 import {notifyBrandingChanged, resolveLogoUrl} from "../utils/branding";
 import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
@@ -56,7 +56,7 @@ const NOTIFY_TEXT_VARIABLES = {
 };
 // v3.0.7: defaults reproduce the pre-v3.0.7 hardcoded output exactly.
 const DEFAULT_NOTIFY_TEXT = {sms: "%title%: %message%", telegram: "%title%\n%message%"};
-const TEMPLATE_NAMES = ["twofa_code", "license_created", "license_renewed", "license_expiring", "license_expired", "user_created"];
+const TEMPLATE_NAMES = ["twofa_code", "license_created", "license_renewed", "license_expiring", "license_expired", "user_created", "test_email"];
 const TEMPLATE_VARIABLES = {
     twofa_code: ["code"],
     license_created: ["license_key", "product_name", "expiry_date", "client_name"],
@@ -64,6 +64,7 @@ const TEMPLATE_VARIABLES = {
     license_expiring: ["license_key", "product_name", "expiry_date", "days_left", "client_name"],
     license_expired: ["license_key", "product_name", "expiry_date", "client_name"],
     user_created: ["site_name", "user_email", "role", "client_name"],
+    test_email: ["client_name", "license_key", "code", "site_name"],
 };
 const TEMPLATE_SAMPLES = {
     // v3.0.6 (security, M7): the sample 2FA code must not equal the
@@ -362,6 +363,15 @@ function Settings() {
     // number typed here, using the single active provider.
     const [smsTest, setSmsTest] = useState(null);
     const [smsTestNumber, setSmsTestNumber] = useState("");
+    // Email test-send: a REAL send via POST /api/settings/email-config/test
+    // to the address typed here, rendering the stored test_email template
+    // with sample values. Prefilled with the current admin's email.
+    // Admin-only (the endpoint 403s for managers, like /sms/test).
+    const [emailTest, setEmailTest] = useState(null);
+    const [emailTestTo, setEmailTestTo] = useState(() => {
+        const u = getCurrentUser();
+        return (u && u.email) || "";
+    });
     const [saving, setSaving] = useState(false);
     // True while a picked logo is being downscaled / read: the General
     // save button stays disabled until the new logo URL is set, so a
@@ -1014,6 +1024,23 @@ function Settings() {
             else toast.error(t("settings.testSendFail"));
         } catch (err) {
             setSmsTest({sending: false, ok: false, mode: null});
+            toast.error(err.message || t("settings.testSendFail"));
+        }
+    };
+
+    // Email test-send: REALLY sends via POST /api/settings/email-config/test
+    // — the stored test_email template rendered with sample values. The
+    // backend 400s when SMTP is not configured and returns sent:false
+    // with the SMTP reason when the send fails — never a fake "sent".
+    const handleEmailTest = async () => {
+        setEmailTest({sending: true, ok: null, error: null});
+        try {
+            const res = await post("/settings/email-config/test", {to: emailTestTo.trim()});
+            setEmailTest({sending: false, ok: !!res.sent, error: res.error || null});
+            if (res.sent) toast.success(t("settings.testSendOk"));
+            else toast.error(res.error || t("settings.testSendFail"));
+        } catch (err) {
+            setEmailTest({sending: false, ok: false, error: null});
             toast.error(err.message || t("settings.testSendFail"));
         }
     };
@@ -2216,6 +2243,31 @@ function Settings() {
                                             {t("settings.emailFromName")}
                                             <input type="text" value={email.from_name} onChange={(e) => setEmail((prev) => ({...prev, from_name: e.target.value}))} />
                                         </label>
+                                        {getCurrentRole() === "admin" && (
+                                            <div className="row-actions">
+                                                <label className="settings-field sms-test-field">
+                                                    {t("settings.emailTestTo")}
+                                                    <input
+                                                        type="email"
+                                                        data-email-test="to"
+                                                        placeholder={t("settings.emailTestToPlaceholder")}
+                                                        value={emailTestTo}
+                                                        onChange={(e) => setEmailTestTo(e.target.value)}
+                                                    />
+                                                </label>
+                                                <button type="button" className="btn-ghost" data-email-test="send" onClick={handleEmailTest} disabled={(emailTest && emailTest.sending) || !emailTestTo.trim() || !(email.smtp_host || "").trim()}>
+                                                    {t("settings.emailTestSend")}
+                                                </button>
+                                                {emailTest && !emailTest.sending && (
+                                                    <span className={emailTest.ok ? "test-ok" : "test-fail"} data-email-test="result">
+                                                        {emailTest.ok ? t("settings.testSendOk") : (emailTest.error || t("settings.testSendFail"))}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+                                        {getCurrentRole() === "admin" && !(email.smtp_host || "").trim() && (
+                                            <p className="hint">{t("settings.emailTestNotConfigured")}</p>
+                                        )}
                                     </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveEmailSmtp} disabled={saving || !loaded} data-save-popup="email-smtp">{t("common.save")}</button>

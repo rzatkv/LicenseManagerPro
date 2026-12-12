@@ -25,6 +25,13 @@ Templates (variables documented next to each one in the Settings UI):
                     {{site_name}}, {{user_email}}, {{client_name}}
 - user_created:     {{user_email}}, {{role}}, {{site_name}},
                     {{client_name}}
+- test_email:       %client%, %license%, %code%, %site_name% — the
+                    test-send template (POST /settings/email-config/test
+                    renders it with sample values). Persian defaults, in
+                    %var% form like the notification texts; the shared
+                    renderer accepts all three syntaxes, so an admin may
+                    rewrite it in {{var}} too. Nothing else ever sends
+                    this template.
 """
 import json
 
@@ -95,6 +102,17 @@ DEFAULT_TEMPLATES = {
             "Role: {{role}}\n"
         ),
     },
+    "test_email": {
+        "subject": "ایمیل آزمایشی از %site_name%",
+        "body": (
+            "سلام %client%،\n\n"
+            "این یک ایمیل آزمایشی است. اگر این پیام را دریافت کرده‌اید، "
+            "تنظیمات ایمیل (SMTP) سامانه %site_name% درست کار می‌کند.\n\n"
+            "نمونه متغیرها:\n"
+            "لایسنس: %license%\n"
+            "کد: %code%\n"
+        ),
+    },
 }
 
 # Variables each template accepts (shown in the Settings UI help text).
@@ -108,6 +126,7 @@ TEMPLATE_VARIABLES = {
     "license_expiring": ["license_key", "product_name", "expiry_date", "days_left", "site_name", "user_email", "client_name"],
     "license_expired": ["license_key", "product_name", "expiry_date", "site_name", "user_email", "client_name"],
     "user_created": ["user_email", "role", "site_name", "client_name"],
+    "test_email": ["client_name", "license_key", "code", "site_name"],
 }
 
 
@@ -120,7 +139,7 @@ def _email_config(db: Session) -> dict:
 
 def get_templates(db: Session) -> dict:
     """Stored templates merged over the defaults (unknown template names
-    are ignored — only the six known templates exist)."""
+    are ignored — only the seven known templates exist)."""
     stored = _email_config(db).get("templates") or {}
     merged = {name: dict(tpl) for name, tpl in DEFAULT_TEMPLATES.items()}
     for name, tpl in stored.items():

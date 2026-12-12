@@ -123,10 +123,18 @@ def send_mail(db: Session, to: str, subject: str, body: str) -> bool:
     """Send one email via the configured SMTP server. Returns False
     when mail is not configured or the send fails (logged, never
     raised). `create_smtp_client` is the monkeypatch point for tests."""
+    sent, _ = send_mail_detailed(db, to, subject, body)
+    return sent
+
+
+def send_mail_detailed(db: Session, to: str, subject: str, body: str) -> tuple[bool, str | None]:
+    """Like send_mail, but also returns the failure reason: (False,
+    "not_configured") when no SMTP host is set, (False, <SMTP error>)
+    when the send fails, (True, None) on success. Never raises."""
     cfg = get_email_config(db)
     host = (cfg.get("smtp_host") or "").strip()
     if not host or not to:
-        return False
+        return False, "not_configured"
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = (
@@ -140,10 +148,10 @@ def send_mail(db: Session, to: str, subject: str, body: str) -> bool:
         client = create_smtp_client(cfg)
         client.send_message(msg)
         client.quit()
-        return True
+        return True, None
     except Exception as exc:  # noqa: BLE001 - mail failure must not break callers
         logger.warning("Mail send to %s failed: %s", to, exc)
-        return False
+        return False, str(exc) or "send_failed"
 
 
 def create_smtp_client(cfg: dict):

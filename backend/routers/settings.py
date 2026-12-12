@@ -8,8 +8,11 @@ captcha_config) are rejected with 400 — they are written by the system
 itself, never by a user. Values are validated (panel_domain must be a
 hostname, daily_request_limit a number, maintenance_mode on/off).
 """
+import re
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -181,6 +184,56 @@ def update_email_config(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     log_audit(db, current_user.email, "setting.update", "setting", "email_config", {})
     return cfg
+
+
+class EmailTestRequest(BaseModel):
+    to: str = Field(..., min_length=3, max_length=254)
+
+
+EMAIL_ADDRESS_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@router.post("/email-config/test")
+def test_email_config(
+    payload: EmailTestRequest,
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_permission("*")),
+):
+    """Test-send (admin-only): renders the stored test_email template
+    with sample values and sends it via the configured SMTP — a REAL
+    email to the given address.
+
+    Admin-only (v3.0.6 SMS-test precedent, M3): managers hold
+    email:write, but a test send goes to an arbitrary address at the
+    owner's expense, so only the main admin may send one.
+
+    400 when the address is invalid or no SMTP host is configured.
+    A failed send returns {"sent": false, "error": <reason>} — never
+    a silent success. The attempt is logged as a
+    notify.email_sent/failed entry (event "email_test") so it appears
+    in the Logs page's Email filter and in the sending charts.
+    """
+    from services import templates as tpl_service
+    from services.template_render import sample_context
+
+    to = (payload.to or "").strip()
+    if not EMAIL_ADDRESS_RE.match(to):
+        raise HTTPException(status_code=400, detail="Invalid email address")
+    cfg = mail_service.get_email_config(db)
+    if not (cfg.get("smtp_host") or "").strip():
+        raise HTTPException(status_code=400, detail="SMTP is not configured")
+    context = {**sample_context(), "user_email": to}
+    subject, body = tpl_service.render_template(db, "test_email", context)
+    sent, error = mail_service.send_mail_detailed(db, to, subject, body)
+    log_audit(
+        db,
+        "system",
+        f"notify.email_{'sent' if sent else 'failed'}",
+        "notification",
+        None,
+        {"event": "email_test", "channel": "email", "to": to},
+    )
+    return {"sent": sent, "error": error}
 
 
 @router.get("/telegram-config")
