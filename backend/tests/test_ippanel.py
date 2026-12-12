@@ -248,6 +248,54 @@ def test_inbox_and_numbers(monkeypatch):
     assert fake.calls[3][1].endswith("/api/number/numbers")
 
 
+def test_list_numbers_edge_shape_contract(monkeypatch):
+    """Numbers list (2026-12-12): Edge rows (docs/numbers/list-numbers.md)
+    carry id / number / operator_id / alias / gets / is_66_char — NO
+    `send` and NO `assigned_to`. The passthrough must not invent those
+    fields: the frontend reads gets (the one real access value) and
+    renders send/assignee as unknown when absent."""
+    rows = [
+        {"id": 10001, "number": "+981234567890", "operator_id": 1,
+         "alias": None, "gets": 0, "is_66_char": 0},
+        {"id": 10002, "number": "+983000505", "operator_id": 2,
+         "alias": "Main", "gets": 1, "is_66_char": 0},
+    ]
+    fake = FakeClient({("GET", "/api/number/numbers"): _ok_list(rows)})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    result = ippanel.list_numbers(API_KEY)
+    assert result == rows
+    assert all("send" not in r and "assigned_to" not in r for r in result)
+    assert [r["gets"] for r in result] == [0, 1]
+
+
+def test_list_user_documents_edge_shape_contract(monkeypatch):
+    """Documents list (2026-12-12): Edge rows (docs/user/documents/
+    list-document.md) are document TYPES with a `user_document` field
+    (null = not submitted) and NO top-level `status`. The passthrough
+    must keep that shape: the frontend derives the status from
+    user_document, never from a `status` field."""
+    rows = [
+        {"id": 1, "title": "National ID card", "description": "d",
+         "need_file": "1", "show_profile": "1", "expire_after_days": "365",
+         "show_order": "1", "file_count": "1", "files_structure": [],
+         "sample_file": [], "user_document": None},
+        {"id": 2, "title": "Business licence", "description": "d",
+         "need_file": "1", "show_profile": "0", "expire_after_days": "365",
+         "show_order": "2", "file_count": "1", "files_structure": [],
+         "sample_file": [],
+         "user_document": {"status": "approved",
+                           "files": [{"title": "licence.png",
+                                      "address": "https://cdn.example/x.png"}]}},
+    ]
+    fake = FakeClient({("GET", "/api/user/documents"): _ok_list(rows)})
+    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
+    result = ippanel.list_user_documents(API_KEY)
+    assert result == rows
+    assert all("status" not in r for r in result)
+    assert result[0]["user_document"] is None
+    assert result[1]["user_document"]["status"] == "approved"
+
+
 def test_reports(monkeypatch):
     fake = FakeClient({
         ("POST", "/api/report/new_list"): _ok_list([{"messages_outbox_id": 5}]),

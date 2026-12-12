@@ -14,7 +14,7 @@ import {useCalendarSystem} from "../calendarSystem";
 import {formatDateTimeInSystem, formatCurrency} from "../utils/format";
 import {
     Send, Inbox, FileText, BookOpen, Hash, Users, Ticket,
-    Package, MessageSquare, ChevronDown, Paperclip,
+    Package, MessageSquare, ChevronDown, Paperclip, Download,
 } from "lucide-react";
 import "../styles/Ippanel.css";
 
@@ -80,6 +80,81 @@ const ticketStatusInfo = (tk, t) => {
     return {label: "—", tone: ""};
 };
 const ticketCategoryName = (tk) => (typeof tk.category === "string" ? tk.category : (tk.category && tk.category.name)) || tk.category_id || "—";
+
+// Edge document rows (docs/user/documents/list-document.md) are
+// document TYPES — id / title / description / need_file /
+// show_profile / expire_after_days / show_order / file_count /
+// files_structure / sample_file[] / user_document. There is NO `status`
+// field on the row, which is why the status badge rendered blank live
+// (the table used to read d.status). The status derives from
+// user_document: null = not submitted; an object = submitted, with its
+// own status field (status/state/status_fa, string or {id, name}).
+// Exact-match mapping only; an unknown value renders as-is with a
+// neutral badge — never invent a mapping. The legacy top-level
+// `status` string is only a fallback for old demo rows saved in
+// localStorage before the seeds became Edge-shaped.
+const documentStatusFromValue = (raw, t) => {
+    const rawName = raw && typeof raw === "object" ? raw.name : raw;
+    const key = String(rawName ?? "").trim().toLowerCase();
+    if (key === "approved" || key === "accepted" || key === "verified" || key === "تایید شده" || key === "تاییدشده") return {label: t("ippanel.documentStatusApproved"), tone: "badge-success"};
+    if (key === "pending" || key === "waiting" || key === "under_review" || key === "in_review" || key === "در انتظار تایید" || key === "در انتظار بررسی") return {label: t("ippanel.documentStatusPending"), tone: "badge-warning"};
+    if (key === "rejected" || key === "denied" || key === "رد شده") return {label: t("ippanel.documentStatusRejected"), tone: "badge-danger"};
+    if (key === "تایید نشده") return {label: t("ippanel.documentStatusNotApproved"), tone: "badge-warning"};
+    if (rawName != null && String(rawName) !== "") return {label: String(rawName), tone: ""};
+    return {label: "—", tone: ""};
+};
+const documentStatusInfo = (d, t) => {
+    if (!d) return {label: "—", tone: ""};
+    const ud = d.user_document;
+    if (ud == null) {
+        if (d.status != null && String(d.status) !== "") return documentStatusFromValue(d.status, t);
+        return {label: t("ippanel.documentStatusNotSubmitted"), tone: ""};
+    }
+    if (typeof ud !== "object") return {label: t("ippanel.documentStatusSubmitted"), tone: ""};
+    const raw = ud.status ?? ud.state ?? ud.status_fa ?? null;
+    if (raw == null || String(raw) === "") return {label: t("ippanel.documentStatusSubmitted"), tone: ""};
+    return documentStatusFromValue(raw, t);
+};
+// The user's uploaded file(s) inside user_document — files[] entries
+// ({title, address} / {url} / {path}) or a single address/url/path.
+// sample_file[] is the TEMPLATE the user downloads before uploading,
+// never the submitted file, so it is deliberately not read here.
+// Returns [{title, url}] — url is the real Edge file URL.
+const documentFileUrls = (d) => {
+    const ud = d && d.user_document;
+    if (!ud || typeof ud !== "object") return [];
+    const out = [];
+    const push = (entry) => {
+        if (!entry) return;
+        if (typeof entry === "string") { if (entry !== "") out.push({title: "", url: entry}); return; }
+        if (typeof entry !== "object") return;
+        const url = entry.address || entry.url || entry.path || entry.file || "";
+        if (typeof url === "string" && url !== "") out.push({title: entry.title || entry.name || "", url});
+    };
+    if (Array.isArray(ud.files)) ud.files.forEach(push);
+    if (Array.isArray(ud.file)) ud.file.forEach(push);
+    else push(ud.file);
+    ["address", "url", "path"].forEach((k) => push(ud[k]));
+    return out.filter((f, i, a) => a.findIndex((x) => x.url === f.url) === i);
+};
+const isImageUrl = (url) => {
+    const u = String(url || "").split("?")[0].toLowerCase();
+    return u.startsWith("data:image/") || /\.(jpg|jpeg|png|gif|webp|bmp|svg)$/.test(u);
+};
+
+// Sender numbers (docs/numbers/list-numbers.md) carry id / number /
+// operator_id / alias / gets / is_66_char — NO `send` and NO
+// `assigned_to`. The table used to read n.send / n.assigned_to, which
+// is why those columns rendered "—" live. `gets` (0/1) is the one
+// real access value Edge returns; `send` is read tolerantly when
+// present and otherwise renders "unknown" — never an invented value.
+// Both access columns render in Persian with badge tones.
+const numberAccessInfo = (value, t) => {
+    if (value === true || value === 1 || value === "1" || value === "true") return {label: t("ippanel.numberAccessActive"), tone: "badge-success"};
+    if (value === false || value === 0 || value === "0" || value === "false") return {label: t("ippanel.numberAccessInactive"), tone: ""};
+    return {label: t("ippanel.numberAccessUnknown"), tone: ""};
+};
+const numberAssignee = (n) => (n && (n.assigned_to ?? n.target_user ?? n.user_name ?? n.username)) || null;
 
 // Edge pattern rows (docs/pattern/list-pattern.md) carry pattern_*
 // field names — pattern_code / pattern_message / pattern_description /
@@ -1734,14 +1809,18 @@ function NumbersSection() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {rows.map((n) => (
-                                    <tr key={n.id || n.number}>
-                                        <td dir="ltr">{n.number}</td>
-                                        <td>{n.assigned_to || "—"}</td>
-                                        <td>{n.send ? "✓" : "—"}</td>
-                                        <td>{n.gets ? "✓" : "—"}</td>
-                                    </tr>
-                                ))}
+                                {rows.map((n) => {
+                                    const send = numberAccessInfo(n.send ?? n.send_access, t);
+                                    const gets = numberAccessInfo(n.gets ?? n.gets_access, t);
+                                    return (
+                                        <tr key={n.id || n.number}>
+                                            <td dir="ltr">{n.number}</td>
+                                            <td>{numberAssignee(n) || t("ippanel.numberAccessUnknown")}</td>
+                                            <td><span className={`badge ${send.tone}`.trim()}>{send.label}</span></td>
+                                            <td><span className={`badge ${gets.tone}`.trim()}>{gets.label}</span></td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -2017,6 +2096,13 @@ function DocumentsSection() {
     const [documents, setDocuments] = useState([]);
     const [docId, setDocId] = useState("");
     const [docFile, setDocFile] = useState(null);
+    const [viewing, setViewing] = useState(null);
+
+    // Details popup data, derived from the viewed row (null when closed).
+    const viewingStatus = viewing ? documentStatusInfo(viewing, t) : null;
+    const viewingFiles = viewing ? documentFileUrls(viewing) : [];
+    const viewingImages = viewingFiles.filter((f) => isImageUrl(f.url));
+    const viewingOthers = viewingFiles.filter((f) => !isImageUrl(f.url));
 
     const loadDocuments = async () => {
         try {
@@ -2049,21 +2135,25 @@ function DocumentsSection() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {documents.map((d) => (
-                                    <tr key={d.id}>
-                                        <td>{d.title}</td>
-                                        <td><span className="badge">{d.status}</span></td>
-                                        <td className="ippanel-row-actions">
-                                            <button type="button" className="btn-ghost" onClick={async () => {
-                                                try {
-                                                    await post("/ippanel/users/documents/remove", {document_id: d.id});
-                                                    toast.success(t("ippanel.documentRemoved"));
-                                                    loadDocuments();
-                                                } catch (err) { toast.error(err.message || t("common.error")); }
-                                            }}>{t("ippanel.delete")}</button>
-                                        </td>
-                                    </tr>
-                                ))}
+                                {documents.map((d) => {
+                                    const st = documentStatusInfo(d, t);
+                                    return (
+                                        <tr key={d.id}>
+                                            <td>{d.title}</td>
+                                            <td><span className={`badge ${st.tone}`.trim()}>{st.label}</span></td>
+                                            <td className="ippanel-row-actions">
+                                                <button type="button" className="btn-ghost" onClick={() => setViewing(d)}>{t("ippanel.viewDocument")}</button>
+                                                <button type="button" className="btn-ghost" onClick={async () => {
+                                                    try {
+                                                        await post("/ippanel/users/documents/remove", {document_id: d.id});
+                                                        toast.success(t("ippanel.documentRemoved"));
+                                                        loadDocuments();
+                                                    } catch (err) { toast.error(err.message || t("common.error")); }
+                                                }}>{t("ippanel.delete")}</button>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -2094,6 +2184,45 @@ function DocumentsSection() {
                     }} disabled={!docId || !docFile}>{t("ippanel.uploadDocument")}</button>
                 </div>
             </div>
+            {viewing && (
+                <Modal open={!!viewing} title={viewing.title} onClose={() => setViewing(null)}>
+                    <div className="detail-row">
+                        <strong>{t("ippanel.status")}</strong>
+                        <span className={`badge ${viewingStatus.tone}`.trim()}>{viewingStatus.label}</span>
+                    </div>
+                    {viewing.description ? (
+                        <div className="detail-row">
+                            <strong>{t("ippanel.description")}</strong>
+                            <span>{viewing.description}</span>
+                        </div>
+                    ) : null}
+                    {viewingImages.map((f) => (
+                        <figure className="ippanel-doc-image" key={f.url}>
+                            <img src={f.url} alt={f.title || viewing.title} />
+                            <figcaption>
+                                <span>{f.title || viewing.title}</span>
+                                <a className="btn-ghost" href={f.url} download={f.title || undefined} target="_blank" rel="noreferrer">
+                                    <Download size={16} /> {t("ippanel.download")}
+                                </a>
+                            </figcaption>
+                        </figure>
+                    ))}
+                    {viewingOthers.map((f) => (
+                        <div className="detail-row" key={f.url}>
+                            <strong>{f.title || t("ippanel.documentFile")}</strong>
+                            <a className="btn-ghost" href={f.url} download={f.title || undefined} target="_blank" rel="noreferrer">
+                                <Download size={16} /> {t("ippanel.download")}
+                            </a>
+                        </div>
+                    ))}
+                    {viewingFiles.length === 0 ? (
+                        <p className="hint">{t("ippanel.documentNoFile")}</p>
+                    ) : null}
+                    <div className="modal-actions">
+                        <button className="btn-ghost" onClick={() => setViewing(null)}>{t("common.close")}</button>
+                    </div>
+                </Modal>
+            )}
         </div>
     );
 }

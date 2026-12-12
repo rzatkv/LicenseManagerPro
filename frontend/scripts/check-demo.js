@@ -522,10 +522,16 @@ function check(name, cond, extra) {
 
   const numbers = await mockRequest("GET", "/ippanel/numbers?page=1&per_page=10");
   check("ippanel numbers seeded (2)", numbers.items && numbers.items.length === 2, JSON.stringify(numbers && numbers.total));
+  // Numbers rows are Edge-shaped (docs/numbers/list-numbers.md): gets
+  // is the only access value; no send, no assigned_to — the old seeds
+  // invented both, so the demo looked right while live showed "-".
+  check("ippanel seeded numbers are Edge-shaped (gets only, no send/assigned_to)", numbers.items && numbers.items.every((n) => (n.gets === 0 || n.gets === 1) && n.operator_id != null && !("send" in n) && !("assigned_to" in n)), JSON.stringify(numbers.items));
   const assigned = await mockRequest("POST", "/ippanel/numbers/assign", {number: "+9810001234", target_user: "demo", send: true, gets: true});
-  check("ippanel number assign works", assigned && assigned.assigned === true && assigned.assigned_to === "demo", JSON.stringify(assigned));
+  check("ippanel number assign works without inventing an assignee", assigned && assigned.assigned === true && !("assigned_to" in assigned), JSON.stringify(assigned));
   const unassigned = await mockRequest("POST", "/ippanel/numbers/unassign", {number: "+9810001234"});
   check("ippanel number unassign works", unassigned && unassigned.unassigned === true, JSON.stringify(unassigned));
+  const numbersAfter = await mockRequest("GET", "/ippanel/numbers?page=1&per_page=10");
+  check("ippanel numbers stay Edge-shaped after assign (no send/assigned_to stored)", numbersAfter.items && numbersAfter.items.every((n) => !("send" in n) && !("assigned_to" in n)) && numbersAfter.items[0].gets === 1, JSON.stringify(numbersAfter.items));
 
   const exists = await mockRequest("POST", "/ippanel/users/check-exist", {user_name: "demo"});
   check("ippanel check-exist finds the demo user", exists && exists.exists === true, JSON.stringify(exists));
@@ -536,7 +542,20 @@ function check(name, cond, extra) {
   const tree = await mockRequest("GET", "/ippanel/users/parents-tree?user_id=1");
   check("ippanel parents tree returns the root parent", tree && Array.isArray(tree.parents) && tree.parents[0].user_name === "root", JSON.stringify(tree));
   const docs = await mockRequest("GET", "/ippanel/users/documents");
-  check("ippanel documents seeded (2)", Array.isArray(docs) && docs.length === 2, JSON.stringify(docs && docs.length));
+  check("ippanel documents seeded (3)", Array.isArray(docs) && docs.length === 3, JSON.stringify(docs && docs.length));
+  // Documents rows are Edge-shaped document types
+  // (docs/user/documents/list-document.md): user_document null = not
+  // submitted; an object = submitted with status + files. No
+  // top-level status — the old seeds invented one.
+  check("ippanel seeded documents are Edge-shaped (user_document, no status)", Array.isArray(docs) && docs.every((d) => "user_document" in d && !("status" in d)) && docs[0].user_document === null && docs[1].user_document && docs[1].user_document.status === "approved" && Array.isArray(docs[1].user_document.files) && docs[1].user_document.files[0].address && docs[2].user_document && docs[2].user_document.status === "pending", JSON.stringify(docs.map((d) => [d.id, d.user_document && d.user_document.status])));
+  const uploadedDoc = await mockRequest("POST", "/ippanel/users/documents/upload", {document_id: 1, file_names: ["id.png"]});
+  check("ippanel document upload marks the type submitted (pending)", uploadedDoc && uploadedDoc.uploaded === true, JSON.stringify(uploadedDoc));
+  const docsAfterUpload = await mockRequest("GET", "/ippanel/users/documents");
+  check("ippanel uploaded document shows pending in the list", Array.isArray(docsAfterUpload) && docsAfterUpload.find((d) => d.id === 1) && docsAfterUpload.find((d) => d.id === 1).user_document && docsAfterUpload.find((d) => d.id === 1).user_document.status === "pending", JSON.stringify(docsAfterUpload.find((d) => d.id === 1)));
+  const removedDoc = await mockRequest("POST", "/ippanel/users/documents/remove", {document_id: 1});
+  check("ippanel document remove clears the submitted file, not the type", removedDoc && removedDoc.removed === true, JSON.stringify(removedDoc));
+  const docsAfterRemove = await mockRequest("GET", "/ippanel/users/documents");
+  check("ippanel removed document stays listed with user_document null", Array.isArray(docsAfterRemove) && docsAfterRemove.length === 3 && docsAfterRemove.find((d) => d.id === 1) && docsAfterRemove.find((d) => d.id === 1).user_document === null, JSON.stringify(docsAfterRemove.length));
   const newUser = await mockRequest("POST", "/ippanel/users", {user_name: "demo2", password: "secret123", national_code: "0012345678", mobile_number: "+989120000000", birth_date: "1990-01-01", acl_id: 1});
   check("ippanel user create works", newUser && newUser.user_name === "demo2" && !("password" in newUser), JSON.stringify(newUser && newUser.id));
   const updUser = await mockRequest("PUT", "/ippanel/users", {user_id: newUser.id, company: "Demo Co 2"});
@@ -587,6 +606,17 @@ function check(name, cond, extra) {
   check("ippanel seeded tickets carry Edge-shaped state objects (id 3 is 'replied')", firstSeeded && firstSeeded.state && firstSeeded.state.id === 3 && firstSeeded.state.name === "replied" && tickets.items.find((tk) => tk.id === 2) && tickets.items.find((tk) => tk.id === 2).state && tickets.items.find((tk) => tk.id === 2).state.id === 2, JSON.stringify(tickets.items.map((tk) => [tk.id, tk.state])));
   const ticketDetailsCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Ippanel.css"), "utf8");
   check("ticket details styles exist (layout + own bubbles + reply bar)", ticketDetailsCss.includes(".ippanel-ticket-details") && ticketDetailsCss.includes(".ippanel-chat-bubble.own") && ticketDetailsCss.includes(".ippanel-replybar"), "details styles");
+  // Documents + sender numbers (2026-12-12): Edge-shaped rows render
+  // real Persian statuses — documents derive theirs from
+  // user_document, numbers from gets (send/assignee stay "unknown"
+  // because Edge's list endpoint returns neither). The document
+  // popup shows the submitted image, viewport-constrained, with the
+  // download link under the image.
+  check("documents table + popup use documentStatusInfo with Persian labels", ticketDetailsSrc.includes("documentStatusInfo(d, t)") && ticketDetailsSrc.includes("documentStatusInfo(viewing, t)") && ticketDetailsSrc.includes("documentStatusNotSubmitted") && ticketDetailsSrc.includes("documentStatusApproved") && ticketDetailsSrc.includes("documentStatusPending") && ticketDetailsSrc.includes("documentStatusRejected") && ticketDetailsSrc.includes("user_document"), "document status mapping");
+  check("documents popup shows the image with a download link under it", ticketDetailsSrc.includes("ippanel-doc-image") && ticketDetailsSrc.includes("documentFileUrls(viewing)") && ticketDetailsSrc.includes("isImageUrl") && ticketDetailsSrc.includes("ippanel.download") && ticketDetailsSrc.includes("ippanel.viewDocument"), "document popup image + download");
+  check("document image is viewport-constrained in CSS (max-height 60vh)", ticketDetailsCss.includes(".ippanel-doc-image img") && ticketDetailsCss.includes("max-height: min(60vh, 560px)") && ticketDetailsCss.includes("max-width: 100%"), "doc image CSS");
+  check("numbers table uses numberAccessInfo with Persian labels (no raw n.send/n.assigned_to)", ticketDetailsSrc.includes("numberAccessInfo(n.send") && ticketDetailsSrc.includes("numberAccessInfo(n.gets") && ticketDetailsSrc.includes("numberAccessActive") && ticketDetailsSrc.includes("numberAccessInactive") && ticketDetailsSrc.includes("numberAccessUnknown") && !ticketDetailsSrc.includes("n.assigned_to ||") && !ticketDetailsSrc.includes('n.send ? "✓"'), "number access mapping");
+  check("demo mock never invents assigned_to on numbers", !fs.readFileSync(path.join(__dirname, "..", "src", "utils", "demoData.js"), "utf8").includes("assigned_to"), "no assigned_to in demo mock");
   const categories = await mockRequest("GET", "/ippanel/tickets/categories");
   const ticketTree = Array.isArray(categories) ? categories : categories.categories;
   const faqCategories = (categories && Array.isArray(categories.faq_categories)) ? categories.faq_categories : [];

@@ -158,6 +158,13 @@ const splitList = (value) => {
     return String(value).split(",").map((v) => v.trim()).filter(Boolean);
 };
 
+// Demo document image (2026-12-12): a 2000x1500 SVG used as the
+// submitted file of the approved demo document — oversized on purpose,
+// so the probe can verify the popup scales it down (max-height 60vh)
+// instead of breaking the layout. A data URI keeps the demo offline
+// and deterministic; live rows carry the real Edge file URL here.
+const DEMO_DOC_IMAGE = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='2000' height='1500'><rect width='2000' height='1500' fill='#7c5cbf'/><text x='1000' y='750' font-size='72' text-anchor='middle' fill='#ffffff'>Business licence - 2000 x 1500</text></svg>");
+
 function seed() {
     const now = new Date().toISOString();
     const productGroups = [
@@ -399,16 +406,32 @@ function seed() {
                 {id: 1, from_number: "+989121234567", to_number: "+9810001234", message: "STOP", received_at: isoDaysAgo(1)},
                 {id: 2, from_number: "+989352221100", to_number: "+9810001234", message: "Thanks, got it.", received_at: isoDaysAgo(3)},
             ],
+            // Sender numbers (2026-12-12): Edge-shaped rows
+            // (docs/numbers/list-numbers.md) — id / number /
+            // operator_id / alias / gets / is_66_char. NO `send` and NO
+            // assignee field: Edge's list endpoint returns neither, so
+            // the mock must not invent them either (the old seeds did,
+            // which is why the demo looked right while live showed "-").
             numbers: [
-                {id: 1, number: "+9810001234", assigned_to: null, send: true, gets: true},
-                {id: 2, number: "+9810005678", assigned_to: "demo", send: true, gets: false},
+                {id: 1, number: "+9810001234", operator_id: 1, alias: "Main line", gets: 1, is_66_char: 0},
+                {id: 2, number: "+9810005678", operator_id: 2, alias: null, gets: 0, is_66_char: 0},
             ],
             users: [
                 {id: 1, user_name: "demo", name_family: "Demo User", mobile_number: "+989121234567", email: "demo@demo.com", company: "Demo Co", status: "active", created_at: isoDaysAgo(30)},
             ],
+            // Documents (2026-12-12): Edge-shaped document TYPE rows
+            // (docs/user/documents/list-document.md) — id / title /
+            // description / need_file / show_profile /
+            // expire_after_days / show_order / file_count /
+            // files_structure / sample_file[] / user_document. NO
+            // top-level `status`: the old seeds invented one, which is
+            // why the demo badge looked right while live rendered
+            // blank. user_document null = not submitted; an object =
+            // submitted, with its own status + submitted files.
             documents: [
-                {id: 1, title: "National ID card", status: "approved"},
-                {id: 2, title: "Business licence", status: "pending"},
+                {id: 1, title: "National ID card", description: "National ID card (front and back)", need_file: "1", show_profile: "1", expire_after_days: "365", show_order: "1", file_count: "1", files_structure: [{title: "Front", type: "file"}, {title: "Back", type: "file"}], sample_file: [], user_document: null},
+                {id: 2, title: "Business licence", description: "Business licence scan", need_file: "1", show_profile: "0", expire_after_days: "365", show_order: "2", file_count: "1", files_structure: [{title: "Scan", type: "file"}], sample_file: [], user_document: {status: "approved", files: [{title: "licence.png", address: DEMO_DOC_IMAGE}]}},
+                {id: 3, title: "Contract", description: "Signed contract", need_file: "1", show_profile: "0", expire_after_days: "0", show_order: "3", file_count: "1", files_structure: [{title: "Contract", type: "file"}], sample_file: [], user_document: {status: "pending", files: [{title: "contract.pdf", address: "data:application/pdf;base64,JVBERi0xLjQK"}]}},
             ],
             packages: [
                 {id: 1, name: "Starter", sms_count: 1000, price: 1200000, currency: "rial"},
@@ -3105,18 +3128,18 @@ export async function mockRequest(method, endpoint, body) {
             const st = ipState();
             const row = st.numbers.find((n) => (body.number_id != null && n.id === Number(body.number_id)) || (body.number && n.number === body.number));
             if (!row) fail(404, "Number not found");
-            row.assigned_to = body.target_user || (body.target_user_id != null ? String(body.target_user_id) : row.assigned_to);
-            if (body.send != null) row.send = !!body.send;
-            if (body.gets != null) row.gets = !!body.gets;
+            // Edge's list endpoint returns no `send` and no assignee
+            // field, so the mock must not store them on the row either —
+            // after an assign the re-fetched list still carries no
+            // send/assignee. `gets` IS a list field, so it updates.
+            if (body.gets != null) row.gets = body.gets ? 1 : 0;
             save();
-            return {assigned: true, number: row.number, assigned_to: row.assigned_to};
+            return {assigned: true, number: row.number};
         }
         if (method === "POST" && barePath === "/ippanel/numbers/unassign") {
             const st = ipState();
             const row = st.numbers.find((n) => (body.number_id != null && n.id === Number(body.number_id)) || (body.number && n.number === body.number));
             if (!row) fail(404, "Number not found");
-            row.assigned_to = null;
-            save();
             return {unassigned: true, number: row.number};
         }
         if (method === "GET" && barePath === "/ippanel/numbers") {
@@ -3193,12 +3216,24 @@ export async function mockRequest(method, endpoint, body) {
         }
         if (method === "POST" && barePath === "/ippanel/users/documents/upload") {
             if (!body || body.document_id == null) fail(400, "document_id is required");
+            const st = ipState();
+            const row = st.documents.find((d) => d.id === Number(body.document_id));
+            if (!row) fail(404, "Document not found");
+            // Edge marks the type submitted (awaiting review); the
+            // mock never receives file bytes, so no file URL is
+            // invented — the popup shows the pending status + no file.
+            row.user_document = {status: "pending", files: []};
+            save();
             return {uploaded: true, document_id: Number(body.document_id), files: body.file_names || []};
         }
         if (method === "POST" && barePath === "/ippanel/users/documents/remove") {
             const st = ipState();
             if (!body || body.document_id == null) fail(400, "document_id is required");
-            st.documents = st.documents.filter((d) => d.id !== Number(body.document_id));
+            const row = st.documents.find((d) => d.id === Number(body.document_id));
+            if (!row) fail(404, "Document not found");
+            // Edge remove deletes the SUBMITTED document, not the
+            // document type — the row stays, user_document goes null.
+            row.user_document = null;
             save();
             return {removed: true, document_id: Number(body.document_id)};
         }
