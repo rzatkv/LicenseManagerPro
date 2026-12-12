@@ -57,6 +57,69 @@ const asTotal = (data, list) => {
 const ticketStateName = (tk) => (typeof tk.state === "string" ? tk.state : (tk.state && tk.state.name)) || tk.status || "—";
 const ticketCategoryName = (tk) => (typeof tk.category === "string" ? tk.category : (tk.category && tk.category.name)) || tk.category_id || "—";
 
+// Edge pattern rows (docs/pattern/list-pattern.md) carry pattern_*
+// field names — pattern_code / pattern_message / pattern_description /
+// pattern_is_share / pattern_status (+ pattern_status_fa, the panel's
+// own Persian label) / pattern_type / updated_at — NOT the short names
+// the table used to read (code / message / description / is_share /
+// state / created_at). The short names are only the WRITE side: Edge
+// create/update accept title/description/is_share/message/website and
+// variable as [{name, type}] objects. Reading the short names is why
+// the status badge rendered blank live. Accessors read the Edge shape
+// first and keep the legacy demo shape as a fallback.
+const patternCode = (p) => (p && (p.pattern_code || p.code)) || "";
+const patternTitle = (p) => (p && p.title) || "";
+const patternMessage = (p) => (p && (p.pattern_message || p.message)) || "";
+const patternDescription = (p) => (p && (p.pattern_description || p.description)) || "";
+const patternIsShare = (p) => (p ? (p.pattern_is_share ?? p.is_share ?? null) : null);
+const patternVariables = (p) => {
+    const v = (p && p.variable) || [];
+    if (!Array.isArray(v)) return [];
+    return v.map((x) => (typeof x === "string" ? {name: x} : x)).filter((x) => x && x.name);
+};
+const patternCreatedAt = (p) => {
+    if (!p) return "";
+    if (p.created_at) return p.created_at;
+    if (p.time) return new Date(Number(p.time) * 1000).toISOString();
+    return "";
+};
+// Status: Edge's own Persian label (pattern_status_fa: "فعال" /
+// "رد شده") wins when present; otherwise map the known status values
+// (docs show "active" id 1, "pending" on create/update, "inactive"
+// id 2). An unknown value renders as-is with a neutral badge —
+// never invent a mapping.
+const patternStatusInfo = (p, t) => {
+    const raw = p ? (p.pattern_status ?? p.state) : null;
+    const rawName = raw && typeof raw === "object" ? raw.name : raw;
+    const id = p ? (p.pattern_status_id ?? (raw && raw.id)) : null;
+    const fa = p ? p.pattern_status_fa : null;
+    const key = String(rawName ?? "").trim().toLowerCase();
+    if (key === "active" || key === "approved" || id === 1) return {label: fa || t("ippanel.patternStatusActive"), tone: "badge-success"};
+    if (key === "pending" || key === "waiting") return {label: fa || t("ippanel.patternStatusPending"), tone: "badge-warning"};
+    if (key === "inactive" || key === "rejected" || id === 2) return {label: fa || t("ippanel.patternStatusInactive"), tone: "badge-danger"};
+    if (fa) return {label: fa, tone: ""};
+    if (rawName != null && String(rawName) !== "") return {label: String(rawName), tone: ""};
+    return {label: "—", tone: ""};
+};
+const patternTypeLabel = (p, t) => {
+    if (!p) return "—";
+    if (p.pattern_type === "normal") return t("ippanel.patternTypeNormal");
+    if (p.pattern_type === "systemic") return t("ippanel.patternTypeSystemic");
+    if (p.pattern_type) return p.pattern_type;
+    if (p.type === "sms") return t("ippanel.patternTypeSms");
+    return p.type || "—";
+};
+// %var% / {var} placeholders inside a pattern message, for the chips
+// under the message text in the details popup.
+const patternMessageVars = (message) => {
+    const out = [];
+    for (const m of String(message || "").matchAll(/%([A-Za-z0-9_]+)%|\{([A-Za-z0-9_]+)\}/g)) {
+        const name = m[1] || m[2];
+        if (name && !out.includes(name)) out.push(name);
+    }
+    return out;
+};
+
 // Interaction author display: Edge show rows carry agent_username /
 // username / partner_title; older shapes carry author.
 const interactionAuthorName = (it) => (it && (it.agent_username || it.username || it.partner_title || it.author)) || "";
@@ -848,8 +911,116 @@ function InboxSection() {
 
 // --- Patterns -----------------------------------------------------------
 
+// Pattern view popup: a categorized detail view, NOT a raw API dump.
+// Every row renders only when its data exists — never invented. The
+// old popup showed ResultBox (JSON.stringify) of the raw Edge object,
+// which no admin can read.
+function PatternDetails({pattern, t, lang, calendarSystem}) {
+    const p = pattern || {};
+    const st = patternStatusInfo(p, t);
+    const vars = patternVariables(p);
+    const msg = patternMessage(p);
+    const msgVars = patternMessageVars(msg);
+    const isShare = patternIsShare(p);
+    const createdAt = patternCreatedAt(p);
+    return (
+        <div className="ippanel-pattern-details">
+            <div className="ippanel-ticket-side">
+                <div className="ippanel-ticket-side-title">
+                    <span className="ippanel-ticket-side-label">{t("ippanel.patternTitle")}</span>
+                    <span className="ippanel-ticket-side-value">{patternTitle(p) || "—"}</span>
+                </div>
+                <div className="ippanel-ticket-side-grid">
+                    <div className="ippanel-ticket-side-cell">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.patternCode")}</span>
+                        <span className="ippanel-ticket-side-value" dir="ltr">{patternCode(p) || "—"}</span>
+                    </div>
+                    <div className="ippanel-ticket-side-cell">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.state")}</span>
+                        <span className={`badge ${st.tone}`}>{st.label}</span>
+                    </div>
+                    <div className="ippanel-ticket-side-cell">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.type")}</span>
+                        <span className="ippanel-ticket-side-value">{patternTypeLabel(p, t)}</span>
+                    </div>
+                    {isShare != null && (
+                        <div className="ippanel-ticket-side-cell">
+                            <span className="ippanel-ticket-side-label">{t("ippanel.isShare")}</span>
+                            <span className="ippanel-ticket-side-value">{isShare ? t("common.yes") : t("common.no")}</span>
+                        </div>
+                    )}
+                    {createdAt && (
+                        <div className="ippanel-ticket-side-cell">
+                            <span className="ippanel-ticket-side-label">{t("ippanel.patternCreatedAt")}</span>
+                            <span className="ippanel-ticket-side-value">{formatDateTimeInSystem(createdAt, calendarSystem, lang)}</span>
+                        </div>
+                    )}
+                    {p.updated_at && (
+                        <div className="ippanel-ticket-side-cell">
+                            <span className="ippanel-ticket-side-label">{t("ippanel.patternUpdatedAt")}</span>
+                            <span className="ippanel-ticket-side-value">{formatDateTimeInSystem(p.updated_at, calendarSystem, lang)}</span>
+                        </div>
+                    )}
+                    {p.website && (
+                        <div className="ippanel-ticket-side-cell">
+                            <span className="ippanel-ticket-side-label">{t("ippanel.website")}</span>
+                            <span className="ippanel-ticket-side-value" dir="ltr">{p.website}</span>
+                        </div>
+                    )}
+                </div>
+            </div>
+            <div className="ippanel-pattern-body">
+                {patternDescription(p) && (
+                    <div className="ippanel-pattern-block">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.patternDescription")}</span>
+                        <div className="ippanel-pattern-text">{patternDescription(p)}</div>
+                    </div>
+                )}
+                {msg && (
+                    <div className="ippanel-pattern-block">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.patternMessage")}</span>
+                        <div className="ippanel-pattern-message" dir="auto">{msg}</div>
+                        {msgVars.length > 0 && (
+                            <div className="ippanel-pattern-chips">
+                                {msgVars.map((v) => (
+                                    <span key={v} className="ippanel-pattern-chip" dir="ltr">%{v}%</span>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+                {vars.length > 0 && (
+                    <div className="ippanel-pattern-block">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.patternVariables")}</span>
+                        <div className="ippanel-pattern-chips">
+                            {vars.map((v) => (
+                                <span key={v.name} className="ippanel-pattern-chip" dir="ltr">
+                                    {v.name}{v.type ? ` · ${v.type}` : ""}{v.len ? ` · ${v.len}` : ""}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+                )}
+                {p.admin_comment && (
+                    <div className="ippanel-pattern-block">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.patternAdminComment")}</span>
+                        <div className="ippanel-pattern-text">{p.admin_comment}</div>
+                    </div>
+                )}
+                {p.reject_text && (
+                    <div className="ippanel-pattern-block ippanel-pattern-reject">
+                        <span className="ippanel-ticket-side-label">{t("ippanel.patternRejectReason")}</span>
+                        <div className="ippanel-pattern-text">{p.reject_text}</div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 function PatternsSection() {
-    const {t} = useLanguage();
+    const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const [rows, setRows] = useState([]);
     const [total, setTotal] = useState(0);
@@ -882,7 +1053,9 @@ function PatternsSection() {
 
     const handleCreate = async () => {
         try {
-            await post("/ippanel/patterns", {...createForm, variable: splitList(createForm.variable)});
+            // Edge create/update take variable as [{name, type}] objects
+            // (docs/pattern/create-pattern.md) — plain strings 422.
+            await post("/ippanel/patterns", {...createForm, variable: splitList(createForm.variable).map((name) => ({name, type: "string"}))});
             setCreateForm({description: "", message: "", variable: "", title: "", website: "", is_share: false});
             toast.success(t("ippanel.patternCreated"));
             load();
@@ -893,8 +1066,8 @@ function PatternsSection() {
 
     const handleUpdate = async () => {
         try {
-            const payload = {...editing, variable: Array.isArray(editing.variable) ? editing.variable : splitList(editing.variable || "")};
-            await put(`/ippanel/patterns/${editing.code}`, payload);
+            const payload = {...editing, variable: (Array.isArray(editing.variable) ? editing.variable : splitList(editing.variable || "")).map((v) => (typeof v === "string" ? {name: v, type: "string"} : v))};
+            await put(`/ippanel/patterns/${patternCode(editing)}`, payload);
             setEditing(null);
             toast.success(t("ippanel.patternUpdated"));
             load();
@@ -905,7 +1078,7 @@ function PatternsSection() {
 
     const handleDelete = async () => {
         try {
-            await del(`/ippanel/patterns/${deleting.code}`);
+            await del(`/ippanel/patterns/${patternCode(deleting)}`);
             setDeleting(null);
             toast.success(t("ippanel.patternDeleted"));
             load();
@@ -960,19 +1133,22 @@ function PatternsSection() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {rows.map((p) => (
-                                    <tr key={p.code}>
-                                        <td dir="ltr">{p.code}</td>
-                                        <td>{p.title || "—"}</td>
-                                        <td><span className="badge">{p.state}</span></td>
-                                        <td>{p.type}</td>
+                                {rows.map((p) => {
+                                    const st = patternStatusInfo(p, t);
+                                    return (
+                                    <tr key={patternCode(p)}>
+                                        <td dir="ltr">{patternCode(p)}</td>
+                                        <td>{patternTitle(p) || "—"}</td>
+                                        <td><span className={`badge ${st.tone}`}>{st.label}</span></td>
+                                        <td>{patternTypeLabel(p, t)}</td>
                                         <td className="ippanel-row-actions">
                                             <button type="button" className="btn-ghost" onClick={() => setViewing(p)}>{t("ippanel.view")}</button>
-                                            <button type="button" className="btn-ghost" onClick={() => setEditing({...p, variable: Array.isArray(p.variable) ? p.variable.join(", ") : (p.variable || "")})}>{t("ippanel.edit")}</button>
+                                            <button type="button" className="btn-ghost" onClick={() => setEditing({code: patternCode(p), title: patternTitle(p), description: patternDescription(p), message: patternMessage(p), variable: patternVariables(p).map((v) => v.name).join(", "), website: p.website || "", is_share: patternIsShare(p) === true})}>{t("ippanel.edit")}</button>
                                             <button type="button" className="btn-ghost" onClick={() => setDeleting(p)}>{t("ippanel.delete")}</button>
                                         </td>
                                     </tr>
-                                ))}
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -981,8 +1157,8 @@ function PatternsSection() {
             </div>
 
             {viewing && (
-                <Modal open={!!viewing} title={viewing.code} onClose={() => setViewing(null)}>
-                    <ResultBox data={viewing} />
+                <Modal open={!!viewing} title={patternCode(viewing)} onClose={() => setViewing(null)} wide>
+                    <PatternDetails pattern={viewing} t={t} lang={lang} calendarSystem={calendarSystem} />
                 </Modal>
             )}
             {editing && (
@@ -1013,7 +1189,7 @@ function PatternsSection() {
             <ConfirmModal
                 open={!!deleting}
                 title={t("ippanel.delete")}
-                message={deleting ? `${deleting.code} — ${deleting.title || deleting.description}` : ""}
+                message={deleting ? `${patternCode(deleting)} — ${patternTitle(deleting) || patternDescription(deleting)}` : ""}
                 onConfirm={handleDelete}
                 onCancel={() => setDeleting(null)}
             />

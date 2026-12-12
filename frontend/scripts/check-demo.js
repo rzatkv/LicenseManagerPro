@@ -419,19 +419,32 @@ function check(name, cond, extra) {
   check("unknown placeholders stay literal in all three syntaxes", !!litRow && litRow.details.mode === "webservice", JSON.stringify(litRow && litRow.details));
 
   // 36. v3.0.15: IPPanel demo mocks — the full /api/ippanel/* surface.
+  // Patterns are Edge-shaped (docs/pattern/list-pattern.md): the
+  // seeded rows cover all three states, and create/update speak the
+  // short write names while reads return pattern_* fields.
   const ipPatterns = await mockRequest("GET", "/ippanel/patterns?page=1&per_page=10");
-  check("ippanel patterns seeded (2)", ipPatterns.items && ipPatterns.items.length === 2 && ipPatterns.total === 2 && ipPatterns.items[0].code === "lic-new", JSON.stringify(ipPatterns && ipPatterns.total));
+  check("ippanel patterns seeded (3, one per state)", ipPatterns.items && ipPatterns.items.length === 3 && ipPatterns.total === 3 && ipPatterns.items[0].pattern_code === "lic-new" && ipPatterns.items.map((p) => p.pattern_status).sort().join(",") === "active,inactive,pending", JSON.stringify(ipPatterns && ipPatterns.items.map((p) => [p.pattern_code, p.pattern_status])));
+  check("ippanel seeded patterns carry the panel's own Persian status label + object variables", ipPatterns.items.every((p) => p.pattern_status_fa && Array.isArray(p.variable) && p.variable.every((v) => v.name && v.type)), JSON.stringify(ipPatterns.items.map((p) => [p.pattern_code, p.pattern_status_fa])));
   const newPattern = await mockRequest("POST", "/ippanel/patterns", {description: "Demo pattern", message: "Hi %code%", variable: ["code"]});
-  check("ippanel pattern create returns a code", newPattern && typeof newPattern.code === "string" && newPattern.state === "pending", JSON.stringify(newPattern && newPattern.code));
-  const gotPattern = await mockRequest("GET", `/ippanel/patterns/${newPattern.code}`);
-  check("ippanel pattern get by code", gotPattern && gotPattern.code === newPattern.code, JSON.stringify(gotPattern && gotPattern.code));
-  const updPattern = await mockRequest("PUT", `/ippanel/patterns/${newPattern.code}`, {description: "Demo pattern v2"});
-  check("ippanel pattern update persists", updPattern && updPattern.description === "Demo pattern v2", JSON.stringify(updPattern && updPattern.description));
-  const delPattern = await mockRequest("DELETE", `/ippanel/patterns/${newPattern.code}`);
+  check("ippanel pattern create returns an Edge-shaped pending row", newPattern && typeof newPattern.pattern_code === "string" && newPattern.pattern_status === "pending" && newPattern.pattern_message === "Hi %code%" && newPattern.variable[0].name === "code" && newPattern.variable[0].type === "string", JSON.stringify(newPattern && [newPattern.pattern_code, newPattern.pattern_status]));
+  const gotPattern = await mockRequest("GET", `/ippanel/patterns/${newPattern.pattern_code}`);
+  check("ippanel pattern get by code", gotPattern && gotPattern.pattern_code === newPattern.pattern_code, JSON.stringify(gotPattern && gotPattern.pattern_code));
+  const updPattern = await mockRequest("PUT", `/ippanel/patterns/${newPattern.pattern_code}`, {description: "Demo pattern v2"});
+  check("ippanel pattern update maps the short name and re-pends", updPattern && updPattern.pattern_description === "Demo pattern v2" && updPattern.pattern_status === "pending", JSON.stringify(updPattern && updPattern.pattern_description));
+  const delPattern = await mockRequest("DELETE", `/ippanel/patterns/${newPattern.pattern_code}`);
   check("ippanel pattern delete works", delPattern && delPattern.deleted === true, JSON.stringify(delPattern));
   let pattern404 = false;
-  try { await mockRequest("GET", `/ippanel/patterns/${newPattern.code}`); } catch (e) { pattern404 = e.status === 404; }
+  try { await mockRequest("GET", `/ippanel/patterns/${newPattern.pattern_code}`); } catch (e) { pattern404 = e.status === 404; }
   check("deleted ippanel pattern 404s", pattern404);
+  // Static source checks for the patterns tab — the rendered badges +
+  // popup are covered by the Playwright probe.
+  const patternSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
+  check("patterns table reads the Edge pattern_* fields, not the short names", patternSrc.includes("patternStatusInfo(p, t)") && patternSrc.includes("patternCode(p)") && patternSrc.includes("pattern_status_fa"), "pattern accessors");
+  check("patterns status maps active/pending/inactive to Persian labels with badge tones", patternSrc.includes("patternStatusActive") && patternSrc.includes("patternStatusPending") && patternSrc.includes("patternStatusInactive") && patternSrc.includes("badge-success") && patternSrc.includes("badge-danger"), "status mapping");
+  check("pattern view popup is a categorized detail view, not a raw JSON dump", patternSrc.includes("PatternDetails") && patternSrc.includes("ippanel-pattern-details") && patternSrc.includes("patternAdminComment") && patternSrc.includes("patternRejectReason") && !/viewing && \(\s*<Modal[^>]*>\s*<ResultBox data=\{viewing\}/.test(patternSrc), "PatternDetails, no ResultBox for viewing");
+  check("pattern details shows message variables as chips", patternSrc.includes("patternMessageVars") && patternSrc.includes("ippanel-pattern-chip"), "variable chips");
+  const patternCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Ippanel.css"), "utf8");
+  check("pattern details styles exist (layout + message + chips + reject)", patternCss.includes(".ippanel-pattern-details") && patternCss.includes(".ippanel-pattern-message") && patternCss.includes(".ippanel-pattern-chip") && patternCss.includes(".ippanel-pattern-reject"), "pattern styles");
 
   const sent = await mockRequest("POST", "/ippanel/send", {sending_type: "webservice", from_number: "+9810001234", message: "Hello demo", params: {recipients: ["+989121234567"]}});
   check("ippanel webservice send returns outbox ids + bulk", sent && Array.isArray(sent.message_outbox_ids) && sent.message_outbox_ids.length === 1 && typeof sent.bulk_id === "string", JSON.stringify(sent));

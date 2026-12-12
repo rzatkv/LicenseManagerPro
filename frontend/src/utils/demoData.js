@@ -360,9 +360,17 @@ function seed() {
         // outbox/inbox, numbers, users, packages. The mock
         // routes below read/write these; the demo DB persists them.
         ippanel: {
+            // Patterns are seeded in the real Edge shape
+            // (docs/pattern/list-pattern.md): pattern_code /
+            // pattern_message / pattern_description / pattern_is_share /
+            // pattern_status (+ the panel's own Persian label
+            // pattern_status_fa) / pattern_type / updated_at. One of
+            // each state so the status badges + details popup can be
+            // probed: active, pending, rejected.
             patterns: [
-                {code: "lic-new", title: "License created", description: "Sent when a license is created", message: "License {license_key} for {product_name} is ready. Expires {expiry_date}.", variable: ["license_key", "product_name", "expiry_date"], is_share: false, state: "approved", type: "normal", created_at: isoDaysAgo(10)},
-                {code: "twofa-code", title: "2FA code", description: "Two-factor login code", message: "Your verification code is %code%.", variable: ["code"], is_share: false, state: "approved", type: "normal", created_at: isoDaysAgo(20)},
+                {id: "demo-pat-1", pattern_code: "lic-new", title: "License created", username: "demo", user_id: "1", pattern_description: "Sent when a license is created", pattern_message: "License %license_key% for %product_name% is ready. Expires %expiry_date%.", variable: [{name: "license_key", type: "string", len: 20}, {name: "product_name", type: "string", len: 20}, {name: "expiry_date", type: "string", len: 20}], delimiter: "%", pattern_is_share: false, pattern_status: "active", pattern_status_fa: "فعال", pattern_status_id: 1, admin_comment: "متن پترن مورد تائید است.", reject_text: "", website: null, type: "sms", pattern_type: "normal", readonly: false, updated_at: isoDaysAgo(10), time: Math.floor(Date.now() / 1000) - 10 * 86400},
+                {id: "demo-pat-2", pattern_code: "twofa-code", title: "2FA code", username: "demo", user_id: "1", pattern_description: "Two-factor login code", pattern_message: "Your verification code is %code%.", variable: [{name: "code", type: "integer", len: 0}], delimiter: "%", pattern_is_share: false, pattern_status: "pending", pattern_status_fa: "در انتظار تایید", pattern_status_id: null, admin_comment: null, reject_text: "", website: null, type: "sms", pattern_type: "normal", readonly: false, updated_at: isoDaysAgo(20), time: Math.floor(Date.now() / 1000) - 20 * 86400},
+                {id: "demo-pat-3", pattern_code: "welcome-promo", title: "Welcome discount", username: "demo", user_id: "1", pattern_description: "Welcome offer for new customers", pattern_message: "Welcome %name%! Your discount code is %discount%.", variable: [{name: "name", type: "string", len: 20}, {name: "discount", type: "string", len: 20}], delimiter: "%", pattern_is_share: false, pattern_status: "inactive", pattern_status_fa: "رد شده", pattern_status_id: 2, admin_comment: "لطفا نام مجموعه را در متن پترن درج نمایید تا گیرنده متوجه مرجع پیام باشد.", reject_text: "نام مجموعه در متن پترن درج نشده است.", website: null, type: "sms", pattern_type: "normal", readonly: false, updated_at: isoDaysAgo(5), time: Math.floor(Date.now() / 1000) - 5 * 86400},
             ],
             phonebooks: [
                 {id: 1, title: "Customers", created_at: isoDaysAgo(15)},
@@ -2999,43 +3007,69 @@ export async function mockRequest(method, endpoint, body) {
             return {number: body.number, parts, mci_price: parts * 120, other_price: parts * 150, currency: "rial"};
         }
 
-        // Patterns.
+        // Patterns — Edge shape (docs/pattern/*): reads return
+        // pattern_* fields; writes accept the short names
+        // (title/description/is_share/message/website + variable as
+        // [{name, type}]). The mock normalizes both ways, like the
+        // real backend + Edge do. A created or edited pattern comes
+        // back pending — Edge re-reviews it (update-pattern.md).
+        const patternVars = (variable) => {
+            const arr = Array.isArray(variable) ? variable : String(variable || "").split(/[\n,]+/).map((v) => v.trim()).filter(Boolean);
+            return arr.map((v) => (typeof v === "string" ? {name: v, type: "string", len: 20} : {name: v.name, type: v.type || "string", len: v.len ?? 20})).filter((v) => v.name);
+        };
+        const findPattern = (st, code) => st.patterns.find((p) => p.pattern_code === code || p.code === code);
         if (method === "POST" && barePath === "/ippanel/patterns") {
             const st = ipState();
             if (!body || !body.description || !body.message) fail(400, "description and message are required");
-            const pattern = {code: `demo-${st.nextPatternSeq++}`, description: body.description, is_share: !!body.is_share, message: body.message, variable: body.variable || [], title: body.title || null, website: body.website || null, state: "pending", type: "normal", created_at: new Date().toISOString()};
+            const now = new Date().toISOString();
+            const pattern = {id: `demo-pat-${st.nextPatternSeq}`, pattern_code: `demo-${st.nextPatternSeq++}`, title: body.title || null, username: "demo", user_id: "1", pattern_description: body.description, pattern_message: body.message, pattern_is_share: !!body.is_share, pattern_status: "pending", pattern_status_fa: "در انتظار تایید", pattern_status_id: null, variable: patternVars(body.variable), delimiter: "%", website: body.website || null, admin_comment: null, reject_text: "", type: "sms", pattern_type: "normal", readonly: false, updated_at: now, time: Math.floor(Date.now() / 1000)};
             st.patterns.unshift(pattern);
             save();
             return pattern;
         }
         if (method === "GET" && barePath === "/ippanel/patterns") {
             let list = [...ipState().patterns];
-            if (query.get("code")) list = list.filter((p) => p.code === query.get("code"));
+            const codeFilter = query.get("code") || query.get("pattern_code");
+            if (codeFilter) list = list.filter((p) => (p.pattern_code || p.code) === codeFilter);
             if (query.get("title")) list = list.filter((p) => (p.title || "").includes(query.get("title")));
-            if (query.get("is_share") != null) list = list.filter((p) => String(p.is_share) === query.get("is_share"));
-            if (query.get("state")) list = list.filter((p) => p.state === query.get("state"));
-            if (query.get("type")) list = list.filter((p) => p.type === query.get("type"));
+            const shareFilter = query.get("is_share") != null ? query.get("is_share") : query.get("pattern_is_share");
+            if (shareFilter != null) list = list.filter((p) => String(p.pattern_is_share ?? p.is_share) === shareFilter);
+            const stateFilter = query.get("state") || query.get("pattern_status");
+            if (stateFilter) list = list.filter((p) => (p.pattern_status || p.state) === stateFilter);
+            const typeFilter = query.get("type") || query.get("pattern_type");
+            if (typeFilter) list = list.filter((p) => (p.pattern_type || p.type) === typeFilter);
             return ipPage(list, query.get("page"), query.get("per_page"));
         }
         if (rest[0] === "patterns" && rest[1]) {
             const st = ipState();
             const code = decodeURIComponent(rest[1]);
-            const row = st.patterns.find((p) => p.code === code);
+            const row = findPattern(st, code);
             if (method === "GET") {
                 if (!row) fail(404, "Pattern not found");
                 return row;
             }
             if (method === "PUT") {
                 if (!row) fail(404, "Pattern not found");
-                Object.assign(row, body || {});
+                const b = body || {};
+                if (b.title !== undefined) row.title = b.title;
+                if (b.description !== undefined || b.pattern_description !== undefined) row.pattern_description = b.description ?? b.pattern_description;
+                if (b.message !== undefined || b.pattern_message !== undefined) row.pattern_message = b.message ?? b.pattern_message;
+                if (b.is_share !== undefined || b.pattern_is_share !== undefined) row.pattern_is_share = !!(b.is_share ?? b.pattern_is_share);
+                if (b.website !== undefined) row.website = b.website;
+                if (b.variable !== undefined) row.variable = patternVars(b.variable);
+                row.pattern_status = "pending";
+                row.pattern_status_fa = "در انتظار تایید";
+                row.pattern_status_id = null;
+                row.updated_at = new Date().toISOString();
+                row.time = Math.floor(Date.now() / 1000);
                 save();
                 return row;
             }
             if (method === "DELETE") {
                 if (!row) fail(404, "Pattern not found");
-                st.patterns = st.patterns.filter((p) => p.code !== code);
+                st.patterns = st.patterns.filter((p) => p !== row);
                 save();
-                return {deleted: true, code};
+                return {deleted: true, code: row.pattern_code || row.code};
             }
         }
 
