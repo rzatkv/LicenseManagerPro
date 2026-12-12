@@ -6,6 +6,10 @@ fastapi==0.165.0
 uvicorn==0.34.0
 sqlalchemy==2.0.36
 pymysql==1.1.1
+# MySQL 9 uses caching_sha2_password auth; pymysql needs this package
+# for the RSA exchange — without it the backend crashes at startup with
+# "RuntimeError: 'cryptography' package is required..." (seen 2026-12-12).
+cryptography==46.0.3
 PyJWT==2.15.0
 passlib==1.7.4
 bcrypt==4.0.1
