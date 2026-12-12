@@ -1249,6 +1249,12 @@ def list_ticket_categories(api_key: str, client: httpx.Client | None = None) -> 
         if items:
             logger.info("ippanel ticket categories: primary returned %d",
                         len(items))
+            # Department labels only (never the API key): the live names
+            # are needed to see why they do not match the panel's
+            # subject list (diagnosed 2026-12-12: 7 returned, only
+            # «مالی» matches). Remove once the mismatch is fixed.
+            logger.info("ippanel ticket categories: primary names=%s",
+                        [it["name"] for it in items])
             return items
         logger.warning(
             "ippanel ticket categories: primary returned no categories, "
