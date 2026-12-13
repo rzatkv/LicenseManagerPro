@@ -719,7 +719,7 @@ def branding(db: Session = Depends(get_db)):
     en name «LicenseManagerPro». An install that set a custom legacy
     site_name but never set the per-language names keeps showing that
     custom name in both languages; a fresh install shows the defaults."""
-    from services.settings import get_setting_default
+    from services.settings import get_setting_default, DEFAULT_META_DESCRIPTION
 
     legacy = get_setting_default(db, "site_name", "License Manager Pro")
     # A custom legacy name (anything but the factory default) is the
@@ -733,6 +733,9 @@ def branding(db: Session = Depends(get_db)):
         "logo_url": get_setting_default(db, "logo_url", "./logo.svg"),
         "logo_url_light": get_setting_default(db, "logo_url_light", ""),
         "logo_url_dark": get_setting_default(db, "logo_url_dark", ""),
+        # Meta description (Next.js migration, 2026-12-13): empty in
+        # storage reads back as the factory default, like the names.
+        "site_meta_description": get_setting_default(db, "site_meta_description", DEFAULT_META_DESCRIPTION) or DEFAULT_META_DESCRIPTION,
     }
 
 

@@ -13,7 +13,7 @@ Try the frontend right in your browser — no install, no backend needed:
 
 **https://rzatkv.github.io/LicenseManagerPro/**
 
-It runs in demo mode: every API call is answered by an in-browser mock (`frontend/src/utils/demoData.js`), so you can log in with the prefilled demo account (`demo@demo.com` / `demo1234`), browse the dashboard, create/delete licenses and API keys, and manage users. The sample data is stored only in your own browser (localStorage); nothing leaves your machine. The frontend is also installable as a PWA (manifest + service worker + app icons) — use "Install app" in your browser to add it to your home screen. To run the same demo locally: `cd frontend && REACT_APP_DEMO_MODE=true npm run build` (or `npm start` with `REACT_APP_DEMO_MODE=true`). Deployment is automated by `.github/workflows/pages-demo.yml`; one-time repo setup: Settings → Pages → Source: GitHub Actions.
+It runs in demo mode: every API call is answered by an in-browser mock (`frontend/src/utils/demoData.js`), so you can log in with the prefilled demo account (`demo@demo.com` / `demo1234`), browse the dashboard, create/delete licenses and API keys, and manage users. The sample data is stored only in your own browser (localStorage); nothing leaves your machine. The frontend is also installable as a PWA (manifest + service worker + app icons) — use "Install app" in your browser to add it to your home screen. To run the same demo locally: `cd frontend && NEXT_PUBLIC_DEMO_MODE=true NEXT_PUBLIC_BASE_PATH=/LicenseManagerPro npm run build` (or `npm start` with `NEXT_PUBLIC_DEMO_MODE=true`). Deployment is automated by `.github/workflows/pages-demo.yml`; one-time repo setup: Settings → Pages → Source: GitHub Actions.
 
 ---
 
@@ -85,13 +85,13 @@ LicenseManagerPro/
 │   ├── services/            # api_keys (hashing/scopes/signing), licenses (validate + billing sync), users, settings, products, product_groups, blacklist, notifications, updates, downloads (direct GitHub URLs), webhooks (SSRF guard), license_security, roles, twofa, search, sms (provider abstraction), sms_ippanel (real IPPanel Edge client), service_status
 │   ├── utils/               # auth (JWT + hashing), permissions (role permission lists), rate_limit (login lockout + 2FA bucket), module_auth (require_actor: JWT or module key)
 │   └── tests/               # pytest suite (temporary SQLite DB; run one at a time — shared test.db)
-├── frontend/                # React 18 frontend (react-scripts)
+├── frontend/                # React 19 frontend (Next.js 16.5.1, static export)
 │   ├── package.json         # version = single frontend version constant
-│   ├── public/index.html    # SVG favicon (logo.svg) + CSP meta tag
+│   ├── public/              # logo.svg, theme-init.js, branding-init.js, manifest.json, .nojekyll
 │   └── src/
-│       ├── App.js           # Routes + ProtectedRoute (/roles, /profile)
-│       ├── config.js        # API_BASE_URL (REACT_APP_API_URL or http://127.0.0.1:8000/api)
-│       ├── index.js         # React 18 createRoot entrypoint; unregisters any service worker on load
+│       ├── app/             # App Router routes + root layout (providers, pre-paint scripts, CSP meta)
+│       ├── config.js        # API_BASE_URL (NEXT_PUBLIC_API_URL or http://127.0.0.1:8000/api)
+│       ├── app/providers.js # Providers + mount gate; unregisters any service worker on load
 │       ├── theme.js         # ThemeProvider (mode light/dark/auto + 10 presets + custom, per-user persist)
 │       ├── pages/           # Login (animated hero + 2FA step + maintenance page), Dashboard (tabbed, customizable widgets, service status, SMS balance, sending charts), Products, Settings (tabs: General/Language/Languages/Theme/Security/SMS/Email/Telegram), LicenseList (edit in popup), APIKeyList (rotate + show-once), UserManagement, Roles, Profile (2FA setup), Languages, ApiDocs (tabbed, zero-scroll), About, Blacklist, Downloads (direct GitHub links), Notifications, ProductGroups
 │       ├── components/      # Layout (sidebar + topbar: GlobalSearch, ThemeToggle, ProfileMenu), Wizard, NotificationsBell, ChipSelect, ToggleSwitch, Modal, Toast, ConfirmModal
@@ -176,7 +176,7 @@ The app runs at **http://localhost:3000**. To point it at a different
 backend, create `frontend/.env` with:
 
 ```
-REACT_APP_API_URL=http://127.0.0.1:8000/api
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api
 ```
 
 ### 4. Docker (alternative)
@@ -339,7 +339,7 @@ cd frontend
 npm run check-i18n   # every key exists in en and fa (877 keys)
 npm run check-demo   # the in-browser demo mock (search, roles, 2FA, license security, billing sync, API-key rotation, downloads)
 npm run build        # normal build
-REACT_APP_DEMO_MODE=true npm run build   # demo build; the bundle must contain the current lmp-demo-db-vN key
+NEXT_PUBLIC_DEMO_MODE=true NEXT_PUBLIC_BASE_PATH=/LicenseManagerPro npm run build   # demo build; the bundle must contain the current lmp-demo-db-vN key
 ```
 
 Live smoke test (35 checks, spins up the real backend on a temp DB): `python backend/smoke_test_300.py` — **35 passed**.
@@ -373,7 +373,7 @@ This project is licensed under the [MIT License](https://opensource.org/licenses
 
 **https://rzatkv.github.io/LicenseManagerPro/**
 
-این نسخه در حالت آزمایشی اجرا می‌شود: همهٔ فراخوانی‌های API را یک موک داخل مرورگر پاسخ می‌دهد (`frontend/src/utils/demoData.js`)، پس می‌توانید با حساب آزمایشی از پیش پرشده (`demo@demo.com` / `demo1234`) وارد شوید، داشبورد را ببینید، لایسنس و کلید API بسازید/حذف کنید و کاربران را مدیریت کنید. داده‌های نمونه فقط در مرورگر خودتان (localStorage) ذخیره می‌شوند؛ هیچ‌چیز از دستگاه شما خارج نمی‌شود. فرانت‌اند به‌صورت PWA هم قابل نصب است (مانیفست + سرویس‌ورکر + آیکن‌ها) — با «Install app» در مرورگر آن را به صفحهٔ اصلی اضافه کنید. برای اجرای همین نسخهٔ آزمایشی به‌صورت محلی: `cd frontend && REACT_APP_DEMO_MODE=true npm run build` (یا `npm start` با `REACT_APP_DEMO_MODE=true`). استقرار با `.github/workflows/pages-demo.yml` خودکار است؛ تنظیم یک‌بارهٔ مخزن: Settings → Pages → Source: GitHub Actions.
+این نسخه در حالت آزمایشی اجرا می‌شود: همهٔ فراخوانی‌های API را یک موک داخل مرورگر پاسخ می‌دهد (`frontend/src/utils/demoData.js`)، پس می‌توانید با حساب آزمایشی از پیش پرشده (`demo@demo.com` / `demo1234`) وارد شوید، داشبورد را ببینید، لایسنس و کلید API بسازید/حذف کنید و کاربران را مدیریت کنید. داده‌های نمونه فقط در مرورگر خودتان (localStorage) ذخیره می‌شوند؛ هیچ‌چیز از دستگاه شما خارج نمی‌شود. فرانت‌اند به‌صورت PWA هم قابل نصب است (مانیفست + سرویس‌ورکر + آیکن‌ها) — با «Install app» در مرورگر آن را به صفحهٔ اصلی اضافه کنید. برای اجرای همین نسخهٔ آزمایشی به‌صورت محلی: `cd frontend && NEXT_PUBLIC_DEMO_MODE=true NEXT_PUBLIC_BASE_PATH=/LicenseManagerPro npm run build` (یا `npm start` با `NEXT_PUBLIC_DEMO_MODE=true`). استقرار با `.github/workflows/pages-demo.yml` خودکار است؛ تنظیم یک‌بارهٔ مخزن: Settings → Pages → Source: GitHub Actions.
 
 ---
 

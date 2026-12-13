@@ -515,7 +515,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     info "Would run: apt-get update"
     info "Would install: git curl openssl ca-certificates nginx mysql-client"
     info "Would install: python3.11+ (system python3 on 24.04; deadsnakes PPA python3.11 on 22.04)"
-    info "Would install: Node.js 20+ (NodeSource setup_20.x) if node is missing or older than 20"
+    info "Would install: Node.js 24+ (NodeSource setup_24.x) if node is missing or older than 24"
     info "Would install: python3-venv (or python3.11-venv / python3.12-venv to match), certbot + python3-certbot-nginx (only if HTTPS was chosen)"
 else
     export DEBIAN_FRONTEND=noninteractive
@@ -557,22 +557,22 @@ else
     command -v "$PYTHON_BIN" >/dev/null 2>&1 \
         || die "Step 1 failed: $PYTHON_BIN is still not available after install."
 
-    # Node.js 20+ (the frontend build needs it; react-scripts 5 needs >= 14,
-    # we standardise on 20 LTS).
+    # Node.js 24+ (the frontend build needs it; @babel/preset-env 8.x
+    # declares engines node ^22.18.0 || >=24.11.0 — we standardise on 24 LTS).
     NEED_NODE=1
     if command -v node >/dev/null 2>&1; then
         NODE_MAJOR="$(node --version | sed 's/^v//; s/\..*//')"
-        if [ "$NODE_MAJOR" -ge 20 ] 2>/dev/null; then NEED_NODE=0; info "Found node $(node --version) (>= 20), keeping it."; fi
+        if [ "$NODE_MAJOR" -ge 24 ] 2>/dev/null; then NEED_NODE=0; info "Found node $(node --version) (>= 24), keeping it."; fi
     fi
     if [ "$NEED_NODE" -eq 1 ]; then
-        info "Installing Node.js 20 LTS from NodeSource."
-        run bash -c "curl -fsSL https://deb.nodesource.com/setup_20.x | bash -" \
-            || die "Step 1 failed: NodeSource setup_20.x did not succeed."
+        info "Installing Node.js 24 LTS from NodeSource."
+        run bash -c "curl -fsSL https://deb.nodesource.com/setup_24.x | bash -" \
+            || die "Step 1 failed: NodeSource setup_24.x did not succeed."
         run apt-get install -y -qq nodejs \
             || die "Step 1 failed: 'apt-get install nodejs' did not succeed."
         NODE_MAJOR="$(node --version | sed 's/^v//; s/\..*//')"
-        [ "$NODE_MAJOR" -ge 20 ] 2>/dev/null \
-            || die "Step 1 failed: node is still older than 20 after install (got $(node --version 2>/dev/null || echo none))."
+        [ "$NODE_MAJOR" -ge 24 ] 2>/dev/null \
+            || die "Step 1 failed: node is still older than 24 after install (got $(node --version 2>/dev/null || echo none))."
     fi
 fi
 
@@ -590,7 +590,7 @@ fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
     if [ -n "$LOCAL_REPO" ]; then
-        info "Would sync this local clone ($LOCAL_REPO) into $INSTALL_DIR with rsync (excluding .git, node_modules, .venv, frontend/build, __pycache__)."
+        info "Would sync this local clone ($LOCAL_REPO) into $INSTALL_DIR with rsync (excluding .git, node_modules, .venv, frontend/out, __pycache__)."
     else
         info "Would run: git clone --branch $BRANCH --depth 1 $REPO_URL $INSTALL_DIR"
         info "(If $INSTALL_DIR already has a .git checkout, would instead: git fetch + reset --hard origin/$BRANCH — untracked backend/.env is never touched.)"
@@ -604,7 +604,7 @@ else
             || die "Step 2 failed: could not install rsync."
         run rsync -a --delete \
             --exclude=.git --exclude=.venv --exclude=venv \
-            --exclude=node_modules --exclude=frontend/build \
+            --exclude=node_modules --exclude=frontend/out \
             --exclude=__pycache__ --exclude='*.db' \
             "$LOCAL_REPO"/ "$INSTALL_DIR"/ \
             || die "Step 2 failed: rsync of the local clone into $INSTALL_DIR did not succeed."
@@ -639,7 +639,7 @@ step "Step 3/10 — Creating the service user '$SERVICE_USER'"
 
 if [ "$DRY_RUN" -eq 1 ]; then
     info "Would run: id -u $SERVICE_USER || useradd --system --home-dir $INSTALL_DIR --shell /usr/sbin/nologin $SERVICE_USER"
-    info "Would run: chown -R $SERVICE_USER:$SERVICE_USER $INSTALL_DIR (frontend/build left world-readable for nginx)"
+    info "Would run: chown -R $SERVICE_USER:$SERVICE_USER $INSTALL_DIR (frontend/out left world-readable for nginx)"
 else
     if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
         run useradd --system --home-dir "$INSTALL_DIR" --shell /usr/sbin/nologin "$SERVICE_USER" \
@@ -853,11 +853,11 @@ server {
     # v3.0.6 (security, L1): see the backend vhost above.
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
-    root $INSTALL_DIR/frontend/build;
+    root $INSTALL_DIR/frontend/out;
     index index.html;
 
     location / {
-        try_files \$uri \$uri/ /index.html;
+        try_files \$uri \$uri.html \$uri/ /index.html;
     }
 EOF
     if [ "$3" = "yes" ]; then
@@ -915,13 +915,13 @@ EOF
 step "Step 7/10 — Frontend build (npm ci && npm run build)"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    info "Would write frontend/.env with: REACT_APP_API_URL=$API_URL"
+    info "Would write frontend/.env with: NEXT_PUBLIC_API_URL=$API_URL"
     info "Would run: cd $INSTALL_DIR/frontend && npm ci (or npm install if no lockfile)"
-    info "Would run: cd $INSTALL_DIR/frontend && REACT_APP_API_URL=$API_URL npm run build"
-    info "Would run: chmod -R a+rX $INSTALL_DIR/frontend/build (so nginx www-data can read it)"
-    info "Build output: $INSTALL_DIR/frontend/build (served by Nginx, SPA fallback to index.html)"
+    info "Would run: cd $INSTALL_DIR/frontend && NEXT_PUBLIC_API_URL=$API_URL npm run build"
+    info "Would run: chmod -R a+rX $INSTALL_DIR/frontend/out (so nginx www-data can read it)"
+    info "Build output: $INSTALL_DIR/frontend/out (served by Nginx, SPA fallback to index.html)"
 else
-    printf 'REACT_APP_API_URL=%s\n' "$API_URL" > "$INSTALL_DIR/frontend/.env" \
+    printf 'NEXT_PUBLIC_API_URL=%s\n' "$API_URL" > "$INSTALL_DIR/frontend/.env" \
         || die "Step 7 failed: could not write $INSTALL_DIR/frontend/.env."
     chown "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR/frontend/.env"
     if [ -f "$INSTALL_DIR/frontend/package-lock.json" ]; then
@@ -931,13 +931,13 @@ else
         (cd "$INSTALL_DIR/frontend" && sudo -u "$SERVICE_USER" npm install) \
             || die "Step 7 failed: 'npm install' did not succeed."
     fi
-    (cd "$INSTALL_DIR/frontend" && sudo -u "$SERVICE_USER" env REACT_APP_API_URL="$API_URL" npm run build) \
+    (cd "$INSTALL_DIR/frontend" && sudo -u "$SERVICE_USER" env NEXT_PUBLIC_API_URL="$API_URL" npm run build) \
         || die "Step 7 failed: 'npm run build' did not succeed."
-    [ -f "$INSTALL_DIR/frontend/build/index.html" ] \
-        || die "Step 7 failed: build finished but frontend/build/index.html is missing."
-    chmod -R a+rX "$INSTALL_DIR/frontend/build" \
+    [ -f "$INSTALL_DIR/frontend/out/index.html" ] \
+        || die "Step 7 failed: build finished but frontend/out/index.html is missing."
+    chmod -R a+rX "$INSTALL_DIR/frontend/out" \
         || die "Step 7 failed: could not make the build world-readable for nginx."
-    info "Frontend built: $INSTALL_DIR/frontend/build (API: $API_URL)."
+    info "Frontend built: $INSTALL_DIR/frontend/out (API: $API_URL)."
 fi
 
 # ---------------------------------------------------------------------------
@@ -985,7 +985,7 @@ write_nginx_vhosts() {
 
 if [ "$DRY_RUN" -eq 1 ]; then
     if [ "$BACKEND_VHOST" -eq 1 ]; then info "Backend vhost: server_name $BACKEND_SERVER_NAME (proxy -> 127.0.0.1:8000)."; fi
-    if [ "$FRONTEND_VHOST" -eq 1 ]; then info "Frontend vhost: server_name $FRONTEND_SERVER_NAME (root $INSTALL_DIR/frontend/build, SPA fallback; /api proxy: $FRONTEND_API_PROXY)."; fi
+    if [ "$FRONTEND_VHOST" -eq 1 ]; then info "Frontend vhost: server_name $FRONTEND_SERVER_NAME (root $INSTALL_DIR/frontend/out, SPA fallback; /api proxy: $FRONTEND_API_PROXY)."; fi
     write_nginx_vhosts
     info "Would run: nginx -t && systemctl reload nginx"
 else

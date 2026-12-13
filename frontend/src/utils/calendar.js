@@ -1,3 +1,4 @@
+"use client";
 // License Manager Pro — v3.0.19 header calendar popover (follow-ups 5-8).
 //
 // FULLY OFFLINE and FULLY CUSTOM (اختصاصی): date conversion is done by

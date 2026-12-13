@@ -1,3 +1,4 @@
+"use client";
 import React, {createContext, useContext, useState, useEffect, useCallback, useRef} from "react";
 import {get, put} from "./utils/api";
 import {getCurrentUser, refreshCurrentUser} from "./utils/auth";
@@ -332,7 +333,12 @@ function initialPreset() {
 function resolve(mode) {
   if (mode === "dark") return "dark";
   if (mode === "light") return "light";
-  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  // Next.js migration (2026-12-13): the static-export prerender has
+  // no window — fall back to light there. The client re-resolves
+  // from matchMedia on its first render (children render only after
+  // mount, so no DOM ever depends on the server's fallback).
+  if (typeof window === "undefined" || !window.matchMedia) return "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 /** Apply a theme to <html> SYNCHRONOUSLY (v3.0.29): dataset.theme /

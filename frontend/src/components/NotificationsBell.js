@@ -1,6 +1,7 @@
+"use client";
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import {createPortal} from "react-dom";
-import {useNavigate} from "react-router-dom";
+import {useRouter} from "next/navigation";
 import {Bell} from "lucide-react";
 import {get, post} from "../utils/api";
 import {formatDateTimeInSystem} from "../utils/format";
@@ -18,7 +19,7 @@ import "./NotificationsBell.css";
 function NotificationsBell() {
     const {t, lang} = useLanguage();
     const {calendarSystem} = useCalendarSystem();
-    const navigate = useNavigate();
+    const router = useRouter();
     const [notifications, setNotifications] = useState([]);
     const [unread, setUnread] = useState(0);
     const [open, setOpen] = useState(false);
@@ -110,7 +111,7 @@ function NotificationsBell() {
             // Navigation still works even if the read call fails.
         }
         setOpen(false);
-        if (n.link) navigate(n.link);
+        if (n.link) router.push(n.link);
     };
 
     return (
@@ -156,7 +157,7 @@ function NotificationsBell() {
                             ))}
                         </ul>
                     )}
-                    <button type="button" className="notif-view-all" onClick={() => { setOpen(false); navigate("/notifications"); }}>
+                    <button type="button" className="notif-view-all" onClick={() => { setOpen(false); router.push("/notifications"); }}>
                         {t("notifications.viewAll")}
                     </button>
                 </div>,

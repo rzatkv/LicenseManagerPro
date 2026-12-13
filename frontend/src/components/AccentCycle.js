@@ -1,3 +1,4 @@
+"use client";
 // Accent colour cycle ONLY (user, 2026-12-07 ~21:12, added to LMP
 // 2026-12-08; extended into the panel 2026-12-09 at the user's
 // request — the same light slow cycle he sees on the login, now

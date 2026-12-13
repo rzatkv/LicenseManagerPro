@@ -1,3 +1,4 @@
+"use client";
 import React, {useState, useRef} from "react";
 import {Globe} from "lucide-react";
 import {useLanguage} from "../i18n";

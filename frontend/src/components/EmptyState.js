@@ -1,3 +1,4 @@
+"use client";
 import React from "react";
 
 /** Styled empty state with a small inline SVG illustration + action button. */

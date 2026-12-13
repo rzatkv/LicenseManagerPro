@@ -648,18 +648,18 @@ if [ "$OS_FAMILY" = "debian" ]; then
     run apt-get install -y ca-certificates curl git gnupg lsb-release openssl sudo \
         || die "Step 1 failed: could not install base packages."
     pick_python
-    # Node.js 22 LTS via NodeSource.
+    # Node.js 24 LTS via NodeSource.
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would run: curl -fsSL https://deb.nodesource.com/setup_22.x | bash -"
+        info "Would run: curl -fsSL https://deb.nodesource.com/setup_24.x | bash -"
         info "Would run: apt-get install -y nodejs"
     else
-        curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-            || die "Step 1 failed: NodeSource setup_22.x did not succeed."
+        curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
+            || die "Step 1 failed: NodeSource setup_24.x did not succeed."
         apt-get install -y nodejs || die "Step 1 failed: 'apt-get install nodejs' did not succeed."
     fi
-    [ "$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')" -ge 20 ] 2>/dev/null \
+    [ "$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')" -ge 24 ] 2>/dev/null \
         || [ "$DRY_RUN" = "1" ] \
-        || die "Step 1 failed: node is still older than 20 after install (got $(node --version 2>/dev/null || echo none))."
+        || die "Step 1 failed: node is still older than 24 after install (got $(node --version 2>/dev/null || echo none))."
     # Fingerprinting (2026-12-13): libnginx-mod-http-headers-more-filter
     # provides more_clear_headers, which removes nginx's own `Server`
     # header entirely. Stock nginx cannot do that: `server_tokens off`
@@ -688,18 +688,18 @@ else
     run dnf install -y ca-certificates curl git gnupg openssl sudo \
         || die "Step 1 failed: could not install base packages."
     pick_python
-    # Node.js 22 LTS via NodeSource.
+    # Node.js 24 LTS via NodeSource.
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would run: curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -"
+        info "Would run: curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -"
         info "Would run: dnf install -y nodejs"
     else
-        curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - \
-            || die "Step 1 failed: NodeSource setup_22.x did not succeed."
+        curl -fsSL https://rpm.nodesource.com/setup_24.x | bash - \
+            || die "Step 1 failed: NodeSource setup_24.x did not succeed."
         dnf install -y nodejs || die "Step 1 failed: 'dnf install nodejs' did not succeed."
     fi
-    [ "$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')" -ge 20 ] 2>/dev/null \
+    [ "$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')" -ge 24 ] 2>/dev/null \
         || [ "$DRY_RUN" = "1" ] \
-        || die "Step 1 failed: node is still older than 20 after install (got $(node --version 2>/dev/null || echo none))."
+        || die "Step 1 failed: node is still older than 24 after install (got $(node --version 2>/dev/null || echo none))."
     run dnf install -y epel-release || true
     run dnf install -y nginx certbot python3-certbot-nginx firewalld policycoreutils-python-utils \
         || die "Step 1 failed: could not install nginx/certbot."
@@ -973,7 +973,7 @@ step "Step 3/10 - Creating the service user '$SERVICE_USER' + sudoers drop-in"
 
 if [ "$DRY_RUN" = "1" ]; then
     info "Would run: id -u $SERVICE_USER || useradd --system --home-dir $INSTALL_DIR --shell /usr/sbin/nologin $SERVICE_USER"
-    info "Would run: chown -R $SERVICE_USER:$SERVICE_USER $INSTALL_DIR (frontend/build left world-readable for nginx)"
+    info "Would run: chown -R $SERVICE_USER:$SERVICE_USER $INSTALL_DIR (frontend/out left world-readable for nginx)"
 else
     if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
         run useradd --system --home-dir "$INSTALL_DIR" --shell /usr/sbin/nologin "$SERVICE_USER" \
@@ -1254,11 +1254,11 @@ $_more_clear_headers
 
     client_max_body_size 10m;
 
-    root $INSTALL_DIR/frontend/build;
+    root $INSTALL_DIR/frontend/out;
     index index.html;
 
     location / {
-        try_files \$uri \$uri/ /index.html;
+        try_files \$uri \$uri.html \$uri/ /index.html;
     }
 
     location /api/ {
@@ -1333,13 +1333,13 @@ EOF
 step "Step 7/10 - Frontend build (npm ci && npm run build)"
 
 if [ "$DRY_RUN" = "1" ]; then
-    info "Would write frontend/.env with: REACT_APP_API_URL=$API_URL"
+    info "Would write frontend/.env with: NEXT_PUBLIC_API_URL=$API_URL"
     info "Would run: cd $INSTALL_DIR/frontend && npm ci (or npm install if no lockfile)"
-    info "Would run: cd $INSTALL_DIR/frontend && REACT_APP_API_URL=$API_URL npm run build"
-    info "Would run: chmod -R a+rX $INSTALL_DIR/frontend/build (so nginx can read it)"
-    info "Build output: $INSTALL_DIR/frontend/build (served by Nginx, SPA fallback to index.html)"
+    info "Would run: cd $INSTALL_DIR/frontend && NEXT_PUBLIC_API_URL=$API_URL npm run build"
+    info "Would run: chmod -R a+rX $INSTALL_DIR/frontend/out (so nginx can read it)"
+    info "Build output: $INSTALL_DIR/frontend/out (served by Nginx, SPA fallback to index.html)"
 else
-    printf 'REACT_APP_API_URL=%s\n' "$API_URL" > "$INSTALL_DIR/frontend/.env" \
+    printf 'NEXT_PUBLIC_API_URL=%s\n' "$API_URL" > "$INSTALL_DIR/frontend/.env" \
         || die "Step 7 failed: could not write $INSTALL_DIR/frontend/.env."
     chown "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR/frontend/.env"
     if [ -f "$INSTALL_DIR/frontend/package-lock.json" ]; then
@@ -1349,18 +1349,18 @@ else
         (cd "$INSTALL_DIR/frontend" && npm install) \
             || die "Step 7 failed: 'npm install' did not succeed."
     fi
-    (cd "$INSTALL_DIR/frontend" && env REACT_APP_API_URL="$API_URL" npm run build) \
+    (cd "$INSTALL_DIR/frontend" && env NEXT_PUBLIC_API_URL="$API_URL" npm run build) \
         || die "Step 7 failed: 'npm run build' did not succeed."
-    [ -f "$INSTALL_DIR/frontend/build/index.html" ] \
-        || die "Step 7 failed: build finished but frontend/build/index.html is missing."
-    chmod -R a+rX "$INSTALL_DIR/frontend/build" \
+    [ -f "$INSTALL_DIR/frontend/out/index.html" ] \
+        || die "Step 7 failed: build finished but frontend/out/index.html is missing."
+    chmod -R a+rX "$INSTALL_DIR/frontend/out" \
         || die "Step 7 failed: could not make the build world-readable for nginx."
     chown -R "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR/frontend" \
         || die "Step 7 failed: could not chown the frontend to $SERVICE_USER."
     if [ "$OS_FAMILY" = "rhel" ] && command -v chcon >/dev/null 2>&1; then
-        chcon -R -t httpd_sys_content_t "$INSTALL_DIR/frontend/build" || true
+        chcon -R -t httpd_sys_content_t "$INSTALL_DIR/frontend/out" || true
     fi
-    info "Frontend built: $INSTALL_DIR/frontend/build (API: $API_URL)."
+    info "Frontend built: $INSTALL_DIR/frontend/out (API: $API_URL)."
 fi
 
 # ---------------------------------------------------------------------------
@@ -1395,7 +1395,7 @@ if [ "$DRY_RUN" != "1" ] && ! headers_more_available; then
 fi
 
 if [ "$DRY_RUN" = "1" ]; then
-    info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/build, SPA fallback; /api proxy to 127.0.0.1:8000)."
+    info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/out, SPA fallback; /api proxy to 127.0.0.1:8000)."
     render_nginx_vhost "$SERVER_NAMES" "80"
     info "Would run: nginx -t && systemctl enable --now nginx && systemctl reload nginx"
 else

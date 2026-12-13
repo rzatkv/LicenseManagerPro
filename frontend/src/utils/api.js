@@ -1,3 +1,4 @@
+"use client";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 // v3.0.6 (security, M7): demoData is loaded LAZILY, only in demo mode.
 // It used to be a static import, so the demo mock (demo users, demo API

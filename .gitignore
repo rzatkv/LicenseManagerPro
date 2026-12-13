@@ -2,6 +2,9 @@
 __pycache__/
 *.py[cod]
 *.db
+# SQLite test-run journals (created transiently by pytest; never committed)
+test.db-journal
+test.db-wal
 .venv/
 venv/
 .env
@@ -10,6 +13,11 @@ venv/
 node_modules/
 build/
 dist/
+# Next.js (CRA -> Next.js 16.5.1 migration, 2026-12-13): the static
+# export output (frontend/out) and the build cache (frontend/.next)
+# are build artifacts, never committed — like build/ was for CRA.
+frontend/out/
+frontend/.next/
 
 # Misc
 .DS_Store

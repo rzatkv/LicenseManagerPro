@@ -1,5 +1,7 @@
+"use client";
 import React, {useState, useEffect, useRef, useLayoutEffect, useCallback} from "react";
-import {NavLink, Outlet, useLocation} from "react-router-dom";
+import Link from "next/link";
+import {usePathname} from "next/navigation";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
 import {getCurrentUser, hasPermission} from "../utils/auth";
@@ -9,7 +11,7 @@ import CalendarPopover from "./CalendarPopover";
 import GlobalSearch from "./GlobalSearch";
 import ThemeToggle from "./ThemeToggle";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
-import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT, DEFAULT_LOGO_URL} from "../utils/branding";
+import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT, DEFAULT_LOGO_URL, readBrandingCache, writeBrandingCache, brandingPayloadToCache} from "../utils/branding";
 import LanguageMenu from "./LanguageMenu";
 import ProfileMenu from "./ProfileMenu";
 import {DEMO_MODE} from "../config";
@@ -56,7 +58,7 @@ const BOTTOM_NAV = [
   {to: "/settings", labelKey: "nav.settings", icon: ICONS.settings},
 ];
 
-function Layout() {
+function Layout({children}) {
   const {t, lang, fetchLanguages} = useLanguage();
   const {resolved} = useTheme();
   const isDark = resolved === "dark";
@@ -65,14 +67,20 @@ function Layout() {
   // Persian, the en name in every other language (resolveSiteName).
   // siteName is the legacy single name (fallback for installs that
   // never set the per-language names).
-  const [siteName, setSiteName] = useState("License Manager Pro");
-  const [siteNameFa, setSiteNameFa] = useState("");
-  const [siteNameEn, setSiteNameEn] = useState("");
+  // No-branding-flash (Next.js migration, 2026-12-13): state seeds
+  // from the localStorage cache, so the sidebar brand is correct on
+  // the first paint; without a cache the brand block stays neutral
+  // (brandingReady false) until the fetch settles.
+  const [siteName, setSiteName] = useState(() => readBrandingCache()?.siteName || "License Manager Pro");
+  const [siteNameFa, setSiteNameFa] = useState(() => readBrandingCache()?.siteNameFa || "");
+  const [siteNameEn, setSiteNameEn] = useState(() => readBrandingCache()?.siteNameEn || "");
   const displayName = resolveSiteName({siteName, siteNameFa, siteNameEn}, lang);
-  const [logoUrl, setLogoUrl] = useState("./logo.svg");
-  const [logoUrlLight, setLogoUrlLight] = useState("");
-  const [logoUrlDark, setLogoUrlDark] = useState("");
-  const location = useLocation();
+  const [logoUrl, setLogoUrl] = useState(() => readBrandingCache()?.logoUrl || "./logo.svg");
+  const [logoUrlLight, setLogoUrlLight] = useState(() => readBrandingCache()?.logoUrlLight || "");
+  const [logoUrlDark, setLogoUrlDark] = useState(() => readBrandingCache()?.logoUrlDark || "");
+  const [siteMetaDescription, setSiteMetaDescription] = useState(() => readBrandingCache()?.siteMetaDescription || "");
+  const [brandingReady, setBrandingReady] = useState(() => readBrandingCache() !== null);
+  const pathname = usePathname();
   const user = getCurrentUser();
   const role = user && user.role ? user.role : "viewer";
 
@@ -150,8 +158,8 @@ function Layout() {
   // Branding (site_name / logo_url) comes from the public branding
   // endpoint — ONE shared source for the login page and the sidebar
   // (v3.0.17: GET /settings needs auth, so the login page could
-  // never see a custom name/logo). The defaults above render while
-  // it loads or when the fetch fails.
+  // never see a custom name/logo). The cache seeds the first paint;
+  // the fetch refreshes it (and the pre-paint cache) afterwards.
   useEffect(() => {
     let cancelled = false;
     get("/auth/branding")
@@ -163,8 +171,11 @@ function Layout() {
         if (data.logo_url !== undefined) setLogoUrl(data.logo_url || "");
         if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
         if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
+        if (data.site_meta_description !== undefined) setSiteMetaDescription(data.site_meta_description || "");
+        writeBrandingCache(brandingPayloadToCache(data));
+        setBrandingReady(true);
       })
-      .catch(() => {});
+      .catch(() => { setBrandingReady(true); });
     return () => { cancelled = true; };
   }, []);
 
@@ -185,13 +196,14 @@ function Layout() {
   }, []);
 
   // v3.0.17: the tab title + favicon follow the site name / logo
-  // (the defaults render until the branding fetch answers). The
-  // favicon follows the active theme's logo and switches with it.
-  // The title follows the per-language display name (v3.0.20), so
-  // switching the UI language re-titles the tab too.
+  // (the cached values render on the first paint; the fetch refreshes
+  // them). The favicon follows the active theme's logo and switches
+  // with it. The title follows the per-language display name
+  // (v3.0.20), so switching the UI language re-titles the tab too.
+  // The meta description follows the site_meta_description setting.
   useEffect(() => {
-    applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}, isDark, lang);
-  }, [siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, isDark, lang]);
+    applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription}, isDark, lang);
+  }, [siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription, isDark, lang]);
 
   // A Settings save broadcasts the new branding immediately — update
   // the sidebar brand, logo and tab title without a reload.
@@ -204,6 +216,14 @@ function Layout() {
       if (detail.logoUrl !== undefined) setLogoUrl(detail.logoUrl || "");
       if (detail.logoUrlLight !== undefined) setLogoUrlLight(detail.logoUrlLight || "");
       if (detail.logoUrlDark !== undefined) setLogoUrlDark(detail.logoUrlDark || "");
+      if (detail.siteMetaDescription !== undefined) setSiteMetaDescription(detail.siteMetaDescription || "");
+      writeBrandingCache({
+        siteName: detail.siteName, siteNameFa: detail.siteNameFa,
+        siteNameEn: detail.siteNameEn, logoUrl: detail.logoUrl,
+        logoUrlLight: detail.logoUrlLight, logoUrlDark: detail.logoUrlDark,
+        siteMetaDescription: detail.siteMetaDescription,
+      });
+      setBrandingReady(true);
     };
     window.addEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
     return () => window.removeEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
@@ -274,7 +294,7 @@ function Layout() {
       {to: "/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},
     ]},
   ];
-  const groupActive = (group) => group.routes.includes(location.pathname);
+  const groupActive = (group) => group.routes.includes(pathname);
   const isGroupOpen = (id, active) => (openGroups[id] !== undefined ? openGroups[id] : active);
   // The active page's group stays open when navigating to it (e.g. via
   // a deep link, the bottom nav or global search).
@@ -282,7 +302,7 @@ function Layout() {
     const active = GROUPS.find((g) => groupActive(g));
     if (active) setOpenGroups((g) => (g[active.id] ? g : {...g, [active.id]: true}));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname]);
+  }, [pathname]);
   const toggleGroup = (id, active) =>
     setOpenGroups((g) => ({...g, [id]: !(g[id] !== undefined ? g[id] : active)}));
   const renderGroup = (id, label, icon, items, active) => {
@@ -317,10 +337,10 @@ function Layout() {
         {open && (
           <div className="layout-nav-submenu">
             {visible.map((item) => (
-              <NavLink key={item.to} to={item.to} className={({isActive}) => `layout-nav-link layout-nav-sublink${isActive ? " active" : ""}`} onClick={() => setSidebarOpen(false)}>
+              <Link key={item.to} href={item.to} className={`layout-nav-link layout-nav-sublink${pathname === item.to ? " active" : ""}`} onClick={() => setSidebarOpen(false)}>
                 <span className="layout-nav-icon">{item.icon}</span>
                 <span>{item.label}</span>
-              </NavLink>
+              </Link>
             ))}
           </div>
         )}
@@ -348,7 +368,7 @@ function Layout() {
     const timer = setTimeout(measure, 300); // after fonts settle
     window.addEventListener("resize", measure);
     return () => { clearTimeout(timer); window.removeEventListener("resize", measure); };
-  }, [location.pathname, lang]);
+  }, [pathname, lang]);
 
   return (
     <div className={`layout${sidebarCollapsed ? " layout-collapsed" : ""}`}>
@@ -356,7 +376,7 @@ function Layout() {
         <button className="layout-sidebar-close" aria-label={t("common.close")} onClick={() => setSidebarOpen(false)}>
           ×
         </button>
-        <div className="layout-brand">
+        <div className={`layout-brand${brandingReady ? "" : " layout-brand--pending"}`}>
           {/* onError fallback (v3.0.27): if the theme's logo URL fails
               to decode (live check: a 34×34 header image failed in
               light theme only), fall back to the default logo instead
@@ -371,10 +391,10 @@ function Layout() {
               the one configuration area, a different kind of thing from
               every group. IPPanel used to sit next to it; v3.0.23 moved
               it into the Add-ons group. */}
-          <NavLink to="/settings" className={({isActive}) => `layout-nav-link${isActive ? " active" : ""}`} title={sidebarCollapsed ? t("nav.settings") : undefined} onClick={() => setSidebarOpen(false)}>
+          <Link href="/settings" className={`layout-nav-link${pathname === "/settings" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.settings") : undefined} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.settings}</span>
             <span>{t("nav.settings")}</span>
-          </NavLink>
+          </Link>
         </nav>
       </aside>
       <div
@@ -426,8 +446,8 @@ function Layout() {
           </div>
         </header>
         <main className="layout-content">
-          <div key={location.pathname} className="page-enter">
-            <Outlet />
+          <div key={pathname} className="page-enter">
+            {children}
           </div>
         </main>
       </div>
@@ -436,10 +456,10 @@ function Layout() {
           <span className="layout-bottomnav-indicator" aria-hidden="true" style={{transform: `translateX(${navPill.left}px)`, width: navPill.width}} />
         )}
         {BOTTOM_NAV.map((item) => (
-          <NavLink key={item.to} to={item.to} className={({isActive}) => `layout-bottomnav-link${isActive ? " active" : ""}`}>
+          <Link key={item.to} href={item.to} className={`layout-bottomnav-link${pathname === item.to ? " active" : ""}`}>
             <span className="layout-bottomnav-icon">{item.icon}</span>
             <span className="layout-bottomnav-label">{t(item.labelKey)}</span>
-          </NavLink>
+          </Link>
         ))}
       </nav>
       {/* Rendered last in the DOM (after .layout-main) and only while open:

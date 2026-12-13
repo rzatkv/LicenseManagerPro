@@ -448,3 +448,18 @@ html[data-accent-cycle] .login-container::before {
     .otp-input { gap: 6px; }
     .otp-input__box { height: 46px; font-size: 20px; border-radius: 12px; }
 }
+
+/* No-branding-flash (Next.js migration, 2026-12-13): while the
+   branding is unknown (first visit, no cache, fetch in flight) the
+   brand blocks render as invisible same-size placeholders — the
+   layout does not shift and the factory default is never shown. */
+.login-logo--pending,
+.login-name--pending {
+    visibility: hidden;
+}
+/* The pending logo is a <span>, not an <img>: it needs a box so it
+   keeps the logo's size (the shared .login-logo/.login-hero-logo
+   width/height only apply to a replaced element otherwise). */
+.login-logo--pending {
+    display: inline-block;
+}

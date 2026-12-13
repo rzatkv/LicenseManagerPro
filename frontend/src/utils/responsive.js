@@ -1,3 +1,4 @@
+"use client";
 import {useState, useEffect} from "react";
 
 // Responsive breakpoints shared by the list pages and the dashboard:

@@ -1,3 +1,4 @@
+"use client";
 import React from "react";
 
 /** Shimmer skeleton shown while data loads (replaces bare "Loading..."). */

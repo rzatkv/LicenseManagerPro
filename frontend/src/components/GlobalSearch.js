@@ -1,5 +1,6 @@
+"use client";
 import React, {useState, useEffect, useRef, useCallback} from "react";
-import {useNavigate} from "react-router-dom";
+import {useRouter} from "next/navigation";
 import {useLanguage} from "../i18n";
 import {get} from "../utils/api";
 import {useAnimatedOpen} from "../utils/useAnimatedOpen";
@@ -11,7 +12,7 @@ import "./GlobalSearch.css";
  * keyboard navigable (↑/↓ + Enter + Esc). */
 function GlobalSearch() {
   const {t} = useLanguage();
-  const navigate = useNavigate();
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const showDropdown = open && query.trim().length >= 2;
@@ -66,7 +67,7 @@ function GlobalSearch() {
   const go = (item) => {
     setOpen(false);
     setQuery("");
-    navigate(item.link);
+    router.push(item.link);
   };
 
   const onKeyDown = (e) => {

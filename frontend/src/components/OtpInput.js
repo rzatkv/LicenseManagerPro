@@ -1,3 +1,4 @@
+"use client";
 import React, {useRef, useEffect, useImperativeHandle, forwardRef} from "react";
 import "../styles/Login.css";
 

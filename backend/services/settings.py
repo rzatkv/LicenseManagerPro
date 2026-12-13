@@ -27,6 +27,10 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         # that never set the per-language names.
         "site_name_fa",
         "site_name_en",
+        # Meta description (Next.js migration, 2026-12-13): the
+        # <meta name="description"> content, admin-editable in
+        # Settings -> General. Empty = the factory default.
+        "site_meta_description",
         "logo_url",
         # Per-theme logos (v3.0.17): one logo per theme; the legacy
         # logo_url above stays as the shared fallback.
@@ -127,6 +131,14 @@ _HOSTNAME_RE = re.compile(rf"^{_HOSTNAME_LABEL}(?:\.{_HOSTNAME_LABEL})*$")
 # A logo may be an uploaded image stored as a data URL. The old 500-char
 # cap rejected every real logo the Settings page itself produced (a
 # downscaled logo data URL is ~10-30KB), so the UI made a long link and
+# Factory-default <meta name="description"> content (Next.js
+# migration, 2026-12-13). The same string ships in the static HTML
+# shell and in the frontend branding defaults; an empty stored
+# site_meta_description reads back as this value.
+DEFAULT_META_DESCRIPTION = (
+    "License Manager Pro - manage API keys, licenses, users and system settings"
+)
+
 # the API refused it. 200,000 chars is far above any downscaled logo and
 # far below the MEDIUMTEXT storage (16MB) the value column now uses.
 LOGO_URL_MAX_LENGTH = 200_000
@@ -183,6 +195,15 @@ def validate_setting_value(key: str, value: str) -> None:
         if not str(value).strip() or len(str(value)) > 100:
             raise HTTPException(
                 status_code=400, detail=f"{key} must be 1-100 characters"
+            )
+    elif key == "site_meta_description":
+        # Meta description (Next.js migration, 2026-12-13): free text,
+        # at most 160 characters (the search-engine display limit);
+        # empty is allowed and reads back as the factory default.
+        if len(str(value)) > 160:
+            raise HTTPException(
+                status_code=400,
+                detail="site_meta_description must be at most 160 characters",
             )
     elif key in ("logo_url", "logo_url_light", "logo_url_dark"):
         if len(str(value)) > LOGO_URL_MAX_LENGTH:

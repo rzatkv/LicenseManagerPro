@@ -1,3 +1,4 @@
+"use client";
 /**
  * Static location dataset for the weather location picker (v3.0.25).
  *

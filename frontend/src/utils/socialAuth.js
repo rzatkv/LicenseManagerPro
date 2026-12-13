@@ -1,14 +1,19 @@
+"use client";
 // Shared helpers for social login (Telegram / Google / GitHub) and
 // passwordless phone login (v3.0.14). Used by Login, SocialCallback
 // and Profile so the authorize URL, the state nonce and the phone
 // shape check cannot drift apart between the three pages.
+import {BASE_PATH} from "../config";
 
 export const SOCIAL_CALLBACK_PATH = "/auth/callback";
 
 /** The redirect URI registered in the Google/GitHub OAuth app. It is
- * derived from the current origin, so it is right on any domain. */
+ * derived from the current origin, so it is right on any domain.
+ * Next.js migration (2026-12-13): includes the deployment basePath
+ * when set (the demo build), and — because trailingSlash is false —
+ * has NO trailing slash, matching the registered URI exactly. */
 export function getSocialRedirectUri() {
-    return `${window.location.origin}${SOCIAL_CALLBACK_PATH}`;
+    return `${window.location.origin}${BASE_PATH}${SOCIAL_CALLBACK_PATH}`;
 }
 
 export function makeOAuthNonce() {

@@ -1,3 +1,4 @@
+"use client";
 import React, {useState, useEffect, useRef} from "react";
 import {getCountries, getProvinces, getCities, getCountry, findLocation, TEHRAN_LOCATION} from "../utils/locations";
 import {useLanguage} from "../i18n";

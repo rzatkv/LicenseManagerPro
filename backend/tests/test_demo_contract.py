@@ -161,13 +161,13 @@ def test_settings_validation_keys_match_demo():
     demo_body = _function_body(demo, "function validateSettingValue(key, value) {")
     demo_keys = set(re.findall(r'key === "([^"]+)"', demo_body))
     assert backend_keys == demo_keys, f"backend={sorted(backend_keys)} demo={sorted(demo_keys)}"
-    assert len(backend_keys) == 33  # was 28 before this round (the old 25 pin was already stale); + 5 login-SMS policy keys (code length / TTL / resend cooldown / max resends / block)
+    assert len(backend_keys) == 34  # was 28 before this round (the old 25 pin was already stale); + 5 login-SMS policy keys (code length / TTL / resend cooldown / max resends / block) + 1 site_meta_description (Next.js migration, 2026-12-13)
 
 
 def test_sms_providers_match():
     """F18: the three SMS providers exist in the backend, the Settings
     page and the demo seed."""
-    settings_js = _read(FRONTEND / "pages" / "Settings.js")
+    settings_js = _read(FRONTEND / "views" / "Settings.js")
     assert _quoted_list(settings_js, r"const SMS_PROVIDERS") == set(PROVIDERS)
     demo = _read(FRONTEND / "utils" / "demoData.js")
     # The seed nests braces (providers: {ippanel: {}, ...}), so match
@@ -215,7 +215,7 @@ def test_audit_channels_match():
     audit_py = _read(REPO / "backend" / "routers" / "audit_logs.py")
     body = _function_body(audit_py, "prefixes = {", end_marker="}")
     backend_channels = set(re.findall(r'"(\w+)":', body))
-    audit_js = _read(FRONTEND / "pages" / "AuditLogs.js")
+    audit_js = _read(FRONTEND / "views" / "AuditLogs.js")
     page_channels = _quoted_list(audit_js, r"const CHANNELS")
     assert page_channels == backend_channels | {"all"}
     translations = _read(FRONTEND / "i18n" / "translations.js")
@@ -244,7 +244,7 @@ def test_dashboard_layout_covers_all_blocks():
     """v3.0.11: the dashboard layout order holds ALL 16 blocks (summary
     first, pinned) and the S/M/L size map covers every one of them —
     sections are widgets now, not a fixed tail below the charts."""
-    dashboard = _read(FRONTEND / "pages" / "Dashboard.js")
+    dashboard = _read(FRONTEND / "views" / "Dashboard.js")
     expected = [
         "summary", "actions", "highlights", "news",
         "trend", "status", "perMonth", "byProduct",
@@ -304,7 +304,7 @@ def test_notification_texts_and_patterns_match_frontend():
     )
 
     # Events: backend, Settings page, demo mock.
-    settings_js = _read(FRONTEND / "pages" / "Settings.js")
+    settings_js = _read(FRONTEND / "views" / "Settings.js")
     assert _quoted_list(settings_js, r"const NOTIFY_EVENTS") == set(EVENTS)
     demo = _read(FRONTEND / "utils" / "demoData.js")
     assert _quoted_list(demo, r"const NOTIFY_EVENTS") == set(EVENTS)
@@ -364,7 +364,7 @@ def test_template_variables_match_frontend():
     demo_samples = _js_string_map(demo, "const NOTIFY_VAR_SAMPLES = {")
     assert demo_samples == SAMPLE_VALUES
 
-    settings_js = _read(FRONTEND / "pages" / "Settings.js")
+    settings_js = _read(FRONTEND / "views" / "Settings.js")
     settings_samples = _js_string_map(settings_js, "const TEMPLATE_SAMPLES = {")
     # The Settings guide uses the same samples (plus the 2FA code
     # sample, which the guide never shows as a template variable).
@@ -390,7 +390,7 @@ def test_template_variables_match_frontend():
 
 
 # ---- ApiDocs sync (v3.0.9) -------------------------------------------------
-# The in-app API docs page (frontend/src/pages/ApiDocs.js) drifted from
+# The in-app API docs page (frontend/src/views/ApiDocs.js) drifted from
 # the backend twice: the validate samples showed the full license record
 # the public endpoint stopped returning in v3.0.6, and the endpoint
 # table missed whole backend areas (2FA, roles, search, SMS, the v3.0.7
@@ -399,7 +399,7 @@ def test_template_variables_match_frontend():
 
 def _apidocs_endpoints():
     """Parse the [method, path, i18n-key] rows of ApiDocs.js ENDPOINTS."""
-    docs = _read(FRONTEND / "pages" / "ApiDocs.js")
+    docs = _read(FRONTEND / "views" / "ApiDocs.js")
     start = docs.index("const ENDPOINTS = [")
     end = docs.index("];", start)
     body = docs[start:end]
@@ -512,7 +512,7 @@ def test_calendar_events_frontend_paths_exist_in_backend():
         r'\b(get|post|put|del)\(\s*[`"](/calendar-events(?:/\$\{[^}]*\})?)'
         r'(?:\?[^`"]*)?[`"]'
     )
-    for rel in ("pages/CalendarEvents.js", "components/CalendarPopover.js"):
+    for rel in ("views/CalendarEvents.js", "components/CalendarPopover.js"):
         src = _read(FRONTEND / rel)
         assert "/v1/calendar-events" not in src, rel
         calls = call_re.findall(src)

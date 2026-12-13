@@ -1,9 +1,13 @@
+"use client";
 // Bilingual dictionaries (English / Persian) for every user-visible string.
 // Custom languages fetched from GET /api/languages are merged on top of
 // these at runtime; missing keys fall back to English.
 export const en = {
   "common.appName": "License Manager Pro",
   "common.save": "Save",
+  "notFound.title": "Page not found",
+  "notFound.body": "This page does not exist or was moved.",
+  "notFound.backHome": "Back to login",
   "common.cancel": "Cancel",
   "common.delete": "Delete",
   "common.edit": "Edit",
@@ -440,6 +444,7 @@ export const en = {
   "settings.panelDomainHint": "The domain the panel runs on (e.g. panel.example.com). Leave empty to use the current host.",
   "settings.panelDomainInvalid": "Enter a valid domain name (e.g. panel.example.com).",
   "settings.siteNameInvalid": "Site name is required (max 100 characters).",
+  "settings.metaDescriptionInvalid": "Meta description must be at most 160 characters.",
   "settings.dateCalendar": "Date calendar",
   "settings.dateCalendarHint": "All dates across the system are shown in this calendar.",
   "displayCalendar": "Display calendar",
@@ -1017,6 +1022,8 @@ export const en = {
   "branding.siteName": "Site name",
   "branding.siteNameFa": "Panel name in Persian",
   "branding.siteNameEn": "Panel name in English",
+  "branding.metaDescription": "Meta description",
+  "branding.metaDescriptionHint": "The <meta name=\"description\"> content (max 160 characters). Leave it empty to use the default text. Applied when the app starts.",
   "branding.logo": "Logo",
   "branding.logoUrl": "Logo URL",
   "branding.logoUrlLight": "Light logo URL",
@@ -1699,6 +1706,9 @@ export const en = {
 export const fa = {
   "common.appName": "لایسنس منیجر پرو",
   "common.save": "ذخیره",
+  "notFound.title": "صفحه یافت نشد",
+  "notFound.body": "این صفحه وجود ندارد یا جابه‌جا شده است.",
+  "notFound.backHome": "بازگشت به ورود",
   "common.cancel": "لغو",
   "common.delete": "حذف",
   "common.edit": "ویرایش",
@@ -2135,6 +2145,7 @@ export const fa = {
   "settings.panelDomainHint": "دامنه‌ای که پنل روی آن اجرا می‌شود (مثل panel.example.com). خالی بگذارید تا از هاست فعلی استفاده شود.",
   "settings.panelDomainInvalid": "یک نام دامنه معتبر وارد کنید (مثل panel.example.com).",
   "settings.siteNameInvalid": "نام سایت الزامی است (حداکثر ۱۰۰ کاراکتر).",
+  "settings.metaDescriptionInvalid": "توضیحات متا حداکثر ۱۶۰ کاراکتر باشد.",
   "settings.dateCalendar": "تقویم تاریخ",
   "settings.dateCalendarHint": "همه تاریخ‌های سیستم با این تقویم نمایش داده می‌شوند.",
   "displayCalendar": "تقویم نمایشی",
@@ -2712,6 +2723,8 @@ export const fa = {
   "branding.siteName": "نام سایت",
   "branding.siteNameFa": "نام فارسی پنل",
   "branding.siteNameEn": "نام انگلیسی پنل",
+  "branding.metaDescription": "توضیحات متا",
+  "branding.metaDescriptionHint": "محتوای تگ <meta name=\"description\"> (حداکثر ۱۶۰ کاراکتر). خالی بگذارید تا متن پیش‌فرض استفاده شود. هنگام شروع برنامه اعمال می‌شود.",
   "branding.logo": "لوگو",
   "branding.logoUrl": "آدرس لوگو",
   "branding.logoUrlLight": "آدرس لوگوی روشن",
@@ -3392,4 +3405,4 @@ export const fa = {
 };
 
 export const BUILTIN = {en, fa};
-export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "licenses", "apikeys", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "downloads", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar", "displayCalendar", "displayCalendarHint", "firewall", "network", "database"];
+export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "licenses", "apikeys", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "downloads", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar", "displayCalendar", "displayCalendarHint", "firewall", "network", "database", "notFound"];

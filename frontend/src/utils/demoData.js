@@ -1,3 +1,4 @@
+"use client";
 import {DEMO_MODE} from "../config";
 // v3.0.5: single version constant (frontend/src/version.js) — the demo
 // and the real app can never disagree about the version again.
@@ -6,7 +7,7 @@ import {APP_VERSION} from "../version";
 /**
  * Demo backend: an in-browser mock of the real FastAPI API (v2.3).
  *
- * Active only when the app is built with REACT_APP_DEMO_MODE=true
+ * Active only when the app is built with NEXT_PUBLIC_DEMO_MODE=true
  * (the GitHub Pages demo). Data lives in localStorage so creates and
  * deletes survive a page reload, and a "Reset demo data" is available
  * via resetDemoData(). Nothing here ever talks to a server.
@@ -997,7 +998,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
@@ -1012,6 +1013,10 @@ function validateSettingValue(key, value) {
         if (String(value).length > 500) fail(400, "maintenance_message must be at most 500 characters");
     } else if (key === "site_name" || key === "site_name_fa" || key === "site_name_en") {
         if (!String(value).trim() || String(value).length > 100) fail(400, `${key} must be 1-100 characters`);
+    } else if (key === "site_meta_description") {
+        // Meta description (Next.js migration, 2026-12-13): at most
+        // 160 characters; empty reads back as the factory default.
+        if (String(value).length > 160) fail(400, "site_meta_description must be at most 160 characters");
     } else if (key === "logo_url" || key === "logo_url_light" || key === "logo_url_dark") {
         // A logo may be an uploaded image stored as a data URL (the
         // Settings page downscales it to ~10-30KB); the old 500-char cap
@@ -1568,6 +1573,9 @@ export async function mockRequest(method, endpoint, body) {
             logo_url: db.settings.logo_url || "./logo.svg",
             logo_url_light: db.settings.logo_url_light || "",
             logo_url_dark: db.settings.logo_url_dark || "",
+            // Meta description (Next.js migration, 2026-12-13): empty
+            // in storage reads back as the factory default.
+            site_meta_description: db.settings.site_meta_description || "License Manager Pro - manage API keys, licenses, users and system settings",
         };
     }
     if (method === "GET" && barePath === "/auth/social-links") {

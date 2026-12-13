@@ -853,6 +853,12 @@ class BrandingResponse(BaseModel):
     logo_url: str = "./logo.svg"
     logo_url_light: str = ""
     logo_url_dark: str = ""
+    # Meta description (Next.js migration, 2026-12-13): the admin-set
+    # <meta name="description"> content; empty in storage reads back
+    # as the factory default (see routers/auth.py branding()).
+    site_meta_description: str = (
+        "License Manager Pro - manage API keys, licenses, users and system settings"
+    )
 
 
 class SocialLinksResponse(BaseModel):

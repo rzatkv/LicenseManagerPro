@@ -1,3 +1,4 @@
+"use client";
 import {get, post} from "./api";
 
 /**

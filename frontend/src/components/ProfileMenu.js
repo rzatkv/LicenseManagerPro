@@ -1,5 +1,6 @@
+"use client";
 import React, {useState, useRef, useEffect} from "react";
-import {useNavigate} from "react-router-dom";
+import {useRouter} from "next/navigation";
 import {useLanguage} from "../i18n";
 import {getCurrentUser, logout} from "../utils/auth";
 import {useAnimatedOpen} from "../utils/useAnimatedOpen";
@@ -10,7 +11,7 @@ import "./ProfileMenu.css";
  * dropdown — Profile, Settings, Logout. */
 function ProfileMenu() {
   const {t} = useLanguage();
-  const navigate = useNavigate();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const {visible: menuVisible, closing: menuClosing} = useAnimatedOpen(open);
   const rootRef = useRef(null);
@@ -39,8 +40,8 @@ function ProfileMenu() {
     .map((p) => p[0].toUpperCase())
     .join("");
   const roleLabel = t(`roles.${user.role}`);
-  const go = (to) => { setOpen(false); navigate(to); };
-  const handleLogout = () => { setOpen(false); logout(); navigate("/"); };
+  const go = (to) => { setOpen(false); router.push(to); };
+  const handleLogout = () => { setOpen(false); logout(); router.push("/"); };
 
   return (
     <div className="profile-menu" ref={rootRef}>

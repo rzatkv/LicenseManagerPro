@@ -1,3 +1,4 @@
+"use client";
 // Branding (v3.0.17): the browser tab title + favicon follow the
 // effective site_name / logos everywhere. index.html still ships
 // the defaults for the first paint; every page that knows the
@@ -9,11 +10,33 @@
 // Layout and the login page listen to. Two logos (v3.0.17): one per theme — the
 // active theme's logo is used, falling back as resolveLogoUrl
 // describes; the repo default stays the LicenseManagerPro logo.
+//
+// Next.js migration (2026-12-13) — NO-BRANDING-FLASH: the old flow
+// rendered the hardcoded defaults first and swapped in the fetched
+// branding after mount, so every load visibly flashed
+// "LicenseManagerPro" before the configured name/logo appeared.
+// Two mechanisms now prevent that:
+//  1. A localStorage cache ("lmp-branding", written on every
+//     branding fetch/save) seeds the React state, so repeat visits
+//     render the configured branding on the very first paint.
+//  2. public/branding-init.js — a synchronous first-in-<head>
+//     script — applies the cached title, meta description and
+//     favicon BEFORE first paint, from the same cache.
+//  On a first-ever visit (no cache yet) the brand blocks stay
+//  neutral (no logo, no name) until the branding fetch settles —
+//  the default is never rendered as if it were the configuration.
+//  The meta description (site_meta_description setting) travels
+//  the same path: cached, pre-paint, and runtime-updated.
+import {BASE_PATH} from "../config";
+
 export const DEFAULT_SITE_NAME = "License Manager Pro";
 export const DEFAULT_SITE_NAME_FA = "لایسنس منیجر پرو";
 export const DEFAULT_SITE_NAME_EN = "LicenseManagerPro";
 export const DEFAULT_LOGO_URL = "./logo.svg";
+export const DEFAULT_META_DESCRIPTION =
+    "License Manager Pro - manage API keys, licenses, users and system settings";
 export const BRANDING_CHANGED_EVENT = "lmp:branding-changed";
+export const BRANDING_CACHE_KEY = "lmp-branding";
 
 // Picks the panel's display name for the UI language (v3.0.20):
 // the Persian name shows ONLY when the language is Persian; the
@@ -38,6 +61,24 @@ export function resolveSiteName(branding = {}, lang) {
 export function applySiteName(name) {
     const value = name && String(name).trim() ? String(name).trim() : DEFAULT_SITE_NAME;
     if (typeof document !== "undefined") document.title = value;
+    return value;
+}
+
+// Sets the <meta name="description"> content (Next.js migration,
+// 2026-12-13: the tag is admin-configurable via the
+// site_meta_description setting). Blank resets to the factory
+// default. Returns the value actually applied.
+export function applyMetaDescription(text) {
+    const value = text && String(text).trim() ? String(text).trim().slice(0, 160) : DEFAULT_META_DESCRIPTION;
+    if (typeof document !== "undefined") {
+        let meta = document.querySelector('meta[name="description"]');
+        if (!meta) {
+            meta = document.createElement("meta");
+            meta.setAttribute("name", "description");
+            document.head.appendChild(meta);
+        }
+        meta.setAttribute("content", value);
+    }
     return value;
 }
 
@@ -85,48 +126,18 @@ export function applyLogoUrl(url) {
 // both camelCase ({logoUrlLight, …}) and snake_case ({logo_url_light,
 // …}) keys, so API payloads and form state work unchanged.
 //
-// v3.0.31 — ROUTE-PROOF logo URLs: a "./"-relative logo (the seed
-// "./logo.svg") resolves against the CURRENT document URL, and the
-// app navigates client-side (e.g. the normal build's catch-all sends
-// /LicenseManagerPro/ -> "/", and every inner page is a different
-// path), so "./logo.svg" silently became /logo.svg and 404'd on the
-// deployed demo in every screenshot. A logo URL is therefore
-// absolutized against the DEPLOYMENT BASE — derived from the running
-// bundle's own <script src>, which never changes with client-side
-// navigation — so the logo loads on every page in both builds.
-// Absolute http(s)/data:/blob: URLs and root-absolute "/..." paths
-// (server uploads) pass through untouched.
-// v3.0.37 — CACHE the deployment base at first computation. The base
-// is read off the bundle <script src>, but that src is a RELATIVE
-// "./static/js/..." URL: the browser re-resolves it against the
-// CURRENT document URL, and a client-side Navigate to "/" under a
-// basename lands on the SLASH-LESS mount ("/LicenseManagerPro"),
-// against which the script src resolves to the host root — measured
-// live: after one unknown-path redirect the script srcs read
-// "/static/js/main.*.js", the base came back "", and every logo +
-// the favicon resolved to "/logo.svg" (404). The first computation
-// happens at the first render, when the URL is still the ENTRY URL
-// (servers 301 a slash-less directory URL to the slashed one, so
-// the entry URL always carries the mount), so caching it once makes
-// every later resolution immune to client-side navigation.
-let cachedAppBasePath = null;
-function appBasePath() {
-    if (cachedAppBasePath !== null) return cachedAppBasePath;
-    cachedAppBasePath = computeAppBasePath();
-    return cachedAppBasePath;
-}
-function computeAppBasePath() {
-    try {
-        if (typeof document === "undefined") return "";
-        const scripts = document.getElementsByTagName("script");
-        for (let i = scripts.length - 1; i >= 0; i--) {
-            const src = scripts[i].src || "";
-            const m = src.match(/^(?:https?:\/\/[^/]+)?(.*)\/static\/js\/main\.[^/]+\.js$/);
-            if (m) return (m[1] || "").replace(/\/$/, "");
-        }
-    } catch (e) {}
-    return "";
-}
+// Next.js migration (2026-12-13) — ROUTE-PROOF logo URLs: a
+// "./"-relative logo (the seed "./logo.svg") resolves against the
+// CURRENT document URL, and the app navigates client-side, so
+// "./logo.svg" silently became /logo.svg and 404'd on the deployed
+// demo in every screenshot. A logo URL is therefore absolutized
+// against the DEPLOYMENT BASE — the build-time BASE_PATH from
+// config.js ("" live, "/LicenseManagerPro" on the demo) — so the
+// logo loads on every page in both builds. Absolute http(s)/data:/
+// blob: URLs and root-absolute "/..." paths (server uploads) pass
+// through untouched. The old script-src regex that derived the base
+// from the running bundle's <script src> for /static/js/main.*.js
+// is gone: there is no main.*.js bundle in a Next.js build.
 export function absolutizeLogoUrl(url) {
     if (!url) return url;
     const u = String(url).trim();
@@ -134,8 +145,7 @@ export function absolutizeLogoUrl(url) {
     if (/^(https?:|data:|blob:|\/\/)/i.test(u)) return u;
     if (u.startsWith("/")) return u;
     const rel = u.replace(/^\.\//, "").replace(/^\/+/, "");
-    const base = appBasePath();
-    return `${base}/${rel}`;
+    return `${BASE_PATH}/${rel}`;
 }
 export function resolveLogoUrl(branding = {}, isDark) {
     const clean = (v) => (v && String(v).trim() ? String(v).trim() : "");
@@ -147,23 +157,86 @@ export function resolveLogoUrl(branding = {}, isDark) {
     return absolutizeLogoUrl(specific || other || legacy || DEFAULT_LOGO_URL);
 }
 
-// Applies the full branding (tab title + favicon) in one call.
-// The favicon follows the theme-matching logo (falling back to the
-// light logo when no dark logo is set, via resolveLogoUrl). The tab
-// title follows the per-language display name: Persian only in fa,
-// English in every other language (resolveSiteName).
-export function applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark, lang) {
-    return {siteName: applySiteName(resolveSiteName({siteName, siteNameFa, siteNameEn}, lang)), logoUrl: applyLogoUrl(resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark))};
+// --- Branding cache (Next.js migration, 2026-12-13) -----------------
+// The last branding the server (or demo mock) served, kept in
+// localStorage so the next load renders the CONFIGURED branding on
+// the first paint instead of flashing the factory defaults while
+// GET /auth/branding is in flight. branding-init.js reads the same
+// key before first paint (title, meta description, favicon); Login
+// and Layout seed their state from it. A corrupt or foreign value
+// is ignored, never rendered. The cache is only ever written from a
+// real branding payload (fetch or Settings save), never from
+// defaults — a first visit with no cache keeps the brand blocks
+// neutral until the fetch settles.
+const CACHE_LIMITS = {
+    siteName: 100, siteNameFa: 100, siteNameEn: 100,
+    logoUrl: 200000, logoUrlLight: 200000, logoUrlDark: 200000,
+    siteMetaDescription: 160,
+};
+function sanitizeBrandingCache(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const out = {};
+    for (const [key, limit] of Object.entries(CACHE_LIMITS)) {
+        const v = raw[key];
+        if (typeof v === "string" && v.trim()) out[key] = v.trim().slice(0, limit);
+    }
+    return Object.keys(out).length ? out : null;
+}
+export function readBrandingCache() {
+    try {
+        if (typeof localStorage === "undefined") return null;
+        return sanitizeBrandingCache(JSON.parse(localStorage.getItem(BRANDING_CACHE_KEY)));
+    } catch (e) {
+        return null;
+    }
+}
+// Merges a (partial) branding payload into the cache. Blank values
+// in the payload do not erase cached values.
+export function writeBrandingCache(patch = {}) {
+    try {
+        if (typeof localStorage === "undefined") return;
+        const prev = readBrandingCache() || {};
+        const next = sanitizeBrandingCache({...prev, ...patch});
+        if (!next) return;
+        localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify(next));
+    } catch (e) {}
+}
+// Normalizes a /auth/branding payload (snake_case) into cache shape.
+export function brandingPayloadToCache(data = {}) {
+    return {
+        siteName: data.site_name || "",
+        siteNameFa: data.site_name_fa || "",
+        siteNameEn: data.site_name_en || "",
+        logoUrl: data.logo_url || "",
+        logoUrlLight: data.logo_url_light || "",
+        logoUrlDark: data.logo_url_dark || "",
+        siteMetaDescription: data.site_meta_description || "",
+    };
 }
 
-// Broadcasts a branding change (site name and/or logos) to every
-// mounted page — Layout picks it up and updates the sidebar brand,
-// the logo and the tab title without a reload; the login page
-// (v3.0.18) picks it up too, so an already-open login page updates
-// live. (Changes made in ANOTHER tab cannot arrive this way —
+// Applies the full branding (tab title + favicon + meta
+// description) in one call. The favicon follows the theme-matching
+// logo (falling back to the light logo when no dark logo is set, via
+// resolveLogoUrl). The tab title follows the per-language display
+// name: Persian only in fa, English in every other language
+// (resolveSiteName). The meta description follows the
+// site_meta_description setting, defaulting to the factory text.
+export function applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription} = {}, isDark, lang) {
+    return {
+        siteName: applySiteName(resolveSiteName({siteName, siteNameFa, siteNameEn}, lang)),
+        logoUrl: applyLogoUrl(resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)),
+        siteMetaDescription: applyMetaDescription(siteMetaDescription),
+    };
+}
+
+// Broadcasts a branding change (site name and/or logos and/or meta
+// description) to every mounted page — Layout picks it up and updates
+// the sidebar brand, the logo and the tab title without a reload; the
+// login page (v3.0.18) picks it up too, so an already-open login page
+// updates live. (Changes made in ANOTHER tab cannot arrive this way —
 // window events do not cross tabs — so the login page also refetches
 // on focus / visibilitychange.)
-export function notifyBrandingChanged({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark} = {}) {
+export function notifyBrandingChanged({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription} = {}) {
     if (typeof window === "undefined" || typeof window.CustomEvent !== "function") return;
-    window.dispatchEvent(new window.CustomEvent(BRANDING_CHANGED_EVENT, {detail: {siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}}));
+    window.dispatchEvent(new window.CustomEvent(BRANDING_CHANGED_EVENT, {detail: {siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription}}));
 }

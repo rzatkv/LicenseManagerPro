@@ -289,3 +289,10 @@
   .layout-topbar { padding: 10px 12px; gap: 8px; }
   .layout-topbar-right { gap: 4px; }
 }
+
+/* No-branding-flash (Next.js migration, 2026-12-13): the sidebar
+   brand stays invisible (same box, no shift) until the branding is
+   known — the factory default is never shown as the configuration. */
+.layout-brand--pending {
+    visibility: hidden;
+}

@@ -1,3 +1,4 @@
+"use client";
 import React, {createContext, useContext, useState, useEffect, useCallback, useRef} from "react";
 import {get, put} from "./utils/api";
 import {getCurrentUser} from "./utils/auth";

@@ -1,3 +1,4 @@
+"use client";
 // Locale-aware date formatting for table cells and chart labels.
 // The backend stores ISO timestamps; the UI must never show them raw.
 // fa -> "fa-IR" (Persian digits and month names), everything else -> "en-US".

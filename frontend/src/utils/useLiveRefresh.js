@@ -1,3 +1,4 @@
+"use client";
 import {useEffect, useRef} from "react";
 
 // Live auto-refresh (v3.0.11): re-runs `callback` quietly every 60s while

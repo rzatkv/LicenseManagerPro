@@ -1,3 +1,4 @@
+"use client";
 // Brand marks for the social login / link buttons (v3.0.15).
 // lucide-react (the app's single icon source) has no brand icons, so
 // these are small inline SVGs — no emoji, no new dependency. Google's

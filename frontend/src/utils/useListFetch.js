@@ -1,3 +1,4 @@
+"use client";
 import {useState, useEffect, useCallback, useRef} from "react";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";

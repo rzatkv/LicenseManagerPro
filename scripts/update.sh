@@ -12,7 +12,7 @@
 #      and requirements.txt exist) and rebuilds the frontend (when
 #      package.json exists and npm is available) — v3.0.14, so About →
 #      Update is genuinely one-click: the tarball carries no installed
-#      deps and no frontend/build.
+#      deps and no frontend/out.
 #   3. Restarts the service when a systemd unit named license-manager
 #      exists; otherwise it prints the manual restart command.
 #
@@ -91,7 +91,7 @@ echo "Files updated."
 
 # v3.0.14: install backend dependencies and rebuild the frontend
 # BEFORE the restart, so About → Update is genuinely one-click: the
-# release tarball carries no installed deps and no frontend/build, so
+# release tarball carries no installed deps and no frontend/out, so
 # without these steps the panel would restart onto the old UI with
 # possibly missing new dependencies. Any failure here aborts the
 # script (set -e) and the running service is left untouched.

@@ -1,3 +1,4 @@
+"use client";
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import {createPortal} from "react-dom";
 import {Calendar, ChevronLeft, ChevronRight, RotateCcw, Plus, Pencil, Trash2} from "lucide-react";

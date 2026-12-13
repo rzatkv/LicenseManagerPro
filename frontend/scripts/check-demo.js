@@ -65,6 +65,12 @@ function check(name, cond, extra) {
   // check above asserts an exact total of 33.
   const seedBranding = await mockRequest("GET", "/auth/branding");
   check("public branding serves both per-language names", seedBranding.site_name_fa === "لایسنس منیجر پرو" && seedBranding.site_name_en === "LicenseManagerPro" && seedBranding.site_name === "License Manager Pro", JSON.stringify(seedBranding));
+  // Meta description (Next.js migration, 2026-12-13): served by the
+  // public branding endpoint; the factory default on a fresh seed.
+  check("public branding serves the default meta description", seedBranding.site_meta_description === "License Manager Pro - manage API keys, licenses, users and system settings", JSON.stringify(seedBranding.site_meta_description));
+  let metaTooLong = false;
+  try { await mockRequest("PUT", "/settings/site_meta_description", {key: "site_meta_description", value: "x".repeat(161)}); } catch (e) { metaTooLong = e.status === 400; }
+  check("demo rejects a meta description over 160 chars", metaTooLong);
 
   // 1b. v3.0.6: "/api/..." callers must hit the bare-path routes — the
   // router used to compare the raw path, so GET /api/captcha/config
@@ -520,7 +526,7 @@ function check(name, cond, extra) {
   check("deleted ippanel pattern 404s", pattern404);
   // Static source checks for the patterns tab — the rendered badges +
   // popup are covered by the Playwright probe.
-  const patternSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
+  const patternSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Ippanel.js"), "utf8");
   check("patterns table reads the Edge pattern_* fields, not the short names", patternSrc.includes("patternStatusInfo(p, t)") && patternSrc.includes("patternCode(p)") && patternSrc.includes("pattern_status_fa"), "pattern accessors");
   check("patterns status maps active/pending/inactive to Persian labels with badge tones", patternSrc.includes("patternStatusActive") && patternSrc.includes("patternStatusPending") && patternSrc.includes("patternStatusInactive") && patternSrc.includes("badge-success") && patternSrc.includes("badge-danger"), "status mapping");
   check("pattern view popup is a categorized detail view, not a raw JSON dump", patternSrc.includes("PatternDetails") && patternSrc.includes("ippanel-pattern-details") && patternSrc.includes("patternAdminComment") && patternSrc.includes("patternRejectReason") && !/viewing && \(\s*<Modal[^>]*>\s*<ResultBox data=\{viewing\}/.test(patternSrc), "PatternDetails, no ResultBox for viewing");
@@ -662,7 +668,7 @@ function check(name, cond, extra) {
   check("ippanel ticket reply is the owner's own message (agent_id === user_id)", replied && replied.interactions.length === 1 && replied.interactions[0].agent_id === replied.user_id && replied.interactions[0].agent_username === "rzatkv" && replied.updated_at, JSON.stringify(replied && replied.interactions[0]));
   // Static source checks for the restyled details modal — the rendered
   // layout itself is covered by the Playwright probe.
-  const ticketDetailsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
+  const ticketDetailsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Ippanel.js"), "utf8");
   check("ticket details modal uses the IPPanel two-column layout", ticketDetailsSrc.includes("ippanel-ticket-details") && ticketDetailsSrc.includes("ippanel-ticket-side") && ticketDetailsSrc.includes("ippanel-chat-bubble") && ticketDetailsSrc.includes("ippanel-replybar"), "details/side/chat/replybar classes");
   check("ticket details modal distinguishes own vs support replies", ticketDetailsSrc.includes("isOwnInteraction") && ticketDetailsSrc.includes("agent_id"), "isOwnInteraction");
   check("ticket details modal has the reply bar (placeholder + paperclip + send)", ticketDetailsSrc.includes("ippanel.replyPlaceholder") && ticketDetailsSrc.includes("Paperclip") && ticketDetailsSrc.includes("ippanel.send"), "reply bar");
@@ -801,11 +807,13 @@ function check(name, cond, extra) {
   // Static source checks — the modal behaviour itself is covered
   // by the Playwright script (verify-v317.cjs), which drives the
   // real demo build.
-  const loginSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Login.js"), "utf8");
+  const loginSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Login.js"), "utf8");
   check("Login renders the forgot form in the shared Modal", loginSrc.includes('from "../components/Modal"') && loginSrc.includes("<Modal open={showForgot}"));
   check("Login has no inline forgot-password block", !loginSrc.includes("{showForgot &&"));
   check("forgot popup closes and resets its form", loginSrc.includes("closeForgotModal") && loginSrc.includes("onClose={closeForgotModal}"));
-  const appSrc = fs.readFileSync(path.join(__dirname, "..", "src", "App.js"), "utf8");
+  // Next.js migration (2026-12-13): routes live in src/app/ now —
+  // the calendar-events route file re-exports the page component.
+  const appSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "calendar-events", "page.js"), "utf8");
   const loginCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Login.css"), "utf8");
   check("forgot popup has its own form styles", loginCss.includes(".forgot-modal-body"));
   // v3.0.17 (follow-up #5): the social buttons live in their own panel
@@ -816,7 +824,7 @@ function check(name, cond, extra) {
 
   // v3.0.17 (follow-up #6): Connected accounts sits directly below
   // 2FA on the Profile page, before Change password.
-  const profileSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Profile.js"), "utf8");
+  const profileSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Profile.js"), "utf8");
   const profileCol1 = profileSrc.indexOf('<div className="profile-col">');
   const profileCol2 = profileSrc.indexOf('<div className="profile-col">', profileCol1 + 1);
   const profileAt = profileSrc.indexOf('aria-label={t("profile.title")}');
@@ -857,7 +865,7 @@ function check(name, cond, extra) {
   // route only (quota-free); the live panel reads GET /news from its
   // own backend. The live behaviour (a stubbed fresh item shows
   // without a hard refresh) is covered by verify-v319.cjs.
-  const dashboardSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Dashboard.js"), "utf8");
+  const dashboardSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Dashboard.js"), "utf8");
   check("dashboard never calls api.github.com from the browser", !dashboardSrc.includes("api.github.com"));
   check("dashboard fetches news from the raw route in demo mode", dashboardSrc.includes("raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json"));
   check("dashboard news fetch uses cache no-store", dashboardSrc.includes('cache: "no-store"'));
@@ -865,7 +873,7 @@ function check(name, cond, extra) {
   check("dashboard caps lists by measured rows (applyListCaps)", dashboardSrc.includes("applyListCaps") && dashboardSrc.includes("widgetNewsVisible") && dashboardSrc.includes("widgetListRows"));
   check("dashboard no longer truncates the recent lists", !dashboardSrc.includes("recentCount") && !dashboardSrc.includes(".slice(0, recentCount)"));
   check("news list and table wraps scroll once capped", dashboardCss.includes(".news-list") && dashboardCss.includes("overflow-y: auto") && dashboardCss.includes(".table-wrap"));
-  const settingsPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
+  const settingsPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Settings.js"), "utf8");
   check("Settings has a Widget settings tab", settingsPageSrc.includes('"widgets"') && settingsPageSrc.includes('tab === "widgets"') && settingsPageSrc.includes("handleSaveWidgets"));
   // v3.0.19 (defect #2): the social panel was restyled — gradient top
   // bar + gradient heading, wider card, taller buttons with a hover
@@ -892,13 +900,23 @@ function check(name, cond, extra) {
   // authed /settings for branding.
   check("branding util applies the logo URL to the favicon link", brandingSrc.includes("applyLogoUrl") && brandingSrc.includes("link[rel~='icon']") && brandingSrc.includes('DEFAULT_LOGO_URL = "./logo.svg"'));
   check("branding util falls back to the default favicon on a bad logo", brandingSrc.includes("brandingFallback") && brandingSrc.includes("link.href = absolutizeLogoUrl(DEFAULT_LOGO_URL)"));
-  check("branding util applies title + favicon in one call", brandingSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark} = {}, isDark, lang)"));
+  check("branding util applies title + favicon in one call", brandingSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription} = {}, isDark, lang)"));
+  // No-branding-flash (Next.js migration, 2026-12-13): branding is
+  // cached in localStorage, applied pre-paint by a synchronous head
+  // script, and the brand blocks stay neutral until it is known —
+  // the factory default is never rendered as the configuration.
+  check("branding util caches branding in localStorage", brandingSrc.includes('BRANDING_CACHE_KEY = "lmp-branding"') && brandingSrc.includes("readBrandingCache") && brandingSrc.includes("writeBrandingCache"));
+  check("branding util applies the meta description at runtime", brandingSrc.includes("applyMetaDescription") && brandingSrc.includes('meta[name="description"]') && brandingSrc.includes("DEFAULT_META_DESCRIPTION"));
+  const brandingInitSrc = fs.readFileSync(path.join(__dirname, "..", "public", "branding-init.js"), "utf8");
+  check("pre-paint branding script applies the cached title + meta + favicon", brandingInitSrc.includes('localStorage.getItem("lmp-branding")') && brandingInitSrc.includes("document.title") && brandingInitSrc.includes('meta[name="description"]') && brandingInitSrc.includes("link[rel~='icon']"));
+  check("Login seeds branding from the cache and gates the brand blocks", loginSrc.includes("readBrandingCache()") && loginSrc.includes("brandingReady") && loginSrc.includes("login-logo--pending"));
+  check("Layout seeds branding from the cache and gates the sidebar brand", fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8").includes("readBrandingCache()") && fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8").includes("brandingReady") && fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8").includes("layout-brand--pending"));
   const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8");
   check("Layout reads branding from the public endpoint", layoutSrc.includes('get("/auth/branding")'));
-  check("Layout keeps the tab title + favicon in sync with the branding", layoutSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}, isDark, lang)") && layoutSrc.includes("BRANDING_CHANGED_EVENT"));
+  check("Layout keeps the tab title + favicon in sync with the branding", layoutSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription}, isDark, lang)") && layoutSrc.includes("BRANDING_CHANGED_EVENT"));
   check("Layout updates the sidebar brand on a branding event", layoutSrc.includes("addEventListener(BRANDING_CHANGED_EVENT") && layoutSrc.includes("setSiteName(detail.siteName || \"\")") && layoutSrc.includes("setLogoUrl(detail.logoUrl || \"\")"));
   check("Login reads branding from the public endpoint, not /settings", loginSrc.includes('get("/auth/branding")') && !loginSrc.includes('get("/settings")'));
-  check("Login keeps the tab title + favicon in sync with the branding", loginSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark}, isDark, lang)"));
+  check("Login keeps the tab title + favicon in sync with the branding", loginSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription}, isDark, lang)"));
   // v3.0.19 (login branding live): the login page subscribes to the
   // branding event AND refetches on focus/visibilitychange, so a
   // change made in Settings (same window) or in another tab reaches
@@ -906,7 +924,7 @@ function check(name, cond, extra) {
   check("Login subscribes to lmp:branding-changed and updates its name + logos", loginSrc.includes("BRANDING_CHANGED_EVENT") && loginSrc.includes("addEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged)") && loginSrc.includes('if (detail.siteName !== undefined) setSiteName(detail.siteName || "")') && loginSrc.includes('if (detail.logoUrlDark !== undefined) setLogoUrlDark(detail.logoUrlDark || "")'));
   check("Login refetches branding on focus + visibilitychange", loginSrc.includes('addEventListener("focus", refetch)') && loginSrc.includes('addEventListener("visibilitychange", onVisibility)') && loginSrc.includes('document.visibilityState === "visible"'));
   check("Login branding fetch is shared between mount and refetch", loginSrc.includes("const fetchBranding = useCallback") && loginSrc.includes("useEffect(() => fetchBranding(), [fetchBranding])"));
-  const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Settings.js"), "utf8");
+  const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Settings.js"), "utf8");
   check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteNameFa: nextBranding.site_name_fa.trim(), siteNameEn: nextBranding.site_name_en.trim()"));
   check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: nextBranding.logo_url"));
   // v3.0.19 (per-theme logo upload): each logo field has its own
@@ -943,18 +961,29 @@ function check(name, cond, extra) {
   const translationsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "i18n", "translations.js"), "utf8");
   check("per-theme upload buttons have fa + en labels", translationsSrc.includes('"branding.uploadLogoLight": "Upload light logo"') && translationsSrc.includes('"branding.uploadLogoDark": "Upload dark logo"') && translationsSrc.includes('"branding.uploadLogoLight": "بارگذاری لوگوی روشن"') && translationsSrc.includes('"branding.uploadLogoDark": "بارگذاری لوگوی تیره"'));
   check("Settings reset still restores the default logo and clears light/dark", settingsSrc.includes('logo_url: "./logo.svg", logo_url_light: "", logo_url_dark: ""'));
-  const indexHtml = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
-  check("index.html still ships the default title for the first paint", indexHtml.includes("<title>License Manager Pro</title>"));
-  check("index.html still ships the default favicon for the first paint", indexHtml.includes('rel="icon"') && indexHtml.includes('href="./logo.svg"'));
+  // Next.js migration (2026-12-13): the shell is src/app/layout.js
+  // now — public/index.html is gone. The root layout ships the
+  // default title + favicon for the first paint, and the two
+  // synchronous pre-paint scripts (branding first, then theme) run
+  // before anything paints.
+  const layoutSrcFile = fs.readFileSync(path.join(__dirname, "..", "src", "app", "layout.js"), "utf8");
+  check("root layout still ships the default title for the first paint", layoutSrcFile.includes("<title>License Manager Pro</title>"));
+  check("root layout still ships the default favicon for the first paint", layoutSrcFile.includes('rel="icon"') && layoutSrcFile.includes("/logo.svg"));
+  check("pre-paint branding + theme scripts load in <head> before paint", layoutSrcFile.includes("branding-init.js") && layoutSrcFile.includes("theme-init.js") && layoutSrcFile.indexOf("branding-init.js") < layoutSrcFile.indexOf("theme-init.js") && layoutSrcFile.indexOf("theme-init.js") < layoutSrcFile.indexOf('<meta name="viewport"'));
   // v3.0.19 (first-paint theme): the login page must show the saved theme
   // from the first paint, not the default until the bundle loads. A tiny
   // synchronous script runs first in <head> and applies the cached theme
   // from the same localStorage keys theme.js uses.
   const themeInitSrc = fs.readFileSync(path.join(__dirname, "..", "public", "theme-init.js"), "utf8");
-  check("pre-paint theme script loads first in <head>", indexHtml.includes('<script src="./theme-init.js"></script>') && indexHtml.indexOf('<script src="./theme-init.js"></script>') < indexHtml.indexOf("<meta charset"));
   check("pre-paint theme script reads the saved mode + preset from localStorage", themeInitSrc.includes('localStorage.getItem("lmp-theme")') && themeInitSrc.includes('localStorage.getItem("lmp-theme-preset")'));
   check("pre-paint theme script resolves auto via prefers-color-scheme", themeInitSrc.includes('matchMedia("(prefers-color-scheme: dark)")'));
   check("pre-paint theme script sets dataset.theme + dataset.preset before paint", themeInitSrc.includes("document.documentElement.dataset.theme") && themeInitSrc.includes("document.documentElement.dataset.preset"));
+  // Fingerprinting (2026-12-13): the shell carries no
+  // generator/framework-identifying meta tags — no `generator`
+  // meta, no versioned framework markers in the HTML. What cannot
+  // be hidden (/_next/ asset paths, React markers in the JS) is
+  // inherent to a Next.js app and is NOT chased.
+  check("shell emits no generator/framework meta tags", !/name="generator"/i.test(layoutSrcFile) && !/next\.js/i.test(layoutSrcFile.replace(/Next\.js migration/g, "")));
   const authRouterSrc = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "routers", "auth.py"), "utf8");
   check("backend exposes a public branding endpoint", authRouterSrc.includes('@router.get("/branding"') && authRouterSrc.includes("response_model=BrandingResponse") && authRouterSrc.includes("def branding(db: Session = Depends(get_db))"));
   check("branding endpoint returns site_name + logo_url with defaults", authRouterSrc.includes('get_setting_default(db, "site_name", "License Manager Pro")') && authRouterSrc.includes('get_setting_default(db, "logo_url", "./logo.svg")'));
@@ -977,7 +1006,7 @@ function check(name, cond, extra) {
   check("branding endpoint defaults the per-theme logos to empty", authRouterSrc.includes('get_setting_default(db, "logo_url_light", "")') && authRouterSrc.includes('get_setting_default(db, "logo_url_dark", "")'));
   check("demo mock branding defaults the per-theme logos to empty", brandingMock && brandingMock.logo_url_light === "" && brandingMock.logo_url_dark === "", JSON.stringify(brandingMock));
   const themeSrc = fs.readFileSync(path.join(__dirname, "..", "src", "theme.js"), "utf8");
-  check("Layout + Login + About pick the logo matching the active theme", layoutSrc.includes("resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)") && loginSrc.includes("resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)") && fs.readFileSync(path.join(__dirname, "..", "src", "pages", "About.js"), "utf8").includes("resolveLogoUrl(branding, isDark)"));
+  check("Layout + Login + About pick the logo matching the active theme", layoutSrc.includes("resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)") && loginSrc.includes("resolveLogoUrl({logoUrl, logoUrlLight, logoUrlDark}, isDark)") && fs.readFileSync(path.join(__dirname, "..", "src", "views", "About.js"), "utf8").includes("resolveLogoUrl(branding, isDark)"));
   check("Settings shows light + dark logo fields with the fallback hint", settingsSrc.includes("branding.logoUrlLight") && settingsSrc.includes("branding.logoUrlDark") && settingsSrc.includes("branding.logoFallbackHint"));
   // v3.0.17 (theme persistence): every real-mode login path completes
   // through Login.js finishLogin, which must broadcast the auth-change
@@ -985,7 +1014,7 @@ function check(name, cond, extra) {
   // never loads after a real login and falls back to the default.
   const authUtilSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "auth.js"), "utf8");
   check("auth util exports notifyAuthChange for the login flow", authUtilSrc.includes("export function notifyAuthChange()"));
-  check("finishLogin broadcasts the auth-change event before navigating", loginSrc.includes("notifyAuthChange();") && loginSrc.includes("navigate(\"/dashboard\")"));
+  check("finishLogin broadcasts the auth-change event before navigating", loginSrc.includes("notifyAuthChange();") && loginSrc.includes("router.push(\"/dashboard\")"));
   check("logout no longer forces the default theme (login page keeps the cached theme)", !themeSrc.includes('setModeState("auto")') && !themeSrc.includes('setPresetState("default")'));
   check("theme provider still loads the per-admin theme from the backend", themeSrc.includes('get("/users/me/preferences")') && themeSrc.includes("sanitizeTheme"));
   let brandingPutOk = false;
@@ -1070,18 +1099,18 @@ function check(name, cond, extra) {
   check("calendar popover clamps max-height to the visual viewport, floor 240", calendarCompSrc.includes("Math.max(240, viewH - (top - viewTop) - 8)"));
   check("calendar popover anchors the system switch on the selected day", calendarCompSrc.includes("setView(fromJdn(next, selectedJdn))"));
   check("calendar popover wires custom-event CRUD to /calendar-events", calendarCompSrc.includes('get(`/calendar-events?from=') && calendarCompSrc.includes('post("/calendar-events"') && calendarCompSrc.includes("put(`/calendar-events/") && calendarCompSrc.includes("del(`/calendar-events/"));
-  check("calendar events page is routed at /calendar-events", appSrc.includes('path="/calendar-events"') && appSrc.includes("CalendarEvents"));
-  check("Add-ons group holds Calendar Events + IPPanel (IPPanel not a top-level link)", layoutSrc.includes('id: "addons"') && layoutSrc.includes('t("nav.groupAddons")') && layoutSrc.includes('to: "/calendar-events"') && layoutSrc.includes('to: "/ippanel"') && !layoutSrc.includes('<NavLink to="/ippanel"'));
+  check("calendar events page is routed at /calendar-events", appSrc.includes("CalendarEvents") && appSrc.includes('from "../../../views/CalendarEvents"'));
+  check("Add-ons group holds Calendar Events + IPPanel (IPPanel not a top-level link)", layoutSrc.includes('id: "addons"') && layoutSrc.includes('t("nav.groupAddons")') && layoutSrc.includes('to: "/calendar-events"') && layoutSrc.includes('to: "/ippanel"') && !layoutSrc.includes('<Link href="/ippanel"'));
   const svgAccepts = (settingsPageSrc.match(/accept="image\/png,image\/jpeg,image\/webp,image\/svg\+xml"/g) || []).length;
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
   check("v3.0.23 i18n keys exist in en + fa", translationsSrc.includes('"calendar.converterYear": "Year"') && translationsSrc.includes('"calendar.converterYear": "سال"') && translationsSrc.includes('"calendar.addEvent": "Add event"') && translationsSrc.includes('"calendar.addEvent": "افزودن رویداد"') && translationsSrc.includes('"calendar.eventsTitle": "Calendar Events"') && translationsSrc.includes('"calendar.eventsTitle": "رویدادهای تقویم"') && translationsSrc.includes('"nav.groupAddons": "Add-ons"') && translationsSrc.includes('"nav.groupAddons": "افزونه‌ها"') && translationsSrc.includes('"nav.calendarEvents": "Calendar Events"') && translationsSrc.includes('"nav.calendarEvents": "رویدادهای تقویم"'));
   check("frontend version is 3.0.16 everywhere it is asserted", APP_VERSION_VALUE === "3.0.16");
-  const ippanelSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "Ippanel.js"), "utf8");
+  const ippanelSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Ippanel.js"), "utf8");
   // v3.0.35: universal 3-system date picker — integration wiring.
   const calendarSystemSrc = fs.readFileSync(path.join(__dirname, "..", "src", "calendarSystem.js"), "utf8");
-  const calendarEventsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "CalendarEvents.js"), "utf8");
-  const licenseListSrc = fs.readFileSync(path.join(__dirname, "..", "src", "pages", "LicenseList.js"), "utf8");
+  const calendarEventsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "CalendarEvents.js"), "utf8");
+  const licenseListSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "LicenseList.js"), "utf8");
   check("Settings has a Display calendar section with all three options", settingsPageSrc.includes("DisplayCalendarSection") && settingsPageSrc.includes('data-testid="display-calendar-section"') && settingsPageSrc.includes("display-calendar-${s}") && settingsPageSrc.includes('["jalali", "gregorian", "hijri"]'));
   check("displayCalendar i18n keys exist in en + fa", translationsSrc.includes('"displayCalendar": "Display calendar"') && translationsSrc.includes('"displayCalendar": "تقویم نمایشی"') && translationsSrc.includes('"displayCalendarHint": "Your own display calendar') && translationsSrc.includes('"displayCalendarHint": "تقویم نمایشی خودتان'));
   check("calendar-system provider reads server calendar_system with the lmp.calendar.system fallback", calendarSystemSrc.includes('get("/users/me/preferences")') && calendarSystemSrc.includes('put("/users/me/preferences", {key: "calendar_system"') && calendarSystemSrc.includes("lmp.calendar.system"));

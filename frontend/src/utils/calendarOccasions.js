@@ -1,3 +1,4 @@
+"use client";
 // License Manager Pro — v3.0.19 header calendar occasions (follow-up 5).
 //
 // FULLY OFFLINE: fixed month-day tables, bundled here, zero network.

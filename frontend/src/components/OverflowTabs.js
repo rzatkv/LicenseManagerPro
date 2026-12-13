@@ -1,3 +1,4 @@
+"use client";
 import React, {useState, useEffect, useRef, useCallback} from "react";
 import {createPortal} from "react-dom";
 import {useLanguage} from "../i18n";
