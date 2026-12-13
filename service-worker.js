@@ -1,7 +1,4 @@
-// LicenseManagerPro: kill-switch for the stale pre-v2.3 CRA service worker.
-// Nothing in the app registers a worker; this file exists only so a browser
-// that still has the old worker installed fetches it as an update and the
-// old registration removes itself.
+// Kill-switch: unregister any stale service worker (e.g. from the old CRA demo) and take control.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', () => {
   self.registration.unregister().then(() => self.clients.claim());
