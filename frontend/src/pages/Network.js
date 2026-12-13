@@ -8,9 +8,11 @@ import LiveIndicator from "../components/LiveIndicator";
 import EmptyState from "../components/EmptyState";
 import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
+import PageAuditLogs from "../components/PageAuditLogs";
 import {TableSkeleton} from "../components/Skeleton";
 import {Plus} from "lucide-react";
 import "../styles/Network.css";
+import "../styles/PageAuditLogs.css";
 
 /**
  * Network page (admin only): interfaces table (name, MAC, state,
@@ -35,6 +37,7 @@ function Network() {
     const [pendingDeleteRoute, setPendingDeleteRoute] = useState(null); // {destination, gateway, interface}
     const [pendingState, setPendingState] = useState(null); // {iface, up: bool}
     const [saving, setSaving] = useState(false);
+    const [tab, setTab] = useState("main"); // "main" | "logs"
 
     const {loading, reload, reloadQuiet, lastUpdated} = useListFetch(
         async () => Promise.all([
@@ -180,6 +183,11 @@ function Network() {
     return (
         <div className="network-container page-enter">
             <h1 className="gradient-text">{t("network.title")}</h1>
+            <div className="page-audit-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={tab === "main"} className={tab === "main" ? "active" : ""} onClick={() => setTab("main")}>{t("network.title")}</button>
+                <button type="button" role="tab" aria-selected={tab === "logs"} className={tab === "logs" ? "active" : ""} onClick={() => setTab("logs")}>{t("audit.pageLogs")}</button>
+            </div>
+            {tab === "main" && (<>
             <div className="toolbar">
                 <LiveIndicator lastUpdated={lastUpdated} />
                 <button type="button" onClick={() => setRouteForm({destination: "", gateway: "", interface: interfaces[0] ? interfaces[0].name : "", metric: ""})}>
@@ -313,6 +321,8 @@ function Network() {
                 )}
                 </>
             )}
+            </>)}
+            {tab === "logs" && (<PageAuditLogs scope="network" />)}
 
             <Modal
                 open={addrForm !== null}

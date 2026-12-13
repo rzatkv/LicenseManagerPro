@@ -15,6 +15,7 @@ from models import User
 from services.audit import log_audit
 from services.firewall import FirewallError, FirewallService
 from utils.auth import get_current_user, require_admin
+from utils.permissions import require_permission
 
 router = APIRouter()
 
@@ -54,10 +55,26 @@ def _run(fn, *args, **kwargs):
                             detail=exc.detail) from exc
 
 
+def _run_logged(fn, db, actor_email, action, entity, entity_id=None,
+                details=None, *args, **kwargs):
+    """Like _run, but a rejected mutation attempt is audit-logged as a
+    failure row first (details carry the service error), then the
+    mapped HTTP error is raised unchanged."""
+    try:
+        return fn(*args, **kwargs)
+    except FirewallError as exc:
+        merged = dict(details or {})
+        merged["error"] = exc.detail
+        log_audit(db, actor_email, action, entity, entity_id, merged,
+                  result="failure")
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail) from exc
+
+
 @router.get("/status")
 def get_status(
     service: FirewallService = Depends(get_firewall_service),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("firewall:read")),
 ):
     return _run(service.get_status)
 
@@ -65,7 +82,7 @@ def get_status(
 @router.get("/rules")
 def list_rules(
     service: FirewallService = Depends(get_firewall_service),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("firewall:read")),
 ):
     return _run(service.list_rules)
 
@@ -78,8 +95,10 @@ def create_rule(
     service: FirewallService = Depends(get_firewall_service),
     current_user: User = Depends(require_admin),
 ):
-    rule = _run(service.add_rule, body.model_dump(),
-                _client_ip(request))
+    rule = _run_logged(service.add_rule, db, current_user.email,
+                       "firewall.rule.create", "firewall_rule", None,
+                       body.model_dump(), body.model_dump(),
+                       _client_ip(request))
     log_audit(db, current_user.email, "firewall.rule.create",
               "firewall_rule", str(rule.get("id")), body.model_dump())
     return rule
@@ -94,8 +113,10 @@ def update_rule(
     service: FirewallService = Depends(get_firewall_service),
     current_user: User = Depends(require_admin),
 ):
-    rule = _run(service.update_rule, rule_id, body.model_dump(),
-                _client_ip(request))
+    rule = _run_logged(service.update_rule, db, current_user.email,
+                       "firewall.rule.update", "firewall_rule", rule_id,
+                       body.model_dump(), rule_id, body.model_dump(),
+                       _client_ip(request))
     log_audit(db, current_user.email, "firewall.rule.update",
               "firewall_rule", str(rule.get("id")), body.model_dump())
     return rule
@@ -109,7 +130,9 @@ def delete_rule(
     service: FirewallService = Depends(get_firewall_service),
     current_user: User = Depends(require_admin),
 ):
-    _run(service.delete_rule, rule_id, _client_ip(request))
+    _run_logged(service.delete_rule, db, current_user.email,
+                "firewall.rule.delete", "firewall_rule", rule_id, None,
+                rule_id, _client_ip(request))
     log_audit(db, current_user.email, "firewall.rule.delete",
               "firewall_rule", rule_id)
     return Response(status_code=204)
@@ -122,7 +145,9 @@ def enable_firewall(
     service: FirewallService = Depends(get_firewall_service),
     current_user: User = Depends(require_admin),
 ):
-    result = _run(service.set_enabled, True, _client_ip(request))
+    result = _run_logged(service.set_enabled, db, current_user.email,
+                         "firewall.enable", "firewall", None, None,
+                         True, _client_ip(request))
     log_audit(db, current_user.email, "firewall.enable", "firewall", None)
     return result
 
@@ -134,7 +159,9 @@ def disable_firewall(
     service: FirewallService = Depends(get_firewall_service),
     current_user: User = Depends(require_admin),
 ):
-    result = _run(service.set_enabled, False, _client_ip(request))
+    result = _run_logged(service.set_enabled, db, current_user.email,
+                         "firewall.disable", "firewall", None, None,
+                         False, _client_ip(request))
     log_audit(db, current_user.email, "firewall.disable", "firewall", None)
     return result
 
@@ -147,8 +174,10 @@ def set_defaults(
     service: FirewallService = Depends(get_firewall_service),
     current_user: User = Depends(require_admin),
 ):
-    result = _run(service.set_defaults, body.incoming, body.outgoing,
-                  _client_ip(request))
+    result = _run_logged(service.set_defaults, db, current_user.email,
+                         "firewall.defaults.update", "firewall", None,
+                         body.model_dump(), body.incoming, body.outgoing,
+                         _client_ip(request))
     log_audit(db, current_user.email, "firewall.defaults.update",
               "firewall", None, body.model_dump())
     return result
@@ -157,6 +186,6 @@ def set_defaults(
 @router.get("/presets")
 def list_presets(
     service: FirewallService = Depends(get_firewall_service),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("firewall:read")),
 ):
     return _run(service.list_presets)

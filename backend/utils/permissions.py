@@ -138,6 +138,13 @@ ALL_PERMISSIONS: list[str] = sorted(
         "dashboard:read",
         "system:update",
         "system:update-check",
+        # Audit-logs round (v3.0.40): per-page view permissions for the
+        # firewall / network / database addon pages. NO built-in role
+        # gets them by default — only the admin role holds them via
+        # "*"; the main admin grants them per role in Roles.
+        "firewall:read",
+        "network:read",
+        "database:read",
     }
 )
 
@@ -159,6 +166,16 @@ def _permissions_for_user(user) -> set[str]:
             perms = set()
         return perms
     return ROLE_PERMISSIONS.get(user.role, set())
+
+
+def user_permissions(user) -> list[str]:
+    """Effective permission list for a user, sorted.
+
+    The same set user_has_permission() checks: the linked Role row's
+    JSON permissions when present, else the builtin role map.
+    ["*"] for the admin role (and any custom role holding "*").
+    """
+    return sorted(_permissions_for_user(user))
 
 
 def role_has_permission(role: str, perm: str) -> bool:

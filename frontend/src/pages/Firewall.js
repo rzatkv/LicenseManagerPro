@@ -8,9 +8,11 @@ import LiveIndicator from "../components/LiveIndicator";
 import EmptyState from "../components/EmptyState";
 import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
+import PageAuditLogs from "../components/PageAuditLogs";
 import {TableSkeleton} from "../components/Skeleton";
 import {Plus} from "lucide-react";
 import "../styles/Firewall.css";
+import "../styles/PageAuditLogs.css";
 
 /**
  * Firewall page (admin only): status card (active backend, OS,
@@ -30,6 +32,7 @@ function Firewall() {
     const [pendingDelete, setPendingDelete] = useState(null);
     const [pendingToggle, setPendingToggle] = useState(null); // "enable" | "disable"
     const [saving, setSaving] = useState(false);
+    const [tab, setTab] = useState("main"); // "main" | "logs"
 
     const {loading, reload, reloadQuiet, lastUpdated} = useListFetch(
         async () => Promise.all([
@@ -158,6 +161,11 @@ function Firewall() {
     return (
         <div className="firewall-container page-enter">
             <h1 className="gradient-text">{t("firewall.title")}</h1>
+            <div className="page-audit-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={tab === "main"} className={tab === "main" ? "active" : ""} onClick={() => setTab("main")}>{t("firewall.title")}</button>
+                <button type="button" role="tab" aria-selected={tab === "logs"} className={tab === "logs" ? "active" : ""} onClick={() => setTab("logs")}>{t("audit.pageLogs")}</button>
+            </div>
+            {tab === "main" && (<>
             <div className="toolbar">
                 <LiveIndicator lastUpdated={lastUpdated} />
                 <button type="button" onClick={() => openAddRule(null)} disabled={readOnly}><Plus size={16} />{t("firewall.addRule")}</button>
@@ -292,6 +300,8 @@ function Firewall() {
                 )}
                 </>
             )}
+            </>)}
+            {tab === "logs" && (<PageAuditLogs scope="firewall" />)}
 
             <Modal
                 open={ruleForm !== null}

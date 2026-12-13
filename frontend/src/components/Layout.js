@@ -2,7 +2,7 @@ import React, {useState, useEffect, useRef, useLayoutEffect, useCallback} from "
 import {NavLink, Outlet, useLocation} from "react-router-dom";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
-import {getCurrentUser} from "../utils/auth";
+import {getCurrentUser, hasPermission} from "../utils/auth";
 import {get, put} from "../utils/api";
 import NotificationsBell from "./NotificationsBell";
 import CalendarPopover from "./CalendarPopover";
@@ -269,9 +269,9 @@ function Layout() {
     {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel", "/firewall", "/network", "/database"], items: [
       {to: "/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
       {to: "/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage},
-      {to: "/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: canManageUsers},
-      {to: "/network", label: t("nav.network"), icon: ICONS.network, show: canManageUsers},
-      {to: "/database", label: t("nav.database"), icon: ICONS.database, show: canManageUsers},
+      {to: "/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: hasPermission("firewall:read")},
+      {to: "/network", label: t("nav.network"), icon: ICONS.network, show: hasPermission("network:read")},
+      {to: "/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},
     ]},
   ];
   const groupActive = (group) => group.routes.includes(location.pathname);

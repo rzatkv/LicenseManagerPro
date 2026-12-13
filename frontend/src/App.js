@@ -24,13 +24,14 @@ import Database from "./pages/Database";
 import Roles from "./pages/Roles";
 import Profile from "./pages/Profile";
 import Layout from "./components/Layout";
+import AccessDenied from "./components/AccessDenied";
 import {AccentCycle} from "./components/AccentCycle";
 import ErrorBoundary from "./components/ErrorBoundary";
 import {ToastProvider} from "./components/Toast";
 import {LanguageProvider} from "./i18n";
 import {ThemeProvider} from "./theme";
 import {CalendarSystemProvider} from "./calendarSystem";
-import {isAuthenticated, getCurrentRole} from "./utils/auth";
+import {isAuthenticated, getCurrentRole, hasPermission} from "./utils/auth";
 import {DEMO_MODE} from "./config";
 
 function ProtectedRoute({children}) {
@@ -40,6 +41,19 @@ function ProtectedRoute({children}) {
 function AdminRoute({children}) {
     if (!isAuthenticated()) return <Navigate to="/" replace/>;
     return getCurrentRole() === "admin" ? children : <Navigate to="/dashboard" replace/>;
+}
+
+// Permission-aware route guard (audit-logs round): the page renders
+// only when the user holds `permission` (admin "*" passes via
+// hasPermission). Without it the route renders an access-denied state
+// — never the page, never a redirect that would hide the denial.
+// Security (Reza 2026-12-13): this guard is presentation only. The
+// server enforces the same keys on every API the page calls
+// (require_permission → 403), so hiding a menu item or a route here
+// never substitutes for server-side authorization.
+function PermissionRoute({permission, children}) {
+    if (!isAuthenticated()) return <Navigate to="/" replace/>;
+    return hasPermission(permission) ? children : <AccessDenied/>;
 }
 
 const Router = DEMO_MODE ? HashRouter : BrowserRouter;
@@ -75,9 +89,9 @@ function App() {
                             <Route path="/notifications" element={<Notifications/>}/>
                             <Route path="/calendar-events" element={<CalendarEvents/>}/>
                             <Route path="/ippanel" element={<Ippanel/>}/>
-                            <Route path="/firewall" element={<AdminRoute><Firewall/></AdminRoute>}/>
-                            <Route path="/network" element={<AdminRoute><Network/></AdminRoute>}/>
-                            <Route path="/database" element={<AdminRoute><Database/></AdminRoute>}/>
+                            <Route path="/firewall" element={<PermissionRoute permission="firewall:read"><Firewall/></PermissionRoute>}/>
+                            <Route path="/network" element={<PermissionRoute permission="network:read"><Network/></PermissionRoute>}/>
+                            <Route path="/database" element={<PermissionRoute permission="database:read"><Database/></PermissionRoute>}/>
                         </Route>
                     </Routes>
                 </Router>

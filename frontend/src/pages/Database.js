@@ -4,6 +4,7 @@ import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
 import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
+import PageAuditLogs from "../components/PageAuditLogs";
 import EmptyState from "../components/EmptyState";
 import Pagination from "../components/Pagination";
 import {TableSkeleton} from "../components/Skeleton";
@@ -11,6 +12,7 @@ import {usePageSize} from "../utils/responsive";
 import {DEMO_MODE, API_BASE_URL} from "../config";
 import {Plus} from "lucide-react";
 import "../styles/Database.css";
+import "../styles/PageAuditLogs.css";
 
 function formatBytes(n) {
     if (n == null) return "-";
@@ -44,6 +46,7 @@ function Database() {
     const [loadingTables, setLoadingTables] = useState(false);
     const [selectedTable, setSelectedTable] = useState(null);
     const [browseTab, setBrowseTab] = useState("rows"); // "rows" | "structure"
+    const [pageTab, setPageTab] = useState("main"); // "main" | "logs"
     const [columns, setColumns] = useState([]);
     const [rows, setRows] = useState([]);
     const [totalRows, setTotalRows] = useState(0);
@@ -531,6 +534,11 @@ function Database() {
     return (
         <div className="database-container page-enter">
             <h1 className="gradient-text">{t("database.title")}</h1>
+            <div className="page-audit-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={pageTab === "main"} className={pageTab === "main" ? "active" : ""} onClick={() => setPageTab("main")}>{t("database.title")}</button>
+                <button type="button" role="tab" aria-selected={pageTab === "logs"} className={pageTab === "logs" ? "active" : ""} onClick={() => setPageTab("logs")}>{t("audit.pageLogs")}</button>
+            </div>
+            {pageTab === "main" && (<>
             <div className="toolbar">
                 <button type="button" onClick={() => { setDbName(""); setDbForm({mode: "create"}); }}>
                     <Plus size={16} />{t("database.createDatabase")}
@@ -868,6 +876,8 @@ function Database() {
                     </div>
                 )}
             </section>
+            </>)}
+            {pageTab === "logs" && (<PageAuditLogs scope="database" />)}
 
             <Modal
                 open={dbForm !== null}

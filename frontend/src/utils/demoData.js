@@ -361,13 +361,36 @@ function seed() {
             {id: 14, actor_email: "system", action: "notify.telegram_sent", entity: "notification", entity_id: null, details: {event: "webhook_failed", channel: "telegram", to: ""}, created_at: isoDaysAgo(7)},
             {id: 15, actor_email: "system", action: "notify.email_sent", entity: "notification", entity_id: null, details: {event: "license_renewed", channel: "email", to: "ops@example.com"}, created_at: isoDaysAgo(9)},
             {id: 16, actor_email: "system", action: "service_status.check_failed", entity: "service", entity_id: "email", details: {event: "service_status_check", channel: "system", service: "email", status: "unreachable", detail: "Connection timed out"}, created_at: isoDaysAgo(4)},
+            // Audit-logs round: scoped firewall / network / database
+            // seed rows (several staff actors, varied actions/dates/
+            // results, before/after details) for the per-page log tabs.
+            {id: 17, actor_email: "demo@demo.com", action: "firewall.rule.create", entity: "firewall_rule", entity_id: 1, details: {before: null, after: {action: "allow", direction: "in", protocol: "tcp", port: 22, source: null, comment: "SSH"}}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 18, actor_email: "demo@demo.com", action: "firewall.rule.create", entity: "firewall_rule", entity_id: 2, details: {before: null, after: {action: "allow", direction: "in", protocol: "tcp", port: 443, source: null, comment: "HTTPS"}}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 19, actor_email: "manager@demo.com", action: "firewall.rule.update", entity: "firewall_rule", entity_id: 1, details: {before: {port: 22, comment: "SSH"}, after: {port: 2222, comment: "SSH (moved)"}}, result: "success", created_at: isoDaysAgo(2)},
+            {id: 20, actor_email: "support@demo.com", action: "firewall.rule.delete", entity: "firewall_rule", entity_id: 4, details: {before: {action: "deny", direction: "in", protocol: "tcp", port: 23, source: "203.0.113.0/24", comment: "Block Telnet from bad range"}, after: null}, result: "success", created_at: isoDaysAgo(3)},
+            {id: 21, actor_email: "demo@demo.com", action: "firewall.enable", entity: "firewall", entity_id: null, details: {before: {enabled: false}, after: {enabled: true}}, result: "success", created_at: isoDaysAgo(4)},
+            {id: 22, actor_email: "manager@demo.com", action: "firewall.defaults.update", entity: "firewall", entity_id: null, details: {before: {incoming: "allow", outgoing: "allow"}, after: {incoming: "deny", outgoing: "allow"}, error: "Backend rejected the change (HTTP 503)"}, result: "failure", created_at: isoDaysAgo(5)},
+            {id: 23, actor_email: "demo@demo.com", action: "network.address.create", entity: "network_interface", entity_id: "eth0", details: {before: null, after: {address: "192.168.0.50", prefix: 24}}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 24, actor_email: "support@demo.com", action: "network.route.create", entity: "network_route", entity_id: "10.0.0.0/8", details: {before: null, after: {destination: "10.0.0.0/8", gateway: "192.168.0.254", interface: "eth0", metric: 200}}, result: "success", created_at: isoDaysAgo(2)},
+            {id: 25, actor_email: "demo@demo.com", action: "network.interface.down", entity: "network_interface", entity_id: "eth1", details: {before: {state: "up"}, after: {state: "down"}}, result: "success", created_at: isoDaysAgo(3)},
+            {id: 26, actor_email: "demo@demo.com", action: "network.gateway.update", entity: "network_gateway", entity_id: null, details: {before: {gateway: "192.168.0.1"}, after: {gateway: "192.168.0.254"}, error: "Backend rejected the change (HTTP 503)"}, result: "failure", created_at: isoDaysAgo(6)},
+            {id: 27, actor_email: "support@demo.com", action: "network.interface.mtu", entity: "network_interface", entity_id: "eth0", details: {before: {mtu: 1500}, after: {mtu: 9000}}, result: "success", created_at: isoDaysAgo(7)},
+            {id: 28, actor_email: "demo@demo.com", action: "database.create", entity: "database", entity_id: "shop_db", details: {before: null, after: {name: "shop_db", collation: "utf8mb4_unicode_ci"}}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 29, actor_email: "support@demo.com", action: "database.row.delete", entity: "database_table", entity_id: "license_manager.licenses", details: {before: {id: 42, owner_email: "audit@example.com", product: "CRM Suite"}, after: null}, result: "success", created_at: isoDaysAgo(2)},
+            {id: 30, actor_email: "demo@demo.com", action: "database.sql.run", entity: "database", entity_id: null, details: {sql: "SELECT * FROM licenses WHERE status = 'expired'", affected_rows: 3}, result: "success", created_at: isoDaysAgo(3)},
+            {id: 31, actor_email: "support@demo.com", action: "database.user.create", entity: "database_user", entity_id: "report_user@localhost", details: {before: null, after: {user: "report_user", host: "localhost"}}, result: "success", created_at: isoDaysAgo(8)},
+            {id: 32, actor_email: "demo@demo.com", action: "database.column.create", entity: "database_table", entity_id: "license_manager.licenses", details: {before: null, after: {table: "licenses", column: "notes", type: "text"}, error: "Backend rejected the change (HTTP 503)"}, result: "failure", created_at: isoDaysAgo(9)},
+            // Security (Reza 2026-12-13): a details payload carrying a
+            // secret — the log tab must render it as Hidden/پنهان,
+            // never the real value (PageAuditLogs SECRET_FIELD_NAMES).
+            {id: 33, actor_email: "demo@demo.com", action: "database.user.create", entity: "database_user", entity_id: "app_user@%", details: {before: null, after: {user: "app_user", host: "%", password: "s3cr3t-must-never-render"}}, result: "success", created_at: isoDaysAgo(0)},
         ],
         nextLicenseId: 9,
         nextApiKeyId: 4,
         nextUserId: 5,
         nextProductId: 4,
         nextDeliveryId: 3,
-        nextAuditLogId: 17,
+        nextAuditLogId: 34,
         nextGroupId: 3,
         nextNotificationId: 4,
         nextBlacklistId: 1,
@@ -644,6 +667,13 @@ function loadDb() {
                 if (!parsed.network) parsed.network = fresh.network;
                 if (!parsed.database) parsed.database = fresh.database;
                 if (parsed.database && !parsed.database.users) parsed.database.users = fresh.database.users;
+                // Audit-logs round: backfill the scoped firewall /
+                // network / database seed rows into demo DBs saved
+                // before this round (same pattern as the state above).
+                if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^(firewall|network|database)\./.test(l.action || ""))) {
+                    const scoped = fresh.audit_logs.filter((l) => /^(firewall|network|database)\./.test(l.action || ""));
+                    scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
+                }
                 if (!parsed.activations) { parsed.activations = []; parsed.nextActivationId = 1; }
                 // v2.3 collections: backfill when a pre-v2.3 DB is loaded.
                 if (!parsed.roles) { parsed.roles = fresh.roles; parsed.nextRoleId = fresh.nextRoleId; }
@@ -781,6 +811,60 @@ function requireRole(allowed) {
     if (!allowed.includes(role)) {
         fail(403, `Role '${role}' is not allowed to perform this action`);
     }
+}
+
+// Permission checks mirroring the backend (utils/permissions): the
+// current user's role row carries the permission keys; the admin
+// role carries "*".
+function currentUserPermissions() {
+    const user = currentUser();
+    const roleRow = (db.roles || []).find((r) => r.id === user.role_id)
+        || (db.roles || []).find((r) => r.slug === user.role);
+    return roleRow && Array.isArray(roleRow.permissions) ? roleRow.permissions : [];
+}
+function userHasPermission(perm) {
+    const perms = currentUserPermissions();
+    return perms.includes("*") || perms.includes(perm);
+}
+function requirePermission(perm) {
+    if (!userHasPermission(perm)) fail(403, `Permission '${perm}' is required`);
+}
+
+// Shared audit-log filtering for the list + summary endpoints:
+// scope stream, free-text q, exact action, actor substring, date
+// range, result, entity_id substring (plus the legacy entity +
+// channel filters). Rows without a result count as "success", like
+// the pre-round seeds.
+function filterAuditLogs(query) {
+    let list = [...(db.audit_logs || [])];
+    const scope = query.get("scope");
+    if (scope) list = list.filter((l) => (l.action || "").startsWith(`${scope}.`));
+    const entity = query.get("entity");
+    if (entity) list = list.filter((l) => l.entity === entity);
+    const actor = query.get("actor");
+    if (actor) list = list.filter((l) => (l.actor_email || "").toLowerCase().includes(actor.toLowerCase()));
+    const channel = query.get("channel");
+    if (channel) {
+        const prefixes = {email: "notify.email_", sms: "notify.sms_", telegram: "notify.telegram_", twofa: "twofa.", system: "service_status."};
+        if (!(channel in prefixes)) fail(400, `Unknown channel: ${channel}`);
+        list = list.filter((l) => (l.action || "").startsWith(prefixes[channel]));
+    }
+    const q = query.get("q");
+    if (q) {
+        const needle = q.toLowerCase();
+        list = list.filter((l) => [l.actor_email, l.action, l.entity, l.entity_id == null ? "" : String(l.entity_id), typeof l.details === "string" ? l.details : JSON.stringify(l.details || "")].join(" ").toLowerCase().includes(needle));
+    }
+    const action = query.get("action");
+    if (action) list = list.filter((l) => l.action === action);
+    const fromDate = query.get("from_date");
+    if (fromDate) list = list.filter((l) => (l.created_at || "") >= fromDate);
+    const toDate = query.get("to_date");
+    if (toDate) list = list.filter((l) => (l.created_at || "").slice(0, 10) <= toDate);
+    const result = query.get("result");
+    if (result) list = list.filter((l) => (l.result || "success") === result);
+    const entityId = query.get("entity_id");
+    if (entityId) list = list.filter((l) => (l.entity_id == null ? "" : String(l.entity_id)).includes(entityId));
+    return list;
 }
 
 // M8 (v3.0.37, user decision 2026-12-04): admin, manager AND support
@@ -1627,7 +1711,8 @@ export async function mockRequest(method, endpoint, body) {
     }
 
     if (method === "GET" && barePath === "/users/me") {
-        return {...currentUser()};
+        // The frontend's permission guards read this list (admin: ["*"]).
+        return {...currentUser(), permissions: currentUserPermissions()};
     }
 
     // ---- CAPTCHA (v3.0, public) -------------------------------------------
@@ -2501,7 +2586,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "downloads:read", "email:write", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "users:write"];
+            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "users:write"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -2932,37 +3017,68 @@ export async function mockRequest(method, endpoint, body) {
 
     // ---- Audit logs ---------------------------------------------------------
     if (parts[0] === "audit-logs" && method === "GET" && parts.length === 1) {
-        requireRole(ADMIN_MANAGER);
-        const entity = query.get("entity");
-        const actor = query.get("actor");
-        const channel = query.get("channel");
-        let list = [...(db.audit_logs || [])];
-        if (entity) list = list.filter((l) => l.entity === entity);
-        if (actor) list = list.filter((l) => (l.actor_email || "").toLowerCase().includes(actor.toLowerCase()));
-        if (channel) {
-            const prefixes = {email: "notify.email_", sms: "notify.sms_", telegram: "notify.telegram_", twofa: "twofa.", system: "service_status."};
-            if (!(channel in prefixes)) fail(400, `Unknown channel: ${channel}`);
-            list = list.filter((l) => (l.action || "").startsWith(prefixes[channel]));
+        // A scoped stream is governed by the page's view key, not by
+        // the legacy admin/manager gate of the unscoped history page.
+        const scope = query.get("scope");
+        if (scope) {
+            if (!["firewall", "network", "database"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
+            requirePermission(`${scope}:read`);
+            requirePermission("audit:read");
+        } else {
+            requireRole(ADMIN_MANAGER);
         }
         // M8 remainder (v3.0.38): mirror the backend — a viewer-role
         // caller who reaches this endpoint gets key fields nulled and
         // free text redacted in the details (the gate above 403s the
         // builtin viewer today; this is the stripping itself).
-        list = list.map((l) => ({...l, details: redactLicenseKeysFromDetails(l.details)}));
+        const list = filterAuditLogs(query).map((l) => ({...l, details: redactLicenseKeysFromDetails(l.details)}));
         return paginate(list, query);
     }
-    // v3.0: single delete + clear-all (admin only).
+    // Scoped summary (audit-logs round): the same filters as the list
+    // (minus pagination), aggregated per admin / action / day.
+    if (parts[0] === "audit-logs" && method === "GET" && parts.length === 2 && parts[1] === "summary") {
+        const scope = query.get("scope");
+        if (!scope || !["firewall", "network", "database"].includes(scope)) fail(400, "summary requires scope=firewall|network|database");
+        requirePermission(`${scope}:read`);
+        requirePermission("audit:read");
+        const list = filterAuditLogs(query);
+        const byKey = (keyFn, outKey) => {
+            const counts = new Map();
+            list.forEach((l) => { const k = keyFn(l); counts.set(k, (counts.get(k) || 0) + 1); });
+            return [...counts.entries()]
+                .map(([k, count]) => ({[outKey]: k, count}))
+                .sort((a, b) => b.count - a.count || String(a[outKey]).localeCompare(String(b[outKey])));
+        };
+        return {
+            total: list.length,
+            by_admin: byKey((l) => l.actor_email || "", "actor"),
+            by_action: byKey((l) => l.action || "", "action"),
+            by_day: byKey((l) => (l.created_at || "").slice(0, 10), "date").sort((a, b) => String(b.date).localeCompare(String(a.date))),
+        };
+    }
+    // v3.0: single delete + clear-all. Both require "audit:delete"
+    // (the admin role holds "*" so its behaviour is unchanged); a
+    // ?scope= narrows the delete to that page's rows only.
     if (parts[0] === "audit-logs" && method === "DELETE" && parts.length === 2) {
-        requireRole(["admin"]);
+        requirePermission("audit:delete");
+        const scope = query.get("scope");
         const id = Number(parts[1]);
-        const before = (db.audit_logs || []).length;
+        const target = (db.audit_logs || []).find((l) => l.id === id);
+        if (!target) fail(404, `Audit log ${id} not found`);
+        if (scope && !(target.action || "").startsWith(`${scope}.`)) fail(404, `Audit log ${id} not found in scope ${scope}`);
         db.audit_logs = (db.audit_logs || []).filter((l) => l.id !== id);
-        if (db.audit_logs.length === before) fail(404, `Audit log ${id} not found`);
         save();
         return {message: `Activity history entry ${id} deleted successfully`};
     }
     if (parts[0] === "audit-logs" && method === "DELETE" && parts.length === 1) {
-        requireRole(["admin"]);
+        requirePermission("audit:delete");
+        const scope = query.get("scope");
+        if (scope) {
+            const scoped = (db.audit_logs || []).filter((l) => (l.action || "").startsWith(`${scope}.`));
+            db.audit_logs = (db.audit_logs || []).filter((l) => !(l.action || "").startsWith(`${scope}.`));
+            save();
+            return {message: `Deleted ${scoped.length} activity history entr${scoped.length === 1 ? "y" : "ies"}`, deleted: scoped.length};
+        }
         const count = (db.audit_logs || []).length;
         db.audit_logs = [];
         save();

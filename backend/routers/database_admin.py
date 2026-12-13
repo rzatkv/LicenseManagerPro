@@ -18,6 +18,7 @@ from models import User
 from services.audit import log_audit
 from services import database_admin as db_admin
 from utils.auth import require_admin
+from utils.permissions import require_permission
 
 router = APIRouter()
 
@@ -32,6 +33,22 @@ def _run(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
     except db_admin.DatabaseError as exc:
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail) from exc
+
+
+def _run_logged(fn, db, actor_email, action, entity, entity_id=None,
+                details=None, *args, **kwargs):
+    """Like _run, but a rejected mutation attempt is audit-logged as a
+    failure row first (details carry the service error), then the
+    mapped HTTP error is raised unchanged."""
+    try:
+        return fn(*args, **kwargs)
+    except db_admin.DatabaseError as exc:
+        merged = dict(details or {})
+        merged["error"] = exc.detail
+        log_audit(db, actor_email, action, entity, entity_id, merged,
+                  result="failure")
         raise HTTPException(status_code=exc.status_code,
                             detail=exc.detail) from exc
 
@@ -101,7 +118,7 @@ class UserCreate(BaseModel):
 @router.get("/databases")
 def list_databases(
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("database:read")),
 ):
     with _conn(db) as conn:
         return _run(db_admin.list_databases, conn)
@@ -114,7 +131,9 @@ def create_database(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.create_database, conn, body.name)
+        result = _run_logged(db_admin.create_database, db, current_user.email,
+                         "database.create", "database", body.name, None,
+                         conn, body.name)
     log_audit(db, current_user.email, "database.create",
               "database", body.name)
     return result
@@ -127,7 +146,8 @@ def delete_database(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        _run(db_admin.delete_database, conn, name)
+        _run_logged(db_admin.delete_database, db, current_user.email,
+                "database.delete", "database", name, None, conn, name)
     log_audit(db, current_user.email, "database.delete", "database", name)
     return Response(status_code=204)
 
@@ -140,7 +160,10 @@ def rename_database(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.rename_database, conn, name, body.new_name)
+        result = _run_logged(db_admin.rename_database, db, current_user.email,
+                         "database.rename", "database", name,
+                         {"new_name": body.new_name},
+                         conn, name, body.new_name)
     log_audit(db, current_user.email, "database.rename", "database", name,
               {"new_name": body.new_name})
     return result
@@ -152,7 +175,7 @@ def rename_database(
 def list_tables(
     db_name: str,
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("database:read")),
 ):
     with _conn(db) as conn:
         return _run(db_admin.list_tables, conn, db_name)
@@ -168,7 +191,7 @@ def get_rows(
     dir: str = Query("asc"),
     search: str | None = Query(None),
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("database:read")),
 ):
     with _conn(db) as conn:
         return _run(db_admin.get_table_rows, conn, db_name, table,
@@ -180,7 +203,7 @@ def get_structure(
     db_name: str,
     table: str,
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("database:read")),
 ):
     with _conn(db) as conn:
         return _run(db_admin.get_table_structure, conn, db_name, table)
@@ -195,7 +218,10 @@ def insert_row(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.insert_row, conn, db_name, table, body.values)
+        result = _run_logged(db_admin.insert_row, db, current_user.email,
+                         "database.row.create", "database_table",
+                         f"{db_name}.{table}", body.values,
+                         conn, db_name, table, body.values)
     log_audit(db, current_user.email, "database.row.create",
               "database_table", f"{db_name}.{table}", body.values)
     return result
@@ -210,8 +236,11 @@ def update_row(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.update_row, conn, db_name, table,
-                      body.pk, body.values)
+        result = _run_logged(db_admin.update_row, db, current_user.email,
+                         "database.row.update", "database_table",
+                         f"{db_name}.{table}",
+                         {"pk": body.pk, "values": body.values},
+                         conn, db_name, table, body.pk, body.values)
     log_audit(db, current_user.email, "database.row.update",
               "database_table", f"{db_name}.{table}",
               {"pk": body.pk, "values": body.values})
@@ -227,7 +256,10 @@ def delete_row(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        _run(db_admin.delete_row, conn, db_name, table, body.pk)
+        _run_logged(db_admin.delete_row, db, current_user.email,
+                "database.row.delete", "database_table",
+                f"{db_name}.{table}", {"pk": body.pk},
+                conn, db_name, table, body.pk)
     log_audit(db, current_user.email, "database.row.delete",
               "database_table", f"{db_name}.{table}", {"pk": body.pk})
     return Response(status_code=204)
@@ -242,8 +274,11 @@ def add_column(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.add_column, conn, db_name, table,
-                      body.name, body.type, body.nullable, body.default)
+        result = _run_logged(db_admin.add_column, db, current_user.email,
+                         "database.column.create", "database_table",
+                         f"{db_name}.{table}", body.model_dump(),
+                         conn, db_name, table,
+                         body.name, body.type, body.nullable, body.default)
     log_audit(db, current_user.email, "database.column.create",
               "database_table", f"{db_name}.{table}", body.model_dump())
     return result
@@ -259,8 +294,11 @@ def update_column(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(
-            db_admin.update_column, conn, db_name, table, col,
+        result = _run_logged(
+            db_admin.update_column, db, current_user.email,
+            "database.column.update", "database_table",
+            f"{db_name}.{table}", body.model_dump(),
+            conn, db_name, table, col,
             new_name=body.name, col_type=body.type,
             nullable=body.nullable, default=body.default,
             _has_default=body.has_default)
@@ -278,7 +316,10 @@ def delete_column(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.delete_column, conn, db_name, table, col)
+        result = _run_logged(db_admin.delete_column, db, current_user.email,
+                         "database.column.delete", "database_table",
+                         f"{db_name}.{table}", {"column": col},
+                         conn, db_name, table, col)
     log_audit(db, current_user.email, "database.column.delete",
               "database_table", f"{db_name}.{table}", {"column": col})
     return result
@@ -293,8 +334,11 @@ def add_index(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.add_index, conn, db_name, table,
-                      body.columns, body.unique, body.name)
+        result = _run_logged(db_admin.add_index, db, current_user.email,
+                         "database.index.create", "database_table",
+                         f"{db_name}.{table}", body.model_dump(),
+                         conn, db_name, table,
+                         body.columns, body.unique, body.name)
     log_audit(db, current_user.email, "database.index.create",
               "database_table", f"{db_name}.{table}", body.model_dump())
     return result
@@ -309,7 +353,10 @@ def delete_index(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.delete_index, conn, db_name, table, name)
+        result = _run_logged(db_admin.delete_index, db, current_user.email,
+                         "database.index.delete", "database_table",
+                         f"{db_name}.{table}", {"index": name},
+                         conn, db_name, table, name)
     log_audit(db, current_user.email, "database.index.delete",
               "database_table", f"{db_name}.{table}", {"index": name})
     return result
@@ -324,8 +371,10 @@ def run_sql(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.run_sql, conn, body.database, body.sql,
-                      body.confirm)
+        result = _run_logged(db_admin.run_sql, db, current_user.email,
+                         "database.sql.run", "database", body.database,
+                         {"sql": body.sql[:500]},
+                         conn, body.database, body.sql, body.confirm)
     log_audit(db, current_user.email, "database.sql.run",
               "database", body.database, {"sql": body.sql[:500]})
     return result
@@ -335,7 +384,7 @@ def run_sql(
 def export_database(
     db_name: str,
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("database:read")),
 ):
     with _conn(db) as conn:
         dump = _run(db_admin.export_database, conn, db_name)
@@ -353,8 +402,10 @@ def import_sql(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.import_sql, conn, body.database, body.sql,
-                      body.confirm)
+        result = _run_logged(db_admin.import_sql, db, current_user.email,
+                         "database.import", "database", body.database,
+                         None, conn, body.database, body.sql,
+                         body.confirm)
     log_audit(db, current_user.email, "database.import",
               "database", body.database,
               {"applied_statements": result["applied_statements"]})
@@ -366,7 +417,7 @@ def import_sql(
 @router.get("/users")
 def list_users(
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _user: User = Depends(require_permission("database:read")),
 ):
     with _conn(db) as conn:
         return _run(db_admin.list_users, conn)
@@ -379,8 +430,10 @@ def create_user(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        result = _run(db_admin.create_user, conn, body.user, body.host,
-                      body.password)
+        result = _run_logged(db_admin.create_user, db, current_user.email,
+                         "database.user.create", "database_user",
+                         f"{body.user}@{body.host}", None,
+                         conn, body.user, body.host, body.password)
     log_audit(db, current_user.email, "database.user.create",
               "database_user", f"{body.user}@{body.host}")
     return result
@@ -394,7 +447,9 @@ def delete_user(
     current_user: User = Depends(require_admin),
 ):
     with _conn(db) as conn:
-        _run(db_admin.delete_user, conn, user, host)
+        _run_logged(db_admin.delete_user, db, current_user.email,
+                "database.user.delete", "database_user",
+                f"{user}@{host}", None, conn, user, host)
     log_audit(db, current_user.email, "database.user.delete",
               "database_user", f"{user}@{host}")
     return Response(status_code=204)

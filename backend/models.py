@@ -450,4 +450,8 @@ class AuditLog(Base):
     entity_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # JSON object stored as text, or NULL.
     details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Audit-logs round: outcome of the recorded attempt — "success"
+    # (default; every pre-existing row reads as success) or "failure"
+    # (a mutation attempt the service rejected, e.g. a 400/403/503).
+    result: Mapped[str] = mapped_column(String(20), default="success", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)

@@ -62,7 +62,7 @@ function check(name, cond, extra) {
   check("seed carries no per-language panel names (backend parity)", settings.site_name_fa === undefined && settings.site_name_en === undefined, JSON.stringify({fa: settings.site_name_fa, en: settings.site_name_en}));
   // NOTE: the login-SMS settings checks live at the end of this
   // file — their PUTs append audit rows, and the audit-log seed
-  // check above asserts an exact total of 16.
+  // check above asserts an exact total of 33.
   const seedBranding = await mockRequest("GET", "/auth/branding");
   check("public branding serves both per-language names", seedBranding.site_name_fa === "لایسنس منیجر پرو" && seedBranding.site_name_en === "LicenseManagerPro" && seedBranding.site_name === "License Manager Pro", JSON.stringify(seedBranding));
 
@@ -103,12 +103,13 @@ function check(name, cond, extra) {
   check("users page 1: 4 items, total 4", u1.items && u1.items.length === 4 && u1.total === 4, JSON.stringify(u1 && u1.total));
 
   // 9. Audit logs seeded with the full contract shape: 5 legacy rows +
-  // 11 per-channel send rows (v3.0 per-channel logs), 16 total.
+  // 11 per-channel send rows (v3.0 per-channel logs) + 17 scoped
+  // firewall/network/database rows (audit-logs round), 33 total.
   const a1 = await mockRequest("GET", "/audit-logs?skip=0&limit=10");
   const row = a1.items && a1.items[0];
   const shapeOk = row && ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in row);
   const allShapeOk = (a1.items || []).every((r) => ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in r));
-  check("audit logs seeded (16 rows: 5 legacy + 11 channel) with contract fields", a1.items && a1.items.length === 10 && a1.total === 16 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
+  check("audit logs seeded (33 rows: 5 legacy + 11 channel + 17 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 33 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
   // 9b. Channel filter separates the streams (v3.0 per-channel logs).
   const aEmail = await mockRequest("GET", "/audit-logs?channel=email&skip=0&limit=50");
   check("audit logs channel=email returns only email rows", aEmail.items && aEmail.items.length > 0 && aEmail.items.every((r) => (r.action || "").startsWith("notify.email_")), JSON.stringify(aEmail && aEmail.total));
@@ -117,9 +118,9 @@ function check(name, cond, extra) {
   // 10. Audit logs: entity filter
   const aLic = await mockRequest("GET", "/audit-logs?entity=license&skip=0&limit=10");
   check("audit logs entity=license filters", aLic.items && aLic.items.length > 0 && aLic.items.every((r) => r.entity === "license"), JSON.stringify(aLic && aLic.total));
-  // 11. Audit logs: actor filter
+  // 11. Audit logs: actor filter (1 legacy + 2 scoped firewall rows).
   const aMgr = await mockRequest("GET", "/audit-logs?actor=manager@demo.com&skip=0&limit=10");
-  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 1 && aMgr.items[0].actor_email === "manager@demo.com", JSON.stringify(aMgr && aMgr.total));
+  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 3 && aMgr.items.every((r) => r.actor_email === "manager@demo.com"), JSON.stringify(aMgr && aMgr.total));
 
   // 12. Mutation appends product.create
   const before = (await mockRequest("GET", "/audit-logs?skip=0&limit=1")).total;
@@ -160,6 +161,67 @@ function check(name, cond, extra) {
   await mockRequest("DELETE", `/users/${createdUser.id}`);
   const afterUserDel = await mockRequest("GET", "/audit-logs?skip=0&limit=1");
   check("user delete appends audit row", afterUserDel.items[0].action === "user.delete", JSON.stringify(afterUserDel.items && afterUserDel.items[0]));
+
+  // 16b. Scoped audit streams (audit-logs round): one stream per addon
+  // page, with the new filters + summary + permission gating. Runs
+  // before test 18 switches the user to viewer.
+  const isoDay = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+  const fw = await mockRequest("GET", "/audit-logs?scope=firewall&skip=0&limit=50");
+  check("scope=firewall returns only firewall rows (6)", fw.total === 6 && fw.items.every((r) => (r.action || "").startsWith("firewall.")), JSON.stringify(fw && fw.total));
+  const nw = await mockRequest("GET", "/audit-logs?scope=network&skip=0&limit=50");
+  check("scope=network returns only network rows (5)", nw.total === 5 && nw.items.every((r) => (r.action || "").startsWith("network.")), JSON.stringify(nw && nw.total));
+  const dbLogs = await mockRequest("GET", "/audit-logs?scope=database&skip=0&limit=50");
+  check("scope=database returns only database rows (6)", dbLogs.total === 6 && dbLogs.items.every((r) => (r.action || "").startsWith("database.")), JSON.stringify(dbLogs && dbLogs.total));
+  const fwQ = await mockRequest("GET", "/audit-logs?scope=firewall&q=2222&skip=0&limit=50");
+  check("scoped q searches details (port 2222)", fwQ.total === 1 && fwQ.items[0].action === "firewall.rule.update", JSON.stringify(fwQ && fwQ.total));
+  const fwAct = await mockRequest("GET", "/audit-logs?scope=firewall&action=firewall.rule.create&skip=0&limit=50");
+  check("scoped action filter is exact", fwAct.total === 2 && fwAct.items.every((r) => r.action === "firewall.rule.create"), JSON.stringify(fwAct && fwAct.total));
+  const fwFail = await mockRequest("GET", "/audit-logs?scope=firewall&result=failure&skip=0&limit=50");
+  check("scoped result=failure returns only failures", fwFail.total === 1 && fwFail.items[0].action === "firewall.defaults.update", JSON.stringify(fwFail && fwFail.total));
+  const fwDay = await mockRequest("GET", `/audit-logs?scope=firewall&from_date=${isoDay(2)}&to_date=${isoDay(2)}&skip=0&limit=50`);
+  check("scoped from/to date range is day-exact", fwDay.total === 1 && fwDay.items[0].id === 19, JSON.stringify(fwDay && fwDay.total));
+  const nwTarget = await mockRequest("GET", "/audit-logs?scope=network&entity_id=eth0&skip=0&limit=50");
+  check("scoped entity_id filter matches", nwTarget.total === 2 && nwTarget.items.every((r) => String(r.entity_id).includes("eth0")), JSON.stringify(nwTarget && nwTarget.total));
+  // Security (Reza 2026-12-13): the log tab must never render a secret
+  // carried in a details payload — field-name redaction to Hidden/پنهان
+  // in the summary, the before/after table and the pretty-printed JSON.
+  const pageAuditSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "PageAuditLogs.js"), "utf8");
+  check("log tab redacts secrets from details (password/token/key)", pageAuditSrc.includes("SECRET_FIELD_NAMES") && pageAuditSrc.includes('"password"') && pageAuditSrc.includes('"token"') && pageAuditSrc.includes('t("licenses.keyHidden")') && pageAuditSrc.includes("redactSecrets"), JSON.stringify(pageAuditSrc.includes("SECRET_FIELD_NAMES")));
+  const secretRow = (dbLogs.items || []).find((r) => r.id === 33);
+  check("seed carries a secret-bearing row for the redaction path", !!secretRow && secretRow.details && secretRow.details.after && secretRow.details.after.password === "s3cr3t-must-never-render", JSON.stringify(secretRow && secretRow.details));
+  const fwSummary = await mockRequest("GET", "/audit-logs/summary?scope=firewall");
+  const sumAdmin = (fwSummary.by_admin || []).find((r) => r.actor === "demo@demo.com");
+  const sumAction = (fwSummary.by_action || []).find((r) => r.action === "firewall.rule.create");
+  const sumDays = (fwSummary.by_day || []).reduce((s, r) => s + r.count, 0);
+  check("scoped summary aggregates (total/by_admin/by_action/by_day)", fwSummary.total === 6 && sumAdmin && sumAdmin.count === 3 && sumAction && sumAction.count === 2 && sumDays === 6, JSON.stringify(fwSummary));
+  const meAdmin = await mockRequest("GET", "/users/me");
+  check("demo admin /users/me carries permissions incl. *", Array.isArray(meAdmin.permissions) && meAdmin.permissions.includes("*"), JSON.stringify(meAdmin && meAdmin.permissions));
+  const permCatalog = await mockRequest("GET", "/roles/permissions");
+  check("permissions catalog lists the three new view keys", ["firewall:read", "network:read", "database:read"].every((k) => permCatalog.includes(k)), JSON.stringify(permCatalog && permCatalog.length));
+  // Non-privileged role: manager holds no page view key and no
+  // audit:delete, so the scoped stream 403s for both read and delete.
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  let mgrScoped403 = false;
+  try { await mockRequest("GET", "/audit-logs?scope=firewall&skip=0&limit=10"); } catch (e) { mgrScoped403 = e.status === 403; }
+  check("manager without firewall:read gets 403 on scoped logs", mgrScoped403);
+  let mgrDelete403 = false;
+  try { await mockRequest("DELETE", "/audit-logs/17?scope=firewall"); } catch (e) { mgrDelete403 = e.status === 403; }
+  check("manager without audit:delete gets 403 on scoped delete", mgrDelete403);
+  // Back as admin: cross-scope delete 404s, single scoped delete
+  // removes only that row, scoped purge removes only that page.
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+  let crossScope404 = false;
+  try { await mockRequest("DELETE", "/audit-logs/28?scope=firewall"); } catch (e) { crossScope404 = e.status === 404; }
+  check("scoped delete of another page's row 404s", crossScope404);
+  await mockRequest("DELETE", "/audit-logs/17?scope=firewall");
+  const fwAfterDel = await mockRequest("GET", "/audit-logs?scope=firewall&skip=0&limit=50");
+  const nwAfterDel = await mockRequest("GET", "/audit-logs?scope=network&skip=0&limit=50");
+  check("scoped single delete removes only that row", fwAfterDel.total === 5 && nwAfterDel.total === 5, JSON.stringify({fw: fwAfterDel.total, nw: nwAfterDel.total}));
+  const purgeRes = await mockRequest("DELETE", "/audit-logs?scope=network");
+  const nwAfterPurge = await mockRequest("GET", "/audit-logs?scope=network&skip=0&limit=50");
+  const fwAfterPurge = await mockRequest("GET", "/audit-logs?scope=firewall&skip=0&limit=50");
+  const dbAfterPurge = await mockRequest("GET", "/audit-logs?scope=database&skip=0&limit=50");
+  check("scoped purge clears only that page", purgeRes.deleted === 5 && nwAfterPurge.total === 0 && fwAfterPurge.total === 5 && dbAfterPurge.total === 6, JSON.stringify({deleted: purgeRes.deleted, nw: nwAfterPurge.total, fw: fwAfterPurge.total, db: dbAfterPurge.total}));
 
   // 17. Backward compat: no skip/limit -> plain array
   const licPlain = await mockRequest("GET", "/licenses?filter=all");

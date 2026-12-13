@@ -20,7 +20,7 @@ from services import users as user_service
 from services.audit import log_audit
 from utils.auth import get_current_user
 from utils.pagination import Pagination, paginate_query, pagination_params
-from utils.permissions import require_permission
+from utils.permissions import require_permission, user_permissions
 
 router = APIRouter()
 
@@ -119,8 +119,17 @@ def _validate_theme_preference(value):
 
 @router.get("/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
-    """Return the currently authenticated user."""
-    return current_user
+    """Return the currently authenticated user, including the
+    effective permission list the frontend guard reads."""
+    return _user_response(current_user)
+
+
+def _user_response(user: User) -> dict:
+    """UserResponse payload with the effective permission list filled
+    in (UserResponse.permissions defaults to [] otherwise)."""
+    data = UserResponse.model_validate(user).model_dump()
+    data["permissions"] = user_permissions(user)
+    return data
 
 
 @router.put("/me", response_model=UserResponse)
@@ -138,7 +147,7 @@ def update_my_profile(
     )
     user = user_service.update_user(current_user.id, profile_request, db)
     log_audit(db, current_user.email, "user.profile_update", "user", user.id)
-    return user
+    return _user_response(user)
 
 
 @router.get("/me/preferences", response_model=UserPreferencesResponse)
@@ -245,7 +254,7 @@ def create_user(
         link="/users",
         context={"user_email": user.email, "role": user.role},
     )
-    return user
+    return _user_response(user)
 
 
 @router.put("/{user_id}", response_model=UserResponse)
@@ -276,7 +285,7 @@ def update_user(
         user.id,
         {"email": user.email, "role": user.role},
     )
-    return user
+    return _user_response(user)
 
 
 @router.delete("/{user_id}", response_model=MessageResponse)

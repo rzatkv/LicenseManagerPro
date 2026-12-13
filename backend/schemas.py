@@ -124,6 +124,11 @@ class UserResponse(BaseModel):
     last_login_at: datetime | None = None
     is_active: bool
     created_at: datetime
+    # Effective permission list (audit-logs round): the same set
+    # user_has_permission() checks — role-row JSON permissions, or
+    # the builtin map; ["*"] for admin. Populated by the /users
+    # endpoints; the frontend guard reads it from GET /users/me.
+    permissions: list[str] = []
 
 
 # --- API keys ---------------------------------------------------------------
@@ -709,6 +714,7 @@ class AuditLogResponse(BaseModel):
     entity: str
     entity_id: str | None = None
     details: dict | None = None
+    result: str = "success"
     created_at: datetime
 
     @field_validator("details", mode="before")

@@ -25,6 +25,26 @@ export function getCurrentRole() {
     return user && user.role ? user.role : null;
 }
 
+/**
+ * Permission list of the logged-in user, as returned by GET /users/me
+ * (the backend resolves the user's role row into its permission keys;
+ * the admin role carries "*"). Null when the backend did not send a
+ * list (older backend) — callers must fail closed in that case, except
+ * the admin role, which is known to hold everything.
+ */
+export function getCurrentPermissions() {
+    const user = getCurrentUser();
+    if (user && Array.isArray(user.permissions)) return user.permissions;
+    return null;
+}
+
+/** True when the logged-in user holds `perm` ("*" holds everything). */
+export function hasPermission(perm) {
+    const perms = getCurrentPermissions();
+    if (perms) return perms.includes("*") || perms.includes(perm);
+    return getCurrentRole() === "admin";
+}
+
 function storeUser(user) {
     try {
         // v3.0.13 fix: the cached user used to keep only id/email/role,
@@ -38,6 +58,11 @@ function storeUser(user) {
             role: user.role || "viewer",
             display_name: user.display_name || null,
             avatar_url: user.avatar_url || null,
+            // Permission keys from GET /users/me (admin: ["*"]) — the
+            // route/menu guards read them via hasPermission(). Kept
+            // only when the backend sent a list; otherwise the cached
+            // user keeps no stale list.
+            ...(Array.isArray(user.permissions) ? {permissions: user.permissions} : {}),
         }));
     } catch (e) {}
 }
@@ -114,7 +139,7 @@ export const login = async (email, password, captcha) => {
         // storeUser — the old literal kept only id/email/role, so a
         // fresh login always dropped the avatar and the header fell
         // back to initials.
-        storeUser({id: me.id, email: me.email || email, role: me.role || "admin", display_name: me.display_name || null, avatar_url: me.avatar_url || null});
+        storeUser({id: me.id, email: me.email || email, role: me.role || "admin", display_name: me.display_name || null, avatar_url: me.avatar_url || null, permissions: me.permissions || null});
         notifyAuthChange();
         return;
     }
