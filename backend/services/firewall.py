@@ -962,8 +962,14 @@ class FirewallService:
                 )
                 + target
             )
+            # Value as a separate argument, not equals-attached:
+            # sudo-rs only allows a wildcard as a standalone final
+            # sudoers argument, so the drop-in entry is
+            # "--permanent --add-rich-rule *". firewall-cmd's argparse
+            # accepts the space form. Same for the other three
+            # variable-value firewall-cmd calls below.
             self._run(["firewall-cmd", "--permanent",
-                       f"--add-rich-rule={rule}"], sudo=True)
+                       "--add-rich-rule", rule], sudo=True)
             self._run(["firewall-cmd", "--reload"], sudo=True)
             return {"id": f"rich:{fields['port']}", **fields, "enabled": True}
         if not fields["port"]:
@@ -971,7 +977,8 @@ class FirewallService:
                 "firewalld port rules need a port (or a source for a rich rule)"
             )
         self._run(["firewall-cmd", "--permanent",
-                   f"--add-port={fields['port']}/{fields['protocol']}"], sudo=True)
+                   "--add-port", f"{fields['port']}/{fields['protocol']}"],
+                  sudo=True)
         self._run(["firewall-cmd", "--reload"], sudo=True)
         return {"id": f"port:{fields['port']}/{fields['protocol']}",
                 **fields, "enabled": True}
@@ -981,7 +988,7 @@ class FirewallService:
         if rule_id.startswith("port:"):
             spec = rule_id.split(":", 1)[1]
             self._run(["firewall-cmd", "--permanent",
-                       f"--remove-port={spec}"], sudo=True)
+                       "--remove-port", spec], sudo=True)
             self._run(["firewall-cmd", "--reload"], sudo=True)
             return
         # Rich rule: rebuild its text from the parsed fields and remove it.
@@ -995,5 +1002,5 @@ class FirewallService:
                      f'protocol="{target["protocol"]}" ')
         rule += action
         self._run(["firewall-cmd", "--permanent",
-                   f"--remove-rich-rule={rule}"], sudo=True)
+                   "--remove-rich-rule", rule], sudo=True)
         self._run(["firewall-cmd", "--reload"], sudo=True)

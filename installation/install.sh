@@ -842,6 +842,14 @@ info "Project directory: $INSTALL_DIR"
 # user-supplied tail (port numbers, IPs, interface names) - values the
 # backend validates server-side before argv is built. Never ALL, never a
 # wildcard on the binary or subcommand, no password handling.
+# Grammar constraint (sudo-rs, Ubuntu 25.10+ default sudo): a wildcard is
+# allowed ONLY as a standalone final argument - never attached to other
+# characters ("--add-port=*" is rejected) and never followed by fixed
+# arguments ("default * incoming" is rejected). Entries whose variable
+# part sits in the middle are therefore enumerated exactly (ufw default
+# policies, iptables -P chain/policy, firewalld set-target), and the
+# backend passes firewall-cmd values as separate arguments
+# ("--add-port 8080/tcp", accepted by firewall-cmd's argparse).
 SUDOERS_FILE="/etc/sudoers.d/license-manager"
 # Filled in by render_sudoers_dropin: binaries absent on this host (their
 # entries are omitted, never faked).
@@ -877,15 +885,17 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
         for args in "status" "status verbose" "status numbered" \
                     "allow *" "deny *" "reject *" \
                     "--force delete *" "--force enable" "--force disable" \
-                    "default * incoming" "default * outgoing"; do
+                    "default allow incoming" "default deny incoming" \
+                    "default allow outgoing" "default deny outgoing"; do
             printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$ufw_bin" "$args"
         done
     fi
     if [ -n "$firewall_cmd_bin" ]; then
         for args in "--state" "--list-ports" "--list-rich-rules" \
-                    "--permanent --add-rich-rule=*" "--permanent --remove-rich-rule=*" \
-                    "--permanent --add-port=*" "--permanent --remove-port=*" \
-                    "--permanent --zone=public --set-target=*" \
+                    "--permanent --add-rich-rule *" "--permanent --remove-rich-rule *" \
+                    "--permanent --add-port *" "--permanent --remove-port *" \
+                    "--permanent --zone=public --set-target=DROP" \
+                    "--permanent --zone=public --set-target=ACCEPT" \
                     "--permanent --zone=public --get-target" "--reload"; do
             printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$firewall_cmd_bin" "$args"
         done
@@ -896,7 +906,9 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
         done
     fi
     if [ -n "$iptables_bin" ]; then
-        for args in "-S" "-S *" "-A *" "-D *" "-P * *"; do
+        for args in "-S" "-S *" "-A *" "-D *" \
+                    "-P INPUT ACCEPT" "-P INPUT DROP" \
+                    "-P OUTPUT ACCEPT" "-P OUTPUT DROP"; do
             printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$iptables_bin" "$args"
         done
     fi
@@ -909,7 +921,7 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
         for args in "-json address show" "-json route show *" "route show *" \
                     "-json route show" "route show" "address show" \
                     "addr add *" "addr del *" \
-                    "link set dev * up" "link set dev * down" "link set dev * mtu *" \
+                    "link set dev *" \
                     "route add *" "route del *" "route replace *"; do
             printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$ip_bin" "$args"
         done
@@ -949,9 +961,9 @@ install_sudoers_dropin() { # install/refresh $SUDOERS_FILE (root:root, 0440)
         || { rm -f "$tmp_file"; die "Step 3 failed: could not generate the sudoers drop-in content."; }
     chmod 0440 "$tmp_file"
     chown root:root "$tmp_file"
-    if ! visudo -cf "$tmp_file" >/dev/null 2>&1; then
+    if ! visudo_out="$(visudo -cf "$tmp_file" 2>&1)"; then
         rm -f "$tmp_file"
-        die "Step 3 failed: the generated sudoers drop-in did NOT pass 'visudo -cf'. Nothing was installed in /etc/sudoers.d - fix the generator in install.sh and re-run."
+        die "Step 3 failed: the generated sudoers drop-in did NOT pass 'visudo -cf': $visudo_out Nothing was installed in /etc/sudoers.d - fix the generator in install.sh and re-run."
     fi
     if [ -f "$SUDOERS_FILE" ] && cmp -s "$tmp_file" "$SUDOERS_FILE"; then
         rm -f "$tmp_file"
