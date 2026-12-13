@@ -3,10 +3,11 @@
 Reads interfaces / routes from iproute2 (``ip -json ...`` with a plain
 ``ip`` fallback) and mutates them with allowlisted ``ip`` argv only.
 Same privilege reality as the firewall service: the panel runs as user
-``lmp``, NOT root, so mutations fail with "Operation not permitted"
-unless the host grants the privilege. Detection reports
-``privileged: false`` in that case and mutations raise
-:class:`NetworkUnavailableError` (HTTP 503) — never a faked success.
+``lmp``, NOT root, so commands run via ``sudo -n`` under a
+least-privilege sudoers drop-in granted by the server owner. Detection
+reports ``privileged: false`` when the sudo-prefixed probe is refused
+and mutations raise :class:`NetworkUnavailableError` (HTTP 503) — never
+a faked success.
 
 Safety: bringing down the interface that carries the panel's own
 connection (the default-route interface) is refused unless the request
@@ -162,16 +163,17 @@ class NetworkService:
             )
 
     def is_privileged(self) -> bool:
-        """True when a read-only ``ip`` call succeeds.
+        """True when a read-only ``ip`` call succeeds via ``sudo -n``.
 
-        A permission refusal means the panel cannot manage the network
-        (it runs as unprivileged user ``lmp``); a missing binary or any
-        other failure is also reported as not privileged here, with the
-        detail carried in the raised error instead.
+        A sudo refusal means the panel cannot manage the network (the
+        sudoers drop-in is missing or does not cover this command); a
+        missing binary or any other failure is also reported as not
+        privileged here, with the detail carried in the raised error
+        instead.
         """
         self._require_ip()
         try:
-            self._run(["ip", "-json", "address", "show"])
+            self._run(["ip", "-json", "address", "show"], sudo=True)
             return True
         except NotPrivilegedError:
             return False
@@ -193,7 +195,7 @@ class NetworkService:
     def _default_route(self) -> dict | None:
         """The default route (gateway + interface), or None."""
         try:
-            proc = self._run(["ip", "-json", "route", "show", "default"])
+            proc = self._run(["ip", "-json", "route", "show", "default"], sudo=True)
             data = json.loads(proc.stdout or "[]")
             if data:
                 return {
@@ -205,7 +207,7 @@ class NetworkService:
             pass
         # Plain-text fallback: `default via 1.2.3.4 dev eth0 proto ...`
         try:
-            out = self._run(["ip", "route", "show", "default"]).stdout
+            out = self._run(["ip", "route", "show", "default"], sudo=True).stdout
             m = re.search(
                 r"default\s+via\s+(\S+)\s+dev\s+(\S+)", out or "")
             if m:
@@ -222,7 +224,7 @@ class NetworkService:
     def list_interfaces(self) -> dict:
         self._require_ip()
         try:
-            proc = self._run(["ip", "-json", "address", "show"])
+            proc = self._run(["ip", "-json", "address", "show"], sudo=True)
             raw = json.loads(proc.stdout or "[]")
         except NotPrivilegedError:
             raise NetworkUnavailableError(
@@ -265,7 +267,7 @@ class NetworkService:
     def _parse_ip_addr_plain(self) -> list[dict]:
         """Fallback parser for plain `ip addr` output (no -json)."""
         try:
-            out = self._run(["ip", "address", "show"]).stdout
+            out = self._run(["ip", "address", "show"], sudo=True).stdout
         except CommandError as exc:
             raise NetworkUnavailableError(
                 f"could not list interfaces: {exc}") from exc
@@ -311,7 +313,7 @@ class NetworkService:
     def list_routes(self) -> dict:
         self._require_ip()
         try:
-            proc = self._run(["ip", "-json", "route", "show"])
+            proc = self._run(["ip", "-json", "route", "show"], sudo=True)
             raw = json.loads(proc.stdout or "[]")
         except NotPrivilegedError:
             raise NetworkUnavailableError(
@@ -332,7 +334,7 @@ class NetworkService:
 
     def _parse_ip_route_plain(self) -> list[dict]:
         try:
-            out = self._run(["ip", "route", "show"]).stdout
+            out = self._run(["ip", "route", "show"], sudo=True).stdout
         except CommandError as exc:
             raise NetworkUnavailableError(
                 f"could not list routes: {exc}") from exc
@@ -381,7 +383,7 @@ class NetworkService:
         if not self._interface_exists(name):
             raise NetworkNotFoundError(f"no interface named {name!r}")
         try:
-            self._run(["ip", "addr", "add", f"{addr}/{pfx}", "dev", name])
+            self._run(["ip", "addr", "add", f"{addr}/{pfx}", "dev", name], sudo=True)
         except NotPrivilegedError:
             raise NetworkUnavailableError(
                 "network commands are refused on this host (permission denied)."
@@ -397,7 +399,7 @@ class NetworkService:
         if not self._interface_exists(name):
             raise NetworkNotFoundError(f"no interface named {name!r}")
         try:
-            self._run(["ip", "addr", "del", f"{addr}/{pfx}", "dev", name])
+            self._run(["ip", "addr", "del", f"{addr}/{pfx}", "dev", name], sudo=True)
         except NotPrivilegedError:
             raise NetworkUnavailableError(
                 "network commands are refused on this host (permission denied)."
@@ -427,7 +429,7 @@ class NetworkService:
                 )
         try:
             self._run(["ip", "link", "set", "dev", name,
-                       "up" if up else "down"])
+                       "up" if up else "down"], sudo=True)
         except NotPrivilegedError:
             raise NetworkUnavailableError(
                 "network commands are refused on this host (permission denied)."
@@ -445,7 +447,7 @@ class NetworkService:
         if not self._interface_exists(name):
             raise NetworkNotFoundError(f"no interface named {name!r}")
         try:
-            self._run(["ip", "link", "set", "dev", name, "mtu", str(value)])
+            self._run(["ip", "link", "set", "dev", name, "mtu", str(value)], sudo=True)
         except NotPrivilegedError:
             raise NetworkUnavailableError(
                 "network commands are refused on this host (permission denied)."
@@ -478,7 +480,7 @@ class NetworkService:
         if metric_value is not None:
             argv += ["metric", str(metric_value)]
         try:
-            self._run(argv)
+            self._run(argv, sudo=True)
         except NotPrivilegedError:
             raise NetworkUnavailableError(
                 "network commands are refused on this host (permission denied)."
@@ -500,7 +502,7 @@ class NetworkService:
         if iface:
             argv += ["dev", iface]
         try:
-            self._run(argv)
+            self._run(argv, sudo=True)
         except NotPrivilegedError:
             raise NetworkUnavailableError(
                 "network commands are refused on this host (permission denied)."
@@ -518,7 +520,7 @@ class NetworkService:
         if iface:
             argv += ["dev", iface]
         try:
-            self._run(argv)
+            self._run(argv, sudo=True)
         except NotPrivilegedError:
             raise NetworkUnavailableError(
                 "network commands are refused on this host (permission denied)."

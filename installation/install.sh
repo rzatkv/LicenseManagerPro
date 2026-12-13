@@ -11,6 +11,12 @@
 #     (Nginx reverse-proxies /api/ to the backend)
 #   - No domain? The script asks for the server's public IP and gets a
 #     Let's Encrypt certificate for <ip>.sslip.io (90 days, auto-renewed)
+#   - sudoers drop-in /etc/sudoers.d/license-manager granting the service
+#     user passwordless sudo for ONLY the exact firewall / `ip` commands
+#     the backend runs (via sudo -n); validated with visudo before install
+#   - Production-tree cleanliness: the deployed tree holds runtime files
+#     only - no tests, skills, AI/agent traces or .git (pruned after the
+#     code step, verified again at the end; a violation fails the install)
 #   - First admin account created automatically via the API
 #   - The script fetches the code itself (git clone of the GitHub repo)
 #     when the project files are not already on this machine, so the
@@ -25,7 +31,7 @@
 set -euo pipefail
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-    sed -n '2,24p' "$0"
+    sed -n '2,27p' "$0"
     printf '\nUsage: sudo ./install.sh [options]\n'
     printf '       sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/installation/install.sh)"\n'
     printf '\nOptions:\n'
@@ -228,8 +234,173 @@ mysql_password() { # prints a 24-char password satisfying validate_password MEDI
 }
 
 # ---------------------------------------------------------------------------
+# Production-tree cleanliness (2026-12-13: the server will be PRODUCTION)
+# ---------------------------------------------------------------------------
+# The deployed tree ($INSTALL_DIR) must hold runtime files ONLY: backend
+# app code, the frontend source + build, the installer, and the configs
+# the panel actually reads. No test files, no skills, no trace of tests /
+# skills / AI tooling, no dev/CI configs, and no .git directory may land
+# on the server. One set of lists drives everything below, so the prune
+# step, the final verification and the pytest suite can never drift apart.
+#
+# Deliberately KEPT (runtime files the panel reads - verified by grep):
+#   scripts/update.sh     - backend/services/updates.py executes it for
+#                           self-update (UPDATE_SCRIPT); never excluded.
+#   news.json, modules.json - backend/routers/news.py + services/downloads.py
+#                           read them (raw GitHub first, local file fallback).
+#   modules/              - the WHMCS/etc. module sources the panel serves
+#                           via GET /api/downloads.
+#   backend/.env.example  - placeholder values only, no real secrets.
+#   LICENSE, README.md, CHANGELOG.md, docs/banner.svg - project docs/assets.
+#   install.sh (repo root) - the legacy installer; an installer file, not
+#                           a test/skill/AI artifact.
+#   backend/pyproject.toml, package.json, package-lock.json, requirements.txt
+#                           - needed by the venv / npm build steps.
+# Deliberately NOT matched: anything under backend/venv, frontend/
+# node_modules or frontend/build - third-party packages and generated
+# output, not project files (their own bundled test files are not ours
+# to police, and deleting them would break the running panel).
+#
+# The self-update path (scripts/update.sh extracting a release tarball)
+# can reintroduce these files later - it is out of scope here and is
+# flagged for its own round; this installer only guarantees the tree
+# it deploys.
+
+# Exact relative paths (top level of the deployed tree) to remove.
+PRODUCTION_PRUNE_DIRS=(
+    .git                    # a clone's history must never sit on the server
+    backend/tests           # 67 pytest files (conftest.py + test_*.py)
+    frontend/scripts        # dev checks (check-demo/check-i18n); build does not use them
+    .github                 # CI workflows (none in the repo today; defensive)
+    skills                  # agent skills (none in the repo today; defensive)
+    custom-skills           # agent skills (none in the repo today; defensive)
+    .muse                   # AI-tooling traces (none in the repo today; defensive)
+    .cursor                 # AI-tooling traces (none in the repo today; defensive)
+    .agent                  # AI-tooling traces (none in the repo today; defensive)
+    .circleci               # CI config (none in the repo today; defensive)
+)
+PRODUCTION_PRUNE_FILES=(
+    docker-compose.yml      # Docker-mode deploy artifact; the installer is native
+    docker-compose.yaml
+    backend/Dockerfile      # Docker-mode build artifact; the installer is native
+    Dockerfile
+    scripts/build-module-zips.sh  # dev packaging tool (update.sh is kept!)
+    .gitlab-ci.yml          # CI config (none in the repo today; defensive)
+    .travis.yml             # CI config (none in the repo today; defensive)
+    .editorconfig           # editor config (none in the repo today; defensive)
+)
+# Directory basenames matched ANYWHERE in the project tree (except the
+# dependency/build subtrees - see list_production_violations).
+PRODUCTION_PRUNE_DIR_NAMES=(
+    skills custom-skills __tests__ fixtures testdata
+    .muse .cursor .agent .github
+)
+# File basenames matched ANYWHERE in the project tree (except the
+# dependency/build subtrees).
+PRODUCTION_PRUNE_FILE_NAMES=(
+    "test_*.py" "*_test.py" "conftest.py" "smoke_test_*.py"
+    "*.test.js" "*.test.jsx" "*.test.ts" "*.test.tsx"
+    "*.spec.js" "*.spec.jsx" "*.spec.ts" "*.spec.tsx"
+    "*.skill" "SKILL.md" "MEMORY.md" "AGENTS.md" "SOUL.md" "CLAUDE.md"
+    ".cursorrules" ".gitlab-ci.yml" ".travis.yml" ".editorconfig"
+    ".eslintrc" ".eslintrc.js" ".eslintrc.json" ".prettierrc" ".prettierrc.json"
+)
+
+# list_production_violations DIR - print one violating path per line
+# (nothing = clean). Scans only project-owned files: backend/venv,
+# frontend/node_modules and frontend/build are skipped, as above.
+list_production_violations() {
+    local dir="$1" rel="" name=""
+    local -a find_args=()
+    {
+    for rel in "${PRODUCTION_PRUNE_DIRS[@]}" "${PRODUCTION_PRUNE_FILES[@]}"; do
+        [ -e "$dir/$rel" ] && printf '%s\n' "$dir/$rel"
+    done
+    for name in "${PRODUCTION_PRUNE_DIR_NAMES[@]}"; do
+        find_args+=( -o -type d -name "$name" )
+    done
+    for name in "${PRODUCTION_PRUNE_FILE_NAMES[@]}"; do
+        find_args+=( -o -type f -name "$name" )
+    done
+    # Drop the leading "-o" from the first alternative.
+    find_args=("${find_args[@]:1}")
+    find "$dir" \
+        \( -path "$dir/backend/venv" -o -path "$dir/frontend/node_modules" \
+           -o -path "$dir/frontend/build" \) -prune -o \
+        \( "${find_args[@]}" \) -print 2>/dev/null
+    } | LC_ALL=C sort -u
+}
+
+# prune_production_tree DIR - delete every violating path in the tree.
+# Refuses anything that is not a LicenseManagerPro tree, and never runs
+# on / or an empty path. Paths come only from the fixed lists above and
+# the find scan - no user input ever reaches rm.
+prune_production_tree() {
+    local dir="$1" path="" count=0
+    [ -n "$dir" ] && [ "$dir" != "/" ] \
+        || die "Refusing to prune an empty or root path (got '$dir')."
+    [ -f "$dir/backend/main.py" ] && [ -f "$dir/frontend/package.json" ] \
+        || die "Refusing to prune '$dir': it is not a LicenseManagerPro tree (backend/main.py + frontend/package.json not found)."
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        case "$path" in
+            "$dir"/*) rm -rf -- "$path" || die "Could not remove '$path' while pruning the production tree." ;;
+            *) die "Refusing to prune '$path': it is outside '$dir'." ;;
+        esac
+        count=$((count + 1))
+    done <<EOF
+$(list_production_violations "$dir")
+EOF
+    info "Pruned the production tree ($count excluded path(s) removed: .git, tests, skills, AI traces, dev/CI configs)."
+}
+
+# verify_production_tree DIR - fail loudly if any excluded class is
+# present. Read-only; the install dies with the full list.
+verify_production_tree() {
+    local dir="$1" violations=""
+    violations="$(list_production_violations "$dir")"
+    if [ -n "$violations" ]; then
+        die "Production-tree check FAILED: files that must never be deployed were found in $dir:
+
+$violations
+
+Remove them from the source tree (or from the exclusion lists in install.sh if one of them is genuinely a runtime file) and re-run the installer."
+    fi
+    info "Production-tree check passed: no tests, skills, AI traces, dev/CI configs or .git in $dir."
+}
+
+# sync_runtime_from_clone - refresh a deployed tree that has no .git
+# (a previous install already pruned it). Clones to a temp dir, copies
+# the runtime files over the install dir (untracked files - .env, venv,
+# node_modules, build, .installed - are not in the clone, so they are
+# left alone), then prunes. Used by --repair only.
+sync_runtime_from_clone() {
+    local tmp_clone=""
+    tmp_clone="$(mktemp -d /tmp/lmp-clone-XXXXXX)" \
+        || die "Step 2 failed: could not create a temp directory for the fresh clone."
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would refresh from a fresh clone (no .git in the deployed tree): git clone --depth 1 --branch $BRANCH $REPO_URL <temp dir>, copy runtime files into $INSTALL_DIR, then prune tests/skills/AI files."
+        rm -rf "$tmp_clone"
+        return 0
+    fi
+    info "No .git in the deployed tree (pruned by an earlier install); refreshing from a fresh clone..."
+    git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$tmp_clone" \
+        || { rm -rf "$tmp_clone"; die "Step 2 failed: 'git clone $REPO_URL' did not succeed. Check the URL and network access to github.com."; }
+    cp -a "$tmp_clone/." "$INSTALL_DIR/" \
+        || { rm -rf "$tmp_clone"; die "Step 2 failed: could not copy the fresh clone into $INSTALL_DIR."; }
+    rm -rf "$tmp_clone"
+    prune_production_tree "$INSTALL_DIR"
+}
+
+# ---------------------------------------------------------------------------
 # Flags
 # ---------------------------------------------------------------------------
+# Hidden test/operator modes (used by backend/tests/
+# test_installer_production_tree.py; not shown in --help):
+#   --verify-production-tree=DIR  read-only check, exit 0 = clean, 1 = dirty
+#   --prune-production-tree=DIR   prune DIR in place, then exit
+CHECK_TREE=""
+PRUNE_TREE=""
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
@@ -240,12 +411,26 @@ for arg in "$@"; do
         --admin-email=*) ADMIN_EMAIL="${arg#--admin-email=}" ;;
         --install-dir=*) INSTALL_DIR="${arg#--install-dir=}" ;;
         --branch=*) BRANCH="${arg#--branch=}" ;;
+        --verify-production-tree=*) CHECK_TREE="${arg#--verify-production-tree=}" ;;
+        --prune-production-tree=*) PRUNE_TREE="${arg#--prune-production-tree=}" ;;
         --help|-h) ;; # handled above
         --admin-password=*|--db-password=*)
             die "Option '${arg%%=*}' was removed (security): a password on the command line is visible in 'ps' output and shell history. Set LMP_ADMIN_PASSWORD / LMP_DB_PASSWORD in the environment instead, or let the wizard ask for it with hidden input." ;;
         *) die "Unknown option: $arg (see --help)." ;;
     esac
 done
+
+# Test/operator modes run standalone (no root, no wizard, no install).
+if [ -n "$CHECK_TREE" ]; then
+    [ -d "$CHECK_TREE" ] || die "--verify-production-tree: '$CHECK_TREE' is not a directory."
+    verify_production_tree "$CHECK_TREE"
+    exit 0
+fi
+if [ -n "$PRUNE_TREE" ]; then
+    prune_production_tree "$PRUNE_TREE"
+    verify_production_tree "$PRUNE_TREE"
+    exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # Step 0 - checks: root, OS, ports, piped-run guard
@@ -460,7 +645,7 @@ pick_python() {
 
 if [ "$OS_FAMILY" = "debian" ]; then
     run apt-get update || die "Step 1 failed: 'apt-get update' did not succeed. Check network/DNS and re-run."
-    run apt-get install -y ca-certificates curl git gnupg lsb-release openssl \
+    run apt-get install -y ca-certificates curl git gnupg lsb-release openssl sudo \
         || die "Step 1 failed: could not install base packages."
     pick_python
     # Node.js 22 LTS via NodeSource.
@@ -494,7 +679,7 @@ if [ "$OS_FAMILY" = "debian" ]; then
         systemctl enable --now mysql || die "Step 1 failed: could not start the mysql service."
     fi
 else
-    run dnf install -y ca-certificates curl git gnupg openssl \
+    run dnf install -y ca-certificates curl git gnupg openssl sudo \
         || die "Step 1 failed: could not install base packages."
     pick_python
     # Node.js 22 LTS via NodeSource.
@@ -606,16 +791,164 @@ if [ -d "$INSTALL_DIR/.git" ]; then
         run git -C "$INSTALL_DIR" reset --hard "origin/$BRANCH" \
             || die "Step 2 failed: could not update the checkout to origin/$BRANCH."
     fi
+elif [ "$REPAIR" -eq 1 ]; then
+    # No .git: an earlier install already pruned it (the deployed tree
+    # must not contain it), or the tree came from a tarball. Refresh
+    # from a fresh clone instead of silently skipping the code update.
+    sync_runtime_from_clone
 else
     info "Project directory is not a git checkout; leaving it as-is."
+fi
+# Production-tree prune: the deployed tree holds runtime files only.
+# Runs here (right after the code lands) so tests/skills/AI traces never
+# sit on the server during the build, and the final check at the end of
+# the install verifies nothing reappeared.
+if [ "$DRY_RUN" = "1" ]; then
+    info "Would prune the production tree ($INSTALL_DIR): remove .git, backend/tests, test/skill/AI files and dev/CI configs (lists: PRODUCTION_PRUNE_* in install.sh). A final verification runs at the end of the install."
+else
+    prune_production_tree "$INSTALL_DIR"
 fi
 PROJECT_OWNER="$(stat -c %U "$INSTALL_DIR" 2>/dev/null || echo root)"
 info "Project directory: $INSTALL_DIR"
 
 # ---------------------------------------------------------------------------
+# Sudoers drop-in for the panel service user (firewall / network pages)
+# ---------------------------------------------------------------------------
+# The panel runs as $SERVICE_USER (not root), and the backend runs its
+# firewall / `ip` commands through `sudo -n`. This drop-in grants that user
+# passwordless sudo for ONLY those exact commands: every entry pins the
+# binary + fixed subcommand, and the trailing `*` covers only the
+# user-supplied tail (port numbers, IPs, interface names) - values the
+# backend validates server-side before argv is built. Never ALL, never a
+# wildcard on the binary or subcommand, no password handling.
+SUDOERS_FILE="/etc/sudoers.d/license-manager"
+# Filled in by render_sudoers_dropin: binaries absent on this host (their
+# entries are omitted, never faked).
+SUDOERS_SKIPPED=""
+
+render_sudoers_dropin() { # prints the drop-in content to stdout
+    local ufw_bin="" firewall_cmd_bin="" nft_bin="" iptables_bin=""
+    local systemctl_bin="" ip_bin="" args=""
+    SUDOERS_SKIPPED=""
+    # Binary paths are resolved at install time, not hard-coded: /usr/sbin
+    # vs /sbin differs between distributions.
+    ufw_bin="$(command -v ufw 2>/dev/null || true)"
+    firewall_cmd_bin="$(command -v firewall-cmd 2>/dev/null || true)"
+    nft_bin="$(command -v nft 2>/dev/null || true)"
+    iptables_bin="$(command -v iptables 2>/dev/null || true)"
+    systemctl_bin="$(command -v systemctl 2>/dev/null || true)"
+    ip_bin="$(command -v ip 2>/dev/null || true)"
+    [ -n "$ufw_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED ufw"
+    [ -n "$firewall_cmd_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED firewall-cmd"
+    [ -n "$nft_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED nft"
+    [ -n "$iptables_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED iptables"
+    [ -n "$systemctl_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED systemctl"
+    [ -n "$ip_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED ip"
+
+    printf '# LicenseManagerPro - generated by install.sh. Do not edit by hand;\n'
+    printf '# re-run ./install.sh --repair to regenerate.\n'
+    printf '# Grants the panel service user (%s) passwordless sudo ONLY for the\n' "$SERVICE_USER"
+    printf '# exact firewall / network commands the backend runs (via sudo -n).\n'
+    printf '# Each entry pins the binary + fixed subcommand; the trailing * covers\n'
+    printf '# only validated trailing arguments (ports, IPs, interface names).\n'
+
+    if [ -n "$ufw_bin" ]; then
+        for args in "status" "status verbose" "status numbered" \
+                    "allow *" "deny *" "reject *" \
+                    "--force delete *" "--force enable" "--force disable" \
+                    "default * incoming" "default * outgoing"; do
+            printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$ufw_bin" "$args"
+        done
+    fi
+    if [ -n "$firewall_cmd_bin" ]; then
+        for args in "--state" "--list-ports" "--list-rich-rules" \
+                    "--permanent --add-rich-rule=*" "--permanent --remove-rich-rule=*" \
+                    "--permanent --add-port=*" "--permanent --remove-port=*" \
+                    "--permanent --zone=public --set-target=*" \
+                    "--permanent --zone=public --get-target" "--reload"; do
+            printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$firewall_cmd_bin" "$args"
+        done
+    fi
+    if [ -n "$nft_bin" ]; then
+        for args in "-j list ruleset" "add rule *" "delete rule *"; do
+            printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$nft_bin" "$args"
+        done
+    fi
+    if [ -n "$iptables_bin" ]; then
+        for args in "-S" "-S *" "-A *" "-D *" "-P * *"; do
+            printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$iptables_bin" "$args"
+        done
+    fi
+    if [ -n "$systemctl_bin" ]; then
+        for args in "start firewalld" "stop firewalld"; do
+            printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$systemctl_bin" "$args"
+        done
+    fi
+    if [ -n "$ip_bin" ]; then
+        for args in "-json address show" "-json route show *" "route show *" \
+                    "-json route show" "route show" "address show" \
+                    "addr add *" "addr del *" \
+                    "link set dev * up" "link set dev * down" "link set dev * mtu *" \
+                    "route add *" "route del *" "route replace *"; do
+            printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$ip_bin" "$args"
+        done
+    fi
+}
+
+install_sudoers_dropin() { # install/refresh $SUDOERS_FILE (root:root, 0440)
+    local tmp_file=""
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would install sudoers drop-in $SUDOERS_FILE (root:root, mode 0440) granting $SERVICE_USER NOPASSWD for only the firewall/ip commands the backend runs:"
+        render_sudoers_dropin
+        if [ -n "$SUDOERS_SKIPPED" ]; then
+            info "Skipped (binary absent on this host, entries omitted):${SUDOERS_SKIPPED}"
+        fi
+        info "Would validate it first with: visudo -cf <temp file> (abort if invalid; nothing unvalidated is ever installed)"
+        return 0
+    fi
+    # Step 1 installs sudo, but a repair run on a system where sudo was
+    # removed since must not silently skip the drop-in.
+    if ! command -v sudo >/dev/null 2>&1; then
+        info "sudo is not installed; installing it (the drop-in needs it)."
+        if [ "$OS_FAMILY" = "debian" ]; then
+            apt-get install -y sudo || die "Step 3 failed: could not install sudo (needed for the sudoers drop-in)."
+        else
+            dnf install -y sudo || die "Step 3 failed: could not install sudo (needed for the sudoers drop-in)."
+        fi
+    fi
+    command -v visudo >/dev/null 2>&1 \
+        || die "Step 3 failed: 'visudo' was not found (it ships with the sudo package). The drop-in cannot be validated, so nothing was installed in /etc/sudoers.d."
+    [ -d /etc/sudoers.d ] \
+        || die "Step 3 failed: /etc/sudoers.d does not exist even though sudo is installed. Cannot install the sudoers drop-in."
+    tmp_file="$(mktemp /etc/sudoers.d/license-manager-tmp-XXXXXX)" \
+        || die "Step 3 failed: could not create a temp file in /etc/sudoers.d."
+    # Atomic install: write + validate the temp file, then rename it into
+    # place - a failed run never leaves a half-written file behind.
+    render_sudoers_dropin > "$tmp_file" \
+        || { rm -f "$tmp_file"; die "Step 3 failed: could not generate the sudoers drop-in content."; }
+    chmod 0440 "$tmp_file"
+    chown root:root "$tmp_file"
+    if ! visudo -cf "$tmp_file" >/dev/null 2>&1; then
+        rm -f "$tmp_file"
+        die "Step 3 failed: the generated sudoers drop-in did NOT pass 'visudo -cf'. Nothing was installed in /etc/sudoers.d - fix the generator in install.sh and re-run."
+    fi
+    if [ -f "$SUDOERS_FILE" ] && cmp -s "$tmp_file" "$SUDOERS_FILE"; then
+        rm -f "$tmp_file"
+        info "Sudoers drop-in $SUDOERS_FILE is already up to date."
+        return 0
+    fi
+    mv "$tmp_file" "$SUDOERS_FILE" \
+        || { rm -f "$tmp_file"; die "Step 3 failed: could not move the validated drop-in into $SUDOERS_FILE."; }
+    info "Installed sudoers drop-in $SUDOERS_FILE (root:root, mode 0440)."
+    if [ -n "$SUDOERS_SKIPPED" ]; then
+        info "Skipped (binary absent on this host, entries omitted):${SUDOERS_SKIPPED}"
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # Step 3 - service user + ownership
 # ---------------------------------------------------------------------------
-step "Step 3/10 - Creating the service user '$SERVICE_USER'"
+step "Step 3/10 - Creating the service user '$SERVICE_USER' + sudoers drop-in"
 
 if [ "$DRY_RUN" = "1" ]; then
     info "Would run: id -u $SERVICE_USER || useradd --system --home-dir $INSTALL_DIR --shell /usr/sbin/nologin $SERVICE_USER"
@@ -628,6 +961,10 @@ else
     run chown -R "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR" \
         || die "Step 3 failed: could not chown $INSTALL_DIR to $SERVICE_USER."
 fi
+
+# Sudoers drop-in for the firewall / network pages: runs on fresh installs
+# AND on --repair, so a repaired panel always has the current drop-in.
+install_sudoers_dropin
 
 # ---------------------------------------------------------------------------
 # Step 4 - backend virtualenv + dependencies
@@ -1084,6 +1421,21 @@ exists, log in with that account instead.)
 EOF
     fi
     rm -f "$REGISTER_JSON"
+fi
+
+# ---------------------------------------------------------------------------
+# Final check - production tree contains runtime files only
+# ---------------------------------------------------------------------------
+# Runs on fresh installs AND --repair, after every copy/build step, so a
+# file reintroduced by any step fails the install loudly instead of
+# silently landing on a production server. A failure here leaves no
+# .installed marker behind, so a re-run is not blocked by the guard.
+step "Final check - Production tree contains runtime files only"
+
+if [ "$DRY_RUN" = "1" ]; then
+    info "Would verify $INSTALL_DIR holds no tests, skills, AI traces, dev/CI configs or .git - and fail the install listing anything found."
+else
+    verify_production_tree "$INSTALL_DIR"
 fi
 
 # Marker file: proves an install exists (used by the re-run guard).

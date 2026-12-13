@@ -7,9 +7,10 @@ All host commands go through here so that:
 * a short timeout bounds every call,
 * permission failures are reported honestly instead of faked — the panel
   runs as user ``lmp`` (SERVICE_USER=lmp in installation/install.sh),
-  NOT root, so live firewall / ``ip`` commands fail with "Operation not
-  permitted" unless the host grants them (e.g. a sudoers drop-in, which
-  the panel never installs itself). Callers translate
+  NOT root, so live firewall / ``ip`` commands are run via
+  ``sudo -n`` under a least-privilege sudoers drop-in (granted by the
+  server owner; the panel never installs it and never handles a
+  password — ``-n`` fails instead of prompting). Callers translate
   :class:`NotPrivilegedError` into HTTP 503.
 
 The runner is a plain function so tests can inject a fake: services take
@@ -54,6 +55,11 @@ _PERMISSION_MARKERS = (
     "must be root",
     "requires root",
     "you need to be root",
+    # sudo -n refusals (no password prompt, no tty): the drop-in is
+    # missing or does not cover this exact command.
+    "a password is required",
+    "not allowed to execute",
+    "not allowed to run sudo",
 )
 
 
@@ -69,28 +75,37 @@ def is_permission_error(stderr: str, returncode: int | None) -> bool:
     return False
 
 
-def run_command(argv: list[str], timeout: int = DEFAULT_TIMEOUT_SECONDS):
+def run_command(argv: list[str], timeout: int = DEFAULT_TIMEOUT_SECONDS,
+                sudo: bool = False):
     """Run ``argv`` (explicit list, no shell) and return the CompletedProcess.
+
+    With ``sudo=True`` the executed argv is ``["sudo", "-n", *argv]``:
+    non-interactive sudo, so a missing drop-in fails with
+    NotPrivilegedError instead of prompting for a password. The
+    ``shutil.which`` check always looks up the real binary (``argv[0]``),
+    never ``"sudo"``.
 
     Raises:
         CommandNotFoundError: binary not on PATH.
-        NotPrivilegedError: the command failed with a permission refusal.
+        NotPrivilegedError: the command failed with a permission refusal
+            (including a sudo refusal).
         CommandError: any other non-zero exit, or a timeout.
     """
     if not argv:
         raise CommandError("empty command")
     if shutil.which(argv[0]) is None:
         raise CommandNotFoundError(f"command not found: {argv[0]}")
+    effective = ["sudo", "-n", *argv] if sudo else list(argv)
     try:
         proc = subprocess.run(
-            argv,
+            effective,
             capture_output=True,
             text=True,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
         raise CommandError(
-            f"command timed out after {timeout}s: {' '.join(argv)}"
+            f"command timed out after {timeout}s: {' '.join(effective)}"
         ) from None
     except PermissionError as exc:
         raise NotPrivilegedError(f"permission denied running {argv[0]}: {exc}") from exc
@@ -109,6 +124,12 @@ def run_command(argv: list[str], timeout: int = DEFAULT_TIMEOUT_SECONDS):
             stderr=proc.stderr,
         )
     return proc
+
+
+def run_privileged_command(argv: list[str],
+                           timeout: int = DEFAULT_TIMEOUT_SECONDS):
+    """Run ``argv`` via ``sudo -n`` (see :func:`run_command`)."""
+    return run_command(argv, timeout=timeout, sudo=True)
 
 
 def which(binary: str) -> str | None:

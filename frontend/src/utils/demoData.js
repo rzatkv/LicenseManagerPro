@@ -3830,10 +3830,27 @@ export async function mockRequest(method, endpoint, body) {
         if (!db.firewall) db.firewall = seed().firewall;
         return db.firewall;
     };
+    // Demo privilege toggle (2026-12-13, sudoers round): the demo can
+    // show BOTH privilege states. Set localStorage
+    // "lmp-demo-firewall-privileged" to "false" to preview the
+    // unprivileged read-only warning (status.privileged === false, and
+    // mutations answer 503 like the real API); any other value, or
+    // unset, means privileged. Default is privileged.
+    const demoFirewallPrivileged = () => {
+        try {
+            return localStorage.getItem("lmp-demo-firewall-privileged") !== "false";
+        } catch (e) { return true; }
+    };
+    const requireFirewallPrivileged = () => {
+        if (!demoFirewallPrivileged()) {
+            fail(503, "Firewall commands are refused on this host (permission denied).");
+        }
+    };
     if (method === "GET" && barePath === "/firewall/status") {
         requireRole(["admin"]);
         const fw = fwState();
-        return {backend: fw.backend, backend_label: fw.backend_label, os_name: fw.os_name, enabled: fw.enabled, default_incoming: fw.default_incoming, default_outgoing: fw.default_outgoing, available_backends: fw.available_backends, privileged: fw.privileged, message: fw.message};
+        const privileged = demoFirewallPrivileged();
+        return {backend: fw.backend, backend_label: fw.backend_label, os_name: fw.os_name, enabled: fw.enabled, default_incoming: fw.default_incoming, default_outgoing: fw.default_outgoing, available_backends: fw.available_backends, privileged, message: privileged ? fw.message : "Backend ufw detected but the panel runs as an unprivileged user: firewall commands are refused (permission denied). Grant the privilege on the host (e.g. a sudoers drop-in for the panel user) to manage the firewall from here."};
     }
     if (method === "GET" && barePath === "/firewall/rules") {
         requireRole(["admin"]);
@@ -3841,6 +3858,7 @@ export async function mockRequest(method, endpoint, body) {
     }
     if (method === "POST" && barePath === "/firewall/rules") {
         requireRole(["admin"]);
+        requireFirewallPrivileged();
         if (!body || !body.action || !body.direction) fail(400, "action and direction are required");
         const fw = fwState();
         const rule = {id: fw.nextRuleId++, action: body.action, direction: body.direction, protocol: body.protocol || "any", port: body.port == null || body.port === "" ? null : String(body.port), source: body.source || null, comment: body.comment || null, enabled: true};
@@ -3850,6 +3868,7 @@ export async function mockRequest(method, endpoint, body) {
     }
     if ((method === "PUT" || method === "DELETE") && parts[0] === "firewall" && parts[1] === "rules" && parts[2]) {
         requireRole(["admin"]);
+        requireFirewallPrivileged();
         const fw = fwState();
         const idx = fw.rules.findIndex((r) => String(r.id) === parts[2]);
         if (idx === -1) fail(404, "Rule not found");
@@ -3868,6 +3887,7 @@ export async function mockRequest(method, endpoint, body) {
     }
     if (method === "POST" && (barePath === "/firewall/enable" || barePath === "/firewall/disable")) {
         requireRole(["admin"]);
+        requireFirewallPrivileged();
         const fw = fwState();
         fw.enabled = barePath === "/firewall/enable";
         save();
@@ -3875,6 +3895,7 @@ export async function mockRequest(method, endpoint, body) {
     }
     if (method === "PUT" && barePath === "/firewall/defaults") {
         requireRole(["admin"]);
+        requireFirewallPrivileged();
         const fw = fwState();
         if (body && body.incoming) fw.default_incoming = body.incoming;
         if (body && body.outgoing) fw.default_outgoing = body.outgoing;

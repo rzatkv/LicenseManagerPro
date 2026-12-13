@@ -27,8 +27,11 @@ class FakeUfwRunner:
         self.default_outgoing = "allow"
         self.calls = []
 
-    def __call__(self, argv, timeout=10):
-        self.calls.append(list(argv))
+    def __call__(self, argv, timeout=10, sudo=False):
+        # Record the effective argv the real runner would execute:
+        # sudo-prefixed when the service asked for a privileged run.
+        self.calls.append(
+            (["sudo", "-n"] + list(argv)) if sudo else list(argv))
         if argv[:2] == ["ufw", "status"] and len(argv) == 2:
             return SimpleNamespace(
                 stdout=f"Status: {'active' if self.enabled else 'inactive'}\n")
@@ -146,7 +149,7 @@ def test_detect_no_backend():
 
 
 def test_detect_not_privileged():
-    def denied(argv, timeout=10):
+    def denied(argv, timeout=10, sudo=False):
         raise NotPrivilegedError("permission denied")
 
     service = FirewallService(runner=denied, which_fn=_which_ufw)
@@ -430,3 +433,64 @@ def test_http_requires_admin(client, auth_headers, fake_service):
                        json={"action": "allow", "direction": "in",
                              "protocol": "tcp", "port": "443"}
                        ).status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# sudo-prefixed execution (sudoers drop-in round, 2026-12-13)
+# ---------------------------------------------------------------------------
+
+def test_all_firewall_calls_are_sudo_prefixed():
+    runner = FakeUfwRunner([SSH_RULE])
+    service = FirewallService(runner=runner, which_fn=_which_ufw)
+    service.get_status()
+    service.list_rules()
+    service.add_rule(
+        {"action": "allow", "direction": "in", "protocol": "tcp",
+         "port": "443", "source": None}, "1.2.3.4")
+    service.set_enabled(False, "1.2.3.4")
+    service.set_enabled(True, "1.2.3.4")
+    service.set_defaults("deny", "allow", "1.2.3.4")
+    service.delete_rule("2", "1.2.3.4")
+    assert runner.calls, "no commands recorded"
+    for call in runner.calls:
+        assert call[:2] == ["sudo", "-n"], call
+        assert call[2] == "ufw", call
+
+
+class _SudoOnlyUfwRunner:
+    """Refuses unprivileged calls (no drop-in), delegates sudo ones."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.calls = []
+
+    def __call__(self, argv, timeout=10, sudo=False):
+        self.calls.append(
+            (["sudo", "-n"] + list(argv)) if sudo else list(argv))
+        if not sudo:
+            raise NotPrivilegedError("sudo: a password is required")
+        return self.inner(argv, timeout)
+
+
+def test_probe_privileged_only_when_sudo_succeeds():
+    service = FirewallService(
+        runner=_SudoOnlyUfwRunner(FakeUfwRunner([SSH_RULE])),
+        which_fn=_which_ufw)
+    assert service.get_status()["privileged"] is True
+    assert len(service.list_rules()["rules"]) == 1
+
+
+def test_sudo_refusal_is_unprivileged_and_mutations_503():
+    def refused(argv, timeout=10, sudo=False):
+        raise NotPrivilegedError("sudo: a password is required")
+
+    service = FirewallService(runner=refused, which_fn=_which_ufw)
+    assert service.get_status()["privileged"] is False
+    with pytest.raises(Exception) as excinfo:
+        service.list_rules()
+    assert excinfo.value.status_code == 503
+    with pytest.raises(Exception) as excinfo:
+        service.add_rule(
+            {"action": "allow", "direction": "in", "protocol": "tcp",
+             "port": "443", "source": None}, "1.2.3.4")
+    assert excinfo.value.status_code == 503

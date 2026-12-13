@@ -46,8 +46,11 @@ class FakeIpRunner:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, argv, timeout=10):
-        self.calls.append(list(argv))
+    def __call__(self, argv, timeout=10, sudo=False):
+        # Record the effective argv the real runner would execute:
+        # sudo-prefixed when the service asked for a privileged run.
+        self.calls.append(
+            (["sudo", "-n"] + list(argv)) if sudo else list(argv))
         if argv == ["ip", "-json", "address", "show"]:
             return SimpleNamespace(stdout=json.dumps(ADDRESS_JSON))
         if argv == ["ip", "-json", "route", "show", "default"]:
@@ -153,7 +156,8 @@ def test_down_default_interface_with_confirm_ok():
     service = _service()
     result = service.set_interface_state("eth0", False, confirm=True)
     assert result == {"name": "eth0", "state": "down"}
-    assert ["ip", "link", "set", "dev", "eth0", "down"] in service._run.calls
+    assert ["sudo", "-n", "ip", "link", "set", "dev", "eth0", "down"] \
+        in service._run.calls
 
 
 def test_down_non_default_interface_ok_without_confirm():
@@ -176,22 +180,22 @@ def test_add_address_argv():
     service = _service()
     assert service.add_address("eth0", "192.168.0.20", 24) == {
         "address": "192.168.0.20", "prefix": 24}
-    assert ["ip", "addr", "add", "192.168.0.20/24", "dev", "eth0"] \
-        in service._run.calls
+    assert ["sudo", "-n", "ip", "addr", "add", "192.168.0.20/24",
+            "dev", "eth0"] in service._run.calls
 
 
 def test_delete_address_argv():
     service = _service()
     service.delete_address("eth0", "192.168.0.20", 24)
-    assert ["ip", "addr", "del", "192.168.0.20/24", "dev", "eth0"] \
-        in service._run.calls
+    assert ["sudo", "-n", "ip", "addr", "del", "192.168.0.20/24",
+            "dev", "eth0"] in service._run.calls
 
 
 def test_set_mtu_argv():
     service = _service()
     assert service.set_mtu("eth0", 9000) == {"name": "eth0", "mtu": 9000}
-    assert ["ip", "link", "set", "dev", "eth0", "mtu", "9000"] \
-        in service._run.calls
+    assert ["sudo", "-n", "ip", "link", "set", "dev", "eth0", "mtu",
+            "9000"] in service._run.calls
 
 
 def test_add_route_argv():
@@ -200,23 +204,24 @@ def test_add_route_argv():
     assert result == {"destination": "10.1.0.0/16",
                       "gateway": "192.168.0.254",
                       "interface": "eth0", "metric": 200}
-    assert ["ip", "route", "add", "10.1.0.0/16", "via", "192.168.0.254",
-            "dev", "eth0", "metric", "200"] in service._run.calls
+    assert ["sudo", "-n", "ip", "route", "add", "10.1.0.0/16",
+            "via", "192.168.0.254", "dev", "eth0", "metric", "200"] \
+        in service._run.calls
 
 
 def test_delete_route_argv():
     service = _service()
     service.delete_route("10.0.0.0/8", "192.168.0.254", "eth0")
-    assert ["ip", "route", "del", "10.0.0.0/8", "via", "192.168.0.254",
-            "dev", "eth0"] in service._run.calls
+    assert ["sudo", "-n", "ip", "route", "del", "10.0.0.0/8",
+            "via", "192.168.0.254", "dev", "eth0"] in service._run.calls
 
 
 def test_set_gateway_argv():
     service = _service()
     assert service.set_gateway("192.168.0.1", "eth0") == {
         "gateway": "192.168.0.1", "interface": "eth0"}
-    assert ["ip", "route", "replace", "default", "via", "192.168.0.1",
-            "dev", "eth0"] in service._run.calls
+    assert ["sudo", "-n", "ip", "route", "replace", "default",
+            "via", "192.168.0.1", "dev", "eth0"] in service._run.calls
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +229,7 @@ def test_set_gateway_argv():
 # ---------------------------------------------------------------------------
 
 def test_privilege_refusal_is_503():
-    def denied(argv, timeout=10):
+    def denied(argv, timeout=10, sudo=False):
         raise NotPrivilegedError("permission denied")
 
     service = NetworkService(runner=denied, which_fn=_which_ip)
@@ -312,3 +317,62 @@ def test_http_requires_auth_and_admin(client, auth_headers, fake_service):
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.get("/api/network/interfaces",
                       headers=headers).status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# sudo-prefixed execution (sudoers drop-in round, 2026-12-13)
+# ---------------------------------------------------------------------------
+
+def test_all_network_calls_are_sudo_prefixed():
+    runner = FakeIpRunner()
+    service = NetworkService(runner=runner, which_fn=_which_ip)
+    service.list_interfaces()
+    service.list_routes()
+    service.add_address("eth0", "192.168.0.20", 24)
+    service.delete_address("eth0", "192.168.0.20", 24)
+    service.set_mtu("eth0", 1500)
+    service.add_route("10.1.0.0/16", "192.168.0.254", "eth0", 200)
+    service.delete_route("10.1.0.0/16", "192.168.0.254", "eth0")
+    service.set_gateway("192.168.0.1", "eth0")
+    service.set_interface_state("wlan0", True)
+    assert runner.calls, "no commands recorded"
+    for call in runner.calls:
+        assert call[:2] == ["sudo", "-n"], call
+        assert call[2] == "ip", call
+
+
+class _SudoOnlyIpRunner:
+    """Refuses unprivileged calls (no drop-in), delegates sudo ones."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.calls = []
+
+    def __call__(self, argv, timeout=10, sudo=False):
+        self.calls.append(
+            (["sudo", "-n"] + list(argv)) if sudo else list(argv))
+        if not sudo:
+            raise NotPrivilegedError("sudo: a password is required")
+        return self.inner(argv, timeout)
+
+
+def test_is_privileged_only_when_sudo_probe_succeeds():
+    service = NetworkService(
+        runner=_SudoOnlyIpRunner(FakeIpRunner()), which_fn=_which_ip)
+    assert service.is_privileged() is True
+    assert len(service.list_interfaces()["interfaces"]) == 3
+
+
+def test_sudo_refusal_is_unprivileged_and_mutations_503():
+    def refused(argv, timeout=10, sudo=False):
+        raise NotPrivilegedError(
+            "sudo: user lmp is not allowed to execute '/usr/sbin/ip'")
+
+    service = NetworkService(runner=refused, which_fn=_which_ip)
+    assert service.is_privileged() is False
+    with pytest.raises(Exception) as excinfo:
+        service.list_interfaces()
+    assert excinfo.value.status_code == 503
+    with pytest.raises(Exception) as excinfo:
+        service.set_mtu("eth0", 1500)
+    assert excinfo.value.status_code == 503

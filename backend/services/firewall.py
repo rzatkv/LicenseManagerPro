@@ -5,12 +5,11 @@ at request time (binary presence via shutil.which + a cheap read), and
 every response names the active backend.
 
 Privilege reality: the panel runs as user ``lmp``, NOT root, so on a real
-host the firewall commands fail with "Operation not permitted" unless the
-host grants them. Detection reports ``privileged: false`` in that case and
-every mutating method raises :class:`FirewallUnavailableError` (HTTP 503)
-— never a faked success. No sudo escalation, no password handling, no
-installer changes: granting the privilege (e.g. a sudoers drop-in) is a
-proposal for the server owner, not something this code installs.
+host the firewall commands run via ``sudo -n`` under a least-privilege
+sudoers drop-in granted by the server owner (the panel never installs
+it and never handles a password). Detection reports ``privileged: false``
+when the sudo-prefixed probe is refused and every mutating method raises
+:class:`FirewallUnavailableError` (HTTP 503) — never a faked success.
 
 Safety (SSH lockout guard): a change is refused (400) when it would leave
 no inbound SSH allow rule covering the admin's current IP (or
@@ -266,18 +265,18 @@ class FirewallService:
         """
         try:
             if backend == "ufw":
-                out = self._run(["ufw", "status"]).stdout
+                out = self._run(["ufw", "status"], sudo=True).stdout
                 enabled = "Status: active" in out
                 return enabled, True, out.strip().splitlines()[0] if out else ""
             if backend == "firewalld":
-                out = self._run(["firewall-cmd", "--state"]).stdout.strip()
+                out = self._run(["firewall-cmd", "--state"], sudo=True).stdout.strip()
                 return out == "running", True, out
             if backend == "nftables":
-                proc = self._run(["nft", "-j", "list", "ruleset"])
+                proc = self._run(["nft", "-j", "list", "ruleset"], sudo=True)
                 enabled = '"table"' in proc.stdout
                 return enabled, True, ""
             if backend == "iptables":
-                proc = self._run(["iptables", "-S"])
+                proc = self._run(["iptables", "-S"], sudo=True)
                 enabled = bool(proc.stdout.strip())
                 return enabled, True, ""
         except NotPrivilegedError:
@@ -360,7 +359,7 @@ class FirewallService:
         """Read (default_incoming, default_outgoing) for a backend."""
         try:
             if backend == "ufw":
-                out = self._run(["ufw", "status", "verbose"]).stdout
+                out = self._run(["ufw", "status", "verbose"], sudo=True).stdout
                 incoming = outgoing = None
                 for line in out.splitlines():
                     if line.startswith("Default:"):
@@ -376,13 +375,13 @@ class FirewallService:
                 return incoming, outgoing
             if backend == "firewalld":
                 out = self._run(
-                    ["firewall-cmd", "--permanent", "--zone=public", "--get-target"]
-                ).stdout.strip().lower()
+                    ["firewall-cmd", "--permanent", "--zone=public", "--get-target"],
+                    sudo=True).stdout.strip().lower()
                 target = {"drop": "deny", "reject": "deny",
                           "accept": "allow", "default": "allow"}.get(out)
                 return target, "allow"
             if backend == "iptables":
-                out = self._run(["iptables", "-S"]).stdout
+                out = self._run(["iptables", "-S"], sudo=True).stdout
                 incoming = outgoing = None
                 for line in out.splitlines():
                     if line.startswith("-P INPUT"):
@@ -402,7 +401,7 @@ class FirewallService:
         import json as _json
 
         try:
-            proc = self._run(["nft", "-j", "list", "ruleset"])
+            proc = self._run(["nft", "-j", "list", "ruleset"], sudo=True)
             data = _json.loads(proc.stdout or "{}")
         except (CommandError, ValueError):
             return None, None
@@ -533,14 +532,14 @@ class FirewallService:
                 )
         try:
             if backend == "ufw":
-                self._run(["ufw", "--force", "delete", str(rule_id)])
+                self._run(["ufw", "--force", "delete", str(rule_id)], sudo=True)
             elif backend == "iptables":
                 chain, _, num = str(rule_id).partition(":")
-                self._run(["iptables", "-D", chain, num])
+                self._run(["iptables", "-D", chain, num], sudo=True)
             elif backend == "nftables":
                 chain, _, handle = str(rule_id).partition(":")
                 self._run(["nft", "delete", "rule", "ip", "filter", chain,
-                           "handle", handle])
+                           "handle", handle], sudo=True)
             elif backend == "firewalld":
                 self._firewalld_delete(target)
         except NotPrivilegedError:
@@ -568,9 +567,9 @@ class FirewallService:
                 )
         try:
             if backend == "ufw":
-                self._run(["ufw", "--force", "enable" if enabled else "disable"])
+                self._run(["ufw", "--force", "enable" if enabled else "disable"], sudo=True)
             elif backend == "firewalld":
-                self._run(["systemctl", "start" if enabled else "stop", "firewalld"])
+                self._run(["systemctl", "start" if enabled else "stop", "firewalld"], sudo=True)
             else:
                 raise FirewallValidationError(
                     f"backend {backend} has no enable/disable switch"
@@ -603,18 +602,18 @@ class FirewallService:
                 )
         try:
             if backend == "ufw":
-                self._run(["ufw", "default", incoming, "incoming"])
-                self._run(["ufw", "default", outgoing, "outgoing"])
+                self._run(["ufw", "default", incoming, "incoming"], sudo=True)
+                self._run(["ufw", "default", outgoing, "outgoing"], sudo=True)
             elif backend == "iptables":
                 self._run(["iptables", "-P", "INPUT",
-                           "DROP" if incoming == "deny" else "ACCEPT"])
+                           "DROP" if incoming == "deny" else "ACCEPT"], sudo=True)
                 self._run(["iptables", "-P", "OUTPUT",
-                           "DROP" if outgoing == "deny" else "ACCEPT"])
+                           "DROP" if outgoing == "deny" else "ACCEPT"], sudo=True)
             elif backend == "firewalld":
                 target = "DROP" if incoming == "deny" else "ACCEPT"
                 self._run(["firewall-cmd", "--permanent", "--zone=public",
-                           f"--set-target={target}"])
-                self._run(["firewall-cmd", "--reload"])
+                           f"--set-target={target}"], sudo=True)
+                self._run(["firewall-cmd", "--reload"], sudo=True)
             elif backend == "nftables":
                 raise FirewallValidationError(
                     "nftables default policies are set on the chain and "
@@ -633,7 +632,7 @@ class FirewallService:
     # -- ufw ------------------------------------------------------------------
 
     def _ufw_list(self) -> list[dict]:
-        out = self._run(["ufw", "status", "numbered"]).stdout
+        out = self._run(["ufw", "status", "numbered"], sudo=True).stdout
         rules = []
         for line in out.splitlines():
             m = _UFW_NUMBERED_RE.match(line.strip())
@@ -682,7 +681,7 @@ class FirewallService:
             argv += ["proto", fields["protocol"]]
         if fields["comment"]:
             argv += ["comment", fields["comment"]]
-        self._run(argv)
+        self._run(argv, sudo=True)
         rules = self._ufw_list()
         # The new rule is the one matching the fields (ufw appends).
         for rule in reversed(rules):
@@ -710,7 +709,7 @@ class FirewallService:
     def _iptables_list(self) -> list[dict]:
         rules = []
         for chain, direction in (("INPUT", "in"), ("OUTPUT", "out")):
-            out = self._run(["iptables", "-S", chain]).stdout
+            out = self._run(["iptables", "-S", chain], sudo=True).stdout
             index = 0
             for line in out.splitlines():
                 line = line.strip()
@@ -775,7 +774,7 @@ class FirewallService:
         argv += ["-j", target]
         if fields["comment"]:
             argv += ["-m", "comment", "--comment", fields["comment"]]
-        self._run(argv)
+        self._run(argv, sudo=True)
         rules = self._iptables_list()
         for rule in reversed(rules):
             if (
@@ -794,7 +793,7 @@ class FirewallService:
     def _nft_list(self) -> list[dict]:
         import json as _json
 
-        proc = self._run(["nft", "-j", "list", "ruleset"])
+        proc = self._run(["nft", "-j", "list", "ruleset"], sudo=True)
         try:
             data = _json.loads(proc.stdout or "{}")
         except ValueError:
@@ -867,7 +866,7 @@ class FirewallService:
         argv.append(target)
         if fields["comment"]:
             argv += ["comment", fields["comment"]]
-        self._run(argv)
+        self._run(argv, sudo=True)
         rules = self._nft_list()
         for rule in reversed(rules):
             if (
@@ -888,7 +887,7 @@ class FirewallService:
         idx = 0
         try:
             ports = self._run(
-                ["firewall-cmd", "--list-ports"]).stdout.split()
+                ["firewall-cmd", "--list-ports"], sudo=True).stdout.split()
         except CommandError:
             ports = []
         for spec in ports:
@@ -908,7 +907,7 @@ class FirewallService:
             })
         try:
             rich = self._run(
-                ["firewall-cmd", "--list-rich-rules"]).stdout.splitlines()
+                ["firewall-cmd", "--list-rich-rules"], sudo=True).stdout.splitlines()
         except CommandError:
             rich = []
         for line in rich:
@@ -960,16 +959,16 @@ class FirewallService:
                 + target
             )
             self._run(["firewall-cmd", "--permanent",
-                       f"--add-rich-rule={rule}"])
-            self._run(["firewall-cmd", "--reload"])
+                       f"--add-rich-rule={rule}"], sudo=True)
+            self._run(["firewall-cmd", "--reload"], sudo=True)
             return {"id": f"rich:{fields['port']}", **fields, "enabled": True}
         if not fields["port"]:
             raise FirewallValidationError(
                 "firewalld port rules need a port (or a source for a rich rule)"
             )
         self._run(["firewall-cmd", "--permanent",
-                   f"--add-port={fields['port']}/{fields['protocol']}"])
-        self._run(["firewall-cmd", "--reload"])
+                   f"--add-port={fields['port']}/{fields['protocol']}"], sudo=True)
+        self._run(["firewall-cmd", "--reload"], sudo=True)
         return {"id": f"port:{fields['port']}/{fields['protocol']}",
                 **fields, "enabled": True}
 
@@ -978,8 +977,8 @@ class FirewallService:
         if rule_id.startswith("port:"):
             spec = rule_id.split(":", 1)[1]
             self._run(["firewall-cmd", "--permanent",
-                       f"--remove-port={spec}"])
-            self._run(["firewall-cmd", "--reload"])
+                       f"--remove-port={spec}"], sudo=True)
+            self._run(["firewall-cmd", "--reload"], sudo=True)
             return
         # Rich rule: rebuild its text from the parsed fields and remove it.
         action = {"allow": "accept", "deny": "drop",
@@ -992,5 +991,5 @@ class FirewallService:
                      f'protocol="{target["protocol"]}" ')
         rule += action
         self._run(["firewall-cmd", "--permanent",
-                   f"--remove-rich-rule={rule}"])
-        self._run(["firewall-cmd", "--reload"])
+                   f"--remove-rich-rule={rule}"], sudo=True)
+        self._run(["firewall-cmd", "--reload"], sudo=True)
