@@ -81,6 +81,17 @@ function SocialCallback() {
                 return;
             }
             const redirectUri = getSocialRedirectUri();
+            // Audit fix F2 (2026-12-13): linking a social identity
+            // needs the current password as a step-up. Profile asks
+            // for it before the OAuth redirect and stores it in
+            // sessionStorage (same place as the state nonce, same
+            // origin, cleared on tab close); the callback sends it
+            // with the link exchange and removes it immediately
+            // after, success or failure, so it never lingers.
+            let linkPassword = null;
+            try {
+                linkPassword = sessionStorage.getItem("lmp-oauth-link-password");
+            } catch (e) {}
             try {
                 if (intent === "login") {
                     const data = await post(`/auth/${provider}`, {code, redirect_uri: redirectUri});
@@ -93,13 +104,23 @@ function SocialCallback() {
                     }
                     router.push("/dashboard");
                 } else {
-                    await post(`/auth/${provider}/link`, {code, redirect_uri: redirectUri});
+                    await post(`/auth/${provider}/link`, {
+                        code,
+                        redirect_uri: redirectUri,
+                        ...(linkPassword ? {current_password: linkPassword} : {}),
+                    });
                     toast.success(t("social.linkedToast"));
                     router.push("/profile");
                 }
             } catch (err) {
                 if (err && err.status === 404) setError(t("social.noAccountLinked"));
                 else setError((err && err.message) || t("social.callbackError"));
+            } finally {
+                if (linkPassword !== null) {
+                    try {
+                        sessionStorage.removeItem("lmp-oauth-link-password");
+                    } catch (e) {}
+                }
             }
         })();
         return undefined;

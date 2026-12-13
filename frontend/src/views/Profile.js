@@ -7,7 +7,7 @@ import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
-import {startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
+import {startTelegramAuth, demoTelegramAuth, startOAuthRedirect, normalizePhone} from "../utils/socialAuth";
 import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
 import "../styles/SocialButtons.css";
 import CopyButton from "../components/CopyButton";
@@ -149,6 +149,25 @@ function Profile() {
     const [socialConfig, setSocialConfig] = useState(null);
     const [socialBusy, setSocialBusy] = useState("");
 
+    // Phone change (audit fix F1, 2026-12-13): changing the phone
+    // needs the current password AND a fresh SMS code sent to the NEW
+    // number (POST /auth/phone/change/request-code), proven at PUT
+    // /users/me together. The verification block below only shows
+    // while the typed number differs from the stored one.
+    const [phonePassword, setPhonePassword] = useState("");
+    const [phoneCode, setPhoneCode] = useState("");
+    const [phoneCodeSent, setPhoneCodeSent] = useState(false);
+    const [phoneCodeBusy, setPhoneCodeBusy] = useState(false);
+    const [phoneCodeDestination, setPhoneCodeDestination] = useState("");
+    const [phoneCodeDemo, setPhoneCodeDemo] = useState("");
+    // Social link (audit fix F2, 2026-12-13): linking needs the
+    // current password as a step-up. The link button opens this
+    // modal first; on confirm the password travels with the link
+    // request (directly for Telegram, via sessionStorage across the
+    // OAuth redirect for Google/GitHub — see SocialCallback).
+    const [linkProvider, setLinkProvider] = useState(null);
+    const [linkPassword, setLinkPassword] = useState("");
+
     const fetchSocialLinks = useCallback(async () => {
         try {
             setSocialLinks(await get("/auth/social-links"));
@@ -203,19 +222,53 @@ function Profile() {
         fetchSocialConfig();
     }, [fetchMe, fetchTwofaStatus, fetchSocialLinks, fetchSocialConfig]);
 
+    const phoneChanged = me ? normalizePhone(phone.trim()) !== normalizePhone(me.phone || "") && phone.trim() !== "" : false;
+
+    const handleSendPhoneCode = async () => {
+        const newPhone = phone.trim();
+        if (!newPhone) return;
+        setPhoneCodeBusy(true);
+        try {
+            const data = await post("/auth/phone/change/request-code", {phone: newPhone});
+            setPhoneCodeSent(true);
+            setPhoneCodeDestination((data && data.destination) || "");
+            setPhoneCodeDemo((data && data.demo_code) || "");
+            toast.success(t("profile.phoneCodeSentTo").replace("{destination}", (data && data.destination) || newPhone));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setPhoneCodeBusy(false);
+        }
+    };
+
     const handleSave = async (e) => {
         e.preventDefault();
+        // Audit fix F1: a changed phone is only accepted with the
+        // current password + the code sent to the new number; without
+        // them the backend 403s. An unchanged phone saves as before.
+        if (phoneChanged && (!phonePassword || !phoneCode.trim())) {
+            toast.error(t("profile.phoneChangeMissing"));
+            return;
+        }
         setSaving(true);
         try {
             const updated = await put("/users/me", {
                 display_name: displayName,
                 phone: phone.trim(),
                 avatar_url: avatarUrl || "",
+                ...(phoneChanged
+                    ? {current_password: phonePassword, phone_code: phoneCode.trim()}
+                    : {}),
             });
             setMe(updated);
             setDisplayName(updated.display_name || "");
             setPhone(updated.phone || "");
             setAvatarUrl(updated.avatar_url || null);
+            setPhonePassword("");
+            setPhoneCode("");
+            setPhoneCodeSent(false);
+            setPhoneCodeDemo("");
+            setPhoneCodeDestination("");
             // Update the cached user so the header avatar changes
             // immediately — without this the header kept showing the
             // initials from login time.
@@ -421,12 +474,59 @@ function Profile() {
     // through the Login API behind a brand button (v3.0.15) — the
     // widget iframe is gone (see socialAuth.js: its data-onauth eval
     // is blocked by the CSP, so the widget never rendered).
+    // Audit fix F2 (2026-12-13): linking needs the current password
+    // as a step-up — a stolen JWT alone must never attach a
+    // permanent passwordless login. The link button opens a password
+    // modal first (handleConfirmLink below); in demo mode the mock
+    // does not enforce it, so the modal is skipped there.
     const handleLinkSocial = (provider) => {
         const clientId = socialConfig && socialConfig[`${provider}_client_id`];
         if (!clientId) {
             toast.error(t("common.error"));
             return;
         }
+        if (DEMO_MODE) {
+            startOAuthRedirect(provider, "link", clientId);
+            return;
+        }
+        setLinkProvider(provider);
+        setLinkPassword("");
+    };
+
+    const handleConfirmLink = () => {
+        const provider = linkProvider;
+        const password = linkPassword;
+        if (!provider || !password) return;
+        setLinkProvider(null);
+        setLinkPassword("");
+        if (provider === "telegram") {
+            if (!socialConfig || !socialConfig.telegram_bot_id) {
+                toast.error(t("social.telegramNotConfigured"));
+                return;
+            }
+            setSocialBusy("telegram");
+            startTelegramAuth(
+                socialConfig.telegram_bot_id,
+                (auth) => handleTelegramLink(auth, password),
+                () => {
+                    setSocialBusy("");
+                    toast.error(t("social.telegramWidgetFailed"));
+                },
+            );
+            return;
+        }
+        const clientId = socialConfig && socialConfig[`${provider}_client_id`];
+        if (!clientId) {
+            toast.error(t("common.error"));
+            return;
+        }
+        // The OAuth round-trip leaves this page: the password rides
+        // in sessionStorage (same origin, cleared on tab close) and
+        // SocialCallback sends it with the link exchange, then
+        // removes it immediately (see SocialCallback.js).
+        try {
+            sessionStorage.setItem("lmp-oauth-link-password", password);
+        } catch (e) {}
         startOAuthRedirect(provider, "link", clientId);
     };
 
@@ -443,10 +543,17 @@ function Profile() {
         }
     };
 
-    const handleTelegramLink = async (auth) => {
+    const handleTelegramLink = async (auth, currentPassword) => {
         setSocialBusy("telegram");
         try {
-            await post("/auth/telegram/link", auth);
+            // Audit fix F2: the step-up password travels with the
+            // link request (Telegram has no OAuth redirect to carry
+            // it across — it is sent directly, same as Google/GitHub
+            // via SocialCallback).
+            await post("/auth/telegram/link", {
+                ...auth,
+                ...(currentPassword ? {current_password: currentPassword} : {}),
+            });
             await fetchSocialLinks();
             toast.success(t("social.linkedToast"));
         } catch (err) {
@@ -470,15 +577,10 @@ function Profile() {
             toast.error(t("social.telegramNotConfigured"));
             return;
         }
-        setSocialBusy("telegram");
-        startTelegramAuth(
-            socialConfig.telegram_bot_id,
-            (auth) => handleTelegramLink(auth),
-            () => {
-                setSocialBusy("");
-                toast.error(t("social.telegramWidgetFailed"));
-            },
-        );
+        // Live mode: confirm the current password first (audit fix
+        // F2); the modal's confirm starts the Telegram auth popup.
+        setLinkProvider("telegram");
+        setLinkPassword("");
     };
 
     const name = displayName || (me && me.email) || "";
@@ -563,6 +665,49 @@ function Profile() {
                                     value={phone}
                                     onChange={(e) => setPhone(e.target.value)}
                                 />
+                                {/* Phone change (audit fix F1): a new
+                                    number is only accepted with the
+                                    current password + the code sent to
+                                    that number — this block shows only
+                                    while the number differs. */}
+                                {phoneChanged && (
+                                    <div className="phone-change-verify">
+                                        <p className="hint">{t("profile.phoneChangeHint")}</p>
+                                        <label className="field-label" htmlFor="profile-phone-password">
+                                            {t("profile.currentPassword")}
+                                        </label>
+                                        <input
+                                            id="profile-phone-password"
+                                            type="password"
+                                            autoComplete="current-password"
+                                            value={phonePassword}
+                                            onChange={(e) => setPhonePassword(e.target.value)}
+                                        />
+                                        <label className="field-label" htmlFor="profile-phone-code">
+                                            {t("profile.phoneCode")}
+                                        </label>
+                                        <div className="form-row">
+                                            <input
+                                                id="profile-phone-code"
+                                                type="text"
+                                                inputMode="numeric"
+                                                autoComplete="one-time-code"
+                                                placeholder={t("profile.codePlaceholder")}
+                                                value={phoneCode}
+                                                onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                                            />
+                                            <button type="button" className="btn-ghost" onClick={handleSendPhoneCode} disabled={phoneCodeBusy}>
+                                                {t("profile.sendPhoneCode")}
+                                            </button>
+                                        </div>
+                                        {phoneCodeSent && (
+                                            <p className="hint">{t("profile.phoneCodeSentTo").replace("{destination}", phoneCodeDestination || phone.trim())}</p>
+                                        )}
+                                        {phoneCodeDemo && (
+                                            <p className="hint-box">{t("profile.demoPhoneCodeNote").replace("{code}", phoneCodeDemo)}</p>
+                                        )}
+                                    </div>
+                                )}
                                 <label className="field-label" htmlFor="profile-email">
                                     {t("profile.email")}
                                 </label>
@@ -935,6 +1080,40 @@ function Profile() {
                             {t("profile.changePassword")}
                         </button>
                     </div>
+                </div>
+            </Modal>
+            {/* Social-link password confirmation (audit fix F2): the
+                current password is the step-up for linking any
+                provider — Google/GitHub carry it across the OAuth
+                redirect via sessionStorage (see SocialCallback),
+                Telegram sends it directly with the link request. */}
+            <Modal open={!!linkProvider} title={t("profile.linkAccount")} onClose={() => { setLinkProvider(null); setLinkPassword(""); }}>
+                <p className="hint">{t("profile.confirmLinkPassword")}</p>
+                <label className="field-label" htmlFor="profile-link-password">
+                    {t("profile.currentPassword")}
+                </label>
+                <input
+                    id="profile-link-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={linkPassword}
+                    onChange={(e) => setLinkPassword(e.target.value)}
+                    autoFocus
+                />
+                <div className="form-row">
+                    <button type="button" onClick={handleConfirmLink} disabled={!linkPassword}>
+                        {t("social.link")}
+                    </button>
+                    <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => {
+                            setLinkProvider(null);
+                            setLinkPassword("");
+                        }}
+                    >
+                        {t("common.cancel")}
+                    </button>
                 </div>
             </Modal>
         </div>

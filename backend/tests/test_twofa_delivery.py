@@ -138,6 +138,13 @@ def test_attempts_limit(client, auth_headers, monkeypatch):
     monkeypatch.setattr("services.mail.send_mail", lambda db, to, s, b: True)
     _enable_totp(client, auth_headers)
     _set_channel(client, auth_headers, "email")
+    # Audit fix F6: /2fa/verify (called by _enable_totp above) now
+    # shares the per-IP 2FA rate-limit bucket with /verify-2fa, so
+    # clear the bucket here — the loop below must see 5 plain 401s
+    # (the per-account lockout), not a 429 from the setup call.
+    from utils.rate_limit import reset_rate_limits
+
+    reset_rate_limits()
     resp = client.post(
         "/api/auth/login",
         json={"email": "admin@example.com", "password": "adminpass123"},

@@ -138,8 +138,11 @@ def test_security_headers_on_api_response(client, auth_headers):
 
 
 def test_no_csp_on_docs(client):
+    # Audit fix D#7: /docs is disabled by default (LMP_ENABLE_DOCS
+    # unset), so it 404s — and a 404 still carries the hardening
+    # headers but no CSP.
     response = client.get("/docs")
-    assert response.status_code == 200
+    assert response.status_code == 404
     assert "Content-Security-Policy" not in response.headers
     # The other hardening headers still apply everywhere.
     assert response.headers["X-Content-Type-Options"] == "nosniff"

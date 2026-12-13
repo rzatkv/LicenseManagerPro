@@ -6,6 +6,13 @@ import {API_BASE_URL, DEMO_MODE} from "../config";
 // though it never ran there. A dynamic import keeps it in a separate
 // chunk that only the demo build loads; the main bundle carries no
 // demo secrets at all.
+// Audit E#5 (2026-12-13): the dynamic import ALONE did not remove the
+// chunk from production builds — the bundler still emitted it. The
+// demo branch in login() below therefore tests the build-time env
+// literal directly (see the same note in utils/api.js): the imported
+// DEMO_MODE binding stays a runtime read the minifier cannot fold,
+// while the literal folds in-module and the dead branch — with its
+// import — is eliminated. Do NOT "simplify" it back to DEMO_MODE.
 const loadMockRequest = async () => (await import("./demoData")).mockRequest;
 
 const USER_KEY = "lmp-user";
@@ -120,7 +127,7 @@ export async function refreshCurrentUser() {
 }
 
 export const login = async (email, password, captcha) => {
-    if (DEMO_MODE) {
+    if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
         // Demo: go through the mock login so the captcha is actually
         // verified (the mock fails closed on a wrong/missing answer when
         // captcha is on) and 2FA is honoured. No seed user has TOTP on,

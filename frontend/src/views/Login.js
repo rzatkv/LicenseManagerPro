@@ -15,6 +15,7 @@ import Modal from "../components/Modal";
 import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT, readBrandingCache, writeBrandingCache, brandingPayloadToCache} from "../utils/branding";
 import "../styles/Login.css";
 import {LogIn, ShieldCheck} from "lucide-react";
+import Link from "next/link";
 import OtpInput from "../components/OtpInput";
 
 // OTP page visual (12-13 redesign): a static SVG phone mockup —
@@ -52,7 +53,7 @@ function Login() {
     const {resolved} = useTheme();
     const isDark = resolved === "dark";
     const [identifier, setIdentifier] = useState(DEMO_MODE ? "demo@demo.com" : "");
-    const [password, setPassword] = useState(DEMO_MODE ? "demo1234" : "");
+    const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     // v3.0.14: social login config (public) + phone-login code step.
     const [socialConfig, setSocialConfig] = useState(null);
@@ -199,6 +200,34 @@ function Login() {
         return () => { cancelled = true; };
     }, []);
     useEffect(() => fetchBranding(), [fetchBranding]);
+
+    // Audit E#5 (2026-12-13): the demo password used to be a literal
+    // in this file and inside the demoNotice translation — both
+    // shipped in the production bundle although demo mode never runs
+    // there. The password now lives only in utils/demoData.js (excluded from non-demo builds by
+    // next.config.js) and is loaded lazily here, in demo mode only,
+    // to prefill the password field and fill the demo notice. The
+    // prefill only fills an untouched field, so a fast typist never
+    // loses what they typed.
+    const [demoPassword, setDemoPassword] = useState("");
+    useEffect(() => {
+        // Audit E#5: the direct env literal (not the imported DEMO_MODE
+        // binding — see utils/api.js) so the bundler folds this branch
+        // dead in production builds and the demoData import below is
+        // eliminated from the bundle.
+        if (process.env.NEXT_PUBLIC_DEMO_MODE !== "true") return undefined;
+        let cancelled = false;
+        import("../utils/demoData")
+            .then((m) => {
+                if (cancelled || !m.DEMO_PASSWORD) return;
+                setDemoPassword(m.DEMO_PASSWORD);
+                setPassword((prev) => prev || m.DEMO_PASSWORD);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, []);
     useEffect(() => {
         const onBrandingChanged = (event) => {
             const detail = (event && event.detail) || {};
@@ -862,9 +891,9 @@ function Login() {
                     {brandImg("login-logo", displayName)}
                     {brandingReady ? <h1>{displayName}</h1> : <h1 className="login-name--pending" aria-hidden="true">{"\u00a0"}</h1>}
                     <p className="login-subtitle">{t("login.subtitle")}</p>
-                    {DEMO_MODE && (
+                    {DEMO_MODE && demoPassword && (
                         <div className="demo-notice" style={{marginBottom: 12}}>
-                            {t("login.demoNotice")}
+                            {t("login.demoNotice").replace("{demoPassword}", demoPassword)}
                         </div>
                     )}
                     {error && <div className="error-message">{error}</div>}
@@ -974,7 +1003,14 @@ function Login() {
                         {forgotSent && <p className="login-subtitle">{t("login.resetLinkSent")}</p>}
                         {forgotDemoToken && (
                             <p className="login-subtitle">
-                                {t("login.demoResetToken")}: <a href={`#/reset-password?token=${encodeURIComponent(forgotDemoToken)}`}>{forgotDemoToken}</a>
+                                {/* Audit E#6 (2026-12-13): the demo reset
+                                    link used to be a hash fragment
+                                    (`#/reset-password?token=...`), a
+                                    leftover from the HashRouter demo —
+                                    dead under App Router. It is now a
+                                    real route (next/link also applies
+                                    the demo basePath). */}
+                                {t("login.demoResetToken")}: <Link href={`/reset-password?token=${encodeURIComponent(forgotDemoToken)}`}>{forgotDemoToken}</Link>
                             </p>
                         )}
                     </form>

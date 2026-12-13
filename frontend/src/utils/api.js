@@ -6,6 +6,15 @@ import {API_BASE_URL, DEMO_MODE} from "../config";
 // though it never ran there. A dynamic import keeps it in a separate
 // chunk that only the demo build loads; the main bundle carries no
 // demo secrets at all.
+// Audit E#5 (2026-12-13): the dynamic import ALONE did not remove the
+// chunk from production builds — the bundler still emitted it. The
+// demo branches below therefore test the build-time env literal
+// directly (`process.env.NEXT_PUBLIC_DEMO_MODE === "true"`, inlined
+// as "false" by the `env` default in next.config.js) instead of the
+// imported DEMO_MODE binding: a cross-module binding stays a runtime
+// read the minifier cannot fold, while the literal folds in-module
+// and the dead branch — with its import — is eliminated. Do NOT
+// "simplify" these back to DEMO_MODE; that re-ships the demo secrets.
 const loadMockRequest = async () => (await import("./demoData")).mockRequest;
 
 const authHeaders = () => {
@@ -56,7 +65,7 @@ const handleResponse = async (response, endpoint) => {
 // nothing, as before). Errors are logged as `${METHOD} ${endpoint}
 // failed:` and rethrown in both modes.
 async function request(method, endpoint, body) {
-    if (DEMO_MODE) {
+    if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
         try {
             return await (await loadMockRequest())(method, endpoint, body);
         } catch (error) {
@@ -159,7 +168,7 @@ export const postForm = async (endpoint, formData) => {
 export const getList = async (path, {skip = 0, limit = 10} = {}) => {
     const sep = path.includes("?") ? "&" : "?";
     const url = `${path}${sep}skip=${skip}&limit=${limit}`;
-    if (DEMO_MODE) {
+    if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
         try {
             const data = await (await loadMockRequest())("GET", url);
             if (data && Array.isArray(data.items)) {

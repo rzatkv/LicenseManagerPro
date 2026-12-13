@@ -85,7 +85,8 @@ def test_boot_refuses_default_secret_key(monkeypatch):
     with pytest.raises(RuntimeError, match="SECRET_KEY is still the shipped default"):
         main_module._require_real_secret_key()
     # A real secret boots fine, and the explicit local-dev opt-in does too.
-    monkeypatch.setattr(main_module, "SECRET_KEY", "a-long-random-test-secret")
+    # (Audit fix D#11: the "real" secret here must be >= 32 chars.)
+    monkeypatch.setattr(main_module, "SECRET_KEY", "a-long-random-test-secret-0123456789")
     main_module._require_real_secret_key()
     monkeypatch.setattr(main_module, "SECRET_KEY", main_module.DEFAULT_SECRET_KEY)
     monkeypatch.setenv("LMP_ALLOW_DEFAULT_SECRET", "1")

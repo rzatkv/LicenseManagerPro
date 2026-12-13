@@ -16,7 +16,9 @@ TEST_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test.db
 if os.path.exists(TEST_DB_PATH):
     os.remove(TEST_DB_PATH)
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
-os.environ["SECRET_KEY"] = "test-secret-key-for-pytest-only"
+# Audit fix D#11: the test secret is 64 characters — the boot check
+# refuses anything under 32.
+os.environ["SECRET_KEY"] = "test-secret-key-for-pytest-only-0123456789abcdef0123456789abcdef"
 
 from database import Base, SessionLocal, engine, get_db  # noqa: E402
 from main import app  # noqa: E402

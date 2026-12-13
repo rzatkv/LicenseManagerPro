@@ -64,10 +64,14 @@ def _is_sensitive_key(key: str) -> bool:
 @router.get("/license-security", response_model=LicenseSecurityConfig)
 def get_license_security(
     db: Session = Depends(get_db),
-    _current_user=Depends(get_current_user),
+    _current_user=Depends(require_permission("security:license-locking")),
 ):
     """The global license-security config (v2.3, typed; also stored as
-    the `license_security` system setting)."""
+    the `license_security` system setting).
+
+    Security audit B-F8: the GET was open to every authenticated user
+    while the PUT needs security:license-locking — both now need it.
+    """
     return security_service.get_license_security_config(db)
 
 
@@ -434,10 +438,18 @@ def get_logo_file(name: str):
     unauthenticated). The filename is allow-listed and resolved
     inside the uploads dir; anything else 404s."""
     path, media_type = logo_upload_service.logo_file_path(name)
+    # Audit fix C-F3: an SVG is an XML document a browser can execute
+    # when navigated to directly, so it is served as a download, never
+    # inline. (The API CSP default-src 'none' is a second layer; the
+    # attachment disposition is the one that stops direct execution.)
+    # Raster logos stay inline — they cannot run code.
+    headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+    if media_type == "image/svg+xml":
+        headers["Content-Disposition"] = f'attachment; filename="{name}"'
     return FileResponse(
         path,
         media_type=media_type,
-        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        headers=headers,
     )
 
 

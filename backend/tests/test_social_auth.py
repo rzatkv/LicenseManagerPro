@@ -211,7 +211,7 @@ def test_telegram_login_success(client, auth_headers):
     _set_telegram_config(client, auth_headers)
     link = client.post(
         "/api/auth/telegram/link",
-        json=_telegram_payload(999),
+        json={**_telegram_payload(999), "current_password": "adminpass123"},
         headers=auth_headers,
     )
     assert link.status_code == 200, link.text
@@ -254,7 +254,7 @@ def test_telegram_link_stores_id_and_unlink_clears(client, auth_headers):
     assert _db_user().telegram_id is None
     resp = client.post(
         "/api/auth/telegram/link",
-        json=_telegram_payload(999),
+        json={**_telegram_payload(999), "current_password": "adminpass123"},
         headers=auth_headers,
     )
     assert resp.status_code == 200, resp.text
@@ -274,15 +274,17 @@ def test_telegram_link_conflict_409(client, auth_headers):
     assert (
         client.post(
             "/api/auth/telegram/link",
-            json=_telegram_payload(999),
+            json={**_telegram_payload(999), "current_password": "adminpass123"},
             headers=auth_headers,
         ).status_code
         == 200
     )
-    other_headers = _make_user_token(client, auth_headers, "second@example.com")
+    other_headers = _make_user_token(
+        client, auth_headers, "second@example.com", "secondpass123"
+    )
     resp = client.post(
         "/api/auth/telegram/link",
-        json=_telegram_payload(999),
+        json={**_telegram_payload(999), "current_password": "secondpass123"},
         headers=other_headers,
     )
     assert resp.status_code == 409, resp.text
@@ -305,7 +307,8 @@ def test_google_login_success(client, auth_headers, monkeypatch):
     assert (
         client.post(
             "/api/auth/google/link",
-            json={"code": "auth-code", "redirect_uri": "https://example.com/cb"},
+            json={"code": "auth-code", "redirect_uri": "https://example.com/cb",
+                  "current_password": "adminpass123"},
             headers=auth_headers,
         ).status_code
         == 200
@@ -373,7 +376,8 @@ def test_google_link_unlink_roundtrip(client, auth_headers, monkeypatch):
     monkeypatch.setattr(
         "services.social_auth.create_google_client", lambda: _google_client()
     )
-    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb"}
+    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb",
+            "current_password": "adminpass123"}
     assert client.post("/api/auth/google/link", json=body, headers=auth_headers).json() == {"linked": True}
     assert client.get("/api/auth/social-links", headers=auth_headers).json()["google_linked"] is True
     assert client.post("/api/auth/google/unlink", headers=auth_headers).json() == {"linked": False}
@@ -386,11 +390,16 @@ def test_google_link_conflict_409(client, auth_headers, monkeypatch):
     monkeypatch.setattr(
         "services.social_auth.create_google_client", lambda: _google_client()
     )
-    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb"}
+    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb",
+            "current_password": "adminpass123"}
     assert client.post("/api/auth/google/link", json=body, headers=auth_headers).status_code == 200
-    other_headers = _make_user_token(client, auth_headers, "second@example.com")
+    other_headers = _make_user_token(
+        client, auth_headers, "second@example.com", "secondpass123"
+    )
     assert (
-        client.post("/api/auth/google/link", json=body, headers=other_headers).status_code
+        client.post("/api/auth/google/link",
+                    json={**body, "current_password": "secondpass123"},
+                    headers=other_headers).status_code
         == 409
     )
 
@@ -449,7 +458,8 @@ def test_github_login_success(client, auth_headers, monkeypatch):
     monkeypatch.setattr(
         "services.social_auth.create_github_client", lambda: _github_client()
     )
-    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb"}
+    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb",
+            "current_password": "adminpass123"}
     assert client.post("/api/auth/github/link", json=body, headers=auth_headers).status_code == 200
     assert _db_user().github_id == "424242"
     resp = client.post("/api/auth/github", json=body)
@@ -511,7 +521,8 @@ def test_github_link_unlink_roundtrip(client, auth_headers, monkeypatch):
     monkeypatch.setattr(
         "services.social_auth.create_github_client", lambda: _github_client()
     )
-    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb"}
+    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb",
+            "current_password": "adminpass123"}
     assert client.post("/api/auth/github/link", json=body, headers=auth_headers).json() == {"linked": True}
     assert client.get("/api/auth/social-links", headers=auth_headers).json()["github_linked"] is True
     assert client.post("/api/auth/github/unlink", headers=auth_headers).json() == {"linked": False}
@@ -523,11 +534,16 @@ def test_github_link_conflict_409(client, auth_headers, monkeypatch):
     monkeypatch.setattr(
         "services.social_auth.create_github_client", lambda: _github_client()
     )
-    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb"}
+    body = {"code": "auth-code", "redirect_uri": "https://example.com/cb",
+            "current_password": "adminpass123"}
     assert client.post("/api/auth/github/link", json=body, headers=auth_headers).status_code == 200
-    other_headers = _make_user_token(client, auth_headers, "second@example.com")
+    other_headers = _make_user_token(
+        client, auth_headers, "second@example.com", "secondpass123"
+    )
     assert (
-        client.post("/api/auth/github/link", json=body, headers=other_headers).status_code
+        client.post("/api/auth/github/link",
+                    json={**body, "current_password": "secondpass123"},
+                    headers=other_headers).status_code
         == 409
     )
 
@@ -594,6 +610,9 @@ def test_branding_is_public_and_returns_defaults(client):
         "logo_url": "./logo.svg",
         "logo_url_light": "",
         "logo_url_dark": "",
+        # Meta description (Next.js migration, 2026-12-13): the branding
+        # response carries the admin-set <meta name="description"> value.
+        "site_meta_description": "License Manager Pro - manage API keys, licenses, users and system settings",
     }
 
 
@@ -624,6 +643,8 @@ def test_branding_returns_configured_values(client, auth_headers):
         "logo_url": "data:image/png;base64,AAAA",
         "logo_url_light": "data:image/png;base64,BBBB",
         "logo_url_dark": "data:image/png;base64,CCCC",
+        # site_meta_description unset here, so it falls back to the default.
+        "site_meta_description": "License Manager Pro - manage API keys, licenses, users and system settings",
     }
 
 
@@ -645,7 +666,7 @@ def test_social_links_reflects_linked_state(client, auth_headers, monkeypatch):
     assert (
         client.post(
             "/api/auth/telegram/link",
-            json=_telegram_payload(999),
+            json={**_telegram_payload(999), "current_password": "adminpass123"},
             headers=auth_headers,
         ).status_code
         == 200
@@ -653,7 +674,8 @@ def test_social_links_reflects_linked_state(client, auth_headers, monkeypatch):
     assert (
         client.post(
             "/api/auth/google/link",
-            json={"code": "c", "redirect_uri": "https://example.com/cb"},
+            json={"code": "c", "redirect_uri": "https://example.com/cb",
+                  "current_password": "adminpass123"},
             headers=auth_headers,
         ).status_code
         == 200
@@ -661,7 +683,8 @@ def test_social_links_reflects_linked_state(client, auth_headers, monkeypatch):
     assert (
         client.post(
             "/api/auth/github/link",
-            json={"code": "c", "redirect_uri": "https://example.com/cb"},
+            json={"code": "c", "redirect_uri": "https://example.com/cb",
+                  "current_password": "adminpass123"},
             headers=auth_headers,
         ).status_code
         == 200

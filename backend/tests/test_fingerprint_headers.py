@@ -19,7 +19,10 @@ from fastapi.testclient import TestClient
 from main import fingerprint_headers_middleware
 
 # Paths the detector-visible surface exposes without auth.
-PUBLIC_PATHS = ("/", "/api/system/ready", "/docs", "/openapi.json")
+# Audit fix D#7: /docs and /openapi.json are disabled by default, so
+# they are 404s (checked separately below) — not 200s.
+PUBLIC_PATHS = ("/", "/api/system/ready")
+DISABLED_DOC_PATHS = ("/docs", "/openapi.json", "/redoc")
 
 FORBIDDEN = ("server", "x-powered-by")
 FORBIDDEN_VALUES = ("uvicorn", "nginx", "ubuntu", "fastapi", "starlette")
@@ -60,6 +63,21 @@ def test_real_endpoints_carry_no_technology_headers(client):
     for path in PUBLIC_PATHS:
         response = client.get(path)
         assert response.status_code == 200, (path, response.text)
+        for name in FORBIDDEN:
+            assert name not in response.headers, (path, dict(response.headers))
+        for value in FORBIDDEN_VALUES:
+            assert value not in " ".join(response.headers.values()).lower(), (
+                path,
+                dict(response.headers),
+            )
+
+
+def test_disabled_docs_paths_404_without_technology_headers(client):
+    """Audit fix D#7: /docs, /redoc and /openapi.json are disabled by
+    default — they 404, and the 404 carries no technology headers."""
+    for path in DISABLED_DOC_PATHS:
+        response = client.get(path)
+        assert response.status_code == 404, (path, response.text)
         for name in FORBIDDEN:
             assert name not in response.headers, (path, dict(response.headers))
         for value in FORBIDDEN_VALUES:

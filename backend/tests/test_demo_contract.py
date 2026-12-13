@@ -111,13 +111,14 @@ def test_permissions_match_demo_mock():
 
 def test_manager_seed_matches_demo():
     """F14: the manager builtin role seeds the same permissions in the
-    backend and in the demo mock (19 since v3.0.6, L14: dashboard:read)."""
+    backend and in the demo mock (20 since the security audit, B-F7:
+    sms:read)."""
     demo = _read(FRONTEND / "utils" / "demoData.js")
     m = re.search(r'slug: "manager".*?permissions: \[([^\]]+)\]', demo)
     assert m, "demo manager seed not found"
     demo_manager = set(re.findall(r'"([^"]+)"', m.group(1)))
     assert demo_manager == ROLE_PERMISSIONS["manager"]
-    assert len(demo_manager) == 19
+    assert len(demo_manager) == 20
 
 
 def test_permission_additions_subset():

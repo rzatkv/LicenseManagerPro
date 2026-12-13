@@ -15,6 +15,13 @@ import {APP_VERSION} from "../version";
 
 export {DEMO_MODE};
 
+// Audit E#5 (2026-12-13): the demo admin password lives ONLY in
+// this module — never as a literal in Login.js or translations.js —
+// so the non-demo build (which excludes this module, see
+// next.config.js) carries no demo credential at all. The login page
+// lazy-loads it in demo mode for the prefill + demo notice.
+export const DEMO_PASSWORD = "demo1234";
+
 const STORAGE_KEY = "lmp-demo-db-v30";
 // Demo 2FA (v2.3): the demo secret is DEMO2FASECRET and the only accepted
 // code is 123456 — the Profile page says so. Module scope so the login
@@ -31,6 +38,12 @@ const DEMO_2FA_CODE = "123456";
 // cooldown) — unless a block is active, which code expiry never
 // lifts early.
 const _phoneLoginResend = new Map();
+// Phone-change codes (audit fix F1, mirrors
+// backend/services/twofa_delivery.py): per (user id, canonical
+// phone), in-memory like the real backend. {code, expiresAt (unix
+// s)}. A fresh request-code overwrites the pending code; a
+// successful PUT /users/me consumes it.
+const _phoneChangeCodes = new Map();
 const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/releases/download";
 // Demo IPPanel ticket categories (two levels, like the live account):
 // the 7 top-level departments are the live names (2026-12-12), and
@@ -205,13 +218,13 @@ function seed() {
         // v3.0.16: demo passwords (change/forgot password rotate
         // them). Only the admin has one stored (demo1234); other
         // demo users accept any password, as before.
-        demoPasswords: {1: "demo1234"},
+        demoPasswords: {1: DEMO_PASSWORD},
         demoResetToken: null,
         // Built-in roles (v2.3): same permission sets as the backend seed.
         roles: [
             {id: 1, name: "Admin", slug: "admin", description: "Full access to everything.", permissions: ["*"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
-            {id: 2, name: "Manager", slug: "manager", description: "Everything except managing users and roles.", permissions: ["products:write", "licenses:create", "licenses:renew", "licenses:write", "licenses:delete", "api_keys:create", "api_keys:write", "languages:write", "settings:write", "system:check-expiring", "audit:read", "downloads:read", "security:license-locking", "security:captcha", "sms:write", "email:write", "telegram:write", "system:update-check", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
-            {id: 3, name: "Support", slug: "support", description: "Read everything; create/renew licenses and API keys.", permissions: ["licenses:create", "licenses:renew", "api_keys:create", "downloads:read", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
+            {id: 2, name: "Manager", slug: "manager", description: "Everything except managing users and roles.", permissions: ["products:write", "licenses:create", "licenses:renew", "licenses:write", "licenses:delete", "api_keys:create", "api_keys:write", "languages:write", "settings:write", "system:check-expiring", "audit:read", "downloads:read", "security:license-locking", "security:captcha", "sms:read", "sms:write", "email:write", "telegram:write", "system:update-check", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
+            {id: 3, name: "Support", slug: "support", description: "Read everything; create/renew licenses and API keys.", permissions: ["licenses:create", "licenses:renew", "api_keys:create", "downloads:read", "dashboard:read", "sms:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
             {id: 4, name: "Viewer", slug: "viewer", description: "Read-only.", permissions: ["downloads:read", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
         ],
         // Per-user preferences (v2.3): theme + dashboard layout.
@@ -1509,7 +1522,7 @@ export async function mockRequest(method, endpoint, body) {
     // forgot always answers 200 and (demo only) returns the reset
     // token, reset consumes the single-use token once.
     const DEMO_RESET_TOKEN = "DEMO-RESET-TOKEN";
-    const demoPasswordOf = (userId) => (db.demoPasswords && db.demoPasswords[userId]) || "demo1234";
+    const demoPasswordOf = (userId) => (db.demoPasswords && db.demoPasswords[userId]) || DEMO_PASSWORD;
     if (method === "POST" && barePath === "/auth/change-password") {
         const me = currentUser();
         if (!body || !body.current_password || !body.new_password) fail(400, "current_password and new_password are required");
@@ -1716,6 +1729,26 @@ export async function mockRequest(method, endpoint, body) {
         db.currentUserId = 1;
         save();
         return {access_token: "demo-token", token_type: "bearer"};
+    }
+
+    // ---- Phone change (audit fix F1, mirrors the backend) -----------
+    // POST /auth/phone/change/request-code sends a code to the NEW
+    // number (any number not owned by another demo user); PUT
+    // /users/me below proves it together with the current password.
+    // The code is the first N digits of "12345678" (same helper as
+    // phone login), returned as demo_code so the Profile page can
+    // show it — demo only, never in production.
+    if (method === "POST" && barePath === "/auth/phone/change/request-code") {
+        const me = currentUser();
+        const phone = normalizeDemoPhone(body && body.phone);
+        if (!phone) fail(400, "phone is required");
+        const clash = db.users.find((u) => u.id !== me.id && u.phone && normalizeDemoPhone(u.phone) === phone);
+        if (clash) fail(400, "This phone number is already linked to another account");
+        const policy = demoLoginSmsPolicy();
+        const code = demoPhoneCode(policy.codeLength);
+        _phoneChangeCodes.set(`${me.id}:${phone}`, {code, expiresAt: Date.now() / 1000 + policy.ttlSeconds});
+        save();
+        return {sent: true, destination: maskDemoPhone(phone), demo_code: code, expires_in: policy.ttlSeconds, code_length: policy.codeLength, resend_cooldown_seconds: policy.resendCooldownSeconds, resends_remaining: policy.maxResends};
     }
 
     if (method === "GET" && barePath === "/users/me") {
@@ -2399,7 +2432,25 @@ export async function mockRequest(method, endpoint, body) {
             const me = currentUser();
             if (body && body.display_name !== undefined) me.display_name = body.display_name || null;
             // v3.0: phone number for SMS 2FA codes / SMS notifications.
-            if (body && body.phone !== undefined) me.phone = (body.phone || "").trim() || null;
+            // Audit fix F1 (mirrors the backend): a changed phone
+            // needs the current password AND the code sent to the NEW
+            // number (POST /auth/phone/change/request-code). Same
+            // number in another spelling is not a change.
+            if (body && body.phone !== undefined) {
+                const newPhone = (body.phone || "").trim();
+                const oldPhone = me.phone || "";
+                if (newPhone && normalizeDemoPhone(newPhone) !== normalizeDemoPhone(oldPhone)) {
+                    if (!body.current_password) fail(403, "Current password is required to change the phone number");
+                    if (body.current_password !== demoPasswordOf(me.id)) fail(401, "Current password is incorrect");
+                    const pending = _phoneChangeCodes.get(`${me.id}:${normalizeDemoPhone(newPhone)}`);
+                    if (!body.phone_code) fail(403, "A verification code sent to the new phone number is required");
+                    if (!pending || !pending.code || String(body.phone_code).trim() !== pending.code || Date.now() / 1000 > pending.expiresAt) fail(400, "Invalid or expired verification code");
+                    _phoneChangeCodes.delete(`${me.id}:${normalizeDemoPhone(newPhone)}`);
+                    me.phone = normalizeDemoPhone(newPhone);
+                } else {
+                    me.phone = newPhone || null;
+                }
+            }
             if (body && body.avatar_url !== undefined) {
                 const url = body.avatar_url || "";
                 if (url) {

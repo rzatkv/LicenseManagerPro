@@ -58,6 +58,29 @@ def verify_access_token(token: str) -> dict:
         raise HTTPException(status_code=401, detail="Invalid token") from exc
 
 
+def normalize_email(email: str) -> str:
+    """Canonical email form: stripped + lowercased.
+
+    Audit fix F7: every email lookup/registration goes through this
+    explicitly, so behaviour is identical on SQLite and MySQL (never
+    rely on a database collation for case-insensitivity)."""
+    return (email or "").strip().lower()
+
+
+def access_token_for(user: User) -> str:
+    """A normal JWT access token for `user`, carrying the current
+    token_version (audit fix F3: bumping the version revokes every
+    token minted before the bump)."""
+    return create_access_token(
+        {
+            "sub": str(user.id),
+            "email": user.email,
+            "role": user.role,
+            "token_version": user.token_version or 0,
+        }
+    )
+
+
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Security(security),
     db: Session = Depends(get_db),
@@ -73,9 +96,20 @@ def get_current_user(
     user_id = payload.get("sub")
     if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid token")
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    try:
+        # Audit fix F8: a validly signed token with a non-numeric sub
+        # used to raise an unhandled ValueError (500) here.
+        user_id_int = int(user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid token") from None
+    user = db.query(User).filter(User.id == user_id_int).first()
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="User not found or inactive")
+    # Audit fix F3: the token must carry the user's CURRENT
+    # token_version — a token minted before a password change/reset,
+    # role change or logout is revoked, not merely expired.
+    if payload.get("token_version") != (user.token_version or 0):
+        raise HTTPException(status_code=401, detail="Invalid token")
     return user
 
 

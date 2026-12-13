@@ -14,8 +14,16 @@ the test suite runs on, so the same code paths are exercised by tests.
   ``sys`` system schemas are never written through the generic endpoints;
   MySQL users are managed only through the dedicated users endpoints.
 * The SQL runner accepts exactly ONE statement; destructive statements
-  (DROP / TRUNCATE / DELETE without WHERE / DROP DATABASE) need
-  ``confirm=true``; SELECT results are capped at 500 rows.
+  (DROP / TRUNCATE / DELETE / UPDATE / REPLACE, including CTEs whose
+  main statement is one of those) need ``confirm=true`` — a WHERE
+  clause is NOT an exemption (``WHERE 1=1`` deletes everything);
+  SELECT results are capped at 500 rows.
+* Privilege and file operations are refused outright in the SQL runner
+  and in imports (GRANT / REVOKE / CREATE|ALTER|DROP USER /
+  SET PASSWORD / INTO OUTFILE|DUMPFILE / LOAD_FILE / LOAD DATA):
+  MySQL users are managed only through the dedicated users endpoints,
+  and the runner must never become a privilege-escalation or
+  server-side file-access path.
 * GRANT/REVOKE privilege editing is deliberately NOT built (see the
   router module docstring): creating/deleting users is included, but
   per-privilege editing was left out rather than half-built.
@@ -235,17 +243,154 @@ def _first_keyword(statement: str) -> str:
     return m.group(1).upper() if m else ""
 
 
+def _strip_sql_code(sql: str) -> str:
+    """Return ``sql`` with comments and quoted-literal contents blanked.
+
+    Screening (forbidden operations, destructive detection) runs on
+    this, so a keyword hidden in a comment (``-- GRANT``) or inside a
+    string literal (``INSERT ... VALUES ('GRANT')``) can neither hide
+    a real operation nor trigger a false positive. Quotes and
+    backticks are kept (as ``'`` / ``"`` / `` ` ``) so the statement
+    shape survives; only the contents are replaced with spaces.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(sql or "")
+    while i < n:
+        ch = sql[i]
+        two = sql[i:i + 2]
+        if ch in ("'", '"', "`"):
+            out.append(ch)
+            i += 1
+            while i < n:
+                if sql[i] == ch:
+                    # '' inside a literal is an escaped quote.
+                    if i + 1 < n and sql[i + 1] == ch:
+                        out.append("  ")
+                        i += 2
+                        continue
+                    out.append(ch)
+                    i += 1
+                    break
+                out.append(" ")
+                i += 1
+            continue
+        if two == "--" and (i + 2 >= n or sql[i + 2] in " \t\r\n"):
+            while i < n and sql[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if two == "/*":
+            end = sql.find("*/", i + 2)
+            if end == -1:
+                out.extend(" " * (n - i))
+                i = n
+            else:
+                out.extend(" " * (end + 2 - i))
+                i = end + 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+# Privilege / file operations the SQL runner and imports must refuse
+# outright (audit fix C-F1). Matched case-insensitively with word
+# boundaries on comment/literal-stripped SQL, so `-- GRANT` cannot
+# hide one and `'GRANT'` inside a value cannot fake one.
+_FORBIDDEN_OPERATIONS = (
+    (re.compile(r"\bGRANT\b", re.IGNORECASE), "GRANT"),
+    (re.compile(r"\bREVOKE\b", re.IGNORECASE), "REVOKE"),
+    (re.compile(r"\bCREATE\s+USER\b", re.IGNORECASE), "CREATE USER"),
+    (re.compile(r"\bALTER\s+USER\b", re.IGNORECASE), "ALTER USER"),
+    (re.compile(r"\bDROP\s+USER\b", re.IGNORECASE), "DROP USER"),
+    (re.compile(r"\bSET\s+PASSWORD\b", re.IGNORECASE), "SET PASSWORD"),
+    (re.compile(r"\bINTO\s+OUTFILE\b", re.IGNORECASE), "INTO OUTFILE"),
+    (re.compile(r"\bINTO\s+DUMPFILE\b", re.IGNORECASE), "INTO DUMPFILE"),
+    (re.compile(r"\bLOAD_FILE\b", re.IGNORECASE), "LOAD_FILE"),
+    (re.compile(r"\bLOAD\s+DATA\b", re.IGNORECASE), "LOAD DATA"),
+)
+
+
+def find_forbidden_operation(statement: str) -> str | None:
+    """The forbidden operation in ``statement`` (e.g. "GRANT"), or None.
+
+    The check runs before any driver executes the statement, so it is
+    driver-independent: it blocks on SQLite exactly as on MySQL.
+    """
+    code = _strip_sql_code(statement or "")
+    for pattern, label in _FORBIDDEN_OPERATIONS:
+        if pattern.search(code):
+            return label
+    return None
+
+
+def _cte_main_keyword(code: str) -> str | None:
+    """The main-statement keyword of a WITH ... statement, or None.
+
+    Skips the CTE definitions (``name [(cols)] AS (balanced parens)``,
+    comma-separated) and returns the first keyword after them, e.g.
+    "DELETE" for ``WITH _x AS (SELECT 1) DELETE FROM t``. None when
+    the CTE list cannot be parsed (callers then fail closed).
+    """
+    m = re.match(r"\s*WITH\s+(?:RECURSIVE\s+)?", code, re.IGNORECASE)
+    if not m:
+        return None
+    i = m.end()
+    n = len(code)
+    while True:
+        m = re.match(r"\s*(?:`[^`]*`|\"[^\"]*\"|'[^']*'|[A-Za-z0-9_]+)", code[i:])
+        if not m:
+            return None
+        i += m.end()
+        m = re.match(r"\s*\([^)]*\)\s*", code[i:])
+        if m:
+            i += m.end()
+        m = re.match(r"\s*AS\s*\(", code[i:], re.IGNORECASE)
+        if not m:
+            return None
+        i += m.end() - 1  # at the '('
+        depth = 0
+        while i < n:
+            if code[i] == "(":
+                depth += 1
+            elif code[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    i += 1
+                    break
+            i += 1
+        if depth != 0:
+            return None
+        m = re.match(r"\s*,", code[i:])
+        if m:
+            i += m.end()
+            continue
+        break
+    m = re.match(r"\s*([A-Za-z]+)", code[i:])
+    return m.group(1).upper() if m else None
+
+
 def is_destructive(statement: str) -> bool:
     """True for statements that need confirm=true.
 
-    DROP / TRUNCATE always; DELETE without WHERE; UPDATE without WHERE is
-    also destructive (a missing WHERE would rewrite the whole table).
+    DROP / TRUNCATE / DELETE / UPDATE / REPLACE always — a WHERE
+    clause is NOT an exemption (``WHERE 1=1`` deletes the whole
+    table, so it never counted as protection). A CTE whose main
+    statement is destructive counts too (``WITH ... DELETE``).
     """
-    keyword = _first_keyword(statement)
-    if keyword in ("DROP", "TRUNCATE"):
+    code = _strip_sql_code(statement or "")
+    keyword = _first_keyword(code)
+    if keyword in ("DROP", "TRUNCATE", "DELETE", "UPDATE", "REPLACE"):
         return True
-    if keyword in ("DELETE", "UPDATE"):
-        return not re.search(r"\bWHERE\b", statement, re.IGNORECASE)
+    if keyword == "WITH":
+        main = _cte_main_keyword(code)
+        if main is not None:
+            return main in ("DROP", "TRUNCATE", "DELETE", "UPDATE", "REPLACE")
+        # Unparseable CTE: fail closed when any destructive keyword
+        # appears anywhere in the statement.
+        return bool(re.search(
+            r"\b(DELETE|UPDATE|REPLACE|DROP|TRUNCATE)\b", code, re.IGNORECASE))
     return False
 
 
@@ -866,6 +1011,12 @@ def run_sql(conn, database: str | None, sql: str,
         raise DatabaseValidationError(
             "refused: statements touching the mysql.* system schemas are "
             "blocked here (use the users endpoints for MySQL users)")
+    forbidden = find_forbidden_operation(statement)
+    if forbidden:
+        raise DatabaseValidationError(
+            f"refused: {forbidden} is not allowed in the SQL runner "
+            "(privilege and file operations are blocked; use the "
+            "dedicated users endpoints for MySQL users)")
     if database:
         db_name = validate_identifier(database, "database")
         if db_name.lower() in SYSTEM_SCHEMAS:
@@ -876,8 +1027,8 @@ def run_sql(conn, database: str | None, sql: str,
             conn.exec_driver_sql(f"USE {quote(conn, db_name)}")
     if is_destructive(statement) and not confirm:
         raise DatabaseValidationError(
-            "this statement is destructive (DROP / TRUNCATE / DELETE or "
-            "UPDATE without WHERE). Pass confirm=true to run it.",
+            "this statement is destructive (DROP / TRUNCATE / DELETE / "
+            "UPDATE / REPLACE). Pass confirm=true to run it.",
         )
     keyword = _first_keyword(statement)
     # exec_driver_sql: the statement is admin-typed SQL, so it must not
@@ -964,10 +1115,16 @@ def import_sql(conn, database: str, sql: str, confirm: bool = False) -> dict:
             raise DatabaseValidationError(
                 "refused: statements touching the mysql.* system schemas "
                 "are blocked here")
+        forbidden = find_forbidden_operation(stmt)
+        if forbidden:
+            raise DatabaseValidationError(
+                f"refused: {forbidden} is not allowed in an import "
+                "(privilege and file operations are blocked; use the "
+                "dedicated users endpoints for MySQL users)")
         if is_destructive(stmt) and not confirm:
             raise DatabaseValidationError(
                 "this import contains a destructive statement (DROP / "
-                "TRUNCATE / DELETE or UPDATE without WHERE). Pass "
+                "TRUNCATE / DELETE / UPDATE / REPLACE). Pass "
                 "confirm=true to apply it.")
     if _is_mysql(conn):
         conn.exec_driver_sql(f"USE {quote(conn, db_name)}")

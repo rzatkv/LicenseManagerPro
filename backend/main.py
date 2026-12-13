@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from config import APP_VERSION, CORS_ORIGINS, SECRET_KEY
+from config import APP_VERSION, CORS_ORIGINS, LMP_ENABLE_DOCS, SECRET_KEY
 from database import SessionLocal, create_tables, ensure_schema, seed_roles, seed_settings
 from models import User
 from services.settings import get_setting_default
@@ -57,18 +57,34 @@ request_logger = logging.getLogger("lmp")
 # repo). v3.0.6 (security, H3): the app REFUSES to boot with it, unless
 # local development explicitly opts in with LMP_ALLOW_DEFAULT_SECRET=1.
 DEFAULT_SECRET_KEY = "change-me-in-production"
+# Audit fix D#11: a JWT secret needs at least 32 characters (256
+# bits of entropy for an HS256 key); anything shorter is brute-forceable.
+MIN_SECRET_KEY_LENGTH = 32
 
 
 def _require_real_secret_key() -> None:
-    """Refuse to boot with the publicly known default JWT secret."""
+    """Refuse to boot with the publicly known default JWT secret, or
+    with a secret too short to be a safe HS256 key. The documented
+    local-dev opt-in (LMP_ALLOW_DEFAULT_SECRET=1) still bypasses
+    both checks, exactly as before."""
     import os
 
-    if SECRET_KEY == DEFAULT_SECRET_KEY and os.getenv("LMP_ALLOW_DEFAULT_SECRET") != "1":
+    if os.getenv("LMP_ALLOW_DEFAULT_SECRET") == "1":
+        return
+    if SECRET_KEY == DEFAULT_SECRET_KEY:
         raise RuntimeError(
             "SECRET_KEY is still the shipped default (change-me-in-production). "
             "Set a long random SECRET_KEY in .env before starting the server — "
             "anyone who knows the default can forge JWTs. For local development "
             "only, set LMP_ALLOW_DEFAULT_SECRET=1 to allow it."
+        )
+    if len((SECRET_KEY or "").strip()) < MIN_SECRET_KEY_LENGTH:
+        raise RuntimeError(
+            f"SECRET_KEY is too short ({len((SECRET_KEY or '').strip())} characters). "
+            f"Set a random SECRET_KEY of at least {MIN_SECRET_KEY_LENGTH} characters "
+            "in .env before starting the server — a short secret can be "
+            "brute-forced and JWTs forged. For local development only, "
+            "set LMP_ALLOW_DEFAULT_SECRET=1 to allow it."
         )
 
 SECURITY_HEADERS = {
@@ -120,6 +136,12 @@ app = FastAPI(
     description="Manage API keys, licenses, users and system settings.",
     version=APP_VERSION,
     lifespan=lifespan,
+    # Audit fix D#7: the auto-generated docs (/docs, /redoc,
+    # /openapi.json) are disabled unless LMP_ENABLE_DOCS=1 — they
+    # enumerate the whole API surface to anyone unauthenticated.
+    docs_url="/docs" if LMP_ENABLE_DOCS else None,
+    redoc_url="/redoc" if LMP_ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if LMP_ENABLE_DOCS else None,
 )
 
 

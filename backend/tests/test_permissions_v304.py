@@ -297,8 +297,16 @@ def test_check_expiring_needs_permission(client, auth_headers):
 
 
 def test_sms_balance_needs_sms_read(client, auth_headers):
+    # Security audit B-F7: sms:read is now in the manager + support
+    # role sets (it used to be in NO builtin role, so a manager who
+    # may WRITE the SMS config could not READ the balance). Viewers
+    # still cannot read it.
     manager_headers = _headers_for(client, auth_headers, "mgr@example.com", "manager")
-    assert client.get("/api/sms/balance", headers=manager_headers).status_code == 403
+    assert client.get("/api/sms/balance", headers=manager_headers).status_code == 200
+    support_headers = _headers_for(client, auth_headers, "supp@example.com", "support")
+    assert client.get("/api/sms/balance", headers=support_headers).status_code == 200
+    viewer_headers = _headers_for(client, auth_headers, "view@example.com", "viewer")
+    assert client.get("/api/sms/balance", headers=viewer_headers).status_code == 403
     assert client.get("/api/sms/balance", headers=auth_headers).status_code == 200
 
 

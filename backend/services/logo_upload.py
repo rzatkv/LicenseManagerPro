@@ -76,17 +76,28 @@ def validate_svg(content: bytes):
       via <foreignObject> HTML), and <foreignObject> itself, which
       embeds arbitrary HTML;
     * any event-handler attribute (onload, onclick, onmouseover, …);
-    * any href that runs code (javascript:);
+    * any href that runs code (javascript:) or embeds a document
+      (data: — e.g. data:text/html carrying a <script>);
     * any <!ENTITY declaration — ElementTree expands internal
       entities, so a billion-laughs payload could blow up memory
       (external entities are never resolved by ElementTree, so a
-      plain <!DOCTYPE …> as emitted by Illustrator/Inkscape is fine).
+      plain <!DOCTYPE …> as emitted by Illustrator/Inkscape is fine);
+    * any <?xml-stylesheet processing instruction — an external XSLT
+      stylesheet can rewrite the document (audit fix C-F3);
+    * <animate>/<set> elements that touch href (an href attribute, or
+      attributeName="href" with values/to) — the classic smuggled
+      javascript: vector (audit fix C-F3).
     """
     import xml.etree.ElementTree as ET
 
     if b"<!ENTITY" in content.upper():
         raise HTTPException(
             status_code=400, detail="SVG must not contain entity declarations"
+        )
+    if b"<?XML-STYLESHEET" in content.upper():
+        raise HTTPException(
+            status_code=400,
+            detail="SVG must not contain xml-stylesheet processing instructions",
         )
     try:
         root = ET.fromstring(content)
@@ -104,6 +115,21 @@ def validate_svg(content: bytes):
             raise HTTPException(
                 status_code=400, detail="SVG must not contain scripts"
             )
+        if name in ("animate", "set"):
+            for attr in element.attrib:
+                attr_name = _local_name(attr).lower()
+                if attr_name == "href":
+                    raise HTTPException(
+                        status_code=400,
+                        detail="SVG animation must not change href",
+                    )
+            attr_name_value = str(
+                element.attrib.get("attributeName", "")).strip().lower()
+            if attr_name_value in ("href", "xlink:href"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="SVG animation must not change href",
+                )
         for attr, value in element.attrib.items():
             attr_name = _local_name(attr).lower()
             if attr_name.startswith("on"):
@@ -111,12 +137,12 @@ def validate_svg(content: bytes):
                     status_code=400,
                     detail="SVG must not contain event-handler attributes",
                 )
-            if attr_name == "href" and str(value).strip().lower().startswith(
-                "javascript:"
-            ):
-                raise HTTPException(
-                    status_code=400, detail="SVG must not contain script links"
-                )
+            if attr_name == "href":
+                href = str(value).strip().lower()
+                if href.startswith(("javascript:", "data:")):
+                    raise HTTPException(
+                        status_code=400, detail="SVG must not contain script links"
+                    )
 
 
 def detect_logo_format(content: bytes):

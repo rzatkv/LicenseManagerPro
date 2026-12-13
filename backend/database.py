@@ -186,6 +186,25 @@ def ensure_schema():
             except Exception as e:  # noqa: BLE001 - never break startup
                 logger.warning("Could not widen system_settings.value: %s", e)
 
+        # Email lowercasing (security audit, F7): login/register now
+        # normalize emails to lowercase, so a pre-existing account
+        # created with an uppercase email would no longer be found
+        # by a normalized login. Lowercase stored emails once.
+        # LOWER() works on both SQLite and MySQL; best-effort and
+        # never fatal (a case-colliding pair would fail the unique
+        # constraint and is logged, not fatal).
+        if "users" in existing_tables:
+            try:
+                u = preparer.quote("users")
+                em = preparer.quote("email")
+                result = conn.execute(
+                    text(f"UPDATE {u} SET {em} = LOWER({em}) WHERE {em} != LOWER({em})")
+                )
+                if result.rowcount:
+                    logger.info("Schema migration: lowercased %s user email(s)", result.rowcount)
+            except Exception as e:  # noqa: BLE001 - never break startup
+                logger.warning("Could not lowercase user emails: %s", e)
+
 
 def seed_settings(db):
     """Seed the system settings the app depends on, if they are missing."""
@@ -284,6 +303,7 @@ def seed_roles(db):
     from models import Role
     from utils.permissions import (
         ROLE_PERMISSIONS,
+        ROLE_PERMISSION_ADDITIONS_SMS_READ,
         ROLE_PERMISSION_ADDITIONS_V304,
         ROLE_PERMISSION_ADDITIONS_V306,
     )
@@ -303,7 +323,11 @@ def seed_roles(db):
                 )
             )
         else:
-            additions = ROLE_PERMISSION_ADDITIONS_V304.get(slug, set()) | ROLE_PERMISSION_ADDITIONS_V306.get(slug, set())
+            additions = (
+                ROLE_PERMISSION_ADDITIONS_V304.get(slug, set())
+                | ROLE_PERMISSION_ADDITIONS_V306.get(slug, set())
+                | ROLE_PERMISSION_ADDITIONS_SMS_READ.get(slug, set())
+            )
             if additions:
                 try:
                     stored = set(json.loads(existing.permissions or "[]"))

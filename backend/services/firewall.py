@@ -282,9 +282,13 @@ class FirewallService:
         except NotPrivilegedError:
             return None, False, "permission denied"
         except (CommandError, CommandNotFoundError) as exc:
+            # Security audit B-F6: a probe that FAILS (missing binary,
+            # nonzero exit, …) proves nothing about privilege — it used
+            # to report privileged=True, so the panel went on to run
+            # privileged commands. Only a successful run proves it.
             logger.debug("firewall probe %s failed: %s", backend, exc)
-            return None, True, str(exc)
-        return None, True, ""
+            return None, False, str(exc)
+        return None, False, "unknown backend"
 
     def detect(self) -> dict:
         """Detect the active backend and report status + privilege."""

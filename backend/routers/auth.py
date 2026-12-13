@@ -12,6 +12,7 @@ from schemas import (
     ForgotPasswordRequest,
     LinkedResponse,
     LoginRequest,
+    PhoneChangeRequestCodeRequest,
     PhoneCodeResponse,
     PhoneRequestCodeRequest,
     PhoneVerifyRequest,
@@ -41,9 +42,10 @@ from services.audit import log_audit
 from services.settings import bruteforce_limits, login_sms_code_settings
 from utils.auth import (
     DUMMY_PASSWORD_HASH,
-    create_access_token,
+    access_token_for,
     get_current_user,
     hash_password,
+    normalize_email,
     verify_access_token,
     verify_password,
 )
@@ -96,8 +98,18 @@ def _optional_user(
     user_id = payload.get("sub")
     if user_id is None:
         return None
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    try:
+        # Audit fix F8: a non-numeric sub must behave like no token,
+        # not raise a 500.
+        user_id_int = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    user = db.query(User).filter(User.id == user_id_int).first()
     if user is None or not user.is_active:
+        return None
+    # Audit fix F3: a token minted before a password change/reset,
+    # role change or logout is revoked.
+    if payload.get("token_version") != (user.token_version or 0):
         return None
     return user
 
@@ -128,7 +140,11 @@ def login(
         raise HTTPException(
             status_code=429, detail="Too many failed login attempts, try again later"
         )
-    if is_login_locked(request.email, max_attempts, ban_minutes * 60.0):
+    # Audit fix F7: the email is normalized before every lookup, so
+    # "Admin@x" and "admin@x" are the same account at login, lockout
+    # and audit time alike.
+    email = normalize_email(request.email)
+    if is_login_locked(email, max_attempts, ban_minutes * 60.0):
         raise HTTPException(
             status_code=429, detail="Too many failed login attempts, try again later"
         )
@@ -137,11 +153,11 @@ def login(
     # counts as a failed login, so it feeds the same lockout above.
     captcha_ok, captcha_error = captcha_service.verify_login_captcha(db, request)
     if not captcha_ok:
-        _record_failed_auth(http_request, db, request.email, max_attempts, ban_minutes)
-        log_audit(db, request.email, "user.login_failed", "user", None,
+        _record_failed_auth(http_request, db, email, max_attempts, ban_minutes)
+        log_audit(db, email, "user.login_failed", "user", None,
                   {"reason": "captcha_failed"})
         raise HTTPException(status_code=400, detail=captcha_error or "Captcha verification failed")
-    user = db.query(User).filter(User.email == request.email).first()
+    user = db.query(User).filter(User.email == email).first()
     # Always run the bcrypt verify (dummy hash for unknown users) so the
     # response time does not reveal whether the email exists.
     password_ok = verify_password(
@@ -149,13 +165,13 @@ def login(
         user.hashed_password if user is not None else DUMMY_PASSWORD_HASH,
     )
     if user is None or not password_ok:
-        _record_failed_auth(http_request, db, request.email, max_attempts, ban_minutes)
-        log_audit(db, request.email, "user.login_failed", "user", None,
+        _record_failed_auth(http_request, db, email, max_attempts, ban_minutes)
+        log_audit(db, email, "user.login_failed", "user", None,
                   {"reason": "invalid_credentials"})
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.is_active:
-        _record_failed_auth(http_request, db, request.email, max_attempts, ban_minutes)
-        log_audit(db, request.email, "user.login_failed", "user", user.id,
+        _record_failed_auth(http_request, db, email, max_attempts, ban_minutes)
+        log_audit(db, email, "user.login_failed", "user", user.id,
                   {"reason": "inactive"})
         raise HTTPException(status_code=401, detail="Invalid email or password")
     # v2.3: TOTP users do not get a JWT yet — password OK, second factor
@@ -186,9 +202,7 @@ def login(
     user.last_login_at = utcnow()
     db.commit()
     log_audit(db, user.email, "user.login", "user", user.id)
-    token = create_access_token(
-        {"sub": str(user.id), "email": user.email, "role": user.role}
-    )
+    token = access_token_for(user)
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -208,7 +222,7 @@ def register(
     user_count = db.query(User).count()
     if user_count == 0:
         user = user_service.create_user(
-            UserCreateRequest(email=request.email, password=request.password, role="admin"),
+            UserCreateRequest(email=normalize_email(request.email), password=request.password, role="admin"),
             db,
         )
         log_audit(db, user.email, "user.create", "user", user.id, {"email": user.email, "role": "admin"})
@@ -219,7 +233,7 @@ def register(
         raise HTTPException(status_code=403, detail="Admin privileges required")
     user = user_service.create_user(
         UserCreateRequest(
-            email=request.email, password=request.password, role=request.role
+            email=normalize_email(request.email), password=request.password, role=request.role
         ),
         db,
     )
@@ -281,6 +295,10 @@ def change_password(
             detail="The new password must be different from the current password",
         )
     current_user.hashed_password = hash_password(body.new_password)
+    # Audit fix F3: a password change revokes every token minted
+    # before it — including the caller's own, which the frontend
+    # replaces by logging in again.
+    current_user.token_version = (current_user.token_version or 0) + 1
     db.commit()
     log_audit(db, current_user.email, "user.password_changed", "user", current_user.id)
     return {"message": "Password changed successfully"}
@@ -296,17 +314,30 @@ def forgot_password(
     """Request a password-reset link. Always answers 200 — it never
     reveals whether the email exists. When the account exists and is
     active, a single-use token (60 min) is emailed with the reset
-    link; a banned IP gets 429 instead."""
+    link; a banned IP gets 429 instead. Audit fix F5: at most one
+    request per user per 60 seconds (429 inside the cooldown), and a
+    still-valid pending token is reused, so a new request never
+    kills the victim's earlier reset link."""
     max_attempts, ban_minutes = bruteforce_limits(db)
     if is_ip_banned(client_ip(http_request)):
         raise HTTPException(
             status_code=429, detail="Too many failed attempts, try again later"
         )
-    user = db.query(User).filter(User.email == body.email).first()
+    user = db.query(User).filter(User.email == normalize_email(body.email)).first()
     if user is not None and user.is_active:
         from services import mail as mail_service
         from services import password_reset as password_reset_service
 
+        # Audit fix F5: per-user cooldown — checked only for existing
+        # accounts, so the 429 can never leak whether an email exists
+        # (unknown emails always get the plain 200 below).
+        remaining = password_reset_service.cooldown_remaining(user.id)
+        if remaining > 0:
+            raise HTTPException(
+                status_code=429,
+                detail="A reset link was already requested recently — please wait before requesting another",
+                headers={"Retry-After": str(remaining)},
+            )
         token = password_reset_service.create_token(user.id)
         link = _reset_link(http_request, db, token)
         mail_service.send_mail(
@@ -349,9 +380,28 @@ def reset_password(
     if user is None or not user.is_active:
         raise HTTPException(status_code=400, detail="Invalid or expired reset link")
     user.hashed_password = hash_password(body.new_password)
+    # Audit fix F3: a password reset revokes every token minted
+    # before it.
+    user.token_version = (user.token_version or 0) + 1
     db.commit()
     log_audit(db, user.email, "user.password_reset", "user", user.id)
     return {"message": "Password reset successfully"}
+
+
+@router.post("/logout")
+def logout(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Log out: bump the user's token_version, which revokes the
+    calling token (and every other token the user holds — a logout
+    is a full session revocation, not a single-token blocklist).
+    The frontend drops its stored token and returns to the login
+    page."""
+    current_user.token_version = (current_user.token_version or 0) + 1
+    db.commit()
+    log_audit(db, current_user.email, "user.logout", "user", current_user.id)
+    return {"message": "Logged out successfully"}
 
 
 # --- Two-factor authentication (v2.3) ---------------------------------------
@@ -408,9 +458,7 @@ def verify_2fa_login(
     user.last_login_at = utcnow()
     db.commit()
     log_audit(db, user.email, "user.login", "user", user.id, {"via": "2fa"})
-    token = create_access_token(
-        {"sub": str(user.id), "email": user.email, "role": user.role}
-    )
+    token = access_token_for(user)
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -488,6 +536,7 @@ def twofa_verify(
     request: TwoFAVerifyRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    _rate_limited=Depends(rate_limit_2fa),
 ):
     """Confirm the code to enable 2FA. Returns the one-time backup
     codes — shown once, never stored in plain text. totp: the code
@@ -522,6 +571,7 @@ def twofa_disable(
     request: TwoFADisableRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    _rate_limited=Depends(rate_limit_2fa),
 ):
     """Disable 2FA (needs the account password + a code). The code is
     a TOTP code or a backup code for totp users; for email/sms users
@@ -555,6 +605,7 @@ def twofa_regenerate(
     request: TwoFAVerifyRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    _rate_limited=Depends(rate_limit_2fa),
 ):
     """Regenerate backup codes (v3.0.16): invalidates every existing
     code and returns a fresh set, shown once. Confirmation is a
@@ -585,6 +636,7 @@ def twofa_regenerate(
 
 @router.post("/2fa/resend", response_model=TwoFAResendResponse)
 def twofa_resend(
+    http_request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rate_limited=Depends(rate_limit_2fa),
@@ -592,6 +644,9 @@ def twofa_resend(
     """Resend the setup code (v3.0.14): a fresh 6-digit code via the
     current email/sms channel. totp has nothing to resend — the code
     lives in the authenticator app."""
+    # Audit fix F4: a banned IP gets nothing here either.
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(status_code=403, detail="This IP address is banned")
     from services.settings import get_setting_default
 
     channel = get_setting_default(db, "twofa_channel", "totp")
@@ -613,12 +668,16 @@ def twofa_resend(
 @router.post("/2fa/resend-login", response_model=TwoFAResendResponse)
 def twofa_resend_login(
     request: TwoFAResendLoginRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_2fa),
 ):
     """Resend the login code (v3.0.14): same as /2fa/resend, but
     authenticated by the short-lived temp token from /login instead
     of a JWT (the user has no access token yet at this point)."""
+    # Audit fix F4: a banned IP gets nothing here either.
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(status_code=403, detail="This IP address is banned")
     user = twofa_service.user_from_temp_token(request.temp_token, db)
     from services.settings import get_setting_default
 
@@ -651,10 +710,53 @@ def _issue_jwt(db: Session, user: User, via: str) -> dict:
     user.last_login_at = utcnow()
     db.commit()
     log_audit(db, user.email, "user.login", "user", user.id, {"via": via})
-    token = create_access_token(
-        {"sub": str(user.id), "email": user.email, "role": user.role}
-    )
+    token = access_token_for(user)
     return {"access_token": token, "token_type": "bearer"}
+
+
+def _issue_jwt_or_2fa(db: Session, user: User, via: str) -> dict:
+    """Issue a JWT after a social/SMS login — or, when the user has
+    TOTP enabled (audit fix F1/F2), return the 2FA step-up instead:
+    no access token, a short-lived temp token, exactly like the
+    password-login flow (exchanged at POST /auth/verify-2fa). Users
+    WITHOUT TOTP are unaffected: they get their JWT immediately,
+    as before."""
+    if not user.totp_enabled:
+        return _issue_jwt(db, user, via)
+    from services import twofa as twofa_service
+    from services import twofa_delivery as twofa_delivery_service
+    from services.settings import get_setting_default
+
+    channel = get_setting_default(db, "twofa_channel", "totp")
+    if channel in ("email", "sms"):
+        ok, error = twofa_delivery_service.send_code(db, user, channel)
+        if not ok:
+            raise HTTPException(
+                status_code=400,
+                detail=error or "Could not send the verification code",
+            )
+    return {
+        "access_token": "",
+        "token_type": "bearer",
+        "requires_2fa": True,
+        "temp_token": twofa_service.make_temp_token(user),
+        "twofa_channel": channel,
+    }
+
+
+def _require_link_password(request, current_user: User) -> None:
+    """Step-up for linking a social identity (audit fix F2): the
+    current password must be supplied — a stolen JWT alone must
+    never attach a permanent passwordless login to the account.
+    Missing password is 403; a wrong one is 401."""
+    password = getattr(request, "current_password", None)
+    if not password:
+        raise HTTPException(
+            status_code=403,
+            detail="Current password is required to link an account",
+        )
+    if not verify_password(password, current_user.hashed_password):
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
 
 
 def _require_active(user: User) -> None:
@@ -764,8 +866,12 @@ def _verify_telegram_payload(request: TelegramLoginRequest, db: Session) -> dict
     try:
         # exclude_none: the widget only sends fields that are present;
         # a null optional field must not enter the data-check-string.
+        # Audit fix F2: current_password (the link step-up) is NOT
+        # part of Telegram's signed payload — it must never enter
+        # the hash computation, or every link attempt fails the hash.
         return social_auth.verify_telegram_auth(
-            request.model_dump(exclude_none=True), token
+            request.model_dump(exclude_none=True, exclude={"current_password"}),
+            token,
         )
     except ValueError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
@@ -791,7 +897,7 @@ def telegram_login(
             detail="No account is linked to this Telegram account",
         )
     _require_active(user)
-    return _issue_jwt(db, user, "telegram")
+    return _issue_jwt_or_2fa(db, user, "telegram")
 
 
 @router.post("/telegram/link", response_model=LinkedResponse)
@@ -801,7 +907,10 @@ def telegram_link(
     current_user: User = Depends(get_current_user),
 ):
     """Link the current user to a verified Telegram account. 409 when
-    that Telegram account is already linked to a different user."""
+    that Telegram account is already linked to a different user.
+    Audit fix F2: the current password is required (step-up) — a
+    stolen JWT alone must not attach a permanent login."""
+    _require_link_password(request, current_user)
     fields = _verify_telegram_payload(request, db)
     telegram_id = str(fields["id"])
     _check_link_conflict(db, User.telegram_id, telegram_id, current_user.id, "Telegram")
@@ -859,7 +968,7 @@ def google_login(
             status_code=404, detail="No account is linked to this Google account"
         )
     _require_active(user)
-    return _issue_jwt(db, user, "google")
+    return _issue_jwt_or_2fa(db, user, "google")
 
 
 @router.post("/google/link", response_model=LinkedResponse)
@@ -869,7 +978,9 @@ def google_link(
     current_user: User = Depends(get_current_user),
 ):
     """Link the current user to a Google account. 409 when that
-    Google account is already linked to a different user."""
+    Google account is already linked to a different user. Audit fix
+    F2: the current password is required (step-up)."""
+    _require_link_password(request, current_user)
     from services import social_auth
 
     client_id, client_secret = _oauth_credentials(db, "Google")
@@ -921,7 +1032,7 @@ def github_login(
             status_code=404, detail="No account is linked to this GitHub account"
         )
     _require_active(user)
-    return _issue_jwt(db, user, "github")
+    return _issue_jwt_or_2fa(db, user, "github")
 
 
 @router.post("/github/link", response_model=LinkedResponse)
@@ -931,7 +1042,9 @@ def github_link(
     current_user: User = Depends(get_current_user),
 ):
     """Link the current user to a GitHub account. 409 when that
-    GitHub account is already linked to a different user."""
+    GitHub account is already linked to a different user. Audit fix
+    F2: the current password is required (step-up)."""
+    _require_link_password(request, current_user)
     from services import social_auth
 
     client_id, client_secret = _oauth_credentials(db, "GitHub")
@@ -962,6 +1075,7 @@ def github_unlink(
 @router.post("/phone/request-code", response_model=PhoneCodeResponse)
 def phone_request_code(
     request: PhoneRequestCodeRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_auth),
 ):
@@ -980,6 +1094,10 @@ def phone_request_code(
     "blocked", "retry_after_seconds": n} and the pending code is
     invalidated. Success returns expires_in / code_length /
     resend_cooldown_seconds / resends_remaining."""
+    # Audit fix F4: a banned IP gets nothing here — checked before
+    # any lookup, so the answer never leaks whether the number exists.
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(status_code=403, detail="This IP address is banned")
     from services import social_auth
     from services import twofa_delivery as twofa_delivery_service
 
@@ -1063,12 +1181,22 @@ def phone_request_code(
 @router.post("/phone/verify", response_model=TokenResponse)
 def phone_verify(
     request: PhoneVerifyRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     _rate_limited=Depends(rate_limit_2fa),
 ):
     """Verify an SMS login code and return a JWT directly — the SMS
     code is the possession proof, so there is no password and no
-    extra 2FA step after it. Wrong/expired/reused codes are 401."""
+    extra 2FA step after it. Wrong/expired/reused codes are 401.
+    Audit fix F1: when the user has TOTP enabled, the SMS code is
+    only the FIRST factor — the response is the 2FA step-up
+    (requires_2fa + temp token, exchanged at POST /auth/verify-2fa),
+    exactly like the password login. Users without TOTP are
+    unaffected."""
+    # Audit fix F4: a banned IP gets nothing here — checked before
+    # any lookup, so the answer never leaks whether the number exists.
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(status_code=403, detail="This IP address is banned")
     from services import social_auth
     from services import twofa_delivery as twofa_delivery_service
 
@@ -1090,4 +1218,72 @@ def phone_verify(
     # so the next login starts a fresh cycle.
     twofa_delivery_service.clear_login_resend_state(normalized)
     _require_active(user)
-    return _issue_jwt(db, user, "phone")
+    return _issue_jwt_or_2fa(db, user, "phone")
+
+
+@router.post("/phone/change/request-code", response_model=PhoneCodeResponse)
+def phone_change_request_code(
+    request: PhoneChangeRequestCodeRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    _rate_limited=Depends(rate_limit_auth),
+):
+    """Send an SMS verification code to a NEW phone number, as the
+    first half of a phone change (audit fix F1). The code is proven
+    at PUT /users/me (phone_code) together with the current
+    password. Rate-limited per IP and per phone, with a 60s resend
+    cooldown per (user, phone). 400 when the number already belongs
+    to another account; 429 inside the cooldown."""
+    from services import social_auth
+    from services import twofa_delivery as twofa_delivery_service
+
+    if is_ip_banned(client_ip(http_request)):
+        raise HTTPException(status_code=403, detail="This IP address is banned")
+    normalized = social_auth.normalize_phone(request.phone)
+    _check(f"phone:{normalized}", config.RATE_LIMIT_AUTH_PER_MINUTE)
+    others = [
+        u for u in social_auth.find_user_by_phone(db, normalized)
+        if u.id != current_user.id
+    ]
+    if others:
+        raise HTTPException(
+            status_code=400,
+            detail="This phone number is already linked to another account",
+        )
+    policy = login_sms_code_settings(db)
+    remaining = twofa_delivery_service.phone_change_cooldown_remaining(
+        current_user.id, normalized
+    )
+    if remaining > 0:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "cooldown",
+                "retry_after_seconds": remaining,
+                "message": (
+                    "Please wait "
+                    f"{remaining} seconds before requesting a new code"
+                ),
+            },
+            headers={"Retry-After": str(remaining)},
+        )
+    ok, error = twofa_delivery_service.send_phone_change_code(
+        db,
+        current_user,
+        normalized,
+        code_length=policy["code_length"],
+        ttl_seconds=policy["ttl_seconds"],
+    )
+    if not ok:
+        raise HTTPException(
+            status_code=400, detail=error or "Could not send the verification code"
+        )
+    return {
+        "sent": True,
+        "destination": _mask_phone(normalized),
+        "expires_in": policy["ttl_seconds"],
+        "code_length": policy["code_length"],
+        "resend_cooldown_seconds": policy["resend_cooldown_seconds"],
+        "resends_remaining": policy["max_resends"],
+    }

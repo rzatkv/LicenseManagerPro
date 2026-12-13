@@ -108,6 +108,12 @@ class UserUpdateRequest(BaseModel):
     avatar_url: str | None = None
     # v3.0: phone number for SMS 2FA codes / SMS notifications.
     phone: str | None = None
+    # Audit fix F1: changing your own phone (PUT /users/me) needs
+    # the current password plus a fresh SMS code sent to the NEW
+    # number (POST /auth/phone/change/request-code). Both are
+    # required only when `phone` actually changes.
+    current_password: str | None = None
+    phone_code: str | None = None
 
 
 class UserResponse(BaseModel):
@@ -817,6 +823,9 @@ class TelegramLoginRequest(BaseModel):
     photo_url: str | None = None
     auth_date: int
     hash: str
+    # Audit fix F2: linking a Telegram account (POST /telegram/link)
+    # needs the current password as a step-up. Ignored on login.
+    current_password: str | None = None
 
 
 class SocialCodeRequest(BaseModel):
@@ -824,6 +833,9 @@ class SocialCodeRequest(BaseModel):
 
     code: str
     redirect_uri: str
+    # Audit fix F2: linking a Google/GitHub account needs the
+    # current password as a step-up. Ignored on login.
+    current_password: str | None = None
 
 
 class SocialConfigResponse(BaseModel):
@@ -872,6 +884,13 @@ class LinkedResponse(BaseModel):
 
 
 class PhoneRequestCodeRequest(BaseModel):
+    phone: str
+
+
+class PhoneChangeRequestCodeRequest(BaseModel):
+    """Audit fix F1: request an SMS verification code for a NEW phone
+    number before changing it (PUT /users/me with phone_code)."""
+
     phone: str
 
 

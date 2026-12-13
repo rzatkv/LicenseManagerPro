@@ -1185,7 +1185,14 @@ function Settings() {
     // v3.0.6 (security, M7): the demo reset loads demoData lazily —
     // the module (and its demo secrets) must not be statically imported
     // into the production bundle. This button only exists in demo mode.
+    // Audit E#5 (2026-12-13): the DEMO_MODE guard is load-bearing,
+    // not just defensive — with it the bundler can prove the import
+    // dead in production builds (DEMO_MODE inlines to false there)
+    // and drops the demoData chunk entirely. The direct env literal
+    // (not the imported DEMO_MODE binding — see utils/api.js) is what
+    // actually folds: a cross-module binding stays a runtime read.
     const handleResetDemo = async () => {
+        if (process.env.NEXT_PUBLIC_DEMO_MODE !== "true") return;
         const {resetDemoData} = await import("../utils/demoData");
         resetDemoData();
         window.location.reload();

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from models import Role, User
 from schemas import UserCreateRequest, UserUpdateRequest
-from utils.auth import hash_password
+from utils.auth import hash_password, normalize_email
 
 USER_ROLES = ["admin", "manager", "support", "viewer"]
 
@@ -85,11 +85,14 @@ def resolve_role(request_role, request_role_id, db: Session) -> tuple[str, int |
 
 
 def create_user(request: UserCreateRequest, db: Session) -> User:
+    # Audit fix F7: emails are stored lowercased, so "Admin@x" and
+    # "admin@x" can never become two accounts.
+    email = normalize_email(request.email)
     role, role_id = resolve_role(request.role, request.role_id, db)
-    if db.query(User).filter(User.email == request.email).first():
+    if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=400, detail="A user with this email already exists")
     user = User(
-        email=request.email,
+        email=email,
         hashed_password=hash_password(request.password),
         role=role,
         role_id=role_id,
@@ -111,6 +114,10 @@ def update_user(user_id: int, request: UserUpdateRequest, db: Session) -> User:
     user = get_user(user_id, db)
     if request.role is not None or request.role_id is not None:
         role, role_id = resolve_role(request.role, request.role_id, db)
+        if role != user.role or role_id != user.role_id:
+            # Audit fix F3: a role change revokes every token the
+            # user holds — a demoted admin's JWT must stop working.
+            user.token_version = (user.token_version or 0) + 1
         user.role = role
         user.role_id = role_id
     if request.is_active is not None:

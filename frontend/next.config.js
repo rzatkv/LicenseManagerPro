@@ -34,6 +34,52 @@ const nextConfig = {
   // hidden — /_next/ asset paths and React markers inside the JS
   // bundles — is inherent to a Next.js app and is not chased.
   poweredByHeader: false,
+  // Audit E#5 (2026-12-13): the demo mock (demo users, demo API-key
+  // secrets, the demo password) is loaded through dynamic import(),
+  // so the bundler still emitted its ~144 KB chunk into EVERY build
+  // — including the live production build, which never runs it. A
+  // dynamic import alone cannot keep a module out of the output; the
+  // import has to sit in a branch the bundler can prove dead. An
+  // unset NEXT_PUBLIC_DEMO_MODE is NOT inlined as a literal, so
+  // `DEMO_MODE` stayed a runtime value and the branches survived.
+  // `env` below pins the default to "false", which Next inlines as a
+  // literal — `DEMO_MODE` folds to false, the demo-only branches
+  // (and their dynamic imports) are eliminated, and no demoData
+  // chunk or demo secret reaches out/. A real shell value wins over
+  // this default (demo builds run with NEXT_PUBLIC_DEMO_MODE=true),
+  // so demo builds keep the mock and work exactly as before.
+  // NOTE: a `webpack` IgnorePlugin would do the same job, but
+  // Next.js 16 builds with Turbopack by default and rejects a
+  // `webpack` key outright — switching the whole build to
+  // `--webpack` just for this was not worth changing the verified
+  // builder. The `env` default achieves the same exclusion under
+  // Turbopack.
+  env: {
+    NEXT_PUBLIC_DEMO_MODE: "false",
+  },
+  // Audit E#5, second half (2026-12-13): the `env` default + the
+  // direct env checks at the import sites fold the demo branches
+  // dead in production builds — but Turbopack still EMITTED the
+  // orphaned demoData chunk (created at module-graph time, never
+  // garbage-collected after DCE removed the import calls), so the
+  // secrets still sat in out/. The alias below is the actual
+  // guarantee: in a non-demo build every demoData request resolves
+  // to nothing (alias `false` = ignored module, the Turbopack
+  // equivalent of webpack's IgnorePlugin), so no demoData chunk is
+  // emitted at all. Both specifier forms are listed (utils/ use
+  // "./demoData", views/ use "../utils/demoData"). Demo builds set
+  // no alias and keep the mock. Production never resolves the
+  // ignored import: every call site is behind a dead demo branch.
+  ...(!isDemo
+    ? {
+        turbopack: {
+          resolveAlias: {
+            "./demoData": false,
+            "../utils/demoData": false,
+          },
+        },
+      }
+    : {}),
 };
 
 module.exports = nextConfig;

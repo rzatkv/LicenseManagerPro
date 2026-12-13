@@ -1,11 +1,14 @@
 """API key business logic: creation, rotation, and validated usage.
 
 v2.3 security model:
-- The secret is NEVER stored. ``ApiKey.key_hash`` holds the SHA-256 hex
-  of the secret; ``ApiKey.key`` holds only the display prefix (first 12
+- The secret is NEVER stored. ``ApiKey.key_hash`` holds the
+  HMAC-SHA256 hex of the secret, peppered with SECRET_KEY (audit fix
+  D#10 — a plain SHA-256 let anyone with a DB dump brute-force short
+  secrets offline); ``ApiKey.key`` holds only the display prefix (first 12
   characters) so list/get responses can never leak a usable secret. The
   plaintext is returned ONCE, at creation/rotation, in ``plain_key``.
-  Pre-v2.3 rows (plaintext in ``key``) are migrated on startup (and
+  Pre-HMAC rows (plain SHA-256) still verify and are upgraded to HMAC
+  on first use; pre-v2.3 rows (plaintext in ``key``) are migrated on startup (and
   lazily on first use): hash, then replace ``key`` with the prefix.
 - ``scopes`` (JSON list): [] = legacy key governed by ``access_rights``
   only; ["module"] = module preset — usable ONLY on the module
@@ -43,7 +46,7 @@ from datetime import date, timedelta
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from config import DAILY_REQUEST_LIMIT
+from config import DAILY_REQUEST_LIMIT, SECRET_KEY
 from database import utcnow
 from models import ApiKey, ApiUsageLog
 from schemas import AddApiKeyRequest, UpdateApiKeyRequest
@@ -62,7 +65,6 @@ ACCESS_RIGHTS = [
 
 # --- Module scope preset (v2.3) -------------------------------------------
 MODULE_SCOPE = "module"
-ALLOWED_SCOPES = {"module"}
 MODULE_SCOPES = {
     "licenses:create",
     "licenses:read",
@@ -73,6 +75,15 @@ MODULE_SCOPES = {
     "products:read",
     "system:read",  # version info, used by the modules' Test connection
 }
+# Storable scopes (security audit B-F1): the "module" preset plus each
+# granular module scope. The router caps a new key's scopes to the
+# intersection with the creator's own permissions
+# (routers/api_keys.py _cap_requested_scopes), which stores the
+# surviving granular scopes explicitly — that requires them to be
+# storable here. A key carrying "module" still expands to every
+# granular scope at check time; a key carrying only granular scopes
+# passes exactly those checks.
+ALLOWED_SCOPES = {"module"} | MODULE_SCOPES
 # Access rights shown by check-access for a module key (the legacy field;
 # the scope check in module_auth is authoritative for module endpoints).
 MODULE_ACCESS_RIGHTS = [
@@ -98,7 +109,25 @@ _seen_signatures: dict[tuple[int, str], float] = {}
 
 
 def hash_api_key(secret: str) -> str:
-    """SHA-256 hex of an API key secret (the stored form)."""
+    """HMAC-SHA256 hex of an API key secret (the stored form).
+
+    Audit fix D#10: the old plain SHA-256 was an unsalted fast hash —
+    anyone holding a database dump could brute-force short secrets
+    offline. The HMAC pepper is the app SECRET_KEY (backend/.env),
+    which never lives in the database, so a dump alone is not enough
+    to test guesses.
+    """
+    return hmac.new(
+        SECRET_KEY.encode("utf-8"), secret.encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def legacy_hash_api_key(secret: str) -> str:
+    """The pre-HMAC plain SHA-256 hash — legacy rows only.
+
+    Used solely to recognise (and upgrade) rows written before the
+    HMAC change; never written for new keys.
+    """
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
@@ -201,13 +230,17 @@ def _daily_limit(db: Session) -> int:
 
 
 def _verify_signature(
-    entry: ApiKey, method: str, path: str, timestamp: str, signature: str, body: bytes
+    entry: ApiKey, secret: str, method: str, path: str, timestamp: str, signature: str, body: bytes
 ) -> None:
     """Verify X-LMP-Timestamp + X-LMP-Signature (constant-time compare).
 
     Raises 401 on a missing/stale timestamp, an unknown signature, or a
-    replayed signature inside the window. ``entry.key_hash`` is the HMAC
-    key (the client derives it as SHA-256 of the plaintext secret).
+    replayed signature inside the window. The HMAC key is SHA-256 of
+    the presented plaintext secret (the client derives it the same
+    way) — deliberately NOT ``entry.key_hash``: since audit fix D#10
+    the stored hash is HMAC-peppered with SECRET_KEY, and a database
+    dump must not yield a signing key. The presented secret is already
+    authenticated by the key lookup before this runs.
     """
     if not timestamp or not signature:
         raise HTTPException(status_code=401, detail="Signed requests required for this key")
@@ -218,11 +251,12 @@ def _verify_signature(
     now = int(time.time())
     if abs(now - ts) > SIGNATURE_MAX_AGE_SECONDS:
         raise HTTPException(status_code=401, detail="Stale X-LMP-Timestamp")
-    if not entry.key_hash:
+    if not secret:
         raise HTTPException(status_code=401, detail="Invalid API key")
     body_hash = hashlib.sha256(body or b"").hexdigest()
     message = f"{method}\n{path}\n{timestamp}\n{body_hash}".encode()
-    expected = hmac.new(bytes.fromhex(entry.key_hash), message, hashlib.sha256).hexdigest()
+    signing_key = hashlib.sha256(secret.encode("utf-8")).digest()
+    expected = hmac.new(signing_key, message, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature):
         raise HTTPException(status_code=401, detail="Invalid X-LMP-Signature")
     # Replay protection: each signature is accepted once per window.
@@ -286,7 +320,22 @@ def validate_api_key_usage(
     if api_key:
         entry = db.query(ApiKey).filter(ApiKey.key_hash == hash_api_key(api_key)).first()
         if entry is None:
-            # Legacy fallback: a row whose startup migration has not run
+            # Legacy fallback 1: a row hashed with the pre-HMAC plain
+            # SHA-256 (audit fix D#10). Verify with the old hash and
+            # upgrade the stored record to HMAC on success, so the
+            # legacy form disappears on first use.
+            legacy_hmac = (
+                db.query(ApiKey)
+                .filter(ApiKey.key_hash == legacy_hash_api_key(api_key))
+                .first()
+            )
+            if legacy_hmac is not None:
+                legacy_hmac.key_hash = hash_api_key(api_key)
+                db.commit()
+                db.refresh(legacy_hmac)
+                entry = legacy_hmac
+        if entry is None:
+            # Legacy fallback 2: a row whose startup migration has not run
             # yet (plaintext still in `key`). Migrate it on the spot.
             legacy = (
                 db.query(ApiKey).filter(ApiKey.key == api_key, ApiKey.key_hash.is_(None)).first()
@@ -317,10 +366,9 @@ def validate_api_key_usage(
     if required_scope is not None:
         scopes = parse_scopes(entry.scopes)
         # The "module" preset expands to every granular module scope
-        # (MODULE_SCOPES). Only "module" itself is storable via the API
-        # (ALLOWED_SCOPES), so without this expansion no module key could
-        # ever pass a granular scope check and every module endpoint
-        # (licenses, products:read, system:read) would 403.
+        # (MODULE_SCOPES). A key storing only granular scopes (a
+        # creator-capped key, audit B-F1) passes exactly those scopes
+        # and nothing else — the preset is what grants the full set.
         if MODULE_SCOPE in scopes:
             scopes = list(set(scopes) | MODULE_SCOPES)
         # Fail closed: a key without the required module scope — including
@@ -334,6 +382,7 @@ def validate_api_key_usage(
             signed_request = signed_request or {}
             _verify_signature(
                 entry,
+                api_key,
                 signed_request.get("method", ""),
                 signed_request.get("path", ""),
                 signed_request.get("timestamp", ""),
@@ -405,6 +454,10 @@ def add_api_key(request: AddApiKeyRequest, db: Session) -> tuple[ApiKey, str]:
     if len(key_value) < 10:
         raise HTTPException(status_code=400, detail="API key must be at least 10 characters")
     if db.query(ApiKey).filter(ApiKey.key_hash == hash_api_key(key_value)).first():
+        raise HTTPException(status_code=400, detail="API Key already exists")
+    # A pre-HMAC (plain SHA-256) row with the same secret counts as a
+    # duplicate too — otherwise the same secret could exist twice.
+    if db.query(ApiKey).filter(ApiKey.key_hash == legacy_hash_api_key(key_value)).first():
         raise HTTPException(status_code=400, detail="API Key already exists")
     if db.query(ApiKey).filter(ApiKey.key == key_value).first():
         raise HTTPException(status_code=400, detail="API Key already exists")

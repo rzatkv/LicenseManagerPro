@@ -1259,6 +1259,27 @@ $_more_clear_headers
 
     location / {
         try_files \$uri \$uri.html \$uri/ /index.html;
+
+        # Security headers for nginx-served static files (audit fix
+        # D#5 — the same clickjacking gap as the CRA meta CSP, worker
+        # E #2, on the nginx side; the backend sets its own headers
+        # for /api/ responses, and HSTS stays server-level above).
+        # The CSP mirrors the Next.js app layout CSP
+        # (frontend/src/app/layout.js), with two deliberate header-only
+        # differences: frame-ancestors stays here (browsers ignore it
+        # in a <meta> CSP, only the header enforces it), and script-src
+        # carries 'unsafe-inline' — REQUIRED, because the Next static
+        # export emits inline scripts on every page (Turbopack
+        # bootstrap + React flight data); without it the header blocks
+        # them all and the panel renders blank (the blank-demo bug,
+        # eeefa87). Hashes change every build and nonces need a
+        # server, so 'unsafe-inline' is the only workable posture for
+        # a static export; external scripts stay same-origin-only.
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
     }
 
     location /api/ {

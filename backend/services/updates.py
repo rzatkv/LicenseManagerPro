@@ -39,6 +39,12 @@ UPDATE_SCRIPT = REPO_ROOT / "scripts" / "update.sh"
 GITHUB_TIMEOUT_SECONDS = 10.0
 DOWNLOAD_TIMEOUT_SECONDS = 60.0
 
+# Audit fix D#12: a release tarball is a few MB. A compromised or
+# misbehaving host must not make the updater write unbounded bytes to
+# disk: the cap is checked against Content-Length up front and again
+# per chunk while streaming; a partial file is deleted on abort.
+MAX_TARBALL_BYTES = 512 * 1024 * 1024
+
 # --- Latest-release cache (403 root fix, 2026-12-12) ----------------------
 # Anonymous GitHub API calls are 60/hour per IP; without a cache every
 # update check (and every background-job resolve) burns one. The latest
@@ -401,16 +407,30 @@ def _download_tarball(latest: str, tarball_url: str, on_progress=None) -> Path:
                     )
                 total = response.headers.get("content-length")
                 total = int(total) if total and total.isdigit() else None
+                if total is not None and total > MAX_TARBALL_BYTES:
+                    raise ValueError(
+                        f"Tarball too large (Content-Length {total} bytes, "
+                        f"limit {MAX_TARBALL_BYTES})"
+                    )
                 downloaded = 0
                 with open(target, "wb") as fh:
                     for chunk in response.iter_bytes(chunk_size=65536):
                         fh.write(chunk)
                         downloaded += len(chunk)
+                        if downloaded > MAX_TARBALL_BYTES:
+                            raise ValueError(
+                                f"Tarball too large (over "
+                                f"{MAX_TARBALL_BYTES} bytes downloaded)"
+                            )
                         if on_progress is not None:
                             on_progress(downloaded, total)
     except ValueError:
+        # Never leave a partial/oversize file behind for a later step
+        # to mistake for a staged release.
+        target.unlink(missing_ok=True)
         raise
     except Exception as exc:
+        target.unlink(missing_ok=True)
         raise ValueError(f"Tarball download failed: {exc}") from exc
     return target
 

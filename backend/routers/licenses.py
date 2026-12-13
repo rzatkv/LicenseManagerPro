@@ -49,6 +49,14 @@ def _actor_email(actor: dict) -> str:
     return f"module-key:{actor['key'].id}"
 
 
+def _hide_key_for_actor(actor: dict) -> bool:
+    """M8 (v3.0.37): a viewer-role JWT user never sees the license key
+    — on list/detail reads AND on write responses (security audit
+    B-F3: create/update/renew/reissue used to return the full key).
+    Module API keys keep the full key — the modules need it."""
+    return actor["kind"] == "user" and not user_can_see_license_keys(actor["user"])
+
+
 @router.get("", response_model=list[LicenseResponse])
 def list_licenses(
     response: Response,
@@ -65,7 +73,7 @@ def list_licenses(
     server-side (key=None); module API keys keep the full key — the
     modules need it to provision.
     """
-    hide_key = actor["kind"] == "user" and not user_can_see_license_keys(actor["user"])
+    hide_key = _hide_key_for_actor(actor)
     licenses = license_service.list_licenses(db, filter_=filter, status=status, search=search)
     return paginate_list(
         [license_service.serialize_license(lic, hide_key=hide_key) for lic in licenses],
@@ -103,7 +111,7 @@ def create_license(
             "user_email": license_.owner_email or "",
         },
     )
-    return license_service.serialize_license(license_)
+    return license_service.serialize_license(license_, hide_key=_hide_key_for_actor(actor))
 
 
 @router.post("/validate", response_model=LicenseValidateResponse)
@@ -168,7 +176,7 @@ def get_license(
 ):
     # M8 (v3.0.37): viewer-role JWT users never see the key (see the
     # list endpoint); module API keys keep the full key.
-    hide_key = actor["kind"] == "user" and not user_can_see_license_keys(actor["user"])
+    hide_key = _hide_key_for_actor(actor)
     license_ = license_service.get_license(license_id, db)
     return license_service.serialize_license(license_, hide_key=hide_key)
 
@@ -189,7 +197,7 @@ def update_license(
         license_.id,
         {"key": license_.key},
     )
-    return license_service.serialize_license(license_)
+    return license_service.serialize_license(license_, hide_key=_hide_key_for_actor(actor))
 
 
 @router.delete("/{license_id}", response_model=MessageResponse)
@@ -231,7 +239,7 @@ def renew_license(
         license_.id,
         {"key": license_.key, "billing_cycle": billing_cycle},
     )
-    return license_service.serialize_license(license_)
+    return license_service.serialize_license(license_, hide_key=_hide_key_for_actor(actor))
 
 
 @router.post("/{license_id}/reissue", response_model=LicenseResponse)
@@ -265,7 +273,11 @@ def reissue_license(
             "user_email": license_.owner_email or "",
         },
     )
-    return license_service.serialize_license(license_)
+    # B-F3: viewer-role JWT users never see the (fresh) key, same as
+    # the list/detail reads.
+    return license_service.serialize_license(
+        license_, hide_key=not user_can_see_license_keys(current_user)
+    )
 
 
 @router.get("/{license_id}/activations", response_model=list[LicenseActivationResponse])

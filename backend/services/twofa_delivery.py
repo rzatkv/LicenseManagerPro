@@ -75,6 +75,64 @@ def _generate_code(length: int = DEFAULT_CODE_LENGTH) -> str:
     return f"{secrets.randbelow(10 ** length):0{length}d}"
 
 
+def _send_sms_code(db: Session, phone: str, code: str, purpose: str) -> tuple[bool, str | None]:
+    """Dispatch one SMS code to `phone` under the `purpose` settings
+    ("login" → login_sms_pattern / login_sms_text; anything else →
+    the 2FA settings). Returns (ok, error). Shared by send_code and
+    the phone-change flow (audit fix F1), so both send exactly the
+    same kind of SMS."""
+    from services import sms as sms_service
+    from services.settings import get_setting_default
+
+    # Login and 2FA use DIFFERENT SMS settings (see the send_code
+    # docstring): the login flow reads login_sms_*; every 2FA
+    # flow reads twofa_sms_*.
+    if purpose == "login":
+        pattern_key, var_key = "login_sms_pattern", "login_sms_pattern_var"
+        free_text_default = "کد ورود شما: %code%"
+        free_text_key = "login_sms_text"
+    else:
+        pattern_key, var_key = "twofa_sms_pattern", "twofa_sms_pattern_var"
+        free_text_default = "Your verification code is: {code}"
+        free_text_key = None
+
+    # v3.0.14: when an IPPanel pattern code is configured AND
+    # IPPanel is the active SMS provider, send the code as a
+    # pattern SMS (the code goes under the configured variable
+    # name, default "code"). A failed pattern attempt is an error
+    # — it never silently falls back to free text.
+    pattern = (get_setting_default(db, pattern_key, "") or "").strip()
+    if pattern and sms_service.active_provider(db) == "ippanel":
+        var_name = (
+            get_setting_default(db, var_key, "code") or ""
+        ).strip() or "code"
+        ok = sms_service.send_pattern_sms(
+            db, phone, pattern, {var_name: code}
+        )
+        _log_2fa_send(db, "sms", ok, phone)
+        if not ok:
+            return False, (
+                "SMS pattern send failed (Settings → SMS / "
+                "login SMS pattern)"
+                if purpose == "login"
+                else "SMS pattern send failed (Settings → SMS / 2FA pattern)"
+            )
+    else:
+        if free_text_key is not None:
+            template = (
+                get_setting_default(db, free_text_key, free_text_default)
+                or ""
+            ).strip() or free_text_default
+            text = template.replace("%code%", code)
+        else:
+            text = f"Your verification code is: {code}"
+        ok = sms_service.send_sms(db, phone, text)
+        _log_2fa_send(db, "sms", ok, phone)
+        if not ok:
+            return False, "SMS is not configured (Settings → SMS)"
+    return True, None
+
+
 def send_code(
     db: Session,
     user: User,
@@ -117,55 +175,9 @@ def send_code(
     else:
         if not (user.phone or "").strip():
             return False, "No phone number on this account (set it in Profile)"
-        from services import sms as sms_service
-        from services.settings import get_setting_default
-
-        # Login and 2FA use DIFFERENT SMS settings (see the send_code
-        # docstring): the login flow reads login_sms_*; every 2FA
-        # flow reads twofa_sms_*.
-        if purpose == "login":
-            pattern_key, var_key = "login_sms_pattern", "login_sms_pattern_var"
-            free_text_default = "کد ورود شما: %code%"
-            free_text_key = "login_sms_text"
-        else:
-            pattern_key, var_key = "twofa_sms_pattern", "twofa_sms_pattern_var"
-            free_text_default = "Your verification code is: {code}"
-            free_text_key = None
-
-        # v3.0.14: when an IPPanel pattern code is configured AND
-        # IPPanel is the active SMS provider, send the code as a
-        # pattern SMS (the code goes under the configured variable
-        # name, default "code"). A failed pattern attempt is an error
-        # — it never silently falls back to free text.
-        pattern = (get_setting_default(db, pattern_key, "") or "").strip()
-        if pattern and sms_service.active_provider(db) == "ippanel":
-            var_name = (
-                get_setting_default(db, var_key, "code") or ""
-            ).strip() or "code"
-            ok = sms_service.send_pattern_sms(
-                db, user.phone, pattern, {var_name: code}
-            )
-            _log_2fa_send(db, "sms", ok, user.phone)
-            if not ok:
-                return False, (
-                    "SMS pattern send failed (Settings → SMS / "
-                    "login SMS pattern)"
-                    if purpose == "login"
-                    else "SMS pattern send failed (Settings → SMS / 2FA pattern)"
-                )
-        else:
-            if free_text_key is not None:
-                template = (
-                    get_setting_default(db, free_text_key, free_text_default)
-                    or ""
-                ).strip() or free_text_default
-                text = template.replace("%code%", code)
-            else:
-                text = f"Your verification code is: {code}"
-            ok = sms_service.send_sms(db, user.phone, text)
-            _log_2fa_send(db, "sms", ok, user.phone)
-            if not ok:
-                return False, "SMS is not configured (Settings → SMS)"
+        ok, error = _send_sms_code(db, user.phone, code, purpose)
+        if not ok:
+            return False, error
     with _lock:
         # One pending code per user: a resend OVERWRITES the previous
         # entry, so the old code is invalidated the moment a new one
@@ -353,3 +365,94 @@ def pending_code_for(user_id: int) -> str | None:
     if entry is None or time.time() > entry["expires_at"]:
         return None
     return entry["code"]
+
+
+# --- Phone-change verification codes (audit fix F1) ----------------------
+# A phone change must be proven by a fresh SMS code sent to the NEW
+# number — never by a JWT alone. These codes live in their own store,
+# keyed by (user_id, canonical new phone), so they can never collide
+# with (or invalidate) a pending login/2FA code for the same user.
+# Same mechanics as the login codes: single-use, TTL, max 5 attempts,
+# 60s resend cooldown, sent with the login-SMS settings.
+_PHONE_CHANGE_MAX_ATTEMPTS = 5
+_PHONE_CHANGE_COOLDOWN_SECONDS = 60
+_phone_change: dict[tuple[int, str], dict] = {}
+
+
+def phone_change_cooldown_remaining(user_id: int, phone: str) -> int:
+    """Whole seconds left before another phone-change code may be
+    sent to this (user, phone) pair (0 when a send may go ahead)."""
+    import math
+
+    with _lock:
+        entry = _phone_change.get((user_id, phone))
+    if entry is None:
+        return 0
+    remaining = _PHONE_CHANGE_COOLDOWN_SECONDS - (
+        time.time() - entry["last_sent_at"]
+    )
+    return math.ceil(remaining) if remaining > 0 else 0
+
+
+def send_phone_change_code(
+    db: Session,
+    user: User,
+    new_phone: str,
+    code_length: int = DEFAULT_CODE_LENGTH,
+    ttl_seconds: int | None = None,
+) -> tuple[bool, str | None]:
+    """Send a fresh verification code to a NEW phone number, for a
+    phone change. Returns (ok, error)."""
+    code = _generate_code(code_length)
+    ttl = CODE_TTL_SECONDS if ttl_seconds is None else int(ttl_seconds)
+    ok, error = _send_sms_code(db, new_phone, code, "login")
+    if not ok:
+        return False, error
+    with _lock:
+        _phone_change[(user.id, new_phone)] = {
+            "code": code,
+            "expires_at": time.time() + ttl,
+            "attempts": 0,
+            "last_sent_at": time.time(),
+        }
+    return True, None
+
+
+def verify_phone_change_code(user_id: int, phone: str, code: str) -> bool:
+    """Check a phone-change code: single-use (consumed whatever the
+    outcome), TTL, max 5 attempts. Returns False on any failure —
+    expired, unknown, reused, or too many attempts."""
+    with _lock:
+        entry = _phone_change.pop((user_id, phone), None)
+    if entry is None:
+        return False
+    if time.time() > entry["expires_at"]:
+        return False
+    if entry["attempts"] >= _PHONE_CHANGE_MAX_ATTEMPTS:
+        return False
+    entry["attempts"] += 1
+    if (code or "").strip() != entry["code"]:
+        # Wrong code: put the entry back (attempts count) unless the
+        # limit is now reached.
+        if entry["attempts"] < _PHONE_CHANGE_MAX_ATTEMPTS:
+            with _lock:
+                _phone_change[(user_id, phone)] = entry
+        return False
+    return True
+
+
+def pending_phone_change_code_for(user_id: int, phone: str) -> str | None:
+    """Test helper: the currently pending phone-change code for a
+    (user, phone) pair (None when there is none). Not an API —
+    tests import this directly."""
+    with _lock:
+        entry = _phone_change.get((user_id, phone))
+    if entry is None or time.time() > entry["expires_at"]:
+        return None
+    return entry["code"]
+
+
+def reset_phone_change_store() -> None:
+    """Clear all pending phone-change codes (tests)."""
+    with _lock:
+        _phone_change.clear()

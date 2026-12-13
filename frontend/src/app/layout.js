@@ -30,7 +30,7 @@ import "../index.css";
 import "../fonts/vazirmatn.css";
 
 const CSP =
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' http: https:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'";
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'";
 
 export default function RootLayout({children}) {
     return (

@@ -23,13 +23,41 @@ from schemas import (
     UpdateApiKeyRequest,
 )
 from services import api_keys as api_key_service
+from services.api_keys import MODULE_SCOPE, MODULE_SCOPES
 from services.audit import log_audit
-from utils.auth import get_current_user
 from utils.pagination import Pagination, pagination_params
-from utils.permissions import require_permission
+from utils.permissions import require_permission, user_has_permission, user_permissions
 from utils.rate_limit import rate_limit_validate
 
 router = APIRouter()
+
+
+def _cap_requested_scopes(requested: list[str], creator) -> list[str]:
+    """Cap requested key scopes to what the creator may themselves use.
+
+    Security audit B-F1: the "module" preset expands to every granular
+    module scope (incl. licenses:write/revoke), so a support user
+    holding only api_keys:create could mint a key stronger than their
+    own JWT. The preset is expanded first, then intersected with the
+    creator's effective permissions; an admin ("*") is unaffected.
+    When the creator holds the full expansion the preset is kept
+    as-is, so the key stays a module key (expiry rules, warnings);
+    otherwise the surviving granular scopes are stored explicitly, so
+    the key can only pass the scope checks its creator could pass.
+    """
+    if user_has_permission(creator, "*"):
+        return list(requested or [])
+    creator_perms = set(user_permissions(creator))
+    expanded: set[str] = set()
+    for scope in requested or []:
+        if scope == MODULE_SCOPE:
+            expanded |= MODULE_SCOPES
+        else:
+            expanded.add(scope)
+    capped = expanded & creator_perms
+    if capped == expanded:
+        return list(requested or [])
+    return sorted(capped)
 
 
 @router.get("/check-access", response_model=AccessResponse)
@@ -55,7 +83,7 @@ def list_api_keys(
     page: Pagination = Depends(pagination_params),
     search: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    _current_user=Depends(get_current_user),
+    _current_user=Depends(require_permission("api_keys:write")),
 ):
     """List API keys with pagination and optional search (matches the
     display prefix — the secret itself is never stored or searchable)."""
@@ -79,8 +107,15 @@ def create_api_key(
     current_user=Depends(require_permission("api_keys:create")),
 ):
     """Create an API key. The plaintext secret is returned ONCE in
-    ``plain_key`` — copy it now; it is never shown again."""
-    entry, plain_key = api_key_service.add_api_key(request, db)
+    ``plain_key`` — copy it now; it is never shown again.
+
+    B-F1: the requested scopes are capped to the intersection with the
+    creator's own effective permissions (see _cap_requested_scopes),
+    so a key can never grant more than its creator holds."""
+    capped_scopes = _cap_requested_scopes(request.scopes, current_user)
+    entry, plain_key = api_key_service.add_api_key(
+        request.model_copy(update={"scopes": capped_scopes}), db
+    )
     log_audit(db, current_user.email, "api_key.create", "api_key", entry.id)
     return api_key_service.serialize_api_key(entry, plain_key=plain_key)
 
@@ -89,7 +124,7 @@ def create_api_key(
 def get_api_key(
     api_key_id: int,
     db: Session = Depends(get_db),
-    _current_user=Depends(get_current_user),
+    _current_user=Depends(require_permission("api_keys:write")),
 ):
     entry = db.query(ApiKey).filter(ApiKey.id == api_key_id).first()
     if not entry:
@@ -120,7 +155,15 @@ def update_api_key(
     current_user=Depends(require_permission("api_keys:write")),
 ):
     """Update an existing API key (the secret itself never changes here —
-    use rotation for that)."""
+    use rotation for that).
+
+    B-F1: new scopes are capped to the creator's own permissions, same
+    as on create — otherwise an api_keys:write holder could PUT
+    granular scopes onto a key and mint powers they do not hold."""
+    if request.scopes is not None:
+        request = request.model_copy(
+            update={"scopes": _cap_requested_scopes(request.scopes, current_user)}
+        )
     entry = api_key_service.update_api_key(api_key_id, request, db)
     log_audit(db, current_user.email, "api_key.update", "api_key", entry.id)
     return api_key_service.serialize_api_key(entry)

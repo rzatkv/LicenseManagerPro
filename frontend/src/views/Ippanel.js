@@ -122,6 +122,20 @@ const documentStatusInfo = (d, t) => {
     if (raw == null || String(raw) === "") return {label: t("ippanel.documentStatusSubmitted"), tone: ""};
     return documentStatusFromValue(raw, t);
 };
+// Document URLs come from the provider's payload — never trust their
+// scheme. Only http(s) URLs may be opened or rendered, so a crafted
+// javascript:/data:/vbscript: URL can never execute from a document
+// link or image (security audit C-F4). Relative URLs resolve against
+// the panel origin, which is http(s) by construction.
+const isSafeHttpUrl = (url) => {
+    if (typeof url !== "string" || url === "") return false;
+    try {
+        const parsed = new URL(url, window.location.origin);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+        return false;
+    }
+};
 // The user's uploaded file(s) inside user_document — files[] entries
 // ({title, address} / {url} / {path}) or a single address/url/path.
 // sample_file[] is the TEMPLATE the user downloads before uploading,
@@ -142,7 +156,9 @@ const documentFileUrls = (d) => {
     if (Array.isArray(ud.file)) ud.file.forEach(push);
     else push(ud.file);
     ["address", "url", "path"].forEach((k) => push(ud[k]));
-    return out.filter((f, i, a) => a.findIndex((x) => x.url === f.url) === i);
+    return out
+        .filter((f, i, a) => a.findIndex((x) => x.url === f.url) === i)
+        .filter((f) => isSafeHttpUrl(f.url));
 };
 const isImageUrl = (url) => {
     const u = String(url || "").split("?")[0].toLowerCase();

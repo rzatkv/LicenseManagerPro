@@ -107,10 +107,18 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # TOTP two-factor authentication (v2.3): base32 secret (encrypted at
     # rest is out of scope for this release; it lives only in the DB),
-    # enabled flag, and SHA-256 hashes of one-time backup codes.
+    # enabled flag, and bcrypt hashes of one-time backup codes
+    # (audit fix D#9: was unsalted SHA-256; legacy SHA-256 hashes
+    # still verify once, see services.twofa).
     totp_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     backup_codes: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    # JWT revocation (audit fix F3): every access token carries this
+    # version; bumping it (password change/reset, role change,
+    # logout) invalidates all previously issued tokens. Added to
+    # pre-existing databases by database.ensure_schema (same
+    # no-Alembic pattern as every other column).
+    token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # v2.3 TOTP replay protection: the last accepted code + when it was
     # used. A code equal to this one within its validity window is
     # rejected (a code may only ever authenticate once).
@@ -321,7 +329,8 @@ class ApiKey(Base):
     """API key with access rights and optional restrictions.
 
     v2.3 security: the secret itself is NEVER stored. ``key_hash`` holds
-    the SHA-256 hex of the secret (looked up on every use); ``key`` holds
+    the HMAC-SHA256 hex of the secret, peppered with SECRET_KEY (audit
+    fix D#10), looked up on every use; ``key`` holds
     only the display prefix (e.g. "lmp_a1b2c3d4") so lists never leak a
     usable secret. The plaintext secret is returned ONCE, at creation
     (and rotation), in the ``plain_key`` response field. Pre-v2.3 rows
@@ -334,7 +343,8 @@ class ApiKey(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     key: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
-    # SHA-256 hex of the secret; NULL only until the startup migration runs.
+    # HMAC-SHA256 hex of the secret (audit fix D#10), peppered with
+    # SECRET_KEY; NULL only until the startup migration runs.
     key_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
     # v2.3 scopes: JSON list, e.g. ["module"]. Empty = legacy full key
     # (governed by access_rights only). "module" = module preset.

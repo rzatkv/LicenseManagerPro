@@ -49,6 +49,12 @@ GITHUB_RAW_BASE_URL = os.getenv("GITHUB_RAW_BASE_URL", "https://raw.githubuserco
 # is "1". Default off: the admin applies the staged update manually.
 LMP_ALLOW_SELF_UPDATE = os.getenv("LMP_ALLOW_SELF_UPDATE", "0") == "1"
 
+# API docs switch (audit fix D#7): /docs, /redoc and /openapi.json are
+# disabled in production unless this is "1". The auto-generated docs
+# enumerate every endpoint (including the public license-validation
+# surface) to anyone unauthenticated, which is free reconnaissance.
+LMP_ENABLE_DOCS = os.getenv("LMP_ENABLE_DOCS", "0") == "1"
+
 # Rate limits (requests per minute, per client IP) for the hand-rolled
 # sliding-window limiter in utils/rate_limit.py.
 RATE_LIMIT_AUTH_PER_MINUTE = int(os.getenv("RATE_LIMIT_AUTH_PER_MINUTE", "10"))

@@ -36,6 +36,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "downloads:read",
         "security:license-locking",
         "security:captcha",
+        "sms:read",
         "sms:write",
         "email:write",
         "telegram:write",
@@ -51,6 +52,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "licenses:create",
         "licenses:renew",
         "api_keys:create",
+        "sms:read",
         # v3.0.4: module downloads are a read; every builtin role keeps
         # the access it had when downloads were open to all logins.
         "downloads:read",
@@ -100,6 +102,16 @@ ROLE_PERMISSION_ADDITIONS_V306: dict[str, set[str]] = {
     "manager": {"dashboard:read"},
     "support": {"dashboard:read"},
     "viewer": {"dashboard:read"},
+}
+
+# Security audit (B-F7): sms:read was in ALL_PERMISSIONS but in NO
+# builtin role's set, so a manager who may WRITE the SMS config could
+# not READ the balance (and support could not read it either). Same
+# merge record as V304/V306 — existing installs pick it up via
+# seed_roles; new installs get it from ROLE_PERMISSIONS above.
+ROLE_PERMISSION_ADDITIONS_SMS_READ: dict[str, set[str]] = {
+    "manager": {"sms:read"},
+    "support": {"sms:read"},
 }
 
 # Every permission key the app knows (v2.3, shown as a checklist in the

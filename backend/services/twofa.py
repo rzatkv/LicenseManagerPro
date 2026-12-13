@@ -4,8 +4,9 @@ Setup: an authenticated user requests a secret; the response carries the
 base32 secret, the otpauth:// URL and a QR-code data URL (PNG). The
 secret is stored on the user row but 2FA stays OFF until the user proves
 possession by submitting a correct code. Disabling needs the password
-plus a current code. Backup codes are one-time, SHA-256 hashed, shown
-once at enable time.
+plus a current code. Backup codes are one-time, bcrypt-hashed, shown
+once at enable time (audit fix D#9: was unsalted SHA-256; a stored
+legacy SHA-256 hash still verifies exactly once, then is consumed).
 
 Login with 2FA: POST /api/auth/login verifies the password, then returns
 {requires_2fa: true, temp_token} instead of a JWT. The temp token is a
@@ -27,7 +28,12 @@ from sqlalchemy.orm import Session
 
 from database import utcnow
 from models import User
-from utils.auth import create_access_token, verify_access_token, verify_password
+from utils.auth import (
+    create_access_token,
+    pwd_context,
+    verify_access_token,
+    verify_password,
+)
 
 TEMP_TOKEN_PURPOSE = "2fa"
 TEMP_TOKEN_MINUTES = 5
@@ -46,7 +52,33 @@ def _qr_data_url(otpauth_url: str) -> str:
 
 
 def _hash_backup_code(code: str) -> str:
+    """bcrypt hash of a backup code (audit fix D#9: unsalted SHA-256
+    let a stolen database be brute-forced offline — backup codes
+    are short and low-entropy, so they need a slow hash)."""
+    return pwd_context.hash(code)
+
+
+def _legacy_sha256_hash(code: str) -> str:
+    """Pre-D#9 hash, kept ONLY to verify stored legacy codes."""
     return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def _backup_code_matches(code: str, stored: str) -> bool:
+    """True when `code` matches a stored backup-code hash — bcrypt
+    for new codes, legacy SHA-256 hex for pre-D#9 codes. A stored
+    value in neither format never matches."""
+    if not isinstance(stored, str) or not stored:
+        return False
+    if stored.startswith("$2"):
+        try:
+            return bool(pwd_context.verify(code, stored))
+        except (ValueError, TypeError):
+            return False
+    if len(stored) == 64 and all(c in "0123456789abcdef" for c in stored.lower()):
+        import hmac as hmac_module
+
+        return hmac_module.compare_digest(_legacy_sha256_hash(code), stored.lower())
+    return False
 
 
 def _new_backup_codes() -> tuple[list[str], list[str]]:
@@ -138,7 +170,6 @@ def verify_code(user: User, code: str, db: Session) -> bool:
     validity window is rejected — a code authenticates exactly once.
     pyotp's verify uses hmac.compare_digest internally (constant time).
     """
-    import hmac as hmac_module
     import json
 
     code = (code or "").strip()
@@ -157,16 +188,16 @@ def verify_code(user: User, code: str, db: Session) -> bool:
             user.totp_last_used_at = utcnow()
             db.commit()
             return True
-    # Backup codes: compare hashes with a constant-time compare, consume
-    # the code on match (single-use).
+    # Backup codes: try each stored hash (bcrypt for new codes,
+    # legacy SHA-256 for pre-D#9 codes); consume the code on match
+    # (single-use).
     try:
         hashed = json.loads(user.backup_codes or "[]")
     except (ValueError, TypeError):
         hashed = []
-    digest = _hash_backup_code(code)
     matched = None
     for stored in hashed:
-        if hmac_module.compare_digest(digest, stored):
+        if _backup_code_matches(code, stored):
             matched = stored
             break
     if matched is not None:
@@ -178,9 +209,15 @@ def verify_code(user: User, code: str, db: Session) -> bool:
 
 
 def make_temp_token(user: User) -> str:
-    """Short-lived token proving "password OK, 2FA pending"."""
+    """Short-lived token proving "password OK, 2FA pending". Carries
+    the token_version (audit fix F3), so a password change between
+    login and the 2FA step invalidates the pending login."""
     return create_access_token(
-        {"sub": str(user.id), "purpose": TEMP_TOKEN_PURPOSE},
+        {
+            "sub": str(user.id),
+            "purpose": TEMP_TOKEN_PURPOSE,
+            "token_version": user.token_version or 0,
+        },
         expires_delta=timedelta(minutes=TEMP_TOKEN_MINUTES),
     )
 
@@ -196,9 +233,18 @@ def user_from_temp_token(temp_token: str, db: Session) -> User:
     user_id = payload.get("sub")
     if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid 2FA session")
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    try:
+        # Audit fix F8: a non-numeric sub must be a 401, not a 500.
+        user_id_int = int(user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid 2FA session") from None
+    user = db.query(User).filter(User.id == user_id_int).first()
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="User not found or inactive")
+    # Audit fix F3: a temp token minted before a password change /
+    # role change / logout must not exchange for a JWT.
+    if payload.get("token_version") != (user.token_version or 0):
+        raise HTTPException(status_code=401, detail="Invalid 2FA session")
     return user
 
 

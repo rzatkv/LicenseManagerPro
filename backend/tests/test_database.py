@@ -71,9 +71,16 @@ def test_split_statements_respects_quotes():
     ("DROP TABLE users", True),
     ("TRUNCATE TABLE users", True),
     ("DELETE FROM users", True),
-    ("DELETE FROM users WHERE id = 1", False),
+    # Audit fix C-F2: a WHERE clause is NOT an exemption — WHERE 1=1
+    # deletes the whole table, so every DELETE/UPDATE needs confirm.
+    ("DELETE FROM users WHERE id = 1", True),
+    ("DELETE FROM users WHERE 1=1", True),
     ("UPDATE users SET x = 1", True),
-    ("UPDATE users SET x = 1 WHERE id = 2", False),
+    ("UPDATE users SET x = 1 WHERE id = 2", True),
+    ("REPLACE INTO users (id, x) VALUES (1, 2)", True),
+    ("WITH _x AS (SELECT 1) DELETE FROM users", True),
+    ("WITH _x AS (SELECT 1) UPDATE users SET x = 1", True),
+    ("WITH _x AS (SELECT 1) SELECT * FROM users", False),
     ("SELECT * FROM users", False),
     ("DROP DATABASE foo", True),
 ])

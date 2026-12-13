@@ -5,6 +5,11 @@
 #   The tarball defaults to the newest file in ./updates/.
 #
 # What it does:
+#   0. Snapshots the current installation into
+#      backups/<timestamp>-<pid>/ (audit fix D#6) BEFORE touching any
+#      live file. From the moment the copy starts, ANY failure (copy,
+#      dependency install, frontend build, restart) restores the
+#      snapshot automatically; the last 3 snapshots are kept.
 #   1. Extracts the release tarball over the install directory,
 #      EXCLUDING .env, *.db, license_manager.db and updates/ itself,
 #      so configuration and data survive the update.
@@ -59,8 +64,44 @@ if tar -tvzf "$TARBALL" | grep -Eq '^[bclpsh]'; then
 fi
 
 echo "Applying $TARBALL to $INSTALL_DIR ..."
+
+# Audit fix D#6: snapshot / rollback (scripts/update_backup.sh).
+# The snapshot is taken AFTER the tarball is validated and BEFORE any
+# live file is touched. From the moment the copy starts
+# (UPDATE_STARTED=1), any failure — copy, dependency install,
+# frontend build, restart — restores the snapshot automatically. A
+# failure before the copy needs no restore: nothing changed yet.
+# shellcheck source=update_backup.sh
+source "$SCRIPT_DIR/update_backup.sh"
+SNAPSHOT_DIR=""
+UPDATE_STARTED=0
+TMP_DIR=""
+BACKUP_DIR=""
+on_exit() {
+    local code=$?
+    if [ "$code" -ne 0 ] && [ "$UPDATE_STARTED" = "1" ] \
+        && [ -n "$SNAPSHOT_DIR" ] && [ -d "$SNAPSHOT_DIR" ]; then
+        echo "Update failed (exit $code); restoring snapshot $SNAPSHOT_DIR ..." >&2
+        if restore_update_backup "$SNAPSHOT_DIR"; then
+            echo "Snapshot restored; the previous version is back in place."
+        else
+            echo "WARNING: snapshot restore FAILED — recover manually from $SNAPSHOT_DIR" >&2
+        fi
+    fi
+    [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR"
+    [ -n "$BACKUP_DIR" ] && rm -rf "$BACKUP_DIR"
+}
+trap on_exit EXIT
+
+echo "Snapshotting the current installation ..."
+SNAPSHOT_DIR="$(create_update_backup)" || {
+    echo "Refusing to apply $TARBALL: could not snapshot the current installation." >&2
+    exit 1
+}
+echo "Snapshot saved to $SNAPSHOT_DIR"
+prune_update_backups || echo "Warning: could not prune old update backups." >&2
+
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
 # v3.0.6 (security, M4): never keep the archive's owner or modes —
 # a setuid bit in a crafted tarball would survive into the install.
 tar -xzf "$TARBALL" -C "$TMP_DIR" --strip-components=1 --no-same-owner --no-same-permissions
@@ -73,7 +114,6 @@ if command -v rsync >/dev/null 2>&1; then
 else
     # cp fallback: back up the protected files first, copy, then restore.
     BACKUP_DIR="$(mktemp -d)"
-    trap 'rm -rf "$TMP_DIR" "$BACKUP_DIR"' EXIT
     cp -a .env "$BACKUP_DIR"/ 2>/dev/null || true
     cp -a -- *.db "$BACKUP_DIR"/ 2>/dev/null || true
     # v3.0.6 (security, M4): plain cp -r, not cp -a — the archive's
@@ -82,6 +122,9 @@ else
     cp -r "$TMP_DIR"/. "$INSTALL_DIR"/
     cp -a "$BACKUP_DIR"/. "$INSTALL_DIR"/ 2>/dev/null || true
 fi
+# The live tree has now changed: any failure from here on restores
+# the snapshot (see on_exit above).
+UPDATE_STARTED=1
 
 # Belt and braces (v3.0.6, M4): strip any setuid/setgid bit that
 # survived the copy, whichever copy path was used.

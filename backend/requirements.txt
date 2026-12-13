@@ -9,7 +9,10 @@ pymysql==1.1.1
 # MySQL 9 uses caching_sha2_password auth; pymysql needs this package
 # for the RSA exchange — without it the backend crashes at startup with
 # "RuntimeError: 'cryptography' package is required..." (seen 2026-12-12).
-cryptography==46.0.3
+# Audit fix D#8: 46.0.3 carries 13 OSV entries (7 unique GHSA) — floor
+# at 50.0.0 (verified on the pip index 2026-12-13; latest then 51.0.1).
+# The live server picks the new version up on the next repair.
+cryptography>=50.0.0
 PyJWT==2.15.0
 passlib==1.7.4
 bcrypt==4.0.1

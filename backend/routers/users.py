@@ -139,7 +139,51 @@ def update_my_profile(
     current_user: User = Depends(get_current_user),
 ):
     """Update your own profile (display name, avatar, phone). Role changes are
-    ignored here — only admins change roles, via PUT /users/{id}."""
+    ignored here — only admins change roles, via PUT /users/{id}.
+
+    Audit fix F1: changing the phone needs the current password AND
+    a fresh SMS code sent to the NEW number (POST
+    /auth/phone/change/request-code) — a stolen JWT alone must never
+    repoint the number an SMS login goes to. Other profile fields
+    are unchanged by this: they still need only the JWT."""
+    if request.phone is not None:
+        new_phone = (request.phone or "").strip()
+        old_phone = (current_user.phone or "").strip()
+        if new_phone and new_phone != old_phone:
+            from services import social_auth
+            from services import twofa_delivery as twofa_delivery_service
+            from utils.auth import verify_password
+
+            # Same number in another spelling is not a change.
+            normalized = social_auth.normalize_phone(new_phone)
+            if normalized == social_auth.normalize_phone(old_phone):
+                request = request.model_copy(update={"phone": normalized})
+            else:
+                if not request.current_password:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Current password is required to change the phone number",
+                    )
+                if not verify_password(
+                    request.current_password, current_user.hashed_password
+                ):
+                    raise HTTPException(
+                        status_code=401, detail="Current password is incorrect"
+                    )
+                if not request.phone_code:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="A verification code sent to the new phone number is required",
+                    )
+                if not twofa_delivery_service.verify_phone_change_code(
+                    current_user.id, normalized, request.phone_code
+                ):
+                    raise HTTPException(
+                        status_code=400, detail="Invalid or expired verification code"
+                    )
+                # Store the number in its canonical form, so the login
+                # lookup and the resend state always agree.
+                request = request.model_copy(update={"phone": normalized})
     profile_request = UserUpdateRequest(
         display_name=request.display_name,
         avatar_url=request.avatar_url,
@@ -232,10 +276,16 @@ def create_user(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("users:write")),
 ):
-    # Privilege-escalation guard: only an admin may create an
-    # admin-equivalent user (a custom role with "*" counts).
-    if user_service.role_request_is_admin(request.role, request.role_id, db) and not user_service.is_admin_equivalent(current_user):
-        raise HTTPException(status_code=403, detail="Only an admin can create an admin user")
+    # Privilege-escalation guard (security audit B-F4): only an admin
+    # may assign a role at all. The old guard blocked only
+    # admin-equivalent promotion, so any users:write holder could mint
+    # manager accounts or promote anyone to manager. An explicit role
+    # (role/role_id in the request body — the schema default "viewer"
+    # does not count) from a non-admin is 403; creating without a role
+    # keeps working and defaults to viewer.
+    role_explicit = "role" in request.model_fields_set or "role_id" in request.model_fields_set
+    if role_explicit and not user_service.is_admin_equivalent(current_user):
+        raise HTTPException(status_code=403, detail="Only an admin can assign a role")
     user = user_service.create_user(request, db)
     log_audit(
         db,
@@ -265,14 +315,16 @@ def update_user(
     current_user: User = Depends(require_permission("users:write")),
 ):
     existing = user_service.get_user(user_id, db)
-    # Privilege-escalation guard: only an admin may modify an
-    # admin-equivalent user or promote anyone to an admin-equivalent
-    # role (a custom role with "*" counts).
+    # Privilege-escalation guard (security audit B-F4): only an admin
+    # may change any user's role at all — the old guard blocked only
+    # admin-equivalent promotion, so a users:write holder could
+    # self-promote to manager. Non-admins keep editing non-role
+    # fields; modifying an admin-equivalent user stays admin-only.
     if not user_service.is_admin_equivalent(current_user):
         if user_service.is_admin_equivalent(existing):
             raise HTTPException(status_code=403, detail="Only an admin can modify an admin user")
-        if (request.role is not None or request.role_id is not None) and user_service.role_request_is_admin(request.role, request.role_id, db):
-            raise HTTPException(status_code=403, detail="Only an admin can assign an admin role")
+        if request.role is not None or request.role_id is not None:
+            raise HTTPException(status_code=403, detail="Only an admin can change a user's role")
     role_changed = (
         request.role is not None and request.role != existing.role
     )
