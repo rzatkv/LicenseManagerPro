@@ -378,6 +378,14 @@ sync_runtime_from_clone() {
     local tmp_clone=""
     tmp_clone="$(mktemp -d /tmp/lmp-clone-XXXXXX)" \
         || die "Step 2 failed: could not create a temp directory for the fresh clone."
+    # mktemp -d creates mode 700, and the cp -a below stamps the source
+    # directory's mode onto $INSTALL_DIR - which would lock nginx
+    # (www-data) out of the whole tree and 500 every static file
+    # (try_files stat fails, redirection cycle). The clone is the
+    # public repo, nothing secret: make it 755 before copying.
+    # (Live incident 2026-12-14: first repair through this path.)
+    chmod 755 "$tmp_clone" \
+        || { rm -rf "$tmp_clone"; die "Step 2 failed: could not chmod the temp clone directory."; }
     if [ "$DRY_RUN" = "1" ]; then
         info "Would refresh from a fresh clone (no .git in the deployed tree): git clone --depth 1 --branch $BRANCH $REPO_URL <temp dir>, copy runtime files into $INSTALL_DIR, then prune tests/skills/AI files."
         rm -rf "$tmp_clone"
@@ -993,6 +1001,11 @@ else
     fi
     run chown -R "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR" \
         || die "Step 3 failed: could not chown $INSTALL_DIR to $SERVICE_USER."
+    # nginx (www-data) must be able to traverse into frontend/out.
+    # Heal a tree whose top directory mode was stamped 700 by an
+    # earlier sync_runtime_from_clone (see Step 2).
+    run chmod 755 "$INSTALL_DIR" \
+        || die "Step 3 failed: could not chmod $INSTALL_DIR for nginx traversal."
 fi
 
 # Sudoers drop-in for the firewall / network pages: runs on fresh installs
@@ -1388,6 +1401,10 @@ else
         || die "Step 7 failed: build finished but frontend/out/index.html is missing."
     chmod -R a+rX "$INSTALL_DIR/frontend/out" \
         || die "Step 7 failed: could not make the build world-readable for nginx."
+    # World-readable out/ is useless if nginx cannot traverse the
+    # parent directories to reach it.
+    chmod o+x "$INSTALL_DIR" "$INSTALL_DIR/frontend" \
+        || die "Step 7 failed: could not make the path to frontend/out traversable for nginx."
     chown -R "$SERVICE_USER":"$SERVICE_USER" "$INSTALL_DIR/frontend" \
         || die "Step 7 failed: could not chown the frontend to $SERVICE_USER."
     if [ "$OS_FAMILY" = "rhel" ] && command -v chcon >/dev/null 2>&1; then
