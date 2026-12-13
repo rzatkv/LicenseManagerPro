@@ -1,0 +1,31 @@
+.firewall-container { padding: 20px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.firewall-container h1 { flex-shrink: 0; }
+.firewall-section-title { margin: 24px 0 12px; font-size: 18px; }
+
+.firewall-error { padding: 16px; margin-bottom: 16px; border-color: var(--danger); color: var(--danger); }
+.firewall-warning { padding: 16px; margin-bottom: 16px; border-color: var(--warning); color: var(--warning); }
+
+.firewall-status { padding: 20px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 8px; }
+.firewall-status-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.firewall-status-message { margin: 0; color: var(--muted); font-size: 14px; }
+.firewall-status .row-actions { align-items: center; }
+.firewall-defaults-label { color: var(--muted); font-size: 14px; }
+.firewall-status .row-actions label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.firewall-status .row-actions select { padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); }
+
+.firewall-presets { padding: 20px; margin-top: 16px; }
+.firewall-presets h2 { margin: 0 0 12px; font-size: 16px; }
+.firewall-preset-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.firewall-preset { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13px; }
+.firewall-preset .btn-ghost { padding: 2px 8px; }
+
+.firewall-container table .delete-btn { padding: 5px 10px; background: var(--danger); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
+.firewall-container table .delete-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.firewall-container table .badge { cursor: default; border: none; font: inherit; }
+.firewall-container table button.badge { cursor: pointer; }
+
+.firewall-form { padding: 16px; }
+.firewall-form .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.firewall-form .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
+.firewall-form .form-grid input,
+.firewall-form .form-grid select { padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; }

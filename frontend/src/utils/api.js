@@ -63,7 +63,7 @@ async function request(method, endpoint, body) {
             throw error;
         }
     }
-    const hasBody = method === "POST" || method === "PUT";
+    const hasBody = method === "POST" || method === "PUT" || (method === "DELETE" && body !== undefined);
     try {
         const response = await fetch(`${API_BASE_URL}${endpoint}`, {
             method,
@@ -109,6 +109,15 @@ export const put = (endpoint, body) => request("PUT", endpoint, body);
  * @returns {Promise<any>}
  */
 export const del = (endpoint) => request("DELETE", endpoint);
+
+/**
+ * DELETE with a JSON body (e.g. DELETE /database/{db}/tables/{t}/rows
+ * carries {pk}). Plain del() sends no body, as before.
+ * @param {string} endpoint
+ * @param {object} body
+ * @returns {Promise<any>}
+ */
+export const delBody = (endpoint, body) => request("DELETE", endpoint, body);
 
 /**
  * Send a multipart/form-data POST (v3.0.20, logo upload): the file

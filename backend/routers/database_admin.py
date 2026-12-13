@@ -1,0 +1,400 @@
+"""Database admin routes (admin only) — prefix /api/database.
+
+Thin HTTP layer over services/database_admin.py: opens a connection from
+the app's engine, maps service errors to HTTP statuses and audit-logs
+every write. No settings keys are added and ApiDocs is untouched.
+
+Deliberate omission: per-privilege GRANT/REVOKE editing is NOT offered.
+User create/delete is included; privilege editing was left out rather
+than half-built (see services/database_admin.py).
+"""
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from database import get_db
+from models import User
+from services.audit import log_audit
+from services import database_admin as db_admin
+from utils.auth import require_admin
+
+router = APIRouter()
+
+
+def _conn(db: Session):
+    """A raw connection on the app's engine (MySQL in prod, SQLite tests)."""
+    engine = db.get_bind()
+    return engine.connect()
+
+
+def _run(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except db_admin.DatabaseError as exc:
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail) from exc
+
+
+class DatabaseCreate(BaseModel):
+    name: str
+
+
+class DatabaseRename(BaseModel):
+    new_name: str
+
+
+class RowCreate(BaseModel):
+    values: dict
+
+
+class RowUpdate(BaseModel):
+    pk: dict
+    values: dict
+
+
+class RowDelete(BaseModel):
+    pk: dict
+
+
+class ColumnCreate(BaseModel):
+    name: str
+    type: str
+    nullable: bool = True
+    default: object = None
+
+
+class ColumnUpdate(BaseModel):
+    name: str | None = None
+    type: str | None = None
+    nullable: bool | None = None
+    default: object = None
+    has_default: bool = False
+
+
+class IndexCreate(BaseModel):
+    columns: list[str]
+    unique: bool = False
+    name: str | None = None
+
+
+class SqlRun(BaseModel):
+    database: str | None = None
+    sql: str
+    confirm: bool = False
+
+
+class ImportRun(BaseModel):
+    database: str
+    sql: str
+    confirm: bool = False
+
+
+class UserCreate(BaseModel):
+    user: str
+    host: str = "%"
+    password: str
+
+
+# -- databases ---------------------------------------------------------------
+
+@router.get("/databases")
+def list_databases(
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        return _run(db_admin.list_databases, conn)
+
+
+@router.post("/databases", status_code=201)
+def create_database(
+    body: DatabaseCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.create_database, conn, body.name)
+    log_audit(db, current_user.email, "database.create",
+              "database", body.name)
+    return result
+
+
+@router.delete("/databases/{name}", status_code=204)
+def delete_database(
+    name: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        _run(db_admin.delete_database, conn, name)
+    log_audit(db, current_user.email, "database.delete", "database", name)
+    return Response(status_code=204)
+
+
+@router.put("/databases/{name}/rename")
+def rename_database(
+    name: str,
+    body: DatabaseRename,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.rename_database, conn, name, body.new_name)
+    log_audit(db, current_user.email, "database.rename", "database", name,
+              {"new_name": body.new_name})
+    return result
+
+
+# -- tables ---------------------------------------------------------------------
+
+@router.get("/{db_name}/tables")
+def list_tables(
+    db_name: str,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        return _run(db_admin.list_tables, conn, db_name)
+
+
+@router.get("/{db_name}/tables/{table}/rows")
+def get_rows(
+    db_name: str,
+    table: str,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=1, le=100),
+    sort: str | None = Query(None),
+    dir: str = Query("asc"),
+    search: str | None = Query(None),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        return _run(db_admin.get_table_rows, conn, db_name, table,
+                    page, per_page, sort, dir, search)
+
+
+@router.get("/{db_name}/tables/{table}/structure")
+def get_structure(
+    db_name: str,
+    table: str,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        return _run(db_admin.get_table_structure, conn, db_name, table)
+
+
+@router.post("/{db_name}/tables/{table}/rows", status_code=201)
+def insert_row(
+    db_name: str,
+    table: str,
+    body: RowCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.insert_row, conn, db_name, table, body.values)
+    log_audit(db, current_user.email, "database.row.create",
+              "database_table", f"{db_name}.{table}", body.values)
+    return result
+
+
+@router.put("/{db_name}/tables/{table}/rows")
+def update_row(
+    db_name: str,
+    table: str,
+    body: RowUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.update_row, conn, db_name, table,
+                      body.pk, body.values)
+    log_audit(db, current_user.email, "database.row.update",
+              "database_table", f"{db_name}.{table}",
+              {"pk": body.pk, "values": body.values})
+    return result
+
+
+@router.delete("/{db_name}/tables/{table}/rows", status_code=204)
+def delete_row(
+    db_name: str,
+    table: str,
+    body: RowDelete,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        _run(db_admin.delete_row, conn, db_name, table, body.pk)
+    log_audit(db, current_user.email, "database.row.delete",
+              "database_table", f"{db_name}.{table}", {"pk": body.pk})
+    return Response(status_code=204)
+
+
+@router.post("/{db_name}/tables/{table}/columns", status_code=201)
+def add_column(
+    db_name: str,
+    table: str,
+    body: ColumnCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.add_column, conn, db_name, table,
+                      body.name, body.type, body.nullable, body.default)
+    log_audit(db, current_user.email, "database.column.create",
+              "database_table", f"{db_name}.{table}", body.model_dump())
+    return result
+
+
+@router.put("/{db_name}/tables/{table}/columns/{col}")
+def update_column(
+    db_name: str,
+    table: str,
+    col: str,
+    body: ColumnUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(
+            db_admin.update_column, conn, db_name, table, col,
+            new_name=body.name, col_type=body.type,
+            nullable=body.nullable, default=body.default,
+            _has_default=body.has_default)
+    log_audit(db, current_user.email, "database.column.update",
+              "database_table", f"{db_name}.{table}", body.model_dump())
+    return result
+
+
+@router.delete("/{db_name}/tables/{table}/columns/{col}")
+def delete_column(
+    db_name: str,
+    table: str,
+    col: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.delete_column, conn, db_name, table, col)
+    log_audit(db, current_user.email, "database.column.delete",
+              "database_table", f"{db_name}.{table}", {"column": col})
+    return result
+
+
+@router.post("/{db_name}/tables/{table}/indexes", status_code=201)
+def add_index(
+    db_name: str,
+    table: str,
+    body: IndexCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.add_index, conn, db_name, table,
+                      body.columns, body.unique, body.name)
+    log_audit(db, current_user.email, "database.index.create",
+              "database_table", f"{db_name}.{table}", body.model_dump())
+    return result
+
+
+@router.delete("/{db_name}/tables/{table}/indexes/{name}")
+def delete_index(
+    db_name: str,
+    table: str,
+    name: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.delete_index, conn, db_name, table, name)
+    log_audit(db, current_user.email, "database.index.delete",
+              "database_table", f"{db_name}.{table}", {"index": name})
+    return result
+
+
+# -- SQL runner / export / import ---------------------------------------------
+
+@router.post("/sql")
+def run_sql(
+    body: SqlRun,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.run_sql, conn, body.database, body.sql,
+                      body.confirm)
+    log_audit(db, current_user.email, "database.sql.run",
+              "database", body.database, {"sql": body.sql[:500]})
+    return result
+
+
+@router.get("/{db_name}/export")
+def export_database(
+    db_name: str,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        dump = _run(db_admin.export_database, conn, db_name)
+    return PlainTextResponse(
+        content=dump,
+        headers={"Content-Disposition":
+                 f'attachment; filename="{db_name}_export.sql"'},
+    )
+
+
+@router.post("/import")
+def import_sql(
+    body: ImportRun,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.import_sql, conn, body.database, body.sql,
+                      body.confirm)
+    log_audit(db, current_user.email, "database.import",
+              "database", body.database,
+              {"applied_statements": result["applied_statements"]})
+    return result
+
+
+# -- MySQL users ---------------------------------------------------------------
+
+@router.get("/users")
+def list_users(
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        return _run(db_admin.list_users, conn)
+
+
+@router.post("/users", status_code=201)
+def create_user(
+    body: UserCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        result = _run(db_admin.create_user, conn, body.user, body.host,
+                      body.password)
+    log_audit(db, current_user.email, "database.user.create",
+              "database_user", f"{body.user}@{body.host}")
+    return result
+
+
+@router.delete("/users", status_code=204)
+def delete_user(
+    user: str = Query(...),
+    host: str = Query("%"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    with _conn(db) as conn:
+        _run(db_admin.delete_user, conn, user, host)
+    log_audit(db, current_user.email, "database.user.delete",
+              "database_user", f"{user}@{host}")
+    return Response(status_code=204)

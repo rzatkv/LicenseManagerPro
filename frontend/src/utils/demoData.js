@@ -374,6 +374,138 @@ function seed() {
         nextActivationId: 2,
         nextRoleId: 5,
         nextCalendarEventId: 1,
+        // Firewall / network / database demo state (2026-12-13):
+        // stateful mock for /firewall/*, /network/* and /database/*,
+        // mirroring the API contract. Persisted in the demo DB like
+        // everything else here; the loadDb backfill below seeds it
+        // into demo DBs saved before this round.
+        firewall: {
+            enabled: true,
+            backend: "ufw",
+            backend_label: "UFW",
+            os_name: "Ubuntu 24.04",
+            default_incoming: "deny",
+            default_outgoing: "allow",
+            privileged: true,
+            message: "",
+            available_backends: ["ufw", "iptables"],
+            rules: [
+                {id: 1, action: "allow", direction: "in", protocol: "tcp", port: 22, source: null, comment: "SSH", enabled: true},
+                {id: 2, action: "allow", direction: "in", protocol: "tcp", port: 80, source: null, comment: "HTTP", enabled: true},
+                {id: 3, action: "allow", direction: "in", protocol: "tcp", port: 443, source: null, comment: "HTTPS", enabled: true},
+                {id: 4, action: "deny", direction: "in", protocol: "tcp", port: 23, source: "203.0.113.0/24", comment: "Block Telnet from bad range", enabled: true},
+            ],
+            presets: [
+                {id: "ssh", name: "SSH", port: 22, protocol: "tcp"},
+                {id: "http", name: "HTTP", port: 80, protocol: "tcp"},
+                {id: "https", name: "HTTPS", port: 443, protocol: "tcp"},
+                {id: "mysql", name: "MySQL", port: 3306, protocol: "tcp"},
+                {id: "dns", name: "DNS", port: 53, protocol: "udp"},
+            ],
+            nextRuleId: 5,
+        },
+        network: {
+            interfaces: [
+                {name: "eth0", mac: "52:54:00:12:34:56", state: "up", mtu: 1500, ipv4: [{address: "192.168.0.106", prefix: 24}], ipv6: [{address: "fe80::5054:ff:fe12:3456", prefix: 64}], gateway: "192.168.0.1"},
+                {name: "eth1", mac: "52:54:00:12:34:57", state: "down", mtu: 1500, ipv4: [], ipv6: [], gateway: null},
+                {name: "lo", mac: "00:00:00:00:00:00", state: "up", mtu: 65536, ipv4: [{address: "127.0.0.1", prefix: 8}], ipv6: [{address: "::1", prefix: 128}], gateway: null},
+            ],
+            routes: [
+                {destination: "default", gateway: "192.168.0.1", interface: "eth0", metric: 100},
+                {destination: "192.168.0.0/24", gateway: null, interface: "eth0", metric: 100},
+                {destination: "10.0.0.0/8", gateway: "192.168.0.254", interface: "eth0", metric: 200},
+            ],
+        },
+        database: {
+            // MySQL users (no privileges editor — the backend does not
+            // offer GRANT/REVOKE editing either).
+            users: [
+                {user: "app_user", host: "%"},
+                {user: "report_user", host: "localhost"},
+            ],
+            databases: [
+                {name: "license_manager", tables: [
+                    {name: "licenses", engine: "InnoDB", collation: "utf8mb4_unicode_ci",
+                     columns: [
+                         {name: "id", type: "int(11)", nullable: false, key: "PRI", default: null, extra: "auto_increment"},
+                         {name: "key", type: "varchar(255)", nullable: false, key: "UNI", default: null, extra: ""},
+                         {name: "product", type: "varchar(100)", nullable: false, key: "", default: null, extra: ""},
+                         {name: "owner_email", type: "varchar(255)", nullable: true, key: "", default: null, extra: ""},
+                         {name: "status", type: "varchar(20)", nullable: false, key: "", default: "active", extra: ""},
+                         {name: "expires_at", type: "datetime", nullable: true, key: "", default: null, extra: ""},
+                     ],
+                     indexes: [
+                         {name: "PRIMARY", columns: ["id"], unique: true},
+                         {name: "key", columns: ["key"], unique: true},
+                         {name: "owner_email", columns: ["owner_email"], unique: false},
+                     ],
+                     rows: [
+                         {id: 1, key: "LIC-DEMO-0001", product: "CloudPanel Pro", owner_email: "acme@example.com", status: "active", expires_at: "2027-06-01 00:00:00"},
+                         {id: 2, key: "LIC-DEMO-0002", product: "CRM Suite", owner_email: "studio@example.com", status: "active", expires_at: "2026-12-30 00:00:00"},
+                         {id: 3, key: "LIC-DEMO-0003", product: "HelpDesk", owner_email: "help@example.com", status: "inactive", expires_at: null},
+                     ]},
+                    {name: "products", engine: "InnoDB", collation: "utf8mb4_unicode_ci",
+                     columns: [
+                         {name: "id", type: "int(11)", nullable: false, key: "PRI", default: null, extra: "auto_increment"},
+                         {name: "name", type: "varchar(100)", nullable: false, key: "", default: null, extra: ""},
+                         {name: "slug", type: "varchar(100)", nullable: false, key: "UNI", default: null, extra: ""},
+                         {name: "status", type: "varchar(20)", nullable: false, key: "", default: "active", extra: ""},
+                     ],
+                     indexes: [
+                         {name: "PRIMARY", columns: ["id"], unique: true},
+                         {name: "slug", columns: ["slug"], unique: true},
+                     ],
+                     rows: [
+                         {id: 1, name: "CloudPanel Pro", slug: "cloudpanel-pro", status: "active"},
+                         {id: 2, name: "CRM Suite", slug: "crm-suite", status: "active"},
+                         {id: 3, name: "HelpDesk", slug: "helpdesk", status: "active"},
+                     ]},
+                    {name: "users", engine: "InnoDB", collation: "utf8mb4_unicode_ci",
+                     columns: [
+                         {name: "id", type: "int(11)", nullable: false, key: "PRI", default: null, extra: "auto_increment"},
+                         {name: "email", type: "varchar(255)", nullable: false, key: "UNI", default: null, extra: ""},
+                         {name: "role", type: "varchar(20)", nullable: false, key: "", default: "viewer", extra: ""},
+                         {name: "is_active", type: "tinyint(1)", nullable: false, key: "", default: 1, extra: ""},
+                     ],
+                     indexes: [
+                         {name: "PRIMARY", columns: ["id"], unique: true},
+                         {name: "email", columns: ["email"], unique: true},
+                     ],
+                     rows: [
+                         {id: 1, email: "demo@demo.com", role: "admin", is_active: 1},
+                         {id: 2, email: "manager@demo.com", role: "manager", is_active: 1},
+                     ]},
+                ]},
+                {name: "app_logs", tables: [
+                    {name: "audit_logs", engine: "InnoDB", collation: "utf8mb4_unicode_ci",
+                     columns: [
+                         {name: "id", type: "int(11)", nullable: false, key: "PRI", default: null, extra: "auto_increment"},
+                         {name: "actor_email", type: "varchar(255)", nullable: false, key: "", default: null, extra: ""},
+                         {name: "action", type: "varchar(100)", nullable: false, key: "", default: null, extra: ""},
+                         {name: "created_at", type: "datetime", nullable: false, key: "", default: null, extra: ""},
+                     ],
+                     indexes: [{name: "PRIMARY", columns: ["id"], unique: true}],
+                     rows: [
+                         {id: 1, actor_email: "demo@demo.com", action: "license.create", created_at: "2026-12-12 10:00:00"},
+                         {id: 2, actor_email: "manager@demo.com", action: "product.update", created_at: "2026-12-11 09:30:00"},
+                     ]},
+                ]},
+                {name: "demo_shop", tables: [
+                    {name: "orders", engine: "InnoDB", collation: "utf8mb4_unicode_ci",
+                     columns: [
+                         {name: "id", type: "int(11)", nullable: false, key: "PRI", default: null, extra: "auto_increment"},
+                         {name: "customer", type: "varchar(100)", nullable: false, key: "", default: null, extra: ""},
+                         {name: "total", type: "decimal(10,2)", nullable: false, key: "", default: "0.00", extra: ""},
+                         {name: "status", type: "varchar(20)", nullable: false, key: "", default: "pending", extra: ""},
+                     ],
+                     indexes: [{name: "PRIMARY", columns: ["id"], unique: true}],
+                     rows: [
+                         {id: 1, customer: "Acme Ltd", total: "49.00", status: "paid"},
+                         {id: 2, customer: "Studio One", total: "19.00", status: "pending"},
+                     ]},
+                ]},
+            ],
+        },
         // v3.0.23: custom calendar events (GET/POST/PUT/DELETE
         // /calendar-events). Seeded empty; created events persist in
         // the demo DB (localStorage) across reloads, like everything
@@ -506,6 +638,12 @@ function loadDb() {
                 // v3.0.23: backfill the calendar-events collection for
                 // demo DBs saved before v3.0.23.
                 if (!parsed.calendarEvents) { parsed.calendarEvents = []; parsed.nextCalendarEventId = 1; }
+                // Firewall / network / database demo state (2026-12-13):
+                // backfill for demo DBs saved before this round.
+                if (!parsed.firewall) parsed.firewall = fresh.firewall;
+                if (!parsed.network) parsed.network = fresh.network;
+                if (!parsed.database) parsed.database = fresh.database;
+                if (parsed.database && !parsed.database.users) parsed.database.users = fresh.database.users;
                 if (!parsed.activations) { parsed.activations = []; parsed.nextActivationId = 1; }
                 // v2.3 collections: backfill when a pre-v2.3 DB is loaded.
                 if (!parsed.roles) { parsed.roles = fresh.roles; parsed.nextRoleId = fresh.nextRoleId; }
@@ -3569,6 +3707,441 @@ export async function mockRequest(method, endpoint, body) {
         }
 
         fail(404, `Demo API has no route ${method} ${path}`);
+    }
+
+    // ---- Firewall (2026-12-13) ------------------------------------------
+    const fwState = () => {
+        if (!db.firewall) db.firewall = seed().firewall;
+        return db.firewall;
+    };
+    if (method === "GET" && barePath === "/firewall/status") {
+        requireRole(["admin"]);
+        const fw = fwState();
+        return {backend: fw.backend, backend_label: fw.backend_label, os_name: fw.os_name, enabled: fw.enabled, default_incoming: fw.default_incoming, default_outgoing: fw.default_outgoing, available_backends: fw.available_backends, privileged: fw.privileged, message: fw.message};
+    }
+    if (method === "GET" && barePath === "/firewall/rules") {
+        requireRole(["admin"]);
+        return {rules: fwState().rules};
+    }
+    if (method === "POST" && barePath === "/firewall/rules") {
+        requireRole(["admin"]);
+        if (!body || !body.action || !body.direction) fail(400, "action and direction are required");
+        const fw = fwState();
+        const rule = {id: fw.nextRuleId++, action: body.action, direction: body.direction, protocol: body.protocol || "any", port: body.port == null || body.port === "" ? null : String(body.port), source: body.source || null, comment: body.comment || null, enabled: true};
+        fw.rules.push(rule);
+        save();
+        return rule;
+    }
+    if ((method === "PUT" || method === "DELETE") && parts[0] === "firewall" && parts[1] === "rules" && parts[2]) {
+        requireRole(["admin"]);
+        const fw = fwState();
+        const idx = fw.rules.findIndex((r) => String(r.id) === parts[2]);
+        if (idx === -1) fail(404, "Rule not found");
+        if (method === "DELETE") {
+            const removed = fw.rules.splice(idx, 1)[0];
+            save();
+            return removed;
+        }
+        const cur = fw.rules[idx];
+        // The backend has no per-rule on/off switch: a listed rule is
+        // enforced, so enabled is always true here, like the real API.
+        const next = {...cur, ...body, id: cur.id, port: body && body.port != null && body.port !== "" ? String(body.port) : (body && "port" in body ? null : cur.port), enabled: true};
+        fw.rules[idx] = next;
+        save();
+        return next;
+    }
+    if (method === "POST" && (barePath === "/firewall/enable" || barePath === "/firewall/disable")) {
+        requireRole(["admin"]);
+        const fw = fwState();
+        fw.enabled = barePath === "/firewall/enable";
+        save();
+        return {enabled: fw.enabled};
+    }
+    if (method === "PUT" && barePath === "/firewall/defaults") {
+        requireRole(["admin"]);
+        const fw = fwState();
+        if (body && body.incoming) fw.default_incoming = body.incoming;
+        if (body && body.outgoing) fw.default_outgoing = body.outgoing;
+        save();
+        return {incoming: fw.default_incoming, outgoing: fw.default_outgoing};
+    }
+    if (method === "GET" && barePath === "/firewall/presets") {
+        requireRole(["admin"]);
+        return {presets: fwState().presets};
+    }
+
+    // ---- Network (2026-12-13) -------------------------------------------
+    const netState = () => {
+        if (!db.network) db.network = seed().network;
+        return db.network;
+    };
+    if (method === "GET" && barePath === "/network/interfaces") {
+        requireRole(["admin"]);
+        return {interfaces: netState().interfaces};
+    }
+    if (method === "GET" && barePath === "/network/routes") {
+        requireRole(["admin"]);
+        return {routes: netState().routes};
+    }
+    if (method === "POST" && parts[0] === "network" && parts[1] === "interfaces" && parts[3] === "addresses") {
+        requireRole(["admin"]);
+        const st = netState();
+        const iface = st.interfaces.find((i) => i.name === decodeURIComponent(parts[2]));
+        if (!iface) fail(404, "Interface not found");
+        if (!body || !body.address || body.prefix == null) fail(400, "address and prefix are required");
+        const list = String(body.address).includes(":") ? iface.ipv6 : iface.ipv4;
+        if (!list.some((a) => a.address === body.address && Number(a.prefix) === Number(body.prefix))) {
+            list.push({address: body.address, prefix: Number(body.prefix)});
+        }
+        save();
+        return {address: body.address, prefix: Number(body.prefix)};
+    }
+    if (method === "DELETE" && parts[0] === "network" && parts[1] === "interfaces" && parts[3] === "addresses") {
+        requireRole(["admin"]);
+        const st = netState();
+        const iface = st.interfaces.find((i) => i.name === decodeURIComponent(parts[2]));
+        if (!iface) fail(404, "Interface not found");
+        const address = query.get("address");
+        const prefix = query.get("prefix");
+        const drop = (list) => {
+            const before = list.length;
+            const kept = list.filter((a) => !(a.address === address && String(a.prefix) === String(prefix)));
+            list.length = 0;
+            list.push(...kept);
+            return before - kept.length;
+        };
+        const removed = drop(iface.ipv4) + drop(iface.ipv6);
+        if (!removed) fail(404, "Address not found");
+        save();
+        return {deleted: removed};
+    }
+    if (method === "POST" && parts[0] === "network" && parts[1] === "interfaces" && (parts[3] === "up" || parts[3] === "down")) {
+        requireRole(["admin"]);
+        const st = netState();
+        const iface = st.interfaces.find((i) => i.name === decodeURIComponent(parts[2]));
+        if (!iface) fail(404, "Interface not found");
+        iface.state = parts[3];
+        save();
+        return iface;
+    }
+    if (method === "PUT" && parts[0] === "network" && parts[1] === "interfaces" && parts[3] === "mtu") {
+        requireRole(["admin"]);
+        const st = netState();
+        const iface = st.interfaces.find((i) => i.name === decodeURIComponent(parts[2]));
+        if (!iface) fail(404, "Interface not found");
+        if (!body || body.mtu == null) fail(400, "mtu is required");
+        iface.mtu = Number(body.mtu);
+        save();
+        return iface;
+    }
+    if (method === "POST" && barePath === "/network/routes") {
+        requireRole(["admin"]);
+        if (!body || !body.destination || !body.gateway) fail(400, "destination and gateway are required");
+        const st = netState();
+        const route = {destination: body.destination, gateway: body.gateway, interface: body.interface || null, metric: body.metric == null ? null : Number(body.metric)};
+        st.routes.push(route);
+        save();
+        return route;
+    }
+    if (method === "DELETE" && barePath === "/network/routes") {
+        requireRole(["admin"]);
+        const st = netState();
+        const before = st.routes.length;
+        st.routes = st.routes.filter((r) => !(
+            r.destination === query.get("destination")
+            && String(r.gateway || "") === String(query.get("gateway") || "")
+            && String(r.interface || "") === String(query.get("interface") || "")
+        ));
+        if (st.routes.length === before) fail(404, "Route not found");
+        save();
+        return {deleted: before - st.routes.length};
+    }
+    if (method === "PUT" && barePath === "/network/gateway") {
+        requireRole(["admin"]);
+        if (!body || !body.gateway) fail(400, "gateway is required");
+        const st = netState();
+        const target = body.interface
+            ? st.interfaces.find((i) => i.name === body.interface)
+            : st.interfaces.find((i) => i.state === "up" && i.name !== "lo") || st.interfaces[0];
+        if (!target) fail(404, "Interface not found");
+        target.gateway = body.gateway;
+        save();
+        return {gateway: body.gateway, interface: target.name};
+    }
+
+    // ---- Database (2026-12-13) ------------------------------------------
+    // No /database/users routes: the backend has no users/privileges
+    // endpoints yet, so the Database page ships without that section.
+    const demoDbState = () => {
+        if (!db.database) db.database = seed().database;
+        return db.database;
+    };
+    const demoDbSize = (d) => d.tables.reduce((sum, t) => sum + t.rows.length * 512 + 4096, 0);
+    const demoTableSize = (t) => t.rows.length * 512 + 4096;
+    const findDemoDb = (name) => demoDbState().databases.find((d) => d.name === name);
+    const findDemoTable = (d, name) => d && d.tables.find((t) => t.name === name);
+    if (method === "GET" && barePath === "/database/databases") {
+        requireRole(["admin"]);
+        return {databases: demoDbState().databases.map((d) => ({name: d.name, tables: d.tables.length, size_bytes: demoDbSize(d)}))};
+    }
+    if (method === "POST" && barePath === "/database/databases") {
+        requireRole(["admin"]);
+        if (!body || !body.name) fail(400, "name is required");
+        const st = demoDbState();
+        if (st.databases.some((d) => d.name === body.name)) fail(400, "Database already exists");
+        const created = {name: body.name, tables: []};
+        st.databases.push(created);
+        save();
+        return {name: created.name, tables: 0, size_bytes: 0};
+    }
+    if (method === "DELETE" && parts[0] === "database" && parts[1] === "databases" && parts[2]) {
+        requireRole(["admin"]);
+        const st = demoDbState();
+        const before = st.databases.length;
+        st.databases = st.databases.filter((d) => d.name !== decodeURIComponent(parts[2]));
+        if (st.databases.length === before) fail(404, "Database not found");
+        save();
+        return {deleted: 1};
+    }
+    if (method === "PUT" && parts[0] === "database" && parts[1] === "databases" && parts[3] === "rename") {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[2]));
+        if (!d) fail(404, "Database not found");
+        if (!body || !body.new_name) fail(400, "new_name is required");
+        if (demoDbState().databases.some((x) => x.name === body.new_name)) fail(400, "Database already exists");
+        d.name = body.new_name;
+        save();
+        return {name: d.name, tables: d.tables.length, size_bytes: demoDbSize(d)};
+    }
+    if (method === "GET" && parts[0] === "database" && parts[2] === "tables" && parts.length === 3) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        if (!d) fail(404, "Database not found");
+        return {tables: d.tables.map((t) => ({name: t.name, rows: t.rows.length, size_bytes: demoTableSize(t), engine: t.engine, collation: t.collation}))};
+    }
+    if (method === "GET" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "rows" && parts.length === 5) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        const page = Math.max(1, Number(query.get("page")) || 1);
+        const perPage = Math.max(1, Number(query.get("per_page")) || 10);
+        const sortCol = query.get("sort") || "";
+        const dir = query.get("dir") === "desc" ? "desc" : "asc";
+        const search = (query.get("search") || "").toLowerCase();
+        let list = [...t.rows];
+        if (search) list = list.filter((r) => Object.values(r).some((v) => v != null && String(v).toLowerCase().includes(search)));
+        if (sortCol && t.columns.some((c) => c.name === sortCol)) {
+            list.sort((a, b) => {
+                const av = a[sortCol];
+                const bv = b[sortCol];
+                if (av == null && bv == null) return 0;
+                if (av == null) return dir === "asc" ? -1 : 1;
+                if (bv == null) return dir === "asc" ? 1 : -1;
+                const cmp = String(av).localeCompare(String(bv), undefined, {numeric: true});
+                return dir === "asc" ? cmp : -cmp;
+            });
+        }
+        const total = list.length;
+        return {columns: t.columns.map((c) => ({name: c.name, type: c.type})), rows: list.slice((page - 1) * perPage, page * perPage), total, page, per_page: perPage};
+    }
+    if (method === "GET" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "structure" && parts.length === 5) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        return {columns: t.columns, indexes: t.indexes, primary_key: t.columns.filter((c) => c.key === "PRI").map((c) => c.name)};
+    }
+    if (method === "POST" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "rows" && parts.length === 5) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        const values = (body && body.values) || {};
+        const row = {};
+        t.columns.forEach((c) => { row[c.name] = values[c.name] !== undefined ? values[c.name] : null; });
+        t.columns.filter((c) => c.key === "PRI" && /auto_increment/.test(c.extra || "")).forEach((c) => {
+            row[c.name] = t.rows.reduce((m, r) => Math.max(m, Number(r[c.name]) || 0), 0) + 1;
+        });
+        t.rows.push(row);
+        save();
+        return row;
+    }
+    if (method === "PUT" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "rows" && parts.length === 5) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        const pk = (body && body.pk) || {};
+        const idx = t.rows.findIndex((r) => Object.keys(pk).every((k) => String(r[k]) === String(pk[k])));
+        if (idx === -1) fail(404, "Row not found");
+        t.rows[idx] = {...t.rows[idx], ...((body && body.values) || {})};
+        save();
+        return t.rows[idx];
+    }
+    if (method === "DELETE" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "rows" && parts.length === 5) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        const pk = (body && body.pk) || {};
+        const before = t.rows.length;
+        t.rows = t.rows.filter((r) => !Object.keys(pk).every((k) => String(r[k]) === String(pk[k])));
+        if (t.rows.length === before) fail(404, "Row not found");
+        save();
+        return {deleted: before - t.rows.length};
+    }
+    if (method === "POST" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "columns" && parts.length === 5) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        if (!body || !body.name || !body.type) fail(400, "name and type are required");
+        if (t.columns.some((c) => c.name === body.name)) fail(400, "Column already exists");
+        const col = {name: body.name, type: body.type, nullable: body.nullable !== false, key: "", default: body.default != null ? body.default : null, extra: body.extra || ""};
+        t.columns.push(col);
+        t.rows.forEach((r) => { r[col.name] = col.default; });
+        save();
+        return col;
+    }
+    if ((method === "PUT" || method === "DELETE") && parts[0] === "database" && parts[2] === "tables" && parts[4] === "columns" && parts[5]) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        const idx = t.columns.findIndex((c) => c.name === decodeURIComponent(parts[5]));
+        if (idx === -1) fail(404, "Column not found");
+        if (method === "DELETE") {
+            const removed = t.columns.splice(idx, 1)[0];
+            t.rows.forEach((r) => { delete r[removed.name]; });
+            save();
+            return removed;
+        }
+        const old = t.columns[idx];
+        const next = {name: (body && body.name) || old.name, type: (body && body.type) || old.type, nullable: body && body.nullable !== undefined ? body.nullable : old.nullable, key: old.key, default: body && body.default !== undefined ? body.default : old.default, extra: body && body.extra !== undefined ? body.extra : old.extra};
+        if (next.name !== old.name) t.rows.forEach((r) => { r[next.name] = r[old.name]; delete r[old.name]; });
+        t.columns[idx] = next;
+        save();
+        return next;
+    }
+    if (method === "POST" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "indexes" && parts.length === 5) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        const cols = (body && body.columns) || [];
+        if (!Array.isArray(cols) || cols.length === 0) fail(400, "columns are required");
+        const name = (body && body.name) || cols.join("_");
+        if (t.indexes.some((ix) => ix.name === name)) fail(400, "Index already exists");
+        const ix = {name, columns: cols, unique: !!(body && body.unique)};
+        t.indexes.push(ix);
+        save();
+        return ix;
+    }
+    if (method === "DELETE" && parts[0] === "database" && parts[2] === "tables" && parts[4] === "indexes" && parts[5]) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        const t = findDemoTable(d, decodeURIComponent(parts[3]));
+        if (!t) fail(404, "Table not found");
+        const before = t.indexes.length;
+        t.indexes = t.indexes.filter((ix) => ix.name !== decodeURIComponent(parts[5]));
+        if (t.indexes.length === before) fail(404, "Index not found");
+        save();
+        return {deleted: 1};
+    }
+    if (method === "POST" && barePath === "/database/sql") {
+        requireRole(["admin"]);
+        if (!body || !body.sql) fail(400, "sql is required");
+        const sql = String(body.sql).trim();
+        const d = body.database ? findDemoDb(body.database) : demoDbState().databases[0];
+        const fromMatch = sql.match(/from\s+`?([A-Za-z0-9_]+)`?/i);
+        const table = fromMatch ? findDemoTable(d, fromMatch[1]) : null;
+        if (/^\s*select\b/i.test(sql)) {
+            if (!table) return {columns: [{name: "result", type: "int"}], rows: [{result: 1}], affected_rows: null, truncated: false};
+            let list = [...table.rows];
+            // Tiny WHERE support for one `col = 'value'` / `col LIKE '%value%'` condition.
+            const whereMatch = sql.match(/where\s+([A-Za-z0-9_]+)\s*(=|like)\s*'([^']*)'/i);
+            if (whereMatch) {
+                const [, col, op, val] = whereMatch;
+                list = list.filter((r) => {
+                    const v = r[col] == null ? "" : String(r[col]);
+                    return op.toLowerCase() === "like" ? v.toLowerCase().includes(val.toLowerCase()) : v === val;
+                });
+            }
+            const limitMatch = sql.match(/limit\s+(\d+)/i);
+            const limit = limitMatch ? Number(limitMatch[1]) : 100;
+            return {columns: table.columns.map((c) => ({name: c.name, type: c.type})), rows: list.slice(0, limit), affected_rows: null, truncated: list.length > limit};
+        }
+        if (!body.confirm && /^\s*(insert|update|delete|drop|create|alter|truncate)\b/i.test(sql)) {
+            fail(400, "This statement changes data — send confirm: true to run it");
+        }
+        return {columns: [], rows: [], affected_rows: 1, truncated: false};
+    }
+    if (method === "POST" && barePath === "/database/import") {
+        requireRole(["admin"]);
+        if (!body || !body.database || !body.sql) fail(400, "database and sql are required");
+        const d = findDemoDb(body.database);
+        if (!d) fail(404, "Database not found");
+        if (!body.confirm) fail(400, "Send confirm: true to import");
+        const statements = String(body.sql).split(";").map((s) => s.trim()).filter(Boolean);
+        const created = [];
+        for (const st of statements) {
+            const m = st.match(/create\s+table\s+(?:if\s+not\s+exists\s+)?`?([A-Za-z0-9_]+)`?\s*\(/i);
+            if (m && !d.tables.some((t) => t.name === m[1])) {
+                d.tables.push({name: m[1], engine: "InnoDB", collation: "utf8mb4_unicode_ci", columns: [{name: "id", type: "int(11)", nullable: false, key: "PRI", default: null, extra: "auto_increment"}], indexes: [{name: "PRIMARY", columns: ["id"], unique: true}], rows: []});
+                created.push(m[1]);
+            }
+        }
+        save();
+        return {imported: true, statements: statements.length, tables_created: created};
+    }
+    if (method === "GET" && parts[0] === "database" && parts[2] === "export" && parts.length === 3) {
+        requireRole(["admin"]);
+        const d = findDemoDb(decodeURIComponent(parts[1]));
+        if (!d) fail(404, "Database not found");
+        const lines = [`-- Demo export of ${d.name}`, ""];
+        d.tables.forEach((t) => {
+            lines.push(`CREATE TABLE \`${t.name}\` (`);
+            lines.push(t.columns.map((c) => `  \`${c.name}\` ${c.type}${c.nullable ? "" : " NOT NULL"}${c.default != null ? ` DEFAULT '${c.default}'` : ""}${c.extra ? ` ${c.extra}` : ""}`).join(",\n"));
+            lines.push(");", "");
+            t.rows.forEach((r) => {
+                const vals = t.columns.map((c) => {
+                    const v = r[c.name];
+                    return v == null ? "NULL" : `'${String(v).replace(/'/g, "''")}'`;
+                });
+                lines.push(`INSERT INTO \`${t.name}\` (\`${t.columns.map((c) => c.name).join("`, `")}\`) VALUES (${vals.join(", ")});`);
+            });
+            lines.push("");
+        });
+        return {filename: `${d.name}.sql`, sql: lines.join("\n")};
+    }
+
+    if (method === "GET" && barePath === "/database/users") {
+        requireRole(["admin"]);
+        return {users: demoDbState().users || []};
+    }
+    if (method === "POST" && barePath === "/database/users") {
+        requireRole(["admin"]);
+        if (!body || !body.user || !body.password) fail(400, "user and password are required");
+        const st = demoDbState();
+        if (!st.users) st.users = [];
+        const host = body.host || "%";
+        if (st.users.some((u) => u.user === body.user && u.host === host)) fail(400, "User already exists");
+        const created = {user: body.user, host};
+        st.users.push(created);
+        save();
+        return created;
+    }
+    if (method === "DELETE" && barePath === "/database/users") {
+        requireRole(["admin"]);
+        const st = demoDbState();
+        const user = query.get("user");
+        const host = query.get("host") || "%";
+        const before = (st.users || []).length;
+        st.users = (st.users || []).filter((u) => !(u.user === user && u.host === host));
+        if (st.users.length === before) fail(404, "User not found");
+        save();
+        return null;
     }
 
     fail(404, `Demo API has no route ${method} ${path}`);

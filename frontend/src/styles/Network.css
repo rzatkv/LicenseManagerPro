@@ -1,0 +1,22 @@
+.network-container { padding: 20px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.network-container h1 { flex-shrink: 0; }
+.network-section-title { margin: 24px 0 12px; font-size: 18px; }
+
+.network-gateway { padding: 16px 20px; margin-bottom: 8px; }
+.network-gateway span { font-size: 15px; }
+
+.network-addr-list { display: flex; flex-direction: column; gap: 4px; }
+.network-addr { display: inline-flex; align-items: center; gap: 6px; }
+.network-addr-none { color: var(--muted); }
+.network-addr-remove { padding: 0 6px; background: none; border: none; color: var(--danger); font-size: 16px; line-height: 1; cursor: pointer; border-radius: 999px; }
+.network-addr-remove:hover { background: var(--danger); color: var(--on-accent); }
+
+.network-container table .delete-btn { padding: 5px 10px; background: var(--danger); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
+.network-container table .delete-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.network-form { padding: 16px; }
+.network-form-iface { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.network-form .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.network-form .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
+.network-form .form-grid input,
+.network-form .form-grid select { padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; }

@@ -18,6 +18,9 @@ import Downloads from "./pages/Downloads";
 import Notifications from "./pages/Notifications";
 import CalendarEvents from "./pages/CalendarEvents";
 import Ippanel from "./pages/Ippanel";
+import Firewall from "./pages/Firewall";
+import Network from "./pages/Network";
+import Database from "./pages/Database";
 import Roles from "./pages/Roles";
 import Profile from "./pages/Profile";
 import Layout from "./components/Layout";
@@ -72,6 +75,9 @@ function App() {
                             <Route path="/notifications" element={<Notifications/>}/>
                             <Route path="/calendar-events" element={<CalendarEvents/>}/>
                             <Route path="/ippanel" element={<Ippanel/>}/>
+                            <Route path="/firewall" element={<AdminRoute><Firewall/></AdminRoute>}/>
+                            <Route path="/network" element={<AdminRoute><Network/></AdminRoute>}/>
+                            <Route path="/database" element={<AdminRoute><Database/></AdminRoute>}/>
                         </Route>
                     </Routes>
                 </Router>

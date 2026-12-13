@@ -27,9 +27,12 @@ from routers import (
     calendar_events,
     captcha,
     dashboard,
+    database_admin,
     downloads,
+    firewall,
     languages,
     licenses,
+    network,
     news,
     notifications,
     product_groups,
@@ -287,6 +290,9 @@ app.include_router(sms.router, prefix="/api/sms", tags=["SMS"])
 app.include_router(ippanel.router, prefix="/api/ippanel", tags=["IPPanel"])
 app.include_router(system.router, prefix="/api/system", tags=["System"])
 app.include_router(audit_logs.router, prefix="/api/audit-logs", tags=["Audit Logs"])
+app.include_router(firewall.router, prefix="/api/firewall", tags=["Firewall"])
+app.include_router(network.router, prefix="/api/network", tags=["Network"])
+app.include_router(database_admin.router, prefix="/api/database", tags=["Database"])
 
 
 @app.get("/", tags=["Health Check"])
