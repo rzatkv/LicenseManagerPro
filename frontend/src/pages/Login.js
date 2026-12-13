@@ -14,6 +14,7 @@ import Modal from "../components/Modal";
 import {applyBranding, resolveLogoUrl, resolveSiteName, BRANDING_CHANGED_EVENT} from "../utils/branding";
 import "../styles/Login.css";
 import {LogIn, ShieldCheck} from "lucide-react";
+import OtpInput from "../components/OtpInput";
 
 function Login() {
     const {t, lang} = useLanguage();
@@ -30,6 +31,27 @@ function Login() {
     const [phoneDemoCode, setPhoneDemoCode] = useState("");
     const [phoneBusy, setPhoneBusy] = useState(false);
     const [phoneResent, setPhoneResent] = useState(false);
+    // Phone-login OTP round: live expiry countdown, OTP status
+    // (idle/success/error drives the digit-box colours) and the
+    // guards for the auto-verify-on-complete behaviour.
+    const [phoneExpiresAt, setPhoneExpiresAt] = useState(null);
+    const [phoneSecondsLeft, setPhoneSecondsLeft] = useState(null);
+    const [phoneExpired, setPhoneExpired] = useState(false);
+    const [phoneOtpStatus, setPhoneOtpStatus] = useState("idle");
+    const [phoneFocusTick, setPhoneFocusTick] = useState(0);
+    // OTP round: the code length + resend policy come from the
+    // request-code response (login-SMS settings); the defaults
+    // preserve today's behaviour (6 digits, 3 resends).
+    const [phoneCodeLength, setPhoneCodeLength] = useState(6);
+    const [phoneResendsRemaining, setPhoneResendsRemaining] = useState(null);
+    // Resend cooldown + resend block, each ticking once a second
+    // while the phone step is shown (see the countdown effect).
+    const [phoneCooldownUntil, setPhoneCooldownUntil] = useState(null);
+    const [phoneCooldownLeft, setPhoneCooldownLeft] = useState(0);
+    const [phoneBlockedUntil, setPhoneBlockedUntil] = useState(null);
+    const [phoneBlockedLeft, setPhoneBlockedLeft] = useState(0);
+    const otpInputRef = useRef(null);
+    const phoneVerifyRef = useRef(false);
     const [siteName, setSiteName] = useState("License Manager Pro");
     const [siteNameFa, setSiteNameFa] = useState("");
     const [siteNameEn, setSiteNameEn] = useState("");
@@ -292,35 +314,173 @@ function Login() {
         );
     };
 
-    // Phone login (v3.0.14): request a 6-digit SMS code, then verify it.
+    // Phone login (v3.0.14): request an SMS code, then verify it.
     // The backend's error detail is shown as-is (SMS not configured,
     // no account for this number, …) instead of a generic message.
+    // OTP round: every successful send (initial + resend) starts a
+    // countdown from data.expires_in (fallback 300s); on resend the
+    // code is cleared, the timer resets and the first box is focused.
+    const formatCountdown = (totalSeconds) => {
+        const seconds = Math.max(0, totalSeconds || 0);
+        const text = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+        if (lang === "fa") return text.replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+        return text;
+    };
+
+    // Plain numbers in Persian digits for fa (code length, …).
+    const formatDigits = (n) => {
+        const text = String(n);
+        if (lang === "fa") return text.replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+        return text;
+    };
+
     const sendPhoneCode = async () => {
         setError("");
         setPhoneBusy(true);
         try {
             const data = await post("/auth/phone/request-code", {phone: identifier.trim()});
+            const expiresIn = (data && Number(data.expires_in)) || 300;
             setPhoneDestination(data.destination || "");
             setPhoneDemoCode(data.demo_code || "");
             setPhoneCode("");
+            setPhoneOtpStatus("idle");
+            setPhoneExpired(false);
+            setPhoneExpiresAt(Date.now() + expiresIn * 1000);
+            setPhoneSecondsLeft(expiresIn);
+            // The code length + resend policy come from the response
+            // (login-SMS settings); defaults preserve today's
+            // behaviour. Every successful send starts the cooldown.
+            setPhoneCodeLength((data && Number(data.code_length)) || 6);
+            setPhoneResendsRemaining(data && data.resends_remaining != null ? Number(data.resends_remaining) : null);
+            const cooldown = (data && Number(data.resend_cooldown_seconds)) || 0;
+            setPhoneCooldownUntil(cooldown > 0 ? Date.now() + cooldown * 1000 : null);
+            setPhoneCooldownLeft(cooldown);
+            // A successful send clears any earlier block state.
+            setPhoneBlockedUntil(null);
+            setPhoneBlockedLeft(0);
+            phoneVerifyRef.current = false;
             setPhoneResent(step === "phone");
             setStep("phone");
+            // Initial send: the phone step mounts fresh and OtpInput
+            // auto-focuses its first box. Resend: focus it explicitly.
+            if (step === "phone") setPhoneFocusTick((n) => n + 1);
         } catch (err) {
-            setError((err && err.message) || t("login.invalid"));
+            // 429 with a dict detail: cooldown vs blocked are told
+            // apart by err.detail.error; both carry the same
+            // retry_after_seconds countdown field.
+            const detail = (err && err.detail) || {};
+            if (err && err.status === 429 && detail.retry_after_seconds != null) {
+                const retryAfter = Number(detail.retry_after_seconds) || 0;
+                if (detail.error === "blocked") {
+                    setPhoneBlockedUntil(Date.now() + retryAfter * 1000);
+                    setPhoneBlockedLeft(retryAfter);
+                    // The pending code was invalidated server-side,
+                    // so the boxes must not accept (or verify) it.
+                    setPhoneCode("");
+                    setPhoneOtpStatus("idle");
+                } else {
+                    setPhoneCooldownUntil(Date.now() + retryAfter * 1000);
+                    setPhoneCooldownLeft(retryAfter);
+                    setError((err && err.message) || t("login.invalid"));
+                }
+            } else {
+                setError((err && err.message) || t("login.invalid"));
+            }
         } finally {
             setPhoneBusy(false);
         }
     };
 
-    const handleVerifyPhoneCode = async (e) => {
-        e.preventDefault();
+    // Live countdown: ticks once a second while the phone step is
+    // shown; at 0:00 the code is expired (boxes + verify disabled).
+    useEffect(() => {
+        if (step !== "phone" || !phoneExpiresAt || phoneExpired) return undefined;
+        const tick = () => {
+            const remaining = Math.max(0, Math.ceil((phoneExpiresAt - Date.now()) / 1000));
+            setPhoneSecondsLeft(remaining);
+            if (remaining <= 0) setPhoneExpired(true);
+        };
+        tick();
+        const id = setInterval(tick, 1000);
+        return () => clearInterval(id);
+    }, [step, phoneExpiresAt, phoneExpired]);
+
+    // Resend cooldown + block countdowns: tick once a second while
+    // the phone step is shown. When the block reaches zero the state
+    // clears and a fresh code can be requested — never auto-requested,
+    // the user presses resend. When the cooldown reaches zero the
+    // resend button simply re-enables.
+    useEffect(() => {
+        if (step !== "phone") return undefined;
+        if (!phoneCooldownUntil && !phoneBlockedUntil) return undefined;
+        const tick = () => {
+            if (phoneCooldownUntil) {
+                const left = Math.max(0, Math.ceil((phoneCooldownUntil - Date.now()) / 1000));
+                setPhoneCooldownLeft(left);
+                if (left <= 0) setPhoneCooldownUntil(null);
+            }
+            if (phoneBlockedUntil) {
+                const left = Math.max(0, Math.ceil((phoneBlockedUntil - Date.now()) / 1000));
+                setPhoneBlockedLeft(left);
+                if (left <= 0) {
+                    setPhoneBlockedUntil(null);
+                    setPhoneBlockedLeft(0);
+                }
+            }
+        };
+        tick();
+        const id = setInterval(tick, 1000);
+        return () => clearInterval(id);
+    }, [step, phoneCooldownUntil, phoneBlockedUntil]);
+
+    // Verify one code exactly once: phoneVerifyRef is set synchronously
+    // before the first await, so neither the auto-verify effect nor a
+    // form submit can start a second request while one is in flight.
+    const verifyPhoneCode = async (codeToVerify) => {
+        if (phoneVerifyRef.current) return;
+        phoneVerifyRef.current = true;
+        setPhoneBusy(true);
         setError("");
         try {
-            const data = await post("/auth/phone/verify", {phone: identifier.trim(), code: phoneCode.trim()});
+            const data = await post("/auth/phone/verify", {phone: identifier.trim(), code: codeToVerify.trim()});
+            // Success: show the green boxes briefly, then the same
+            // success path as before (token storage + redirect).
+            setPhoneOtpStatus("success");
+            await new Promise((resolve) => setTimeout(resolve, 350));
             await finishLogin(data.access_token);
         } catch (err) {
+            // Failure: red boxes, backend error as-is, clear the code,
+            // focus the first box and allow an immediate retry.
+            setPhoneOtpStatus("error");
             setError((err && err.message) || t("twofa.invalidCode"));
+            setPhoneCode("");
+            setPhoneFocusTick((n) => n + 1);
+        } finally {
+            phoneVerifyRef.current = false;
+            setPhoneBusy(false);
         }
+    };
+
+    // Auto-verify: once all boxes are filled, verify once. Guarded
+    // by phoneBusy + phoneVerifyRef (no double-fire), by
+    // phoneExpired (never verify an expired code) and by the block
+    // (the pending code was invalidated server-side).
+    useEffect(() => {
+        if (step !== "phone" || phoneExpired || phoneBlockedLeft > 0 || phoneBusy || phoneVerifyRef.current) return;
+        if (phoneCode.length === phoneCodeLength) verifyPhoneCode(phoneCode);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [phoneCode, step, phoneExpired, phoneBlockedLeft, phoneBusy, phoneCodeLength]);
+
+    const handlePhoneCodeChange = (next) => {
+        setPhoneCode(next);
+        // A fresh attempt clears the red error state.
+        if (phoneOtpStatus === "error") setPhoneOtpStatus("idle");
+    };
+
+    const handleVerifyPhoneCode = async (e) => {
+        e.preventDefault();
+        if (phoneExpired || phoneBlockedLeft > 0 || phoneBusy || phoneCode.length !== phoneCodeLength) return;
+        await verifyPhoneCode(phoneCode);
     };
 
     // Captcha payload for the login request (v3.0): custom models send the
@@ -485,6 +645,16 @@ function Login() {
         setPhoneDestination("");
         setPhoneDemoCode("");
         setPhoneResent(false);
+        setPhoneExpiresAt(null);
+        setPhoneSecondsLeft(null);
+        setPhoneExpired(false);
+        setPhoneOtpStatus("idle");
+        setPhoneCodeLength(6);
+        setPhoneResendsRemaining(null);
+        setPhoneCooldownUntil(null);
+        setPhoneCooldownLeft(0);
+        setPhoneBlockedUntil(null);
+        setPhoneBlockedLeft(0);
     };
 
     const twofaHintKey = twofaChannel === "email" ? "twofa.emailHint" : twofaChannel === "sms" ? "twofa.smsHint" : "twofa.loginHint";
@@ -575,26 +745,22 @@ function Login() {
                 <form className="login-form login-anim" onSubmit={handleVerifyPhoneCode}>
                     <img src={resolvedLogo} alt={displayName} className="login-logo" />
                     <h1>{t("login.phoneCodeTitle")}</h1>
-                    <p className="login-subtitle">{phoneDestination ? t("twofa.codeSentTo").replace("{destination}", phoneDestination) : t("login.phoneCodeHint")}</p>
+                    <p className="login-subtitle">{phoneDestination ? t("twofa.codeSentTo").replace("{destination}", phoneDestination) : t("login.phoneCodeHint").replace("{digits}", formatDigits(phoneCodeLength))}</p>
                     {phoneDemoCode && <p className="login-subtitle">{t("twofa.demoCode")}: {phoneDemoCode}</p>}
-                    <p className="login-subtitle">{t("login.codeExpires")}</p>
+                    {phoneBlockedLeft > 0 ? (
+                        <p className="login-subtitle login-otp-expired">{t("login.blockedMessage").replace("{time}", formatCountdown(phoneBlockedLeft))}</p>
+                    ) : phoneExpired ? (
+                        <p className="login-subtitle login-otp-expired">{t("login.codeExpired")}</p>
+                    ) : (
+                        <p className="login-subtitle login-otp-timer">{t("login.codeExpiresIn").replace("{time}", formatCountdown(phoneSecondsLeft ?? 300))}</p>
+                    )}
                     {error && <div className="error-message">{error}</div>}
                     <div className="form-group">
-                        <input
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            maxLength={6}
-                            pattern="[0-9]*"
-                            value={phoneCode}
-                            onChange={(e) => setPhoneCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
-                            aria-label={t("login.phoneCodeTitle")}
-                            autoFocus
-                            required
-                        />
+                        <OtpInput ref={otpInputRef} value={phoneCode} onChange={handlePhoneCodeChange} disabled={phoneBusy || phoneExpired || phoneBlockedLeft > 0} status={phoneOtpStatus} autoFocus focusTick={phoneFocusTick} length={phoneCodeLength} />
                     </div>
-                    <button type="submit" disabled={phoneBusy}><ShieldCheck size={18} />{t("login.verifyAndLogin")}</button>
-                    <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={sendPhoneCode} disabled={phoneBusy}>{t("login.resendCode")}</button>
+                    <button type="submit" disabled={phoneBusy || phoneExpired || phoneBlockedLeft > 0 || phoneCode.length !== phoneCodeLength}><ShieldCheck size={18} />{t("login.verifyAndLogin")}</button>
+                    <button type="button" className={phoneExpired ? "login-resend-emphasis" : undefined} style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={sendPhoneCode} disabled={phoneBusy || phoneCooldownLeft > 0 || phoneBlockedLeft > 0}>{phoneCooldownLeft > 0 ? t("login.resendIn").replace("{time}", formatCountdown(phoneCooldownLeft)) : t("login.resendCode")}</button>
+                    {phoneResendsRemaining === 0 && phoneBlockedLeft <= 0 && <p className="login-subtitle">{t("login.resendLastWarning")}</p>}
                     {phoneResent && <p className="login-subtitle">{t("twofa.codeSent")}</p>}
                     <button type="button" style={{background: "none", backgroundColor: "transparent", boxShadow: "none", color: "var(--muted)", marginTop: 10, width: "100%"}} onClick={backToCredentials}>{t("common.back")}</button>
                 </form>

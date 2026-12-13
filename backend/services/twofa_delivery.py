@@ -21,11 +21,31 @@ from sqlalchemy.orm import Session
 
 from models import User
 
-_CODE_TTL_SECONDS = 5 * 60
+# Public: how long a delivered 6-digit code stays valid, in seconds.
+# The phone-login response exposes this as `expires_in` so the
+# frontend can run its countdown from the same value the backend
+# enforces (see send_code / verify_code). The login flow reads its
+# TTL from the login_sms_code_ttl_seconds setting (default: this);
+# the 2FA flows always use this constant.
+CODE_TTL_SECONDS = 5 * 60
+_CODE_TTL_SECONDS = CODE_TTL_SECONDS
+# Public: the 2FA code length. The login flow reads its length from
+# the login_sms_code_length setting (default: this); the 2FA flows
+# always use this constant.
+DEFAULT_CODE_LENGTH = 6
 _MAX_ATTEMPTS = 5
 
 _store: dict[int, dict] = {}
 _lock = threading.Lock()
+
+# Login-SMS resend state (OTP round): per CANONICAL phone number
+# (services.social_auth.normalize_phone, 0-prefixed digits), the same
+# in-memory per-process pattern as _store above — NOT the DB, so it
+# behaves exactly like the pending codes (lost on restart, like a
+# pending code; the per-phone rate limiter is the outer guard).
+# {"last_sent_at": float epoch, "resend_count": int,
+#  "blocked_until": float epoch | None}
+_resend: dict[str, dict] = {}
 
 
 def _log_2fa_send(db: Session, channel: str, ok: bool, to: str) -> None:
@@ -44,15 +64,21 @@ def _log_2fa_send(db: Session, channel: str, ok: bool, to: str) -> None:
     )
 
 
-def _generate_code() -> str:
+def _generate_code(length: int = DEFAULT_CODE_LENGTH) -> str:
     # v3.0.6 (security, L2): secrets, not random — random.Random is a
     # Mersenne Twister whose state is recoverable from observed outputs;
     # a 6-digit login code must be unpredictable.
-    return f"{secrets.randbelow(1_000_000):06d}"
+    length = min(8, max(5, int(length)))
+    return f"{secrets.randbelow(10 ** length):0{length}d}"
 
 
 def send_code(
-    db: Session, user: User, channel: str, purpose: str = "2fa"
+    db: Session,
+    user: User,
+    channel: str,
+    purpose: str = "2fa",
+    code_length: int = DEFAULT_CODE_LENGTH,
+    ttl_seconds: int | None = None,
 ) -> tuple[bool, str | None]:
     """Send a fresh 6-digit code to `user` via `channel` ("email" or
     "sms"). Returns (ok, error): error is a human-readable string when
@@ -63,10 +89,17 @@ def send_code(
     the hardcoded English free text; "login" (the phone-login flow,
     POST /phone/request-code) uses login_sms_pattern /
     login_sms_pattern_var and the login_sms_text template (Persian
-    default). The two flows never share a setting."""
+    default). The two flows never share a setting.
+
+    `code_length` / `ttl_seconds` are the OTP-round login-SMS policy
+    (login_sms_code_length / login_sms_code_ttl_seconds); the 2FA
+    callers omit them and get the fixed 6 digits / CODE_TTL_SECONDS.
+    Verification is an exact-match check, so it accepts whatever
+    length was generated — no length assumption lives in verify."""
     if channel not in ("email", "sms"):
         return False, "Unknown 2FA channel"
-    code = _generate_code()
+    code = _generate_code(code_length)
+    ttl = CODE_TTL_SECONDS if ttl_seconds is None else int(ttl_seconds)
     if channel == "email":
         from services import mail as mail_service
         from services.templates import render_template
@@ -131,12 +164,134 @@ def send_code(
             if not ok:
                 return False, "SMS is not configured (Settings → SMS)"
     with _lock:
+        # One pending code per user: a resend OVERWRITES the previous
+        # entry, so the old code is invalidated the moment a new one
+        # is stored (verify_code pops the single entry).
         _store[user.id] = {
             "code": code,
-            "expires_at": time.time() + _CODE_TTL_SECONDS,
+            "expires_at": time.time() + ttl,
             "attempts": 0,
         }
     return True, None
+
+
+def invalidate_code_for(user_id: int) -> None:
+    """Drop any pending code for a user (used when a resend block
+    starts, so no code stays verifiable during the block)."""
+    with _lock:
+        _store.pop(user_id, None)
+
+
+def _ceil_seconds(value: float) -> int:
+    """Remaining whole seconds, rounded UP so a countdown never
+    shows 0 while the wait is still in force."""
+    import math
+
+    return max(1, math.ceil(value))
+
+
+def login_resend_evaluate(
+    phone: str,
+    *,
+    cooldown_seconds: int,
+    max_resends: int,
+    block_seconds: int,
+    user_id: int,
+) -> dict:
+    """Decide whether a login-SMS send for canonical `phone` may go
+    ahead. Exact state machine (OTP round):
+
+    - now < blocked_until → {"action": "blocked"} (countdown =
+      remaining block seconds).
+    - blocked_until passed → the state is cleared, fresh cycle.
+    - now - last_sent_at < cooldown → {"action": "cooldown"}
+      (countdown = remaining cooldown seconds).
+    - resend_count >= max_resends → this is the (N+1)-th resend:
+      blocked_until is set, any pending code is INVALIDATED, and
+      {"action": "blocked"} is returned — nothing is sent.
+    - otherwise → {"action": "send"}; the caller sends, then records
+      the send with login_resend_record_sent().
+
+    The caller checks this BEFORE sending, so no SMS goes out on a
+    cooldown/blocked outcome. Note the evaluate → send → record gap:
+    two concurrent requests could both evaluate "send" (same race
+    the _store already had); the per-phone 10/min rate limiter
+    bounds it, and the second send still replaces the first code."""
+    now = time.time()
+    with _lock:
+        state = _resend.get(phone)
+        if state is None:
+            return {"action": "send", "retry_after_seconds": None,
+                    "resend_count": 0}
+        blocked_until = state.get("blocked_until")
+        if blocked_until is not None:
+            if now < blocked_until:
+                return {
+                    "action": "blocked",
+                    "retry_after_seconds": _ceil_seconds(blocked_until - now),
+                    "resend_count": state.get("resend_count", 0),
+                }
+            # Block expired: clear the state, fresh cycle.
+            del _resend[phone]
+            return {"action": "send", "retry_after_seconds": None,
+                    "resend_count": 0}
+        last_sent_at = state.get("last_sent_at")
+        if last_sent_at is not None and now - last_sent_at < cooldown_seconds:
+            return {
+                "action": "cooldown",
+                "retry_after_seconds": _ceil_seconds(
+                    cooldown_seconds - (now - last_sent_at)
+                ),
+                "resend_count": state.get("resend_count", 0),
+            }
+        if state.get("resend_count", 0) >= max_resends:
+            # (N+1)-th resend: start the block and kill the pending
+            # code, so NO code is verifiable during the block.
+            state["blocked_until"] = now + block_seconds
+            _store.pop(user_id, None)
+            return {
+                "action": "blocked",
+                "retry_after_seconds": block_seconds,
+                "resend_count": state.get("resend_count", 0),
+            }
+        return {"action": "send", "retry_after_seconds": None,
+                "resend_count": state.get("resend_count", 0)}
+
+
+def login_resend_record_sent(phone: str) -> int:
+    """Record a successful login-SMS send for canonical `phone`:
+    updates last_sent_at; a fresh cycle (no prior send) leaves
+    resend_count at 0, a resend increments it. Returns the new
+    resend_count (resends_remaining = max_resends - this)."""
+    now = time.time()
+    with _lock:
+        state = _resend.get(phone)
+        if state is None:
+            _resend[phone] = {
+                "last_sent_at": now,
+                "resend_count": 0,
+                "blocked_until": None,
+            }
+            return 0
+        state["last_sent_at"] = now
+        state["resend_count"] = state.get("resend_count", 0) + 1
+        return state["resend_count"]
+
+
+def clear_login_resend_state(phone: str) -> None:
+    """Clear the resend/block state for canonical `phone` — called
+    after a successful verification, so the next login starts a
+    fresh cycle."""
+    with _lock:
+        _resend.pop(phone, None)
+
+
+def login_resend_state_for(phone: str) -> dict | None:
+    """Test helper: the current resend state for a phone (None when
+    there is none). Not an API — tests import this directly."""
+    with _lock:
+        state = _resend.get(phone)
+        return dict(state) if state is not None else None
 
 
 def verify_code(db: Session, user: User, code: str) -> bool:

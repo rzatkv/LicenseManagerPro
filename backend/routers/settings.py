@@ -501,6 +501,20 @@ def update_system_setting(
             status_code=403,
             detail="Only the main admin can change the brute-force limits",
         )
+    # OTP round: the login SMS code policy (length / TTL / resend
+    # cooldown / max resends / block) is the same kind of global
+    # security policy — main admin only too.
+    if key in (
+        "login_sms_code_length",
+        "login_sms_code_ttl_seconds",
+        "login_sms_resend_cooldown_seconds",
+        "login_sms_max_resends",
+        "login_sms_resend_block_seconds",
+    ) and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the login SMS code settings",
+        )
     # v3.0.14: the social-login OAuth credentials are main-admin-only
     # too, like twofa_channel.
     if (

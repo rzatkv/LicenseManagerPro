@@ -65,6 +65,14 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         "login_sms_pattern",
         "login_sms_pattern_var",
         "login_sms_text",
+        # Login SMS code policy (OTP round): code length + TTL +
+        # resend cooldown / max resends / block. Phone-login ONLY —
+        # the 2FA codes keep their own fixed 6 digits / 5 minutes.
+        "login_sms_code_length",
+        "login_sms_code_ttl_seconds",
+        "login_sms_resend_cooldown_seconds",
+        "login_sms_max_resends",
+        "login_sms_resend_block_seconds",
         # System encoding (v3.0): utf-8 | windows-1256 | iso-8859-1.
         "system_encoding",
         # Product & license notes (v3.0): on | off (default on).
@@ -280,6 +288,30 @@ def validate_setting_value(key: str, value: str) -> None:
                 status_code=400,
                 detail="login_sms_text must contain %code%",
             )
+    elif key in ("login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds"):
+        # Login SMS code policy (OTP round): whole numbers inside
+        # the ranges the phone-login flow enforces. Defaults (when
+        # unset) preserve today's behaviour: 6 digits, 300s TTL,
+        # 60s cooldown, 3 resends, 600s block.
+        try:
+            n = int(str(value))
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400, detail=f"{key} must be a whole number"
+            ) from None
+        ranges = {
+            "login_sms_code_length": (5, 8),
+            "login_sms_code_ttl_seconds": (30, 3600),
+            "login_sms_resend_cooldown_seconds": (10, 600),
+            "login_sms_max_resends": (0, 10),
+            "login_sms_resend_block_seconds": (60, 86400),
+        }
+        low, high = ranges[key]
+        if not low <= n <= high:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{key} must be between {low} and {high}",
+            )
     elif key == "system_encoding":
         # Whitelist only; anything else is rejected. The value is
         # normalized to lowercase before storage (the router passes
@@ -323,6 +355,30 @@ def get_setting_default(db: Session, key: str, default: str) -> str:
     """Return the value of one setting, or `default` when it is missing."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     return setting.value if setting else default
+
+
+def login_sms_code_settings(db: Session) -> dict:
+    """Phone-login (login SMS) code policy, from the admin settings —
+    clamped to the validated ranges, with the defaults 6 digits /
+    300s TTL / 60s resend cooldown / 3 max resends / 600s block when
+    unset or unparsable. Phone-login ONLY: the 2FA codes keep their
+    own fixed 6 digits / 5 minutes and never read these keys."""
+    defaults = {
+        # output name: (setting key, default, low, high)
+        "code_length": ("login_sms_code_length", 6, 5, 8),
+        "ttl_seconds": ("login_sms_code_ttl_seconds", 300, 30, 3600),
+        "resend_cooldown_seconds": ("login_sms_resend_cooldown_seconds", 60, 10, 600),
+        "max_resends": ("login_sms_max_resends", 3, 0, 10),
+        "resend_block_seconds": ("login_sms_resend_block_seconds", 600, 60, 86400),
+    }
+    out = {}
+    for name, (key, default, low, high) in defaults.items():
+        try:
+            value = int(get_setting_default(db, key, str(default)))
+        except (TypeError, ValueError):
+            value = default
+        out[name] = min(high, max(low, value))
+    return out
 
 
 def bruteforce_limits(db: Session) -> tuple[int, int]:

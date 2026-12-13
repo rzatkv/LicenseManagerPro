@@ -865,12 +865,27 @@ class PhoneRequestCodeRequest(BaseModel):
 
 class PhoneVerifyRequest(BaseModel):
     phone: str
-    code: str = Field(..., min_length=6, max_length=8)
+    # 5–8: the login-SMS code length is configurable
+    # (login_sms_code_length, default 6); verification is an
+    # exact-match check and accepts whatever length was generated.
+    code: str = Field(..., min_length=5, max_length=8)
 
 
 class PhoneCodeResponse(BaseModel):
     sent: bool = True
     destination: str | None = None
+    # Seconds until the code expires — the real code TTL
+    # (login_sms_code_ttl_seconds setting, default 300). Old clients
+    # ignore the new fields.
+    expires_in: int = 300
+    # The configured code length (login_sms_code_length, default 6).
+    code_length: int = 6
+    # Resend cooldown for this phone (login_sms_resend_cooldown_seconds,
+    # default 60): the frontend disables resend until it elapses.
+    resend_cooldown_seconds: int = 60
+    # Resends left in this cycle (max_resends − resend_count AFTER
+    # this send). 0 means the next resend attempt will block.
+    resends_remaining: int = 3
 
 
 # --- License security (v2.3) ------------------------------------------------

@@ -17,14 +17,24 @@ const authHeaders = () => {
 const throwForBadResponse = async (response) => {
     if (response.ok) return;
     let detail = `Error: ${response.status}`;
+    let parsed = null;
     try {
         const err = await response.json();
+        parsed = err;
         detail = err.detail || detail;
     } catch (e) {
         // Keep the status-based message when the body is not JSON.
     }
-    const error = new Error(detail);
+    // A dict detail (e.g. the 429 cooldown/blocked answers from the
+    // phone-login endpoints) becomes "[object Object]" through
+    // new Error() and its machine-readable fields are lost — keep
+    // its .message as the readable text and attach the parsed body
+    // so callers can read err.detail.error /
+    // err.detail.retry_after_seconds.
+    const message = typeof detail === "string" ? detail : (detail && detail.message) || `Error: ${response.status}`;
+    const error = new Error(message);
     error.status = response.status;
+    if (parsed && parsed.detail !== undefined) error.detail = parsed.detail;
     throw error;
 };
 

@@ -520,7 +520,14 @@
    "بررسی دوباره" (~119px) forced the 1fr track wider than its share
    and pushed the centered title off-center at 360px. The label stays
    available as aria-label + title. */
-.btn-icon { width: 40px; height: 40px; min-width: 40px; padding: 0; font-size: 19px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+/* Services re-check button (2026-12-13): the refresh icon rendered as a
+   dot — `.btn-ghost` (index.css, later in the bundle) beats `.btn-icon`
+   on `padding` at equal specificity, so the 40px border-box button left
+   a ~2px content box and squeezed the 16px icon. Same root-cause class
+   as the ticket reply-bar paperclip (2026-12-12). Beat .btn-ghost on
+   SPECIFICITY, not order, and pin the icon size. */
+button.btn-icon { width: 40px; height: 40px; min-width: 40px; padding: 0; font-size: 19px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+button.btn-icon svg { flex: 0 0 auto; width: 16px; height: 16px; }
 .sms-balance-meta { color: var(--muted); font-size: 12px; line-height: 1.3; margin: 4px 0 0; text-align: center; }
 .sms-balance-empty { color: var(--muted); font-size: 13px; line-height: 1.4; margin: 6px 0 0; text-align: center; }
 .demo-badge { font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; margin-inline-start: 8px; vertical-align: middle; }

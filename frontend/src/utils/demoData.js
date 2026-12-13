@@ -20,6 +20,12 @@ const STORAGE_KEY = "lmp-demo-db-v30";
 // handler (which runs before the 2FA section) can use DEMO_2FA_CODE.
 const DEMO_2FA_SECRET = "DEMO2FASECRET";
 const DEMO_2FA_CODE = "123456";
+// Phone-login resend state (OTP round, mirrors
+// backend/services/twofa_delivery.py): per canonical phone, in-memory
+// like the real backend — a page reload clears it, exactly as a
+// backend restart would. {lastSentAt (unix s), resendCount,
+// blockedUntil (unix s or null), code}.
+const _phoneLoginResend = new Map();
 const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/releases/download";
 // Demo IPPanel ticket categories (two levels, like the live account):
 // the 7 top-level departments are the live names (2026-12-12), and
@@ -290,6 +296,13 @@ function seed() {
             login_sms_pattern: "",
             login_sms_pattern_var: "",
             login_sms_text: "کد ورود شما: %code%",
+            // Login SMS code policy (OTP round): length / TTL / resend
+            // cooldown / max resends / resend block. Phone-login ONLY.
+            login_sms_code_length: "6",
+            login_sms_code_ttl_seconds: "300",
+            login_sms_resend_cooldown_seconds: "60",
+            login_sms_max_resends: "3",
+            login_sms_resend_block_seconds: "600",
             // v3.0.16: brute-force limits (main-admin-only).
             bruteforce_max_attempts: "5",
             bruteforce_ban_minutes: "15",
@@ -592,9 +605,14 @@ export function resetDemoData() {
     return db;
 }
 
-function fail(status, message) {
+function fail(status, message, detail) {
     const error = new Error(message);
     error.status = status;
+    // A dict detail (e.g. the 429 cooldown/blocked answers) travels
+    // on the error itself — api.js rethrows demo errors as-is, so
+    // Login.js reads err.detail.error / retry_after_seconds exactly
+    // like it does for the live backend.
+    if (detail !== undefined) error.detail = detail;
     throw error;
 }
 
@@ -753,7 +771,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
@@ -793,6 +811,28 @@ function validateSettingValue(key, value) {
         // empty means "use the built-in Persian default" (backend).
         if (String(value).length > 1000) fail(400, "login_sms_text must be at most 1000 characters");
         if (String(value).trim() && !String(value).includes("%code%")) fail(400, "login_sms_text must contain %code%");
+    } else if (key === "login_sms_code_length") {
+        // Login SMS code policy (OTP round): whole numbers inside
+        // the backend ranges; messages mirror services/settings.py.
+        if (!/^-?\d+$/.test(String(value).trim())) fail(400, "login_sms_code_length must be a whole number");
+        const n = Number(value);
+        if (n < 5 || n > 8) fail(400, "login_sms_code_length must be between 5 and 8");
+    } else if (key === "login_sms_code_ttl_seconds") {
+        if (!/^-?\d+$/.test(String(value).trim())) fail(400, "login_sms_code_ttl_seconds must be a whole number");
+        const n = Number(value);
+        if (n < 30 || n > 3600) fail(400, "login_sms_code_ttl_seconds must be between 30 and 3600");
+    } else if (key === "login_sms_resend_cooldown_seconds") {
+        if (!/^-?\d+$/.test(String(value).trim())) fail(400, "login_sms_resend_cooldown_seconds must be a whole number");
+        const n = Number(value);
+        if (n < 10 || n > 600) fail(400, "login_sms_resend_cooldown_seconds must be between 10 and 600");
+    } else if (key === "login_sms_max_resends") {
+        if (!/^-?\d+$/.test(String(value).trim())) fail(400, "login_sms_max_resends must be a whole number");
+        const n = Number(value);
+        if (n < 0 || n > 10) fail(400, "login_sms_max_resends must be between 0 and 10");
+    } else if (key === "login_sms_resend_block_seconds") {
+        if (!/^-?\d+$/.test(String(value).trim())) fail(400, "login_sms_resend_block_seconds must be a whole number");
+        const n = Number(value);
+        if (n < 60 || n > 86400) fail(400, "login_sms_resend_block_seconds must be between 60 and 86400");
     } else if (key === "bruteforce_max_attempts") {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 1 || n > 100) fail(400, "bruteforce_max_attempts must be between 1 and 100");
@@ -1343,9 +1383,10 @@ export async function mockRequest(method, endpoint, body) {
         }
     }
     // Phone login: the demo number is 09123456789 (the demo admin's own
-    // +989000000000 works too). The code IS the demo 2FA code, returned
-    // as demo_code so the login page can show it — demo only, never in
-    // production. Unknown numbers 404, like the real backend.
+    // +989000000000 works too). The code is the first N digits of
+    // "12345678" (N = the login_sms_code_length setting, default 6),
+    // returned as demo_code so the login page can show it — demo only,
+    // never in production. Unknown numbers 404, like the real backend.
     const DEMO_PHONE = "+989123456789";
     const normalizeDemoPhone = (value) => {
         const cleaned = String(value || "").replace(/[\s-]/g, "");
@@ -1361,16 +1402,72 @@ export async function mockRequest(method, endpoint, body) {
         const digits = String(phone).replace(/\D/g, "");
         return digits.length >= 7 ? `+${digits.slice(0, 2)} *** *** ${digits.slice(-3)}` : phone;
     };
+    // Resends are enforced per canonical phone, mirroring the backend
+    // state machine: inside the cooldown → 429 cooldown; past
+    // max_resends → the (N+1)-th attempt sends nothing, invalidates
+    // the pending code and blocks → 429 blocked. Both 429s carry the
+    // same {error, retry_after_seconds, message} detail shape the
+    // live backend returns, so Login.js handles demo and live
+    // identically. Successful verify clears the state.
+    const demoLoginSmsPolicy = () => {
+        const read = (key, def, low, high) => {
+            const n = Number(db.settings[key]);
+            return Number.isInteger(n) ? Math.min(high, Math.max(low, n)) : def;
+        };
+        return {
+            codeLength: read("login_sms_code_length", 6, 5, 8),
+            ttlSeconds: read("login_sms_code_ttl_seconds", 300, 30, 3600),
+            resendCooldownSeconds: read("login_sms_resend_cooldown_seconds", 60, 10, 600),
+            maxResends: read("login_sms_max_resends", 3, 0, 10),
+            resendBlockSeconds: read("login_sms_resend_block_seconds", 600, 60, 86400),
+        };
+    };
+    const demoPhoneCode = (length) => "12345678".slice(0, length);
+    const demoPhoneResendFail = (error, retryAfterSeconds) => {
+        const message = error === "blocked"
+            ? `Too many code requests — try again in ${retryAfterSeconds} seconds`
+            : `Please wait ${retryAfterSeconds} seconds before requesting a new code`;
+        fail(429, message, {error, retry_after_seconds: retryAfterSeconds, message});
+    };
     if (method === "POST" && barePath === "/auth/phone/request-code") {
         const phone = normalizeDemoPhone(body && body.phone);
         if (!demoPhoneKnown(phone)) fail(404, "No account with this phone number");
+        const policy = demoLoginSmsPolicy();
+        const now = Date.now() / 1000;
+        const blocked = _phoneLoginResend.get(phone);
+        if (blocked && blocked.blockedUntil != null) {
+            if (now < blocked.blockedUntil) {
+                demoPhoneResendFail("blocked", Math.ceil(blocked.blockedUntil - now));
+            }
+            // Block expired: clear the state, fresh cycle.
+            _phoneLoginResend.delete(phone);
+        }
+        const state = _phoneLoginResend.get(phone);
+        if (state && state.lastSentAt != null && now - state.lastSentAt < policy.resendCooldownSeconds) {
+            demoPhoneResendFail("cooldown", Math.ceil(policy.resendCooldownSeconds - (now - state.lastSentAt)));
+        }
+        if (state && state.resendCount >= policy.maxResends) {
+            // (N+1)-th resend: start the block and kill the pending
+            // code, so NO code is verifiable during the block.
+            state.blockedUntil = now + policy.resendBlockSeconds;
+            state.code = null;
+            save();
+            demoPhoneResendFail("blocked", policy.resendBlockSeconds);
+        }
+        const code = demoPhoneCode(policy.codeLength);
+        const resendCount = state ? state.resendCount + 1 : 0;
+        _phoneLoginResend.set(phone, {lastSentAt: now, resendCount, blockedUntil: null, code});
         save();
-        return {sent: true, destination: maskDemoPhone(phone), demo_code: DEMO_2FA_CODE};
+        return {sent: true, destination: maskDemoPhone(phone), demo_code: code, expires_in: policy.ttlSeconds, code_length: policy.codeLength, resend_cooldown_seconds: policy.resendCooldownSeconds, resends_remaining: Math.max(0, policy.maxResends - resendCount)};
     }
     if (method === "POST" && barePath === "/auth/phone/verify") {
         const phone = normalizeDemoPhone(body && body.phone);
         if (!demoPhoneKnown(phone)) fail(404, "No account with this phone number");
-        if (!body || String(body.code).trim() !== DEMO_2FA_CODE) fail(401, "Invalid verification code");
+        const state = _phoneLoginResend.get(phone);
+        if (!state || !state.code || String(body && body.code).trim() !== state.code) fail(401, "Invalid verification code");
+        // Successful verification clears the resend/block state, so
+        // the next login starts a fresh cycle (mirrors the backend).
+        _phoneLoginResend.delete(phone);
         db.currentUserId = 1;
         save();
         return {access_token: "demo-token", token_type: "bearer"};
@@ -2469,7 +2566,7 @@ export async function mockRequest(method, endpoint, body) {
                 // main admin — a manager holds settings:write but gets 403.
                 // v3.0.16: the brute-force limits are main-admin-only too.
                 // The login SMS pattern/text is main-admin-only as well.
-                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");

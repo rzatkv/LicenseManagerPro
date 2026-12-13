@@ -200,11 +200,30 @@ def exchange_github_code(
 
 # --- Phone normalization ----------------------------------------------------
 
+# Persian (۰-۹) and Arabic-Indic (٠-٩) digits → ASCII 0-9, so the
+# same number typed in any script normalizes to one form.
+_DIGIT_TRANSLATION = str.maketrans(
+    "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "0123456789" * 2
+)
+
+
 def normalize_phone(phone: str) -> str:
-    """Normalize an Iranian mobile number to the 0-prefixed digits:
-    spaces/dashes stripped, a leading +98 or a leading 98 (12 digits
-    total) becomes 0. Returns the digits."""
-    value = re.sub(r"[\s\-]", "", phone or "")
+    """Normalize an Iranian mobile number to the 0-prefixed digits
+    (the ONE canonical form, e.g. "09121234567"). Every spelling of
+    the same number maps here, so the canonical form is the key for
+    the user lookup AND for the login-SMS resend/cooldown/block
+    counting — the limit cannot be dodged by retyping the number
+    differently.
+
+    Handled: spaces/dashes/parens/dots stripped; Persian and
+    Arabic-Indic digits translated to ASCII; a leading +98, 98 (12
+    digits total), 0098 or 00+98 becomes 0. Returns the digits."""
+    value = (phone or "").translate(_DIGIT_TRANSLATION)
+    value = re.sub(r"[\s\-\(\)\.]", "", value)
+    if value.startswith("00"):
+        # International dial-out prefix: 0098... / 00 98... — drop
+        # the 00, then the 98 handling below applies.
+        value = value[2:]
     if value.startswith("+98"):
         value = "0" + value[3:]
     elif value.startswith("98") and len(value) == 12:

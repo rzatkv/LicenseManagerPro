@@ -24,7 +24,7 @@ const TABS = ["general", "language", "languages", "theme", "widgets", "security"
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
-const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "strip"];
+const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip"];
 // Tile icons (v3.0.24): same glyphs as the old sub-tab dropdown icons,
 // larger for the tile grid.
 const SECURITY_TILE_ICONS = {
@@ -34,6 +34,7 @@ const SECURITY_TILE_ICONS = {
   captcha: <Shield size={22} />,
   maintenance: <Wrench size={22} />,
   twofa: <KeyRound size={22} />,
+  otp: <SlidersHorizontal size={22} />,
   strip: <Filter size={22} />,
 };
 const SMS_PROVIDERS = ["ippanel"];
@@ -324,6 +325,11 @@ function Settings() {
     const [loginSmsPattern, setLoginSmsPattern] = useState("");
     const [loginSmsPatternVar, setLoginSmsPatternVar] = useState("");
     const [loginSmsText, setLoginSmsText] = useState("");
+    // Login SMS code policy (OTP round): length / TTL / resend
+    // cooldown / max resends / resend block. Phone-login ONLY — the
+    // 2FA codes keep their own fixed 6 digits / 5 minutes. Defaults
+    // preserve today's behaviour (6 / 300 / 60 / 3 / 600).
+    const [loginSmsCode, setLoginSmsCode] = useState({codeLength: "6", ttl: "300", cooldown: "60", maxResends: "3", block: "600"});
     // v3.0.16: brute-force protection — admin-set threshold + ban
     // duration (main-admin-only, like the 2FA model) + the live list
     // of banned IPs with a manual unban.
@@ -414,6 +420,13 @@ function Settings() {
         setLoginSmsPattern(data.login_sms_pattern ?? "");
         setLoginSmsPatternVar(data.login_sms_pattern_var ?? "");
         setLoginSmsText(data.login_sms_text ?? "");
+        setLoginSmsCode({
+            codeLength: String(data.login_sms_code_length ?? "6"),
+            ttl: String(data.login_sms_code_ttl_seconds ?? "300"),
+            cooldown: String(data.login_sms_resend_cooldown_seconds ?? "60"),
+            maxResends: String(data.login_sms_max_resends ?? "3"),
+            block: String(data.login_sms_resend_block_seconds ?? "600"),
+        });
         setBruteforceMaxAttempts(String(data.bruteforce_max_attempts ?? "5"));
         setBruteforceBanMinutes(String(data.bruteforce_ban_minutes ?? "15"));
         setWidgets({news_visible: String(data.widget_news_visible ?? "2"), list_rows: String(data.widget_list_rows ?? "5")});
@@ -766,6 +779,45 @@ function Settings() {
             await saveSetting("twofa_channel", twofaChannel);
             await saveSetting("twofa_sms_pattern", twofaSmsPattern);
             await saveSetting("twofa_sms_pattern_var", twofaSmsPatternVar);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSecurityOtp = async () => {
+        // The login SMS code policy is main-admin-only (like the 2FA
+        // model and the brute-force limits): never send it from a
+        // non-admin save — the backend would 403. The popup save
+        // button is disabled for anyone else; this guard is the
+        // backstop.
+        if (!isMainAdmin) return;
+        // Client-side range hints mirror the server ranges; the
+        // server stays authoritative — a 400 from saveSetting
+        // surfaces as an error toast, never a silent success.
+        const checks = [
+            [loginSmsCode.codeLength, 5, 8, "settings.otpCodeLengthInvalid"],
+            [loginSmsCode.ttl, 30, 3600, "settings.otpTtlInvalid"],
+            [loginSmsCode.cooldown, 10, 600, "settings.otpCooldownInvalid"],
+            [loginSmsCode.maxResends, 0, 10, "settings.otpMaxResendsInvalid"],
+            [loginSmsCode.block, 60, 86400, "settings.otpBlockInvalid"],
+        ];
+        for (const [raw, low, high, key] of checks) {
+            const n = Number(raw);
+            if (raw === "" || !Number.isInteger(n) || n < low || n > high) {
+                toast.error(t(key));
+                return;
+            }
+        }
+        setSaving(true);
+        try {
+            await saveSetting("login_sms_code_length", String(Number(loginSmsCode.codeLength)));
+            await saveSetting("login_sms_code_ttl_seconds", String(Number(loginSmsCode.ttl)));
+            await saveSetting("login_sms_resend_cooldown_seconds", String(Number(loginSmsCode.cooldown)));
+            await saveSetting("login_sms_max_resends", String(Number(loginSmsCode.maxResends)));
+            await saveSetting("login_sms_resend_block_seconds", String(Number(loginSmsCode.block)));
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -2035,6 +2087,88 @@ function Settings() {
                                         </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveSecurityTwofa} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-twofa">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-otp"}
+                title={t("settings.securitySubtabs.otp")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.otpTitle")}</h3>
+                                            <p className="hint">{t("settings.otpHint")}</p>
+                                            {!isMainAdmin && (
+                                                <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                                            )}
+                                            <label className="settings-field">
+                                                {t("settings.otpCodeLength")}
+                                                <input
+                                                    type="number"
+                                                    min={5}
+                                                    max={8}
+                                                    step={1}
+                                                    disabled={!isMainAdmin}
+                                                    value={loginSmsCode.codeLength}
+                                                    onChange={(e) => setLoginSmsCode({...loginSmsCode, codeLength: e.target.value})}
+                                                />
+                                            </label>
+                                            <p className="hint">{t("settings.otpCodeLengthHint")}</p>
+                                            <label className="settings-field">
+                                                {t("settings.otpTtl")}
+                                                <input
+                                                    type="number"
+                                                    min={30}
+                                                    max={3600}
+                                                    step={1}
+                                                    disabled={!isMainAdmin}
+                                                    value={loginSmsCode.ttl}
+                                                    onChange={(e) => setLoginSmsCode({...loginSmsCode, ttl: e.target.value})}
+                                                />
+                                            </label>
+                                            <p className="hint">{t("settings.otpTtlHint")}</p>
+                                            <label className="settings-field">
+                                                {t("settings.otpCooldown")}
+                                                <input
+                                                    type="number"
+                                                    min={10}
+                                                    max={600}
+                                                    step={1}
+                                                    disabled={!isMainAdmin}
+                                                    value={loginSmsCode.cooldown}
+                                                    onChange={(e) => setLoginSmsCode({...loginSmsCode, cooldown: e.target.value})}
+                                                />
+                                            </label>
+                                            <p className="hint">{t("settings.otpCooldownHint")}</p>
+                                            <label className="settings-field">
+                                                {t("settings.otpMaxResends")}
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    max={10}
+                                                    step={1}
+                                                    disabled={!isMainAdmin}
+                                                    value={loginSmsCode.maxResends}
+                                                    onChange={(e) => setLoginSmsCode({...loginSmsCode, maxResends: e.target.value})}
+                                                />
+                                            </label>
+                                            <p className="hint">{t("settings.otpMaxResendsHint")}</p>
+                                            <label className="settings-field">
+                                                {t("settings.otpBlock")}
+                                                <input
+                                                    type="number"
+                                                    min={60}
+                                                    max={86400}
+                                                    step={1}
+                                                    disabled={!isMainAdmin}
+                                                    value={loginSmsCode.block}
+                                                    onChange={(e) => setLoginSmsCode({...loginSmsCode, block: e.target.value})}
+                                                />
+                                            </label>
+                                            <p className="hint">{t("settings.otpBlockHint")}</p>
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityOtp} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-otp">{t("common.save")}</button>
                 </div>
             </Modal>
 

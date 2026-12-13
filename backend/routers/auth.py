@@ -38,7 +38,7 @@ from services import twofa as twofa_service
 from services import users as user_service
 from services import captcha as captcha_service
 from services.audit import log_audit
-from services.settings import bruteforce_limits
+from services.settings import bruteforce_limits, login_sms_code_settings
 from utils.auth import (
     DUMMY_PASSWORD_HASH,
     create_access_token,
@@ -967,7 +967,16 @@ def phone_request_code(
     twofa_delivery.send_code("sms", purpose="login") so the LOGIN
     SMS settings (login_sms_pattern / login_sms_text) apply — never
     the 2FA settings. 404 when no account has the number; 400 when two
-    accounts share it (never pick one silently)."""
+    accounts share it (never pick one silently).
+
+    OTP round: the code length / TTL / resend policy come from the
+    login_sms_* settings (defaults 6 digits / 300s / 60s cooldown /
+    3 resends / 600s block). Resends are enforced server-side per
+    canonical phone: inside the cooldown → 429 {"error": "cooldown",
+    "retry_after_seconds": n}; past max_resends → 429 {"error":
+    "blocked", "retry_after_seconds": n} and the pending code is
+    invalidated. Success returns expires_in / code_length /
+    resend_cooldown_seconds / resends_remaining."""
     from services import social_auth
     from services import twofa_delivery as twofa_delivery_service
 
@@ -984,12 +993,66 @@ def phone_request_code(
             detail="This phone number is linked to more than one account — ask an admin to fix it",
         )
     user = users[0]
-    ok, error = twofa_delivery_service.send_code(db, user, "sms", purpose="login")
+    policy = login_sms_code_settings(db)
+    # Resend state is checked only for existing accounts (after the
+    # 404/400 above) so a cooldown/block answer never leaks whether
+    # an unknown number recently requested a code.
+    decision = twofa_delivery_service.login_resend_evaluate(
+        normalized,
+        cooldown_seconds=policy["resend_cooldown_seconds"],
+        max_resends=policy["max_resends"],
+        block_seconds=policy["resend_block_seconds"],
+        user_id=user.id,
+    )
+    if decision["action"] == "cooldown":
+        retry_after = decision["retry_after_seconds"]
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "cooldown",
+                "retry_after_seconds": retry_after,
+                "message": (
+                    "Please wait "
+                    f"{retry_after} seconds before requesting a new code"
+                ),
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+    if decision["action"] == "blocked":
+        retry_after = decision["retry_after_seconds"]
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "blocked",
+                "retry_after_seconds": retry_after,
+                "message": (
+                    "Too many code requests — try again in "
+                    f"{retry_after} seconds"
+                ),
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+    ok, error = twofa_delivery_service.send_code(
+        db,
+        user,
+        "sms",
+        purpose="login",
+        code_length=policy["code_length"],
+        ttl_seconds=policy["ttl_seconds"],
+    )
     if not ok:
         raise HTTPException(
             status_code=400, detail=error or "Could not send the verification code"
         )
-    return {"sent": True, "destination": _mask_phone(normalized)}
+    resend_count = twofa_delivery_service.login_resend_record_sent(normalized)
+    return {
+        "sent": True,
+        "destination": _mask_phone(normalized),
+        "expires_in": policy["ttl_seconds"],
+        "code_length": policy["code_length"],
+        "resend_cooldown_seconds": policy["resend_cooldown_seconds"],
+        "resends_remaining": max(0, policy["max_resends"] - resend_count),
+    }
 
 
 @router.post("/phone/verify", response_model=TokenResponse)
@@ -1018,5 +1081,8 @@ def phone_verify(
     user = users[0]
     if not twofa_delivery_service.verify_code(db, user, request.code):
         raise HTTPException(status_code=401, detail="Invalid verification code")
+    # Successful verification clears the phone's resend/block state,
+    # so the next login starts a fresh cycle.
+    twofa_delivery_service.clear_login_resend_state(normalized)
     _require_active(user)
     return _issue_jwt(db, user, "phone")

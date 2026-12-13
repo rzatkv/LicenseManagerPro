@@ -244,6 +244,15 @@ def seed_settings(db):
         "login_sms_pattern": "",
         "login_sms_pattern_var": "code",
         "login_sms_text": "کد ورود شما: %code%",
+        # Login SMS code policy (OTP round): 6 digits, 300s TTL,
+        # 60s resend cooldown, 3 max resends, 600s block. These
+        # govern the PHONE LOGIN flow only — 2FA codes stay fixed
+        # at 6 digits / 5 minutes and never read these keys.
+        "login_sms_code_length": "6",
+        "login_sms_code_ttl_seconds": "300",
+        "login_sms_resend_cooldown_seconds": "60",
+        "login_sms_max_resends": "3",
+        "login_sms_resend_block_seconds": "600",
         # System encoding (v3.0): response charset; utf-8 default. This
         # NEVER changes the database charset or stored data.
         "system_encoding": "utf-8",

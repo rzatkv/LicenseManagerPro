@@ -161,7 +161,7 @@ def test_settings_validation_keys_match_demo():
     demo_body = _function_body(demo, "function validateSettingValue(key, value) {")
     demo_keys = set(re.findall(r'key === "([^"]+)"', demo_body))
     assert backend_keys == demo_keys, f"backend={sorted(backend_keys)} demo={sorted(demo_keys)}"
-    assert len(backend_keys) == 25  # target 19 + 6 feature keys (site_name_fa/en, logo_url_light/dark, widget_news_visible/rows)
+    assert len(backend_keys) == 33  # was 28 before this round (the old 25 pin was already stale); + 5 login-SMS policy keys (code length / TTL / resend cooldown / max resends / block)
 
 
 def test_sms_providers_match():
@@ -315,14 +315,15 @@ def test_notification_texts_and_patterns_match_frontend():
     }
 
     # Defaults: backend vs demo mock (byte-identical hardcoded output).
+    # %var% forms since the 12-12 %var% conversion (was {title} before).
     assert re.search(
-        r'const DEFAULT_NOTIFY_TEXT = \{sms: "\{title\}: \{message\}", telegram: "\{title\}\\n\{message\}"\}',
+        r'const DEFAULT_NOTIFY_TEXT = \{sms: "%title%: %message%", telegram: "%title%\\n%message%"\}',
         demo,
     ), "demo DEFAULT_NOTIFY_TEXT drifted from the backend defaults"
     for event in EVENTS:
         assert DEFAULT_TEXTS[event] == {
-            "sms": "{title}: {message}",
-            "telegram": "{title}\n{message}",
+            "sms": "%title%: %message%",
+            "telegram": "%title%\n%message%",
         }
 
     # Pattern params: backend vs demo mock, same keys and cap.

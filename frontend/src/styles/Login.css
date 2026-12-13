@@ -370,3 +370,65 @@ html[data-accent-cycle] .login-container::before {
     height: 4px;
     background: var(--accent-gradient);
 }
+
+/* Phone-login OTP round: Telegram-style one-box-per-digit entry.
+   Glass boxes matching the login form inputs; green on success,
+   red on error; no animations. */
+.otp-input {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+.otp-input__box {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 52px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--glass);
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 700;
+    text-align: center;
+    caret-color: var(--accent);
+}
+.otp-input__box:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.otp-input__box:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.otp-input--success .otp-input__box {
+    border-color: #22C55E;
+    background: rgba(34, 197, 94, 0.12);
+    color: #16A34A;
+}
+.otp-input--error .otp-input__box {
+    border-color: var(--danger);
+    background: rgba(239, 68, 68, 0.10);
+    color: var(--danger);
+}
+.login-otp-timer {
+    font-weight: 700;
+    color: var(--text);
+}
+.login-otp-expired {
+    font-weight: 700;
+    color: var(--danger);
+}
+/* Expired code: the resend button becomes the prominent action
+   (the inline muted colour is overridden on purpose). */
+.login-form .login-resend-emphasis {
+    color: var(--accent) !important;
+    font-weight: 700;
+    font-size: 15px;
+}
+@media (max-width: 380px) {
+    .otp-input { gap: 6px; }
+    .otp-input__box { height: 46px; font-size: 20px; border-radius: 12px; }
+}
