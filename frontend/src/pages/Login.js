@@ -16,6 +16,36 @@ import "../styles/Login.css";
 import {LogIn, ShieldCheck} from "lucide-react";
 import OtpInput from "../components/OtpInput";
 
+// OTP page visual (12-13 redesign): a static SVG phone mockup —
+// glass body, message bubble, and a row of mini boxes mirroring
+// the real code length — so the step reads as a phone verification
+// screen. No animation; colours come from the theme variables so
+// it works in light + dark.
+function PhoneOtpVisual({boxCount = 6}) {
+    const count = Number.isInteger(boxCount) && boxCount >= 5 && boxCount <= 8 ? boxCount : 6;
+    const boxW = 6;
+    const boxGap = 2;
+    const rowW = count * boxW + (count - 1) * boxGap;
+    const rowX = 66 - rowW / 2;
+    return (
+        <div className="login-otp-visual" aria-hidden="true">
+            <svg viewBox="0 0 132 176" role="img">
+                <rect className="otp-phone-body" x="24" y="4" width="84" height="168" rx="18" />
+                <rect className="otp-phone-screen" x="31" y="18" width="70" height="140" rx="12" />
+                <rect className="otp-phone-speaker" x="58" y="10" width="16" height="3" rx="1.5" />
+                <rect className="otp-phone-bubble" x="39" y="36" width="54" height="30" rx="10" />
+                <circle className="otp-phone-bubble-dot" cx="52" cy="51" r="3" />
+                <circle className="otp-phone-bubble-dot" cx="66" cy="51" r="3" />
+                <circle className="otp-phone-bubble-dot" cx="80" cy="51" r="3" />
+                {Array.from({length: count}, (_, i) => (
+                    <rect key={i} className="otp-phone-minibox" x={rowX + i * (boxW + boxGap)} y="86" width={boxW} height="9" rx="2" />
+                ))}
+                <rect className="otp-phone-home" x="58" y="164" width="16" height="3" rx="1.5" />
+            </svg>
+        </div>
+    );
+}
+
 function Login() {
     const {t, lang} = useLanguage();
     const {resolved} = useTheme();
@@ -36,6 +66,9 @@ function Login() {
     // guards for the auto-verify-on-complete behaviour.
     const [phoneExpiresAt, setPhoneExpiresAt] = useState(null);
     const [phoneSecondsLeft, setPhoneSecondsLeft] = useState(null);
+    // OTP round: the code's total validity (from the send response)
+    // so the ring timer can show the remaining fraction.
+    const [phoneTotalSeconds, setPhoneTotalSeconds] = useState(null);
     const [phoneExpired, setPhoneExpired] = useState(false);
     const [phoneOtpStatus, setPhoneOtpStatus] = useState("idle");
     const [phoneFocusTick, setPhoneFocusTick] = useState(0);
@@ -347,6 +380,7 @@ function Login() {
             setPhoneExpired(false);
             setPhoneExpiresAt(Date.now() + expiresIn * 1000);
             setPhoneSecondsLeft(expiresIn);
+            setPhoneTotalSeconds(expiresIn);
             // The code length + resend policy come from the response
             // (login-SMS settings); defaults preserve today's
             // behaviour. Every successful send starts the cooldown.
@@ -393,12 +427,20 @@ function Login() {
 
     // Live countdown: ticks once a second while the phone step is
     // shown; at 0:00 the code is expired (boxes + verify disabled).
+    // Expiry also resets the resend state server-side (fresh cycle,
+    // cooldown cleared), so the UI cooldown is cleared here too —
+    // otherwise a short TTL could leave the resend button disabled
+    // while the server already allows an immediate send.
     useEffect(() => {
         if (step !== "phone" || !phoneExpiresAt || phoneExpired) return undefined;
         const tick = () => {
             const remaining = Math.max(0, Math.ceil((phoneExpiresAt - Date.now()) / 1000));
             setPhoneSecondsLeft(remaining);
-            if (remaining <= 0) setPhoneExpired(true);
+            if (remaining <= 0) {
+                setPhoneExpired(true);
+                setPhoneCooldownUntil(null);
+                setPhoneCooldownLeft(0);
+            }
         };
         tick();
         const id = setInterval(tick, 1000);
@@ -647,6 +689,7 @@ function Login() {
         setPhoneResent(false);
         setPhoneExpiresAt(null);
         setPhoneSecondsLeft(null);
+        setPhoneTotalSeconds(null);
         setPhoneExpired(false);
         setPhoneOtpStatus("idle");
         setPhoneCodeLength(6);
@@ -658,6 +701,15 @@ function Login() {
     };
 
     const twofaHintKey = twofaChannel === "email" ? "twofa.emailHint" : twofaChannel === "sms" ? "twofa.smsHint" : "twofa.loginHint";
+
+    // OTP round: circular validity timer — the ring depletes as the
+    // code runs out (a functional progress indicator, not decoration;
+    // it updates once a second from state, with no CSS animation).
+    const OTP_RING_R = 34;
+    const OTP_RING_C = 2 * Math.PI * OTP_RING_R;
+    const otpRingTotal = phoneTotalSeconds || 300;
+    const otpRingLeft = phoneSecondsLeft ?? otpRingTotal;
+    const otpRingFraction = Math.max(0, Math.min(1, otpRingLeft / otpRingTotal));
 
     return (
         <div className="login-container">
@@ -745,14 +797,24 @@ function Login() {
                 <form className="login-form login-anim" onSubmit={handleVerifyPhoneCode}>
                     <img src={resolvedLogo} alt={displayName} className="login-logo" />
                     <h1>{t("login.phoneCodeTitle")}</h1>
-                    <p className="login-subtitle">{phoneDestination ? t("twofa.codeSentTo").replace("{destination}", phoneDestination) : t("login.phoneCodeHint").replace("{digits}", formatDigits(phoneCodeLength))}</p>
+                    <p className="login-subtitle">{phoneDestination ? t("login.phoneCodeSentTo").replace("{digits}", formatDigits(phoneCodeLength)).replace("{destination}", phoneDestination) : t("login.phoneCodeHint").replace("{digits}", formatDigits(phoneCodeLength))}</p>
                     {phoneDemoCode && <p className="login-subtitle">{t("twofa.demoCode")}: {phoneDemoCode}</p>}
+                    <PhoneOtpVisual boxCount={phoneCodeLength} />
                     {phoneBlockedLeft > 0 ? (
                         <p className="login-subtitle login-otp-expired">{t("login.blockedMessage").replace("{time}", formatCountdown(phoneBlockedLeft))}</p>
                     ) : phoneExpired ? (
                         <p className="login-subtitle login-otp-expired">{t("login.codeExpired")}</p>
                     ) : (
-                        <p className="login-subtitle login-otp-timer">{t("login.codeExpiresIn").replace("{time}", formatCountdown(phoneSecondsLeft ?? 300))}</p>
+                        <div className="login-otp-ring-wrap">
+                            <div className="login-otp-ring">
+                                <svg viewBox="0 0 80 80" aria-hidden="true">
+                                    <circle className="login-otp-ring__track" cx="40" cy="40" r={OTP_RING_R} />
+                                    <circle className={otpRingFraction <= 0.25 ? "login-otp-ring__value login-otp-ring__value--low" : "login-otp-ring__value"} cx="40" cy="40" r={OTP_RING_R} strokeDasharray={OTP_RING_C} strokeDashoffset={OTP_RING_C * (1 - otpRingFraction)} />
+                                </svg>
+                                <span className="login-otp-ring__time">{formatCountdown(phoneSecondsLeft ?? 300)}</span>
+                            </div>
+                            <span className="login-otp-ring__label">{t("login.timeRemaining")}</span>
+                        </div>
                     )}
                     {error && <div className="error-message">{error}</div>}
                     <div className="form-group">

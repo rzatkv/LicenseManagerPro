@@ -44,7 +44,10 @@ _lock = threading.Lock()
 # behaves exactly like the pending codes (lost on restart, like a
 # pending code; the per-phone rate limiter is the outer guard).
 # {"last_sent_at": float epoch, "resend_count": int,
-#  "blocked_until": float epoch | None}
+#  "blocked_until": float epoch | None,
+#  "code_expires_at": float epoch | None — when the code from the
+#  last send stops being valid; once it passes, the resend counter
+#  resets to a fresh cycle (see login_resend_evaluate).}
 _resend: dict[str, dict] = {}
 
 
@@ -202,8 +205,16 @@ def login_resend_evaluate(
     ahead. Exact state machine (OTP round):
 
     - now < blocked_until → {"action": "blocked"} (countdown =
-      remaining block seconds).
+      remaining block seconds). Code expiry during a block does NOT
+      unblock early.
     - blocked_until passed → the state is cleared, fresh cycle.
+    - now > code_expires_at → the current code has expired, so the
+      resend counter resets: the state is cleared, fresh cycle
+      (full resend allowance, no cooldown). This is checked AFTER
+      the block checks, so an expired code never lifts an active
+      block, and it works even if the pending code entry was
+      already consumed by a verify attempt — the expiry lives in
+      the resend state itself, recorded at send time.
     - now - last_sent_at < cooldown → {"action": "cooldown"}
       (countdown = remaining cooldown seconds).
     - resend_count >= max_resends → this is the (N+1)-th resend:
@@ -235,6 +246,13 @@ def login_resend_evaluate(
             del _resend[phone]
             return {"action": "send", "retry_after_seconds": None,
                     "resend_count": 0}
+        code_expires_at = state.get("code_expires_at")
+        if code_expires_at is not None and now > code_expires_at:
+            # Code expired: reset the counter, fresh cycle (full
+            # resend allowance, no cooldown to wait out).
+            del _resend[phone]
+            return {"action": "send", "retry_after_seconds": None,
+                    "resend_count": 0}
         last_sent_at = state.get("last_sent_at")
         if last_sent_at is not None and now - last_sent_at < cooldown_seconds:
             return {
@@ -258,12 +276,20 @@ def login_resend_evaluate(
                 "resend_count": state.get("resend_count", 0)}
 
 
-def login_resend_record_sent(phone: str) -> int:
+def login_resend_record_sent(phone: str, ttl_seconds: int | None = None) -> int:
     """Record a successful login-SMS send for canonical `phone`:
     updates last_sent_at; a fresh cycle (no prior send) leaves
     resend_count at 0, a resend increments it. Returns the new
-    resend_count (resends_remaining = max_resends - this)."""
+    resend_count (resends_remaining = max_resends - this).
+
+    `ttl_seconds` is the code TTL the send used (the router passes
+    the login_sms_code_ttl_seconds policy); it is stored as
+    code_expires_at so login_resend_evaluate can reset the counter
+    once the code expires — even if the pending code entry itself
+    was already consumed by a verify attempt. Defaults to
+    CODE_TTL_SECONDS when omitted."""
     now = time.time()
+    ttl = CODE_TTL_SECONDS if ttl_seconds is None else int(ttl_seconds)
     with _lock:
         state = _resend.get(phone)
         if state is None:
@@ -271,10 +297,12 @@ def login_resend_record_sent(phone: str) -> int:
                 "last_sent_at": now,
                 "resend_count": 0,
                 "blocked_until": None,
+                "code_expires_at": now + ttl,
             }
             return 0
         state["last_sent_at"] = now
         state["resend_count"] = state.get("resend_count", 0) + 1
+        state["code_expires_at"] = now + ttl
         return state["resend_count"]
 
 

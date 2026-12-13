@@ -20,12 +20,16 @@ def _reset_delivery_store():
 
 def _travel(phone, seconds):
     """Move the resend clock for `phone` back by `seconds` — time
-    travel without sleeping, so cooldown/block tests run instantly."""
+    travel without sleeping, so cooldown/block tests run instantly.
+    The code expiry moves with it, so travelling past the TTL
+    expires the code exactly as real time passing would."""
     state = delivery._resend.get(phone)
     assert state is not None, f"no resend state for {phone}"
     state["last_sent_at"] -= seconds
     if state.get("blocked_until") is not None:
         state["blocked_until"] -= seconds
+    if state.get("code_expires_at") is not None:
+        state["code_expires_at"] -= seconds
 
 
 def _user_id(client, auth_headers):
@@ -650,6 +654,120 @@ def test_verify_success_clears_resend_state(client, auth_headers, monkeypatch):
     resp = _request_code(client, "09121234567")
     assert resp.status_code == 200, resp.text
     assert resp.json()["resends_remaining"] == 3
+
+
+def test_code_expiry_resets_resend_counter(client, auth_headers, monkeypatch):
+    """Exhausting the resends and then letting the code expire resets
+    the counter: the next request sends immediately (no cooldown, no
+    block) with the FULL resend allowance, and resends work up to
+    the max again. Without the reset the 4th attempt would block."""
+    sent = []
+    monkeypatch.setattr(
+        "services.sms.send_sms",
+        lambda db, to, text: sent.append((to, text)) or True,
+    )
+    uid = _set_phone(client, auth_headers, "09121234567")
+    assert _request_code(client, "09121234567").status_code == 200
+    for _ in range(3):
+        _travel("09121234567", 61)
+        assert _request_code(client, "09121234567").status_code == 200
+    assert len(sent) == 4
+    # 3 resends at 61s intervals = 183s since the first send; the
+    # last code is 300s valid, so travel past its expiry (301s).
+    _travel("09121234567", 301)
+    resp = _request_code(client, "09121234567")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["resends_remaining"] == 3
+    assert resp.json()["expires_in"] == delivery.CODE_TTL_SECONDS == 300
+    assert len(sent) == 5
+    # The fresh cycle gets the full allowance again.
+    for remaining in (2, 1, 0):
+        _travel("09121234567", 61)
+        resp = _request_code(client, "09121234567")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["resends_remaining"] == remaining
+    assert len(sent) == 8
+    code = delivery.pending_code_for(uid)
+    assert code and len(code) == 6
+    assert (
+        client.post(
+            "/api/auth/phone/verify",
+            json={"phone": "09121234567", "code": code},
+        ).status_code
+        == 200
+    )
+
+
+def test_code_expiry_during_block_does_not_unblock(
+    client, auth_headers, monkeypatch
+):
+    """Block behavior is unchanged: once blocked, letting the code
+    expire mid-block does NOT lift the block — the request is still
+    429 blocked with the remaining block time."""
+    monkeypatch.setattr("services.sms.send_sms", lambda db, to, t: True)
+    uid = _set_phone(client, auth_headers, "09121234567")
+    resp = _drive_to_blocked(client, "09121234567")
+    assert resp.status_code == 429, resp.text
+    assert resp.json()["detail"]["error"] == "blocked"
+    # The last code was sent 61s before the blocked attempt, so it
+    # expires 239s after it; travel 301s so it is expired, while
+    # 600 - 301 = 299s of the block remain.
+    _travel("09121234567", 301)
+    resp = _request_code(client, "09121234567")
+    assert resp.status_code == 429, resp.text
+    detail = resp.json()["detail"]
+    assert detail["error"] == "blocked"
+    assert 200 <= detail["retry_after_seconds"] <= 300
+    assert resp.headers.get("retry-after") == str(detail["retry_after_seconds"])
+    assert delivery.pending_code_for(uid) is None
+
+
+def test_verify_success_after_resends_resets_counter(
+    client, auth_headers, monkeypatch
+):
+    """Successful verification still resets the counter even after
+    resends were used: verify mid-cycle, then re-request starts a
+    fresh cycle with the full allowance and no cooldown."""
+    monkeypatch.setattr("services.sms.send_sms", lambda db, to, t: True)
+    uid = _set_phone(client, auth_headers, "09121234567")
+    assert _request_code(client, "09121234567").status_code == 200
+    for _ in range(2):
+        _travel("09121234567", 61)
+        assert _request_code(client, "09121234567").status_code == 200
+    code = delivery.pending_code_for(uid)
+    assert (
+        client.post(
+            "/api/auth/phone/verify",
+            json={"phone": "09121234567", "code": code},
+        ).status_code
+        == 200
+    )
+    resp = _request_code(client, "09121234567")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["resends_remaining"] == 3
+
+
+def test_code_length_5_sms_code_is_five_digits(client, auth_headers, monkeypatch):
+    """Regression (reported 12-13, clarified 13:16 by Reza): with the
+    code-length setting at 5, the SMS code itself IS 5 digits — the
+    generation path honors login_sms_code_length. Locks in the
+    live-confirmed behavior: the generated/pending code is 5 digits,
+    the response says code_length 5, and verification accepts it."""
+    monkeypatch.setattr("services.sms.send_sms", lambda db, to, t: True)
+    uid = _set_phone(client, auth_headers, "09121234567")
+    _set_setting("login_sms_code_length", "5")
+    resp = _request_code(client, "09121234567")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["code_length"] == 5
+    code = delivery.pending_code_for(uid)
+    assert code and len(code) == 5
+    assert (
+        client.post(
+            "/api/auth/phone/verify",
+            json={"phone": "09121234567", "code": code},
+        ).status_code
+        == 200
+    )
 
 
 # --- dynamic code length ------------------------------------------------------

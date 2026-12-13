@@ -24,7 +24,11 @@ const DEMO_2FA_CODE = "123456";
 // backend/services/twofa_delivery.py): per canonical phone, in-memory
 // like the real backend — a page reload clears it, exactly as a
 // backend restart would. {lastSentAt (unix s), resendCount,
-// blockedUntil (unix s or null), code}.
+// blockedUntil (unix s or null), code, codeExpiresAt (unix s or null)}.
+// codeExpiresAt is the pending code's TTL deadline: once it passes,
+// the resend state resets to a fresh cycle (full allowance, no
+// cooldown) — unless a block is active, which code expiry never
+// lifts early.
 const _phoneLoginResend = new Map();
 const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/releases/download";
 // Demo IPPanel ticket categories (two levels, like the live account):
@@ -1408,7 +1412,10 @@ export async function mockRequest(method, endpoint, body) {
     // the pending code and blocks → 429 blocked. Both 429s carry the
     // same {error, retry_after_seconds, message} detail shape the
     // live backend returns, so Login.js handles demo and live
-    // identically. Successful verify clears the state.
+    // identically. When the pending code's TTL expires, the resend
+    // state resets to a fresh cycle (full allowance, cooldown
+    // cleared) — but code expiry during a block never lifts the
+    // block early. Successful verify clears the state.
     const demoLoginSmsPolicy = () => {
         const read = (key, def, low, high) => {
             const n = Number(db.settings[key]);
@@ -1442,6 +1449,13 @@ export async function mockRequest(method, endpoint, body) {
             // Block expired: clear the state, fresh cycle.
             _phoneLoginResend.delete(phone);
         }
+        // Code TTL expired: reset the resend state to a fresh cycle
+        // (full allowance, cooldown cleared). Checked AFTER the block
+        // above, so expiry during a block never unblocks early.
+        const expired = _phoneLoginResend.get(phone);
+        if (expired && expired.codeExpiresAt != null && now > expired.codeExpiresAt) {
+            _phoneLoginResend.delete(phone);
+        }
         const state = _phoneLoginResend.get(phone);
         if (state && state.lastSentAt != null && now - state.lastSentAt < policy.resendCooldownSeconds) {
             demoPhoneResendFail("cooldown", Math.ceil(policy.resendCooldownSeconds - (now - state.lastSentAt)));
@@ -1451,12 +1465,13 @@ export async function mockRequest(method, endpoint, body) {
             // code, so NO code is verifiable during the block.
             state.blockedUntil = now + policy.resendBlockSeconds;
             state.code = null;
+            state.codeExpiresAt = null;
             save();
             demoPhoneResendFail("blocked", policy.resendBlockSeconds);
         }
         const code = demoPhoneCode(policy.codeLength);
         const resendCount = state ? state.resendCount + 1 : 0;
-        _phoneLoginResend.set(phone, {lastSentAt: now, resendCount, blockedUntil: null, code});
+        _phoneLoginResend.set(phone, {lastSentAt: now, resendCount, blockedUntil: null, code, codeExpiresAt: now + policy.ttlSeconds});
         save();
         return {sent: true, destination: maskDemoPhone(phone), demo_code: code, expires_in: policy.ttlSeconds, code_length: policy.codeLength, resend_cooldown_seconds: policy.resendCooldownSeconds, resends_remaining: Math.max(0, policy.maxResends - resendCount)};
     }

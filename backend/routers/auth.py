@@ -1044,7 +1044,9 @@ def phone_request_code(
         raise HTTPException(
             status_code=400, detail=error or "Could not send the verification code"
         )
-    resend_count = twofa_delivery_service.login_resend_record_sent(normalized)
+    resend_count = twofa_delivery_service.login_resend_record_sent(
+        normalized, ttl_seconds=policy["ttl_seconds"]
+    )
     return {
         "sent": True,
         "destination": _mask_phone(normalized),
