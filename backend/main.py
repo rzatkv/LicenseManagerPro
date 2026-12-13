@@ -141,6 +141,29 @@ async def security_headers_middleware(request: Request, call_next):
     return response
 
 
+# Headers that must never identify the stack (fingerprinting, 2026-12-13):
+# uvicorn advertises "Server: uvicorn" and any dependency could add an
+# "X-Powered-By". No panel response may name a technology, version or OS.
+_FINGERPRINT_HEADERS = ("server", "x-powered-by")
+
+
+@app.middleware("http")
+async def fingerprint_headers_middleware(request: Request, call_next):
+    """Strip technology-identifying headers from every app response.
+
+    NOTE: uvicorn adds its own `Server` header at the protocol layer,
+    after the ASGI app returns, so this middleware alone cannot remove
+    it — the systemd unit (installation/install.sh, render_systemd_unit)
+    also runs uvicorn with --no-server-header. This middleware is the
+    second layer: it strips any such header the app or a dependency sets.
+    """
+    response = await call_next(request)
+    for name in _FINGERPRINT_HEADERS:
+        if name in response.headers:
+            del response.headers[name]
+    return response
+
+
 @app.middleware("http")
 async def request_id_logging_middleware(request: Request, call_next):
     """Assign an X-Request-ID to every response and log one line per request."""

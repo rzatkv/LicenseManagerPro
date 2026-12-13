@@ -660,7 +660,13 @@ if [ "$OS_FAMILY" = "debian" ]; then
     [ "$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')" -ge 20 ] 2>/dev/null \
         || [ "$DRY_RUN" = "1" ] \
         || die "Step 1 failed: node is still older than 20 after install (got $(node --version 2>/dev/null || echo none))."
-    run apt-get install -y nginx certbot python3-certbot-nginx ufw \
+    # Fingerprinting (2026-12-13): libnginx-mod-http-headers-more-filter
+    # provides more_clear_headers, which removes nginx's own `Server`
+    # header entirely. Stock nginx cannot do that: `server_tokens off`
+    # only reduces the header to a bare `Server: nginx`, and `add_header`
+    # cannot override the built-in Server header. Hard requirement on
+    # Debian/Ubuntu, like nginx itself — the Step 8 vhost uses it.
+    run apt-get install -y nginx libnginx-mod-http-headers-more-filter certbot python3-certbot-nginx ufw \
         || die "Step 1 failed: could not install nginx/certbot."
     # MySQL 9.7 LTS from the official Oracle APT repo.
     if [ "$DRY_RUN" = "1" ]; then
@@ -697,6 +703,21 @@ else
     run dnf install -y epel-release || true
     run dnf install -y nginx certbot python3-certbot-nginx firewalld policycoreutils-python-utils \
         || die "Step 1 failed: could not install nginx/certbot."
+    # Fingerprinting (2026-12-13): the headers-more module has NO
+    # distro/EPEL package on RHEL (only third-party repos such as
+    # GetPageSpeed extras: nginx-module-headers-more, or a COPR build).
+    # This installer does NOT add a third-party repo by itself, so the
+    # install below is best-effort only: it succeeds when the admin
+    # already has a repo providing the module. Without the module the
+    # Step 8 vhost falls back to `server_tokens off` (a bare `Server:
+    # nginx`, no version/OS) and warns; re-run --repair after installing
+    # the module by hand to get the header removed entirely.
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would try: dnf install -y nginx-module-headers-more (best effort; no distro/EPEL package on RHEL)"
+    else
+        dnf install -y nginx-module-headers-more 2>/dev/null \
+            || info "headers-more module not available from the configured RHEL repos; the vhost falls back to server_tokens off (see the Step 8 warning)."
+    fi
     # MySQL 9.7 LTS from the official Oracle YUM repo.
     if [ "$DRY_RUN" = "1" ]; then
         info "Would install MySQL 9.7 LTS (Oracle YUM repo mysql97-community-release, server mysql-server) and enable the mysqld service."
@@ -1176,13 +1197,56 @@ else
     NGINX_VHOST_FILE="$NGINX_SITES_AVAILABLE/license-manager"
 fi
 
+# Fingerprinting (2026-12-13): is the headers-more nginx module usable
+# on this host? Debian/Ubuntu auto-load it once the package is installed
+# (distro nginx.conf includes /etc/nginx/modules-enabled/*.conf); on
+# RHEL it is loaded only if the admin installed it from a third-party
+# repo. `nginx -T` proves it is actually loaded; the .so checks cover a
+# host whose main config is not parseable right now. The vhost is
+# rendered conditionally on this so `nginx -t` never fails on a host
+# without the module (more_clear_headers is an unknown directive there).
+headers_more_available() {
+    (nginx -T 2>/dev/null | grep -q "ngx_http_headers_more_filter_module") \
+        || [ -f /usr/share/nginx/modules/ngx_http_headers_more_filter_module.so ] \
+        || [ -f /usr/lib64/nginx/modules/ngx_http_headers_more_filter_module.so ] \
+        || [ -f /usr/lib/nginx/modules/ngx_http_headers_more_filter_module.so ]
+}
+
 render_nginx_vhost() { # $1 = server_name(s), $2 = listen directive
+    # No response may reveal the server software, its version, or the OS
+    # (fingerprinting, 2026-12-13): live mrwhmcs.ir leaked
+    # `Server: nginx/1.28.3 (Ubuntu)`. Two layers:
+    #   * server_tokens off — strips version/OS from nginx's own Server
+    #     header (fallback layer; leaves a bare `Server: nginx`).
+    #   * more_clear_headers — removes the Server header entirely, on
+    #     every response this server generates (static files, proxied API
+    #     responses, nginx error pages). Only when the module is present
+    #     (see headers_more_available); in dry-run on Debian it is
+    #     assumed present because Step 1 installs it as a hard
+    #     requirement. Without the module the header can only be reduced
+    #     to `Server: nginx` — stock nginx cannot remove or override its
+    #     own Server header (add_header cannot do it).
+    if headers_more_available; then
+        _headers_more=1
+    elif [ "$DRY_RUN" = "1" ] && [ "$OS_FAMILY" = "debian" ]; then
+        _headers_more=1
+    else
+        _headers_more=0
+    fi
+    if [ "$_headers_more" = "1" ]; then
+        _more_clear_headers="    more_clear_headers Server X-Powered-By;"
+    else
+        _more_clear_headers="    # headers-more module not installed on this host: the Server header stays, reduced to a bare 'Server: nginx' by server_tokens off (no version, no OS). Install the module and re-run --repair to remove it entirely."
+    fi
     cat <<EOF
 # LicenseManagerPro - generated by install.sh. Do not edit by hand;
 # re-run ./install.sh --repair to regenerate.
 server {
     listen $2;
     server_name $1;
+
+    server_tokens off;
+$_more_clear_headers
 
     # Browsers only honour HSTS over HTTPS, so this is a no-op on plain
     # HTTP and active once TLS is terminated.
@@ -1205,6 +1269,14 @@ server {
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_read_timeout 120s;
+        # Never pass upstream technology headers to clients: uvicorn
+        # sends Server: uvicorn (nginx hides upstream Server by
+        # default, but be explicit), and any dependency could add
+        # X-Powered-By. The backend also runs uvicorn with
+        # --no-server-header (Step 9) and strips these headers itself,
+        # so this is one layer of three.
+        proxy_hide_header Server;
+        proxy_hide_header X-Powered-By;
     }
 }
 EOF
@@ -1238,7 +1310,13 @@ EnvironmentFile=-/etc/license-manager/github.env
 # rate limits are shared by all users and module-key IP allowlists see
 # the proxy IP instead of the caller. Only 127.0.0.1 is trusted: uvicorn
 # listens on loopback only, so no outside client can spoof the header.
-ExecStart=$INSTALL_DIR/backend/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+# Fingerprinting (2026-12-13): --no-server-header stops uvicorn adding
+# Server: uvicorn to every API response. The middleware in main.py
+# strips any such header the app itself sets, but uvicorn adds its own
+# at the protocol layer, after the app returns — only this flag removes
+# it. nginx also hides the upstream Server header (Step 8), so this is
+# the layer that protects direct uvicorn responses.
+ExecStart=$INSTALL_DIR/backend/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --no-server-header
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1311,6 +1389,10 @@ write_nginx_vhost() {
         fi
     fi
 }
+
+if [ "$DRY_RUN" != "1" ] && ! headers_more_available; then
+    warn "headers-more nginx module is not installed, so the vhost cannot remove the 'Server' header entirely: responses will carry a bare 'Server: nginx' (no version, no OS) via server_tokens off. To remove it fully, install the module (Debian/Ubuntu: libnginx-mod-http-headers-more-filter; RHEL: nginx-module-headers-more from the GetPageSpeed extras repo, or build it) and re-run --repair."
+fi
 
 if [ "$DRY_RUN" = "1" ]; then
     info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/build, SPA fallback; /api proxy to 127.0.0.1:8000)."
