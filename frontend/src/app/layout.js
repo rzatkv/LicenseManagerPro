@@ -10,17 +10,27 @@
 //   1. branding-init.js — cached title / meta description / favicon
 //      (no-branding-flash fix; leaves the defaults on a first visit).
 //   2. theme-init.js — saved theme before first paint (v3.0.19).
-// The CSP <meta> is copied verbatim from the old index.html (static
-// export cannot set response headers; the Telegram allowances must
-// survive). <html lang/dir> start as en/ltr; the LanguageProvider
-// updates them after mount.
+// The CSP <meta> is copied from the old index.html (static export
+// cannot set response headers; the Telegram allowances must survive).
+// script-src MUST carry 'unsafe-inline': the static export emits
+// inline <script> blocks on every page (the Turbopack bootstrap
+// registration + the React flight-data `self.__next_f.push(...)`
+// payloads). Without it the browser blocks every inline script, the
+// runtime never receives its module/flight data, and the app renders
+// BLANK (proven 2026-12-13: 7 CSP inline-script violations per load,
+// bodyTextLen 0, zero failed requests — live AND local). Hashes are
+// not an option (flight data changes every build) and nonces are
+// impossible with no server, so 'unsafe-inline' is the only workable
+// posture for a static export. External scripts stay same-origin-only
+// ('self' + telegram.org); no 'unsafe-eval' — the Turbopack runtime
+// does not eval (verified: no eval violations after this fix).
 import Providers from "./providers";
 import {BASE_PATH} from "../config";
 import "../index.css";
 import "../fonts/vazirmatn.css";
 
 const CSP =
-    "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' http: https:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' http: https:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'";
 
 export default function RootLayout({children}) {
     return (

@@ -87,7 +87,7 @@ function LicenseList() {
     const [editing, setEditing] = useState(null);
     const [editForm, setEditForm] = useState(null);
     const [editBusy, setEditBusy] = useState(false);
-    const [searchParams] = useSearchParams();
+    const searchParams = useSearchParams();
     const productFilter = searchParams.get("product") || "";
 
     // Wizard state (create license, 4 steps).

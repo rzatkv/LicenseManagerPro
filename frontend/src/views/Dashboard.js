@@ -854,7 +854,7 @@ function Dashboard() {
         } finally {
             if (!quiet) setLoading(false);
         }
-    }, [navigate, t, toast]);
+    }, [router, t, toast]);
 
     useEffect(() => { fetchAll(); }, [fetchAll]);
 

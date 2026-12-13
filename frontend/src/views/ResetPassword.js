@@ -15,7 +15,7 @@ import "../styles/Login.css";
 // required at the next login — that check lives in /auth/login.
 function ResetPassword() {
     const {t} = useLanguage();
-    const [searchParams] = useSearchParams();
+    const searchParams = useSearchParams();
     const token = searchParams.get("token") || "";
     const [newPassword, setNewPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");

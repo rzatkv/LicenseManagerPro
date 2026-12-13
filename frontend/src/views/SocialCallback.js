@@ -103,7 +103,7 @@ function SocialCallback() {
             }
         })();
         return undefined;
-    }, [navigate, t, toast]);
+    }, [router, t, toast]);
 
     return (
         <div className="login-container">

@@ -270,7 +270,7 @@ function Settings() {
     const {t, lang, setLang, available} = useLanguage();
     const {mode, resolved, setMode, preset, setPreset, custom, setCustom} = useTheme();
     const {toast} = useToast();
-    const [searchParams] = useSearchParams();
+    const searchParams = useSearchParams();
     // v3.0.4: the 2FA MODEL (which delivery channel is used) is a global
     // policy set ONLY by the main admin (role admin). Non-main admins
     // see the channel disabled with a note, and the save skips it —
