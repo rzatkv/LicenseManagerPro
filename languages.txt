@@ -1,0 +1,28 @@
+1:"$Sreact.fragment"
+3:"/LicenseManagerPro/_next/static/chunks/1jqml7jxdtsaa.js"
+4:"/LicenseManagerPro/_next/static/chunks/3srwm5qzo_jut.js"
+5:"/LicenseManagerPro/_next/static/chunks/41fdt3igm9b_e.js"
+6:I[49987,["$3","$4","$5"],"default"]
+7:I[39756,["$3","$4","$5"],"default"]
+8:I[37457,["$3","$4","$5"],"default"]
+9:"/LicenseManagerPro/_next/static/chunks/044jrlpp61a1-.js"
+a:I[57390,["$3","$4","$5","$9"],"default"]
+f:I[97367,["$3","$4","$5"],"OutletBoundary"]
+10:"$Sreact.suspense"
+12:"ViewportBoundary"
+13:I[97367,["$3","$4","$5"],"$12"]
+15:"MetadataBoundary"
+16:I[97367,["$3","$4","$5"],"$15"]
+18:I[68027,["$3","$4","$5"],"default",1]
+:HL["/LicenseManagerPro/_next/static/chunks/0wakui4r0fof1.css","style"]
+:HL["/LicenseManagerPro/_next/static/chunks/0mvc0efubdisf.css","style"]
+2:"You need to enable JavaScript to run this app."
+c:X
+d:[["children",{"s":"__PAGE__","h":512,"d":{"r":["$","$1","c",{"children":["$Le",null,["$","$Lf",null,{"children":["$","$10",null,{"name":"Next.MetadataOutlet","children":"$@11"}]}]]}],"p":false,"v":null}}]]
+b:[["children",{"s":"languages","h":512,"d":{"r":["$","$1","c",{"children":[null,["$","$L7",null,{"parallelRouterKey":"children","error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L8",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","forbidden":"$undefined","unauthorized":"$undefined"}]]}],"p":false,"v":"$c"},"c":"$Qd"}]]
+0:{"P":null,"c":["","languages"],"q":"","i":false,"t":{"t":{"s":"","h":528,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/LicenseManagerPro/_next/static/chunks/0wakui4r0fof1.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}],["$","link","1",{"rel":"stylesheet","href":"/LicenseManagerPro/_next/static/chunks/0mvc0efubdisf.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}],["$","script","script-0",{"src":"/LicenseManagerPro/_next/static/chunks/1jqml7jxdtsaa.js","async":true,"nonce":"$undefined"}],["$","script","script-1",{"src":"/LicenseManagerPro/_next/static/chunks/3srwm5qzo_jut.js","async":true,"nonce":"$undefined"}],["$","script","script-2",{"src":"/LicenseManagerPro/_next/static/chunks/41fdt3igm9b_e.js","async":true,"nonce":"$undefined"}]],["$","html",null,{"lang":"en","dir":"ltr","children":[["$","head",null,{"children":[["$","meta",null,{"charSet":"utf-8"}],["$","title",null,{"children":"License Manager Pro"}],["$","link",null,{"rel":"icon","type":"image/svg+xml","href":"/LicenseManagerPro/logo.svg"}],["$","meta",null,{"name":"description","content":"License Manager Pro - manage API keys, licenses, users and system settings"}],["$","script",null,{"src":"/LicenseManagerPro/branding-init.js"}],["$","script",null,{"src":"/LicenseManagerPro/theme-init.js"}],["$","meta",null,{"name":"viewport","content":"width=device-width, initial-scale=1"}],["$","meta",null,{"name":"theme-color","content":"#111827"}],["$","link",null,{"rel":"manifest","href":"/LicenseManagerPro/manifest.json"}],["$","link",null,{"rel":"apple-touch-icon","href":"/LicenseManagerPro/icons/apple-touch-icon.png"}],["$","meta",null,{"httpEquiv":"Content-Security-Policy","content":"default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' http: https:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"}]]}],["$","body",null,{"children":[["$","noscript",null,{"children":"You need to enable JavaScript to run this app."}],["$","$L6",null,{"children":["$","$L7",null,{"parallelRouterKey":"children","error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L8",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":[["$","$La",null,{}],[]],"forbidden":"$undefined","unauthorized":"$undefined"}]}]]}]]}]]}],"p":false,"v":null},"c":"$Qb"},"h":{"r":["$","$1","h",{"children":[null,["$","$L13",null,{"children":"$L14"}],["$","$L16",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$10",null,{"name":"Next.Metadata","children":"$L17"}]}],null]}],null]}],"p":false,"v":null}},"m":"$undefined","G":["$18",[["$","link","0",{"rel":"stylesheet","href":"/LicenseManagerPro/_next/static/chunks/0wakui4r0fof1.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}],["$","link","1",{"rel":"stylesheet","href":"/LicenseManagerPro/_next/static/chunks/0mvc0efubdisf.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}]]],"S":true,"r":"$undefined","s":"$undefined","a":"$undefined","p":"$undefined","d":"$undefined","b":"Ndibefg4EzHWQoHP16zCR"}
+e:E{"digest":"NEXT_REDIRECT;replace;/settings?tab=languages;307;"}
+c:C
+14:[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]
+11:null
+17:[]

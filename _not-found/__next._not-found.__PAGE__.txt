@@ -1,0 +1,35 @@
+1:"$Sreact.fragment"
+3:"/LicenseManagerPro/_next/static/chunks/1jqml7jxdtsaa.js"
+4:"/LicenseManagerPro/_next/static/chunks/3srwm5qzo_jut.js"
+5:"/LicenseManagerPro/_next/static/chunks/41fdt3igm9b_e.js"
+6:I[49987,["$3","$4","$5"],"default"]
+7:I[39756,["$3","$4","$5"],"default"]
+8:I[37457,["$3","$4","$5"],"default"]
+9:"/LicenseManagerPro/_next/static/chunks/044jrlpp61a1-.js"
+a:I[57390,["$3","$4","$5","$9"],"default"]
+11:I[47257,["$3","$4","$5"],"ClientPageRoot"]
+14:I[97367,["$3","$4","$5"],"OutletBoundary"]
+15:"$Sreact.suspense"
+18:"ViewportBoundary"
+19:I[97367,["$3","$4","$5"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4","$5"],"$1a"]
+:HL["/LicenseManagerPro/_next/static/chunks/0wakui4r0fof1.css","style"]
+:HL["/LicenseManagerPro/_next/static/chunks/0mvc0efubdisf.css","style"]
+2:"You need to enable JavaScript to run this app."
+c:X
+f:X
+f:C
+10:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$1","c",{"children":[["$","$L11",null,{"Component":"$a","serverProvidedParams":{"searchParams":{},"params":{},"promises":["$@12","$@13"]}}],[["$","script","script-0",{"src":"/LicenseManagerPro/_next/static/chunks/044jrlpp61a1-.js","async":true}]],["$","$L14",null,{"children":["$","$15",null,{"name":"Next.MetadataOutlet","children":"$@16"}]}]]}],"p":"$@17","v":null,"s":"$c"}}]]
+d:[["children",{"s":"/_not-found","h":96,"d":{"r":["$","$1","c",{"children":[null,["$","$L7",null,{"parallelRouterKey":"children","template":["$","$L8",null,{}]}]]}],"p":"$@e","v":"$f","s":"$c"},"c":"$Q10"}]]
+0:{"t":{"t":{"s":"","h":80,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/LicenseManagerPro/_next/static/chunks/0wakui4r0fof1.css","precedence":"next"}],["$","link","1",{"rel":"stylesheet","href":"/LicenseManagerPro/_next/static/chunks/0mvc0efubdisf.css","precedence":"next"}],["$","script","script-0",{"src":"/LicenseManagerPro/_next/static/chunks/1jqml7jxdtsaa.js","async":true}],["$","script","script-1",{"src":"/LicenseManagerPro/_next/static/chunks/3srwm5qzo_jut.js","async":true}],["$","script","script-2",{"src":"/LicenseManagerPro/_next/static/chunks/41fdt3igm9b_e.js","async":true}]],["$","html",null,{"lang":"en","dir":"ltr","children":[["$","head",null,{"children":[["$","meta",null,{"charSet":"utf-8"}],["$","title",null,{"children":"License Manager Pro"}],["$","link",null,{"rel":"icon","type":"image/svg+xml","href":"/LicenseManagerPro/logo.svg"}],["$","meta",null,{"name":"description","content":"License Manager Pro - manage API keys, licenses, users and system settings"}],["$","script",null,{"src":"/LicenseManagerPro/branding-init.js"}],["$","script",null,{"src":"/LicenseManagerPro/theme-init.js"}],["$","meta",null,{"name":"viewport","content":"width=device-width, initial-scale=1"}],["$","meta",null,{"name":"theme-color","content":"#111827"}],["$","link",null,{"rel":"manifest","href":"/LicenseManagerPro/manifest.json"}],["$","link",null,{"rel":"apple-touch-icon","href":"/LicenseManagerPro/icons/apple-touch-icon.png"}],["$","meta",null,{"httpEquiv":"Content-Security-Policy","content":"default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' http: https:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"}]]}],["$","body",null,{"children":[["$","noscript",null,{"children":"You need to enable JavaScript to run this app."}],["$","$L6",null,{"children":["$","$L7",null,{"parallelRouterKey":"children","template":["$","$L8",null,{}],"notFound":[["$","$La",null,{}],[]]}]}]]}]]}]]}],"p":"$@b","v":null,"s":"$c"},"c":"$Qd"},"h":{"r":["$","$1","h",{"children":[["$","meta",null,{"name":"robots","content":"noindex"}],["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$15",null,{"name":"Next.Metadata","children":[]}]}],null]}],null]}],"p":"$@1c","v":null,"s":"$c"}},"u":"$@1d","b":"Ndibefg4EzHWQoHP16zCR"}
+12:{}
+13:"$10:0:1:d:r:props:children:0:props:serverProvidedParams:params"
+16:null
+c:300
+1d:true
+c:C
+e:"$undefined"
+b:"$undefined"
+1c:"$undefined"
+17:"$undefined"
