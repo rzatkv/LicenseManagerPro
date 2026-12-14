@@ -20,6 +20,7 @@ import {
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
   ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
+  Gauge,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -48,6 +49,7 @@ const ICONS = {
   network: <NetworkIcon size={18} />,
   database: <DatabaseIcon size={18} />,
   terminal: <TerminalIcon size={18} />,
+  control: <Gauge size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
@@ -263,12 +265,6 @@ function Layout({children}) {
      History is a record of what happened, not a setting. */
   const [openGroups, setOpenGroups] = useState({});
   const GROUPS = [
-    {id: "overview", label: t("nav.groupOverview"), icon: ICONS.dashboard, routes: ["/dashboard", "/notifications", "/audit-logs", "/about"], items: [
-      {to: "/dashboard", label: t("nav.dashboard"), icon: ICONS.dashboard, show: true},
-      {to: "/notifications", label: t("nav.notifications"), icon: ICONS.notifications, show: true},
-      {to: "/audit-logs", label: t("nav.auditLogs"), icon: ICONS.audit, show: canManage},
-      {to: "/about", label: t("nav.about"), icon: ICONS.about, show: true},
-    ]},
     {id: "licenses", label: t("nav.groupLicenses"), icon: ICONS.licenses, routes: ["/licenses", "/products", "/product-groups"], items: [
       {to: "/licenses", label: t("nav.licenses"), icon: ICONS.licenses, show: true},
       {to: "/products", label: t("nav.products"), icon: ICONS.products, show: true},
@@ -287,9 +283,13 @@ function Layout({children}) {
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
     // nav; the /ippanel route and page are unchanged).
-    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel", "/firewall", "/network", "/database", "/terminal"], items: [
+    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel"], items: [
       {to: "/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
       {to: "/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage},
+    ]},
+    // Control Center (Reza, 2026-12-14): server-management pages in
+    // their own dropdown directly above Settings.
+    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/firewall", "/network", "/database", "/terminal"], items: [
       {to: "/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: hasPermission("firewall:read")},
       {to: "/network", label: t("nav.network"), icon: ICONS.network, show: hasPermission("network:read")},
       {to: "/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},
@@ -388,14 +388,35 @@ function Layout({children}) {
           <span>{displayName}</span>
         </div>
         <nav>
+          {/* Dashboard + Notifications are plain top-level links, no
+              group (Reza, 2026-12-14: «نمای کلی» group removed). */}
+          <Link href="/dashboard" className={`layout-nav-link${pathname === "/dashboard" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.dashboard") : undefined} onClick={() => setSidebarOpen(false)}>
+            <span className="layout-nav-icon">{ICONS.dashboard}</span>
+            <span>{t("nav.dashboard")}</span>
+          </Link>
+          <Link href="/notifications" className={`layout-nav-link${pathname === "/notifications" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.notifications") : undefined} onClick={() => setSidebarOpen(false)}>
+            <span className="layout-nav-icon">{ICONS.notifications}</span>
+            <span>{t("nav.notifications")}</span>
+          </Link>
           {GROUPS.map((group) => renderGroup(group.id, group.label, group.icon, group.items, groupActive(group)))}
           {/* Settings is a top-level link, not a group (v3.0.6): it is
               the one configuration area, a different kind of thing from
               every group. IPPanel used to sit next to it; v3.0.23 moved
-              it into the Add-ons group. */}
+              it into the Add-ons group. Activity History and About sit
+              under Settings (Reza, 2026-12-14). */}
           <Link href="/settings" className={`layout-nav-link${pathname === "/settings" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.settings") : undefined} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.settings}</span>
             <span>{t("nav.settings")}</span>
+          </Link>
+          {canManage && (
+            <Link href="/audit-logs" className={`layout-nav-link${pathname === "/audit-logs" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.auditLogs") : undefined} onClick={() => setSidebarOpen(false)}>
+              <span className="layout-nav-icon">{ICONS.audit}</span>
+              <span>{t("nav.auditLogs")}</span>
+            </Link>
+          )}
+          <Link href="/about" className={`layout-nav-link${pathname === "/about" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.about") : undefined} onClick={() => setSidebarOpen(false)}>
+            <span className="layout-nav-icon">{ICONS.about}</span>
+            <span>{t("nav.about")}</span>
           </Link>
         </nav>
       </aside>
