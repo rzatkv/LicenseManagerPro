@@ -1,5 +1,6 @@
 "use client";
 import {API_BASE_URL, DEMO_MODE} from "../config";
+import {handleSessionExpired, isSessionExpiredDetail} from "./auth";
 // v3.0.6 (security, M7): demoData is loaded LAZILY, only in demo mode.
 // It used to be a static import, so the demo mock (demo users, demo API
 // keys, the demo 2FA code) shipped inside EVERY production bundle even
@@ -41,6 +42,15 @@ const throwForBadResponse = async (response) => {
     // its .message as the readable text and attach the parsed body
     // so callers can read err.detail.error /
     // err.detail.retry_after_seconds.
+    // Session expiry (2026-12-14): a session 401 anywhere returns
+    // the user to the login page automatically — never surface the
+    // raw "Token has expired" detail. The promise never settles:
+    // the page is unloading, and rejecting would let the caller
+    // toast the error first.
+    if (isSessionExpiredDetail(response.status, detail)) {
+        handleSessionExpired();
+        await new Promise(() => {});
+    }
     const message = typeof detail === "string" ? detail : (detail && detail.message) || `Error: ${response.status}`;
     const error = new Error(message);
     error.status = response.status;

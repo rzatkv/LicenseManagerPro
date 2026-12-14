@@ -13,7 +13,7 @@ import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE, BASE_PATH} from "../config";
 import {getCurrentRole, getCurrentUser} from "../utils/auth";
 import {notifyBrandingChanged, resolveLogoUrl, DEFAULT_META_DESCRIPTION} from "../utils/branding";
-import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal, Terminal as TerminalIcon, X} from "lucide-react";
+import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal, Terminal as TerminalIcon, Clock, X} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
 import "../styles/Settings.css";
 
@@ -26,7 +26,7 @@ const TABS = ["general", "language", "languages", "theme", "widgets", "security"
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
-const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip", "terminal"];
+const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip", "terminal", "session"];
 // Tile icons (v3.0.24): same glyphs as the old sub-tab dropdown icons,
 // larger for the tile grid.
 const SECURITY_TILE_ICONS = {
@@ -39,6 +39,7 @@ const SECURITY_TILE_ICONS = {
   otp: <SlidersHorizontal size={22} />,
   strip: <Filter size={22} />,
   terminal: <TerminalIcon size={22} />,
+  session: <Clock size={22} />,
 };
 const SMS_PROVIDERS = ["ippanel"];
 const SMS_PROVIDER_FIELDS = {
@@ -349,6 +350,9 @@ function Settings() {
     const [terminalGateMode, setTerminalGateMode] = useState("password");
     const [terminalBlocked, setTerminalBlocked] = useState([]);
     const [terminalBlockedInput, setTerminalBlockedInput] = useState("");
+    // Session lifetime (2026-12-14): login-session duration in
+    // hours, main-admin-only; applies to new logins only.
+    const [sessionHours, setSessionHours] = useState("1");
     // --- SMS / Email / Telegram forms ------------------------------------
     const [sms, setSms] = useState({active_provider: "", providers: {}});
     const [email, setEmail] = useState({smtp_host: "", smtp_port: 587, encryption: "tls", username: "", password: "", from_address: "", from_name: "", signature: "", templates: {}});
@@ -449,6 +453,7 @@ function Settings() {
         setWidgets({news_visible: String(data.widget_news_visible ?? "2"), list_rows: String(data.widget_list_rows ?? "5")});
         setStrip4byte(data.strip_4byte ?? "on");
         setTerminalGateMode(data.terminal_gate_mode === "totp" ? "totp" : "password");
+        setSessionHours(String(data.session_duration_hours ?? "1"));
         try {
             const blocked = JSON.parse(data.terminal_blocked_commands || "[]");
             setTerminalBlocked(Array.isArray(blocked) ? blocked.map(String) : []);
@@ -877,6 +882,24 @@ function Settings() {
         try {
             await saveSetting("terminal_gate_mode", terminalGateMode);
             await saveSetting("terminal_blocked_commands", JSON.stringify(terminalBlocked));
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSecuritySession = async () => {
+        if (!isMainAdmin) return;
+        const hours = Number(sessionHours);
+        if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+            toast.error(t("settings.sessionDurationInvalid"));
+            return;
+        }
+        setSaving(true);
+        try {
+            await saveSetting("session_duration_hours", String(hours));
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -2338,6 +2361,38 @@ function Settings() {
                                         </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveSecurityTerminal} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-terminal">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-session"}
+                title={t("settings.securitySubtabs.session")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                    <h3>{t("settings.sessionTitle")}</h3>
+                    <p className="hint">{t("settings.sessionHint")}</p>
+                    {!isMainAdmin && (
+                        <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                    )}
+                    <label className="settings-field">
+                        {t("settings.sessionDurationHours")}
+                        <input
+                            type="number"
+                            min="1"
+                            max="720"
+                            step="1"
+                            dir="ltr"
+                            disabled={!isMainAdmin}
+                            value={sessionHours}
+                            onChange={(e) => setSessionHours(e.target.value)}
+                            data-testid="session-duration-hours"
+                        />
+                    </label>
+                    <p className="hint">{t("settings.sessionDurationHint")}</p>
+                </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecuritySession} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-session">{t("common.save")}</button>
                 </div>
             </Modal>
 

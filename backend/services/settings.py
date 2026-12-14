@@ -96,6 +96,11 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         # names). Main-admin-only, like twofa_channel.
         "terminal_gate_mode",
         "terminal_blocked_commands",
+        # Session lifetime (2026-12-14): how long a login session
+        # (JWT) stays valid, in hours. Main-admin-only, like
+        # twofa_channel. Applies to NEW logins; tokens already
+        # issued keep the expiry they were minted with.
+        "session_duration_hours",
     }
 )
 
@@ -434,6 +439,23 @@ def validate_setting_value(key: str, value: str) -> None:
     elif key == "terminal_blocked_commands":
         # Raises 400 itself; the router stores the normalized form.
         normalize_terminal_blocked_commands(value)
+    elif key == "session_duration_hours":
+        try:
+            n = int(str(value))
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400,
+                detail="session_duration_hours must be a whole number",
+            ) from None
+        if not SESSION_DURATION_MIN_HOURS <= n <= SESSION_DURATION_MAX_HOURS:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "session_duration_hours must be between "
+                    f"{SESSION_DURATION_MIN_HOURS} and "
+                    f"{SESSION_DURATION_MAX_HOURS}"
+                ),
+            )
 
 
 def get_setting(db: Session, key: str) -> str:
@@ -472,6 +494,44 @@ def login_sms_code_settings(db: Session) -> dict:
             value = default
         out[name] = min(high, max(low, value))
     return out
+
+
+# Session lifetime bounds (hours): at least 1 hour, at most 30 days.
+SESSION_DURATION_MIN_HOURS = 1
+SESSION_DURATION_MAX_HOURS = 720
+
+
+def default_session_duration_hours() -> int:
+    """Factory default: the ACCESS_TOKEN_EXPIRE_MINUTES env value
+    expressed in whole hours (60 minutes -> 1), clamped to bounds."""
+    from config import ACCESS_TOKEN_EXPIRE_MINUTES
+
+    hours = round(ACCESS_TOKEN_EXPIRE_MINUTES / 60)
+    return min(
+        SESSION_DURATION_MAX_HOURS,
+        max(SESSION_DURATION_MIN_HOURS, hours),
+    )
+
+
+def session_duration_hours(db: Session) -> int:
+    """Login-session lifetime in hours, from the admin setting —
+    clamped to the validated bounds, factory default when unset or
+    unparsable. Read at token-minting time only: changing it never
+    extends or shortens tokens that are already issued."""
+    try:
+        value = int(
+            get_setting_default(
+                db,
+                "session_duration_hours",
+                str(default_session_duration_hours()),
+            )
+        )
+    except (TypeError, ValueError):
+        value = default_session_duration_hours()
+    return min(
+        SESSION_DURATION_MAX_HOURS,
+        max(SESSION_DURATION_MIN_HOURS, value),
+    )
 
 
 def bruteforce_limits(db: Session) -> tuple[int, int]:

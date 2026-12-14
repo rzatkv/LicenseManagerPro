@@ -1,7 +1,7 @@
 "use client";
 import React, {useState, useEffect, useRef, useCallback} from "react";
 import {useRouter} from "next/navigation";
-import {login as loginRequest, notifyAuthChange} from "../utils/auth";
+import {login as loginRequest, notifyAuthChange, consumeReturnPath} from "../utils/auth";
 import {get, post} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
@@ -368,7 +368,7 @@ function Login() {
             localStorage.setItem("lmp-user", JSON.stringify({email: identifier, role: "viewer"}));
         }
         notifyAuthChange();
-        router.push("/dashboard");
+        router.push(consumeReturnPath());
     };
 
     // Telegram login (v3.0.15): the button (not the widget iframe —
@@ -660,7 +660,7 @@ function Login() {
         if (DEMO_MODE) {
             try {
                 await loginRequest(identifier, password, captcha);
-                router.push("/dashboard");
+                router.push(consumeReturnPath());
             } catch (err) {
                 if (err && err.requires2fa) {
                     enterTwofaStep(err.tempToken, err.twofaChannel, err.demoCode);

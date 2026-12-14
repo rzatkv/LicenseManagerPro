@@ -2,6 +2,7 @@
 import React, {useState, useEffect, useCallback, useRef} from "react";
 import Link from "next/link";
 import {get, post, put, del} from "../utils/api";
+import {checkSessionResponse} from "../utils/auth";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
@@ -306,6 +307,7 @@ async function postForm(path, form) {
         headers: token ? {Authorization: `Bearer ${token}`} : {},
         body: form,
     });
+    await checkSessionResponse(res);
     if (!res.ok) {
         let detail = `Error: ${res.status}`;
         try {

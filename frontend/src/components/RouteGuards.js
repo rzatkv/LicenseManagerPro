@@ -12,14 +12,25 @@
 "use client";
 import {useEffect} from "react";
 import {useRouter} from "next/navigation";
-import {isAuthenticated, getCurrentRole, hasPermission} from "../utils/auth";
+import {isAuthenticated, getCurrentRole, hasPermission, handleSessionExpired} from "../utils/auth";
 import AccessDenied from "./AccessDenied";
+
+// Session expiry (2026-12-14): a stored-but-expired token goes
+// through handleSessionExpired (clears the session, remembers the
+// return path) instead of a bare redirect that loses where the
+// user was. No token at all is a plain redirect to login.
+function redirectToLogin(router) {
+    let hasToken = false;
+    try { hasToken = !!localStorage.getItem("token"); } catch (e) {}
+    if (hasToken) handleSessionExpired();
+    else router.replace("/");
+}
 
 export function ProtectedRoute({children}) {
     const router = useRouter();
     const authed = isAuthenticated();
     useEffect(() => {
-        if (!authed) router.replace("/");
+        if (!authed) redirectToLogin(router);
     }, [authed, router]);
     return authed ? children : null;
 }
@@ -29,7 +40,7 @@ export function AdminRoute({children}) {
     const authed = isAuthenticated();
     const isAdmin = getCurrentRole() === "admin";
     useEffect(() => {
-        if (!authed) router.replace("/");
+        if (!authed) redirectToLogin(router);
         else if (!isAdmin) router.replace("/dashboard");
     }, [authed, isAdmin, router]);
     if (!authed || !isAdmin) return null;
@@ -40,7 +51,7 @@ export function PermissionRoute({permission, children}) {
     const router = useRouter();
     const authed = isAuthenticated();
     useEffect(() => {
-        if (!authed) router.replace("/");
+        if (!authed) redirectToLogin(router);
     }, [authed, router]);
     if (!authed) return null;
     return hasPermission(permission) ? children : <AccessDenied />;

@@ -67,17 +67,30 @@ def normalize_email(email: str) -> str:
     return (email or "").strip().lower()
 
 
-def access_token_for(user: User) -> str:
+def access_token_for(user: User, db: Session | None = None) -> str:
     """A normal JWT access token for `user`, carrying the current
     token_version (audit fix F3: bumping the version revokes every
-    token minted before the bump)."""
+    token minted before the bump).
+
+    Session lifetime (2026-12-14): when `db` is given, the expiry
+    comes from the main-admin `session_duration_hours` setting
+    (Settings -> Security); without it, the
+    ACCESS_TOKEN_EXPIRE_MINUTES env default applies. The duration
+    is baked into the token at minting time — changing the setting
+    affects new logins only, never tokens already issued."""
+    expires_delta = None
+    if db is not None:
+        from services.settings import session_duration_hours
+
+        expires_delta = timedelta(hours=session_duration_hours(db))
     return create_access_token(
         {
             "sub": str(user.id),
             "email": user.email,
             "role": user.role,
             "token_version": user.token_version or 0,
-        }
+        },
+        expires_delta=expires_delta,
     )
 
 

@@ -1,5 +1,5 @@
 "use client";
-import {API_BASE_URL, DEMO_MODE} from "../config";
+import {API_BASE_URL, BASE_PATH, DEMO_MODE} from "../config";
 // v3.0.6 (security, M7): demoData is loaded LAZILY, only in demo mode.
 // It used to be a static import, so the demo mock (demo users, demo API
 // keys, the demo 2FA code) shipped inside EVERY production bundle even
@@ -120,6 +120,9 @@ export async function refreshCurrentUser() {
         const me = await fetch(`${API_BASE_URL}/users/me`, {
             headers: {Authorization: `Bearer ${token}`},
         });
+        // An expired session here returns to login like everywhere
+        // else (2026-12-14) instead of silently keeping cached data.
+        await checkSessionResponse(me);
         if (!me.ok) return getCurrentUser();
         storeUser(await me.json());
     } catch (e) {}
@@ -184,6 +187,111 @@ export const login = async (email, password, captcha) => {
     }
 };
 
+// --- Session expiry (2026-12-14) -------------------------------------
+// Reza's bug: when the JWT expired, pages toasted the raw backend
+// detail ("Token has expired") and stayed put, while other pages
+// kept showing cached data. Now every API path funnels a session
+// 401 through handleSessionExpired(): clear the session and return
+// to the login page automatically, remembering where the user was
+// so a fresh login lands back there. Only the backend's session
+// details count — a wrong password / 2FA code / IPPanel upstream
+// 401 must never log the user out.
+const SESSION_EXPIRED_DETAILS = new Set([
+    "Token has expired",
+    "Invalid token",
+    "Not authenticated",
+    "User not found or inactive",
+]);
+const RETURN_TO_KEY = "lmp-return-to";
+let sessionExpiryHandled = false;
+
+/** True when this 401 means "your session is gone" (not a bad
+ * password/code/upstream key). Requires a stored token: a 401 on
+ * the login page itself is a credential error, not an expiry. */
+export function isSessionExpiredDetail(status, detail) {
+    return (
+        status === 401 &&
+        typeof detail === "string" &&
+        SESSION_EXPIRED_DETAILS.has(detail) &&
+        !!localStorage.getItem("token")
+    );
+}
+
+/** Clear the session and go to the login page, preserving the
+ * current path as the post-login return target. Idempotent: the
+ * many parallel polls that 401 at once trigger one redirect. */
+export function handleSessionExpired() {
+    if (sessionExpiryHandled) return;
+    sessionExpiryHandled = true;
+    try {
+        const here = window.location.pathname.startsWith(BASE_PATH)
+            ? window.location.pathname.slice(BASE_PATH.length) || "/"
+            : window.location.pathname;
+        if (here !== "/" && !here.startsWith("/auth")) {
+            sessionStorage.setItem(
+                RETURN_TO_KEY,
+                here + window.location.search
+            );
+        }
+    } catch (e) {}
+    localStorage.removeItem("token");
+    localStorage.removeItem(USER_KEY);
+    notifyAuthChange();
+    window.location.replace(`${BASE_PATH}/`);
+}
+
+/** For the direct-fetch call sites that bypass utils/api.js
+ * (Database export, Downloads, IPPanel upload): if the response is
+ * a session 401, redirect to login and never resolve — the page is
+ * unloading, and resolving/rejecting would let the caller toast a
+ * raw expiry error first. Otherwise resolves immediately. */
+export async function checkSessionResponse(response) {
+    if (!response || response.status !== 401) return;
+    let detail = null;
+    try {
+        const body = await response.clone().json();
+        detail = body && body.detail;
+    } catch (e) {}
+    if (isSessionExpiredDetail(response.status, detail)) {
+        handleSessionExpired();
+        await new Promise(() => {});
+    }
+}
+
+/** The path to land on after login: where the session expired, or
+ * the dashboard. Consumed once; only same-app absolute paths. */
+export function consumeReturnPath() {
+    try {
+        const target = sessionStorage.getItem(RETURN_TO_KEY);
+        sessionStorage.removeItem(RETURN_TO_KEY);
+        if (
+            target &&
+            target.startsWith("/") &&
+            !target.startsWith("//") &&
+            !target.startsWith("/auth")
+        ) {
+            return target;
+        }
+    } catch (e) {}
+    return "/dashboard";
+}
+
+/** Decode a JWT's exp (seconds) without verifying — client-side
+ * expiry awareness only; the backend still enforces everything.
+ * Null for non-JWT tokens (the demo token). */
+function tokenExpirySeconds(token) {
+    try {
+        const parts = String(token).split(".");
+        if (parts.length !== 3) return null;
+        const payload = JSON.parse(
+            atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))
+        );
+        return typeof payload.exp === "number" ? payload.exp : null;
+    } catch (e) {
+        return null;
+    }
+}
+
 export const logout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem(USER_KEY);
@@ -194,8 +302,16 @@ export const isAuthenticated = () => {
     // Next.js migration (2026-12-13): guard for the static-export
     // prerender, where localStorage does not exist — unauthenticated
     // on the server, the client re-checks after mount.
+    // Session expiry (2026-12-14): a stored-but-expired JWT counts
+    // as logged out, so route guards send the user to login instead
+    // of rendering pages full of cached data. Non-JWT tokens (the
+    // demo token) keep the old presence-only behaviour.
     try {
-        return !!localStorage.getItem("token");
+        const token = localStorage.getItem("token");
+        if (!token) return false;
+        const exp = tokenExpirySeconds(token);
+        if (exp !== null && exp * 1000 <= Date.now()) return false;
+        return true;
     } catch (e) {
         return false;
     }

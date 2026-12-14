@@ -1,6 +1,7 @@
 "use client";
 import React, {useState, useEffect, useRef} from "react";
 import {get} from "../utils/api";
+import {checkSessionResponse} from "../utils/auth";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
 import {useListFetch} from "../utils/useListFetch";
@@ -75,6 +76,7 @@ function Downloads() {
             const response = await fetch(`${API_BASE_URL}/downloads/${mod.id}`, {
                 headers: {Authorization: `Bearer ${localStorage.getItem("token") || ""}`},
             });
+            await checkSessionResponse(response);
             if (!response.ok) throw new Error(`Download failed (HTTP ${response.status})`);
             const blob = await response.blob();
             const url = URL.createObjectURL(blob);

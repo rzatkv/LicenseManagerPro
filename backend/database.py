@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from config import DATABASE_URL
+from config import ACCESS_TOKEN_EXPIRE_MINUTES, DATABASE_URL
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +206,13 @@ def ensure_schema():
                 logger.warning("Could not lowercase user emails: %s", e)
 
 
+def _default_session_hours() -> str:
+    """ACCESS_TOKEN_EXPIRE_MINUTES as whole hours, clamped 1..720 —
+    mirrors services.settings.default_session_duration_hours (kept
+    local so seeding never imports the settings service)."""
+    return str(min(720, max(1, round(ACCESS_TOKEN_EXPIRE_MINUTES / 60))))
+
+
 def seed_settings(db):
     """Seed the system settings the app depends on, if they are missing."""
     from datetime import date
@@ -283,6 +290,10 @@ def seed_settings(db):
         # defaults up here on the next start.
         "terminal_gate_mode": "password",
         "terminal_blocked_commands": "[]",
+        # Session lifetime in hours (main-admin setting). Seeded
+        # from the ACCESS_TOKEN_EXPIRE_MINUTES env default so an
+        # existing install keeps its current session length.
+        "session_duration_hours": _default_session_hours(),
         # JSON configs (v3.0) — written by their dedicated endpoints.
         "sms_config": '{"active_provider": "", "providers": {"ippanel": {}}}',
         "email_config": "{}",
