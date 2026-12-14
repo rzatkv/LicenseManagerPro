@@ -46,9 +46,11 @@ class FakeUfwRunner:
                 port = rule["port"]
                 portproto = f"{port}/{rule['protocol']}" if port else "Anywhere"
                 source = rule["source"] or "Anywhere"
+                comment = rule.get("comment") or ""
+                suffix = f"  # {comment}" if comment else ""
                 lines.append(
                     f"[ {i}] {portproto}  {rule['action'].upper()} "
-                    f"{rule['direction'].upper()}  {source}")
+                    f"{rule['direction'].upper()}  {source}{suffix}")
             return SimpleNamespace(stdout="\n".join(lines) + "\n")
         if argv[0] == "ufw" and argv[1] in ("allow", "deny", "reject"):
             self.rules.append(self._parse_add(argv))
@@ -96,7 +98,8 @@ class FakeUfwRunner:
             elif tok == "proto" and i + 1 < len(argv):
                 rule["protocol"] = argv[i + 1]
                 i += 2
-            elif tok == "comment":
+            elif tok == "comment" and i + 1 < len(argv):
+                rule["comment"] = argv[i + 1]
                 i += 2
             else:
                 i += 1
@@ -193,6 +196,21 @@ def test_add_rule_returns_created_rule():
     assert rule["port"] == "443"
     assert rule["action"] == "allow"
     assert len(service.list_rules()["rules"]) == 2
+
+
+def test_rule_comment_round_trips():
+    """Descriptions must survive add -> list (live report 2026-12-14:
+    the comment was written to ufw but _ufw_list hardcoded "")."""
+    service = _service([SSH_RULE])
+    rule = service.add_rule(
+        {"action": "allow", "direction": "in", "protocol": "tcp",
+         "port": "443", "source": "203.0.113.0/24",
+         "comment": "web panel # main"}, "1.2.3.4")
+    assert rule["comment"] == "web panel # main"
+    listed = service.list_rules()["rules"]
+    assert listed[-1]["comment"] == "web panel # main"
+    assert listed[-1]["source"] == "203.0.113.0/24"
+    assert listed[0]["comment"] == ""
 
 
 def test_add_rule_with_source_and_range():

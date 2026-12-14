@@ -25,6 +25,7 @@ import ipaddress
 import logging
 import platform
 import re
+import shlex
 import shutil
 
 from services.command_runner import (
@@ -653,6 +654,15 @@ class FirewallService:
             else:
                 continue
             source = rest.strip()
+            # ufw appends the rule comment after " # " in numbered
+            # output ("Anywhere                   # SSH access"); it was
+            # written on add but never read back, so descriptions
+            # looked unsaved (live report 2026-12-14).
+            comment = ""
+            if " #" in source:
+                source, _, comment = source.partition(" #")
+                source = source.strip()
+                comment = comment.strip()
             if source.lower().startswith("anywhere"):
                 source = None
             rules.append({
@@ -662,7 +672,7 @@ class FirewallService:
                 "protocol": protocol or "any",
                 "port": port,
                 "source": source,
-                "comment": "",
+                "comment": comment,
                 "enabled": True,
             })
         return rules
@@ -730,8 +740,13 @@ class FirewallService:
 
     @staticmethod
     def _parse_iptables_rule(line: str) -> dict | None:
-        tokens = line.split()
+        # shlex: --comment values are quoted and may contain spaces.
+        try:
+            tokens = shlex.split(line)
+        except ValueError:
+            tokens = line.split()
         target = protocol = source = port = None
+        comment = ""
         i = 0
         while i < len(tokens):
             tok = tokens[i]
@@ -747,6 +762,9 @@ class FirewallService:
             elif tok == "--dport" and i + 1 < len(tokens):
                 port = tokens[i + 1].replace(":", "-")
                 i += 2
+            elif tok == "--comment" and i + 1 < len(tokens):
+                comment = tokens[i + 1]
+                i += 2
             else:
                 i += 1
         action = {"ACCEPT": "allow", "DROP": "deny",
@@ -760,7 +778,7 @@ class FirewallService:
             "protocol": protocol or "any",
             "port": port,
             "source": source,
-            "comment": "",
+            "comment": comment,
             "enabled": True,
         }
 
@@ -852,7 +870,8 @@ class FirewallService:
             "protocol": protocol,
             "port": port,
             "source": source,
-            "comment": "",
+            # nft -j puts the rule comment at the rule level.
+            "comment": str(rule.get("comment") or ""),
             "enabled": True,
         }
 
@@ -950,6 +969,12 @@ class FirewallService:
         if fields["direction"] != "in":
             raise FirewallValidationError(
                 "firewalld rules are inbound only from this page"
+            )
+        if fields["comment"]:
+            # Neither port rules nor rich rules can store a comment;
+            # refuse loudly instead of silently dropping it.
+            raise FirewallValidationError(
+                "firewalld rules cannot store a description"
             )
         target = {"allow": "accept", "deny": "drop",
                   "reject": "reject"}[fields["action"]]
