@@ -54,8 +54,13 @@ const nextConfig = {
   // `--webpack` just for this was not worth changing the verified
   // builder. The `env` default achieves the same exclusion under
   // Turbopack.
+  // NOTE (2026-12-14, proven by local demo probe): a hard-coded
+  // "false" here OVERRIDES the shell value in Next 16/Turbopack
+  // inlining, so demo builds shipped DEMO_MODE=false and the demo
+  // login fetched the live API. Pass the shell value through; the
+  // "false" default only applies when the shell did not set it.
   env: {
-    NEXT_PUBLIC_DEMO_MODE: "false",
+    NEXT_PUBLIC_DEMO_MODE: process.env.NEXT_PUBLIC_DEMO_MODE || "false",
   },
   // Audit E#5, second half (2026-12-13): the `env` default + the
   // direct env checks at the import sites fold the demo branches
@@ -76,6 +81,11 @@ const nextConfig = {
           resolveAlias: {
             "./demoData": false,
             "../utils/demoData": false,
+            // Terminal round: the demo mock shell
+            // (views/terminalDemoShell.js) is imported only behind
+            // the demo branch in views/Terminal.js — alias it away
+            // in live builds for the same orphan-chunk reason.
+            "./terminalDemoShell": false,
           },
         },
       }

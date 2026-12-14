@@ -172,3 +172,36 @@ table td button {
 /* v3.0.4: section headers carry a lucide icon. */
 .settings-section h3 { display: flex; align-items: center; gap: 8px; }
 .settings-section h3 svg { color: var(--accent); flex-shrink: 0; }
+
+/* Settings → Security → terminal tile: blocked-command chips. */
+.terminal-blocked-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.terminal-blocked-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 6px 5px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    direction: ltr;
+}
+[dir="rtl"] .terminal-blocked-chip { padding: 5px 12px 5px 6px; }
+.terminal-blocked-chip button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+}
+.terminal-blocked-chip button:hover:not(:disabled) { color: var(--danger); }
+.terminal-blocked-chip button:disabled { opacity: 0.5; cursor: not-allowed; }
+.terminal-blocked-add { display: flex; gap: 8px; align-items: stretch; }
+.terminal-blocked-add input { flex: 1; min-width: 0; }

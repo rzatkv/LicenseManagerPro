@@ -62,7 +62,7 @@ function check(name, cond, extra) {
   check("seed carries no per-language panel names (backend parity)", settings.site_name_fa === undefined && settings.site_name_en === undefined, JSON.stringify({fa: settings.site_name_fa, en: settings.site_name_en}));
   // NOTE: the login-SMS settings checks live at the end of this
   // file — their PUTs append audit rows, and the audit-log seed
-  // check above asserts an exact total of 33.
+  // check above asserts an exact total of 36.
   const seedBranding = await mockRequest("GET", "/auth/branding");
   check("public branding serves both per-language names", seedBranding.site_name_fa === "لایسنس منیجر پرو" && seedBranding.site_name_en === "LicenseManagerPro" && seedBranding.site_name === "License Manager Pro", JSON.stringify(seedBranding));
   // Meta description (Next.js migration, 2026-12-13): served by the
@@ -110,12 +110,13 @@ function check(name, cond, extra) {
 
   // 9. Audit logs seeded with the full contract shape: 5 legacy rows +
   // 11 per-channel send rows (v3.0 per-channel logs) + 17 scoped
-  // firewall/network/database rows (audit-logs round), 33 total.
+  // firewall/network/database rows (audit-logs round) + 3 scoped
+  // terminal rows (terminal round), 36 total.
   const a1 = await mockRequest("GET", "/audit-logs?skip=0&limit=10");
   const row = a1.items && a1.items[0];
   const shapeOk = row && ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in row);
   const allShapeOk = (a1.items || []).every((r) => ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in r));
-  check("audit logs seeded (33 rows: 5 legacy + 11 channel + 17 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 33 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
+  check("audit logs seeded (36 rows: 5 legacy + 11 channel + 20 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 36 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
   // 9b. Channel filter separates the streams (v3.0 per-channel logs).
   const aEmail = await mockRequest("GET", "/audit-logs?channel=email&skip=0&limit=50");
   check("audit logs channel=email returns only email rows", aEmail.items && aEmail.items.length > 0 && aEmail.items.every((r) => (r.action || "").startsWith("notify.email_")), JSON.stringify(aEmail && aEmail.total));
@@ -124,9 +125,10 @@ function check(name, cond, extra) {
   // 10. Audit logs: entity filter
   const aLic = await mockRequest("GET", "/audit-logs?entity=license&skip=0&limit=10");
   check("audit logs entity=license filters", aLic.items && aLic.items.length > 0 && aLic.items.every((r) => r.entity === "license"), JSON.stringify(aLic && aLic.total));
-  // 11. Audit logs: actor filter (1 legacy + 2 scoped firewall rows).
+  // 11. Audit logs: actor filter (1 legacy + 2 scoped firewall rows +
+  // 1 scoped terminal row).
   const aMgr = await mockRequest("GET", "/audit-logs?actor=manager@demo.com&skip=0&limit=10");
-  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 3 && aMgr.items.every((r) => r.actor_email === "manager@demo.com"), JSON.stringify(aMgr && aMgr.total));
+  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 4 && aMgr.items.every((r) => r.actor_email === "manager@demo.com"), JSON.stringify(aMgr && aMgr.total));
 
   // 12. Mutation appends product.create
   const before = (await mockRequest("GET", "/audit-logs?skip=0&limit=1")).total;
@@ -203,7 +205,7 @@ function check(name, cond, extra) {
   const meAdmin = await mockRequest("GET", "/users/me");
   check("demo admin /users/me carries permissions incl. *", Array.isArray(meAdmin.permissions) && meAdmin.permissions.includes("*"), JSON.stringify(meAdmin && meAdmin.permissions));
   const permCatalog = await mockRequest("GET", "/roles/permissions");
-  check("permissions catalog lists the three new view keys", ["firewall:read", "network:read", "database:read"].every((k) => permCatalog.includes(k)), JSON.stringify(permCatalog && permCatalog.length));
+  check("permissions catalog lists the addon view keys + terminal:use", ["firewall:read", "network:read", "database:read", "terminal:use"].every((k) => permCatalog.includes(k)), JSON.stringify(permCatalog && permCatalog.length));
   // Non-privileged role: manager holds no page view key and no
   // audit:delete, so the scoped stream 403s for both read and delete.
   await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
@@ -1136,6 +1138,41 @@ function check(name, cond, extra) {
   // Restore the seed values.
   await mockRequest("PUT", "/settings/login_sms_text", {value: "کد ورود شما: %code%"});
   await mockRequest("PUT", "/settings/login_sms_pattern", {value: ""});
+
+  // Web terminal (terminal round) — at the end on purpose: the
+  // verify/settings calls below append audit rows. Demo gate:
+  // password = the demo account password (demo1234 on a fresh seed;
+  // the change/reset-password checks above rotated it to
+  // reset12345), TOTP = 123456.
+  const termCfg = await mockRequest("GET", "/terminal/config");
+  check("terminal config defaults to the password gate", termCfg.gate_mode === "password", JSON.stringify(termCfg));
+  let termWrongPw = false;
+  try { await mockRequest("POST", "/terminal/verify", {password: "wrong"}); } catch (e) { termWrongPw = e.status === 401; }
+  check("terminal verify rejects a wrong password (401)", termWrongPw);
+  const termTicket = await mockRequest("POST", "/terminal/verify", {password: "reset12345"});
+  check("terminal verify trades the account password for a ticket", !!termTicket.ticket && termTicket.expires_in === 60, JSON.stringify(termTicket));
+  const termLogs = await mockRequest("GET", "/audit-logs?scope=terminal&skip=0&limit=50");
+  check("scope=terminal returns only terminal rows (seed 3 + verify rows)", termLogs.total >= 5 && termLogs.items.every((r) => (r.action || "").startsWith("terminal.")), JSON.stringify(termLogs && termLogs.total));
+  await mockRequest("PUT", "/settings/terminal_gate_mode", {key: "terminal_gate_mode", value: "totp"});
+  const termCfgTotp = await mockRequest("GET", "/terminal/config");
+  check("terminal gate mode saves as totp", termCfgTotp.gate_mode === "totp", JSON.stringify(termCfgTotp));
+  let termWrongCode = false;
+  try { await mockRequest("POST", "/terminal/verify", {code: "000000"}); } catch (e) { termWrongCode = e.status === 401; }
+  check("terminal verify rejects a wrong TOTP code (401)", termWrongCode);
+  const termTicket2 = await mockRequest("POST", "/terminal/verify", {code: "123456"});
+  check("terminal verify trades the demo TOTP code for a ticket", !!termTicket2.ticket, JSON.stringify(termTicket2));
+  let termGateInvalid = false;
+  try { await mockRequest("PUT", "/settings/terminal_gate_mode", {key: "terminal_gate_mode", value: "sms"}); } catch (e) { termGateInvalid = e.status === 400; }
+  check("terminal_gate_mode rejects unknown modes (400)", termGateInvalid);
+  let termBlockedInvalid = false;
+  try { await mockRequest("PUT", "/settings/terminal_blocked_commands", {key: "terminal_blocked_commands", value: "rm,reboot"}); } catch (e) { termBlockedInvalid = e.status === 400; }
+  check("terminal_blocked_commands rejects a non-JSON list (400)", termBlockedInvalid);
+  await mockRequest("PUT", "/settings/terminal_blocked_commands", {key: "terminal_blocked_commands", value: JSON.stringify(["rm", "reboot", "shutdown", "poweroff"])});
+  const termBlocked = await mockRequest("GET", "/settings/terminal_blocked_commands");
+  check("terminal_blocked_commands saves a JSON list", JSON.parse(termBlocked.value).includes("poweroff"), JSON.stringify(termBlocked));
+  // Restore the seed values.
+  await mockRequest("PUT", "/settings/terminal_gate_mode", {key: "terminal_gate_mode", value: "password"});
+  await mockRequest("PUT", "/settings/terminal_blocked_commands", {key: "terminal_blocked_commands", value: JSON.stringify(["rm", "reboot", "shutdown"])});
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

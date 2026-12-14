@@ -5,7 +5,8 @@ pagination (X-Total-Count header) and optional ?entity= (exact match) and
 ?actor= (substring match on actor_email) filters.
 
 Audit-logs round: per-page scope filters (?scope=firewall|network|
-database, matching the firewall./network./database. action prefixes),
+database|terminal, matching the firewall./network./database./
+terminal. action prefixes),
 free-text ?q=, exact ?action=, ?from_date=/?to_date= (ISO date or
 datetime), ?result=success|failure and ?entity_id= (substring). A
 /summary endpoint returns per-admin / per-action / per-day counts
@@ -47,6 +48,17 @@ SCOPE_PREFIXES = {
     "firewall": "firewall.",
     "network": "network.",
     "database": "database.",
+    "terminal": "terminal.",
+}
+
+# Per-page scope -> the page's view permission. The terminal page is
+# gated by terminal:use (there is no terminal:read), so the scope
+# permission cannot be derived as f"{scope}:read" for every page.
+SCOPE_PERMISSIONS = {
+    "firewall": "firewall:read",
+    "network": "network:read",
+    "database": "database:read",
+    "terminal": "terminal:use",
 }
 
 
@@ -58,12 +70,12 @@ def _require_audit_scope_access(
 
     The log tab inherits its page's view permission: with a valid
     ?scope=<page> only that page's key (firewall:read / network:read /
-    database:read) is required — audit:read is NOT also needed. The
-    unscoped global list/summary keep requiring audit:read. An unknown
-    scope falls back to audit:read here; the endpoint itself then
-    rejects it with 400.
+    database:read / terminal:use) is required — audit:read is NOT
+    also needed. The unscoped global list/summary keep requiring
+    audit:read. An unknown scope falls back to audit:read here; the
+    endpoint itself then rejects it with 400.
     """
-    perm = f"{scope}:read" if scope in SCOPE_PREFIXES else "audit:read"
+    perm = SCOPE_PERMISSIONS.get(scope, "audit:read")
     if not user_has_permission(current_user, perm):
         raise HTTPException(
             status_code=403, detail=f"Permission '{perm}' required"

@@ -1,0 +1,45 @@
+.terminal-container { padding: 20px; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.terminal-container h1 { flex-shrink: 0; }
+
+.terminal-toolbar { align-items: center; }
+.terminal-status { cursor: default; font: inherit; }
+
+.terminal-error { padding: 16px; margin-bottom: 16px; border-color: var(--danger); color: var(--danger); }
+
+/* Glass card like the other add-on pages; the terminal surface inside
+   stays a dark LTR shell in both themes (a light terminal is unreadable
+   with shell colour output). */
+.terminal-card { padding: 12px; }
+.terminal-host {
+    height: min(62vh, 640px);
+    min-height: 320px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #0b1020;
+    padding: 8px;
+    direction: ltr;
+    text-align: left;
+}
+.terminal-host .xterm { height: 100%; }
+.terminal-hint { margin-top: 12px; }
+
+.terminal-gate-form { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.terminal-gate-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
+.terminal-gate-field input {
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14px;
+}
+.terminal-gate-otp { display: flex; justify-content: center; direction: ltr; }
+.terminal-gate-error {
+    padding: 10px 12px;
+    border: 1px solid var(--danger);
+    border-radius: 12px;
+    color: var(--danger);
+    font-size: 14px;
+}
+

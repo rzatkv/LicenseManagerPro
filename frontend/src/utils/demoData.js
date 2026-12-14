@@ -324,6 +324,10 @@ function seed() {
             // v3.0.16: brute-force limits (main-admin-only).
             bruteforce_max_attempts: "5",
             bruteforce_ban_minutes: "15",
+            // Web terminal (terminal round): password gate by
+            // default; rm/reboot/shutdown blocked for non-main admins.
+            terminal_gate_mode: "password",
+            terminal_blocked_commands: JSON.stringify(["rm", "reboot", "shutdown"]),
             system_encoding: "utf-8",
             product_notes_enabled: "on",
             // v3.0.14: Google/GitHub OAuth keys (plain settings; the
@@ -398,13 +402,18 @@ function seed() {
             // secret — the log tab must render it as Hidden/پنهان,
             // never the real value (PageAuditLogs SECRET_FIELD_NAMES).
             {id: 33, actor_email: "demo@demo.com", action: "database.user.create", entity: "database_user", entity_id: "app_user@%", details: {before: null, after: {user: "app_user", host: "%", password: "s3cr3t-must-never-render"}}, result: "success", created_at: isoDaysAgo(0)},
+            // Terminal round: scoped terminal seed rows for the
+            // terminal page's log tab (session, command, blocked).
+            {id: 34, actor_email: "demo@demo.com", action: "terminal.session.open", entity: "terminal", entity_id: null, details: {gate_mode: "password"}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 35, actor_email: "demo@demo.com", action: "terminal.command", entity: "terminal", entity_id: null, details: {command: "systemctl status license-manager"}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 36, actor_email: "manager@demo.com", action: "terminal.command.blocked", entity: "terminal", entity_id: null, details: {command: "reboot"}, result: "failure", created_at: isoDaysAgo(2)},
         ],
         nextLicenseId: 9,
         nextApiKeyId: 4,
         nextUserId: 5,
         nextProductId: 4,
         nextDeliveryId: 3,
-        nextAuditLogId: 34,
+        nextAuditLogId: 37,
         nextGroupId: 3,
         nextNotificationId: 4,
         nextBlacklistId: 1,
@@ -686,6 +695,14 @@ function loadDb() {
                 // before this round (same pattern as the state above).
                 if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^(firewall|network|database)\./.test(l.action || ""))) {
                     const scoped = fresh.audit_logs.filter((l) => /^(firewall|network|database)\./.test(l.action || ""));
+                    scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
+                }
+                // Terminal round: same backfill for the terminal
+                // settings + scoped log rows.
+                if (parsed.settings.terminal_gate_mode === undefined) parsed.settings.terminal_gate_mode = "password";
+                if (parsed.settings.terminal_blocked_commands === undefined) parsed.settings.terminal_blocked_commands = JSON.stringify(["rm", "reboot", "shutdown"]);
+                if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^terminal\./.test(l.action || ""))) {
+                    const scoped = fresh.audit_logs.filter((l) => /^terminal\./.test(l.action || ""));
                     scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
                 }
                 if (!parsed.activations) { parsed.activations = []; parsed.nextActivationId = 1; }
@@ -1011,7 +1028,7 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
 
 function validateSettingValue(key, value) {
@@ -1083,6 +1100,14 @@ function validateSettingValue(key, value) {
     } else if (key === "bruteforce_ban_minutes") {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 1 || n > 1440) fail(400, "bruteforce_ban_minutes must be between 1 and 1440");
+    } else if (key === "terminal_gate_mode") {
+        if (!["password", "totp"].includes(value)) fail(400, "terminal_gate_mode must be password or totp");
+    } else if (key === "terminal_blocked_commands") {
+        let parsed = null;
+        try { parsed = JSON.parse(String(value)); } catch (e) { /* rejected below */ }
+        if (!Array.isArray(parsed) || parsed.some((c) => typeof c !== "string" || !/^[A-Za-z0-9._-]+$/.test(c))) {
+            fail(400, "terminal_blocked_commands must be a JSON list of command names");
+        }
     } else if (key === "widget_news_visible") {
         // Dashboard widget list caps (v3.0.19): whole numbers — the
         // news widget shows this many items, every other list widget
@@ -2645,7 +2670,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "users:write"];
+            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -2863,7 +2888,7 @@ export async function mockRequest(method, endpoint, body) {
                 // main admin — a manager holds settings:write but gets 403.
                 // v3.0.16: the brute-force limits are main-admin-only too.
                 // The login SMS pattern/text is main-admin-only as well.
-                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");
@@ -3080,8 +3105,8 @@ export async function mockRequest(method, endpoint, body) {
         // the legacy admin/manager gate of the unscoped history page.
         const scope = query.get("scope");
         if (scope) {
-            if (!["firewall", "network", "database"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
-            requirePermission(`${scope}:read`);
+            if (!["firewall", "network", "database", "terminal"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
+            requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
             requirePermission("audit:read");
         } else {
             requireRole(ADMIN_MANAGER);
@@ -3097,8 +3122,8 @@ export async function mockRequest(method, endpoint, body) {
     // (minus pagination), aggregated per admin / action / day.
     if (parts[0] === "audit-logs" && method === "GET" && parts.length === 2 && parts[1] === "summary") {
         const scope = query.get("scope");
-        if (!scope || !["firewall", "network", "database"].includes(scope)) fail(400, "summary requires scope=firewall|network|database");
-        requirePermission(`${scope}:read`);
+        if (!scope || !["firewall", "network", "database", "terminal"].includes(scope)) fail(400, "summary requires scope=firewall|network|database|terminal");
+        requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
         requirePermission("audit:read");
         const list = filterAuditLogs(query);
         const byKey = (keyFn, outKey) => {
@@ -4338,6 +4363,43 @@ export async function mockRequest(method, endpoint, body) {
         if (st.users.length === before) fail(404, "User not found");
         save();
         return null;
+    }
+
+    // ---- Web terminal (terminal round) --------------------------------
+    // Demo only: config + verify mirror the live contract; the shell
+    // itself is a local mock in views/Terminal.js (no real commands).
+    // Gate password = the demo account password (demo1234 for the
+    // admin, rotated by change-password); gate TOTP = the demo 2FA
+    // code 123456 — the same conventions as demo login.
+    if (method === "GET" && barePath === "/terminal/config") {
+        requirePermission("terminal:use");
+        return {gate_mode: db.settings.terminal_gate_mode === "totp" ? "totp" : "password"};
+    }
+    if (method === "POST" && barePath === "/terminal/verify") {
+        requirePermission("terminal:use");
+        const gateMode = db.settings.terminal_gate_mode === "totp" ? "totp" : "password";
+        if (gateMode === "totp") {
+            if (!body || !body.code) fail(400, "code is required");
+            if (String(body.code).trim() !== DEMO_2FA_CODE) {
+                logAudit("terminal.gate.verify", "terminal", null, {gate_mode: gateMode, reason: "invalid_code"});
+                save();
+                fail(401, "Invalid verification code");
+            }
+        } else {
+            if (!body || !body.password) fail(400, "password is required");
+            if (body.password !== demoPasswordOf(currentUser().id)) {
+                logAudit("terminal.gate.verify", "terminal", null, {gate_mode: gateMode, reason: "invalid_password"});
+                save();
+                fail(401, "Incorrect password");
+            }
+        }
+        logAudit("terminal.gate.verify", "terminal", null, {gate_mode: gateMode});
+        // The live session.open row is written when the WebSocket
+        // connects; the demo shell starts right after verify, so the
+        // mock writes it here to keep the log tab realistic.
+        logAudit("terminal.session.open", "terminal", null, {gate_mode: gateMode});
+        save();
+        return {ticket: `demo-ticket-${Date.now()}`, expires_in: 60};
     }
 
     fail(404, `Demo API has no route ${method} ${path}`);

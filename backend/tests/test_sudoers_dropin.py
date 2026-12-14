@@ -41,7 +41,29 @@ def _sudoers_arg_specs() -> list[str]:
 def test_sudoers_entry_count_is_locked():
     # Deliberate lock: changing the allowlist must update this count
     # and re-validate the render against GNU visudo AND visudo-rs.
-    assert len(_sudoers_arg_specs()) == 49
+    # 49 firewall/network specs + 1 web-terminal spec ("-l", emitted
+    # for both /bin/bash and /usr/bin/bash — see below).
+    assert len(_sudoers_arg_specs()) == 50
+
+
+def test_web_terminal_bash_entries():
+    # The backend spawns exactly `sudo -n /bin/bash -l`. On usrmerged
+    # systems /bin -> /usr/bin and sudo implementations differ on
+    # path canonicalization before matching, so the generator emits
+    # BOTH spellings, argument pinned to exactly "-l" (no wildcard:
+    # no other bash invocation is granted).
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    start = text.index("render_sudoers_dropin()")
+    end = text.index("\n}\n", start)
+    body = text[start:end]
+    assert "NOPASSWD: /bin/bash %s" in body
+    assert "NOPASSWD: /usr/bin/bash %s" in body
+    assert "-l" in _sudoers_arg_specs()
+    # The backend spawn must stay in lockstep with the grant.
+    terminal_py = (
+        REPO_ROOT / "backend" / "services" / "terminal.py"
+    ).read_text(encoding="utf-8")
+    assert '["sudo", "-n", "/bin/bash", "-l"]' in terminal_py
 
 
 def test_wildcard_only_as_standalone_final_argument():

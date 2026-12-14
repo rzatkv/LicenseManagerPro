@@ -157,6 +157,11 @@ ALL_PERMISSIONS: list[str] = sorted(
         "firewall:read",
         "network:read",
         "database:read",
+        # Web terminal round: opening the root web terminal. Like the
+        # addon page permissions above, NO built-in role gets it by
+        # default — only the admin role holds it via "*"; the main
+        # admin grants it per role in Roles.
+        "terminal:use",
     }
 )
 

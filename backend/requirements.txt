@@ -4,6 +4,10 @@
 # fix the CVEs found in 2.10.1 / 1.0.1 / 0.115.6+starlette 0.41.3.
 fastapi==0.165.0
 uvicorn==0.34.0
+# Web terminal: uvicorn serves WebSockets only when a WS implementation
+# is installed (websockets or wsproto); plain uvicorn has neither.
+# 17.4 verified against uvicorn 0.34.0 (live echo round-trip).
+websockets==17.4
 sqlalchemy==2.0.36
 pymysql==1.1.1
 # MySQL 9 uses caching_sha2_password auth; pymysql needs this package

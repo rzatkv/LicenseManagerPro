@@ -43,6 +43,7 @@ from routers import (
     sms,
     ippanel,
     system,
+    terminal,
     users,
     webhooks,
 )
@@ -338,6 +339,7 @@ app.include_router(audit_logs.router, prefix="/api/audit-logs", tags=["Audit Log
 app.include_router(firewall.router, prefix="/api/firewall", tags=["Firewall"])
 app.include_router(network.router, prefix="/api/network", tags=["Network"])
 app.include_router(database_admin.router, prefix="/api/database", tags=["Database"])
+app.include_router(terminal.router, prefix="/api/terminal", tags=["Terminal"])
 
 
 @app.get("/", tags=["Health Check"])

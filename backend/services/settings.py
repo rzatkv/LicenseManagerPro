@@ -8,6 +8,7 @@ check, update apply) and license_security has its own typed endpoint.
 Arbitrary keys are rejected at the router with 404, system-managed keys
 with 400. Internal code still uses update_setting() directly.
 """
+import json
 import re
 
 from fastapi import HTTPException
@@ -90,6 +91,11 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         "google_client_secret",
         "github_client_id",
         "github_client_secret",
+        # Web terminal: the gate confirmation mode (password | totp)
+        # and the blocked-commands list (JSON array of command
+        # names). Main-admin-only, like twofa_channel.
+        "terminal_gate_mode",
+        "terminal_blocked_commands",
     }
 )
 
@@ -153,6 +159,62 @@ def is_valid_hostname(value: str) -> bool:
     if "://" in value or "/" in value or ":" in value or "_" in value:
         return False
     return _HOSTNAME_RE.match(value) is not None
+
+
+# Web terminal blocked commands: bare command names only (no paths,
+# no arguments, no shell metacharacters) — the terminal compares the
+# basename of each command segment against this list, lowercased.
+TERMINAL_BLOCKED_COMMAND_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+TERMINAL_BLOCKED_COMMANDS_MAX = 100
+
+
+def normalize_terminal_blocked_commands(value: str) -> str:
+    """Validate + normalize the terminal_blocked_commands value.
+
+    The stored form is a JSON array of command names, lowercased,
+    de-duplicated (first occurrence wins, order kept). An empty
+    string means "nothing blocked" and normalizes to "[]". Raises
+    HTTPException(400) on anything else.
+    """
+    raw = str(value).strip()
+    if not raw:
+        return "[]"
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="terminal_blocked_commands must be a JSON list of command names",
+        ) from None
+    if not isinstance(parsed, list):
+        raise HTTPException(
+            status_code=400,
+            detail="terminal_blocked_commands must be a JSON list of command names",
+        )
+    if len(parsed) > TERMINAL_BLOCKED_COMMANDS_MAX:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "terminal_blocked_commands must contain at most "
+                f"{TERMINAL_BLOCKED_COMMANDS_MAX} commands"
+            ),
+        )
+    normalized: list[str] = []
+    for entry in parsed:
+        if not isinstance(entry, str) or not TERMINAL_BLOCKED_COMMAND_RE.match(
+            entry.strip()
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "terminal_blocked_commands entries must be plain "
+                    "command names (letters, digits, '_', '.', '-')"
+                ),
+            )
+        name = entry.strip().lower()
+        if name not in normalized:
+            normalized.append(name)
+    return json.dumps(normalized)
 
 
 def validate_setting_value(key: str, value: str) -> None:
@@ -362,6 +424,16 @@ def validate_setting_value(key: str, value: str) -> None:
             raise HTTPException(
                 status_code=400, detail="github_client_secret must be at most 500 characters"
             )
+    elif key == "terminal_gate_mode":
+        # Web terminal gate: password confirmation or a TOTP code.
+        if str(value).strip().lower() not in ("password", "totp"):
+            raise HTTPException(
+                status_code=400,
+                detail="terminal_gate_mode must be password or totp",
+            )
+    elif key == "terminal_blocked_commands":
+        # Raises 400 itself; the router stores the normalized form.
+        normalize_terminal_blocked_commands(value)
 
 
 def get_setting(db: Session, key: str) -> str:

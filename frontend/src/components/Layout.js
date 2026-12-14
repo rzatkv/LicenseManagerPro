@@ -19,7 +19,7 @@ import {
   LayoutDashboard, Package, Lock, KeyRound, Users, ShieldCheck, Globe,
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
-  ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon,
+  ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -47,6 +47,7 @@ const ICONS = {
   firewall: <Shield size={18} />,
   network: <NetworkIcon size={18} />,
   database: <DatabaseIcon size={18} />,
+  terminal: <TerminalIcon size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
@@ -286,12 +287,13 @@ function Layout({children}) {
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
     // nav; the /ippanel route and page are unchanged).
-    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel", "/firewall", "/network", "/database"], items: [
+    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel", "/firewall", "/network", "/database", "/terminal"], items: [
       {to: "/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
       {to: "/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage},
       {to: "/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: hasPermission("firewall:read")},
       {to: "/network", label: t("nav.network"), icon: ICONS.network, show: hasPermission("network:read")},
       {to: "/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},
+      {to: "/terminal", label: t("nav.terminal"), icon: ICONS.terminal, show: hasPermission("terminal:use")},
     ]},
   ];
   const groupActive = (group) => group.routes.includes(pathname);

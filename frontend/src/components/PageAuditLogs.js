@@ -15,7 +15,9 @@ import DatePicker from "../components/DatePicker";
 import {TableSkeleton} from "../components/Skeleton";
 import "../styles/PageAuditLogs.css";
 
-// Persian labels for the actions the addon pages log. Any action the
+// Persian labels for the actions the addon pages log (terminal
+// included: scope=terminal, gated by terminal:use instead of a :read
+// key). Any action the
 // backend logs under a string not listed here renders raw — the exact
 // action string, never a guessed label.
 const ACTION_LABEL_KEYS = {
@@ -48,6 +50,11 @@ const ACTION_LABEL_KEYS = {
     "database.import": "audit.action.databaseImport",
     "database.user.create": "audit.action.databaseUserCreate",
     "database.user.delete": "audit.action.databaseUserDelete",
+    "terminal.session.open": "audit.action.terminalSessionStart",
+    "terminal.session.close": "audit.action.terminalSessionEnd",
+    "terminal.command": "audit.action.terminalCommand",
+    "terminal.command.blocked": "audit.action.terminalCommandBlocked",
+    "terminal.gate.verify": "audit.action.terminalVerify",
 };
 
 const EMPTY_FILTERS = {q: "", actor: "", action: "", fromDate: "", toDate: "", result: "", entityId: ""};
@@ -130,8 +137,9 @@ function detailsSummary(details, t) {
 }
 
 /**
- * Scoped audit-log tab shared by the firewall / network / database
- * addon pages (`scope` = "firewall" | "network" | "database").
+ * Scoped audit-log tab shared by the firewall / network / database /
+ * terminal addon pages (`scope` = "firewall" | "network" |
+ * "database" | "terminal").
  * Shows ONLY that page's entries: search + filters, a small
  * analysis section (per admin / per action / per day, from the
  * summary endpoint), a capped scrolling list, a detail popup per

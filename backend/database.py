@@ -277,6 +277,12 @@ def seed_settings(db):
         "system_encoding": "utf-8",
         # Product & license notes (v3.0): on by default.
         "product_notes_enabled": "on",
+        # Web terminal: gate confirmation mode (password | totp) and
+        # the blocked-commands JSON list (empty = nothing blocked).
+        # Main-admin-only settings; existing installs pick the
+        # defaults up here on the next start.
+        "terminal_gate_mode": "password",
+        "terminal_blocked_commands": "[]",
         # JSON configs (v3.0) — written by their dedicated endpoints.
         "sms_config": '{"active_provider": "", "providers": {"ippanel": {}}}',
         "email_config": "{}",

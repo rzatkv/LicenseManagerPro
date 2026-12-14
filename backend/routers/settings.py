@@ -39,6 +39,7 @@ from services.settings import (
     SYSTEM_MANAGED,
     get_all_settings,
     get_setting,
+    normalize_terminal_blocked_commands,
     update_setting,
     validate_setting_value,
 )
@@ -543,11 +544,26 @@ def update_system_setting(
             status_code=403,
             detail="Only the main admin can change the social login settings",
         )
+    # Web terminal: the gate mode and the blocked-commands list are
+    # a global security policy — main admin only, like twofa_channel.
+    if (
+        key in ("terminal_gate_mode", "terminal_blocked_commands")
+        and current_user.role != "admin"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change the terminal settings",
+        )
     validate_setting_value(key, request.value)
     value = request.value
     if key == "system_encoding":
         # Normalize the whitelist value to lowercase before storage.
         value = str(value).lower()
+    if key == "terminal_gate_mode":
+        value = str(value).strip().lower()
+    if key == "terminal_blocked_commands":
+        # Store the canonical JSON list (lowercased, de-duplicated).
+        value = normalize_terminal_blocked_commands(value)
     update_setting(db, key, value)
     log_audit(
         db,

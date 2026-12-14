@@ -13,7 +13,7 @@ import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE, BASE_PATH} from "../config";
 import {getCurrentRole, getCurrentUser} from "../utils/auth";
 import {notifyBrandingChanged, resolveLogoUrl, DEFAULT_META_DESCRIPTION} from "../utils/branding";
-import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal} from "lucide-react";
+import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal, Terminal as TerminalIcon, X} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
 import "../styles/Settings.css";
 
@@ -26,7 +26,7 @@ const TABS = ["general", "language", "languages", "theme", "widgets", "security"
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
-const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip"];
+const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip", "terminal"];
 // Tile icons (v3.0.24): same glyphs as the old sub-tab dropdown icons,
 // larger for the tile grid.
 const SECURITY_TILE_ICONS = {
@@ -38,6 +38,7 @@ const SECURITY_TILE_ICONS = {
   twofa: <KeyRound size={22} />,
   otp: <SlidersHorizontal size={22} />,
   strip: <Filter size={22} />,
+  terminal: <TerminalIcon size={22} />,
 };
 const SMS_PROVIDERS = ["ippanel"];
 const SMS_PROVIDER_FIELDS = {
@@ -340,6 +341,14 @@ function Settings() {
     const [bruteforceBanMinutes, setBruteforceBanMinutes] = useState("15");
     const [bannedIps, setBannedIps] = useState([]);
     const [strip4byte, setStrip4byte] = useState("on");
+    // Web terminal (terminal round): gate mode (account password OR
+    // 6-digit TOTP) + the blocked-command list for non-main admins.
+    // Main-admin-only, like the 2FA model; stored as the generic
+    // settings terminal_gate_mode / terminal_blocked_commands (JSON
+    // list string).
+    const [terminalGateMode, setTerminalGateMode] = useState("password");
+    const [terminalBlocked, setTerminalBlocked] = useState([]);
+    const [terminalBlockedInput, setTerminalBlockedInput] = useState("");
     // --- SMS / Email / Telegram forms ------------------------------------
     const [sms, setSms] = useState({active_provider: "", providers: {}});
     const [email, setEmail] = useState({smtp_host: "", smtp_port: 587, encryption: "tls", username: "", password: "", from_address: "", from_name: "", signature: "", templates: {}});
@@ -439,6 +448,11 @@ function Settings() {
         setBruteforceBanMinutes(String(data.bruteforce_ban_minutes ?? "15"));
         setWidgets({news_visible: String(data.widget_news_visible ?? "2"), list_rows: String(data.widget_list_rows ?? "5")});
         setStrip4byte(data.strip_4byte ?? "on");
+        setTerminalGateMode(data.terminal_gate_mode === "totp" ? "totp" : "password");
+        try {
+            const blocked = JSON.parse(data.terminal_blocked_commands || "[]");
+            setTerminalBlocked(Array.isArray(blocked) ? blocked.map(String) : []);
+        } catch (e) { setTerminalBlocked([]); }
         setOauth({
             google_client_id: data.google_client_id ?? "",
             google_client_secret: "",
@@ -851,6 +865,40 @@ function Settings() {
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleSaveSecurityTerminal = async () => {
+        // The terminal gate + blocked list are main-admin-only (like
+        // the 2FA model): never send them from a non-admin save — the
+        // backend would 403. The popup save button is disabled for
+        // anyone else; this guard is the backstop.
+        if (!isMainAdmin) return;
+        setSaving(true);
+        try {
+            await saveSetting("terminal_gate_mode", terminalGateMode);
+            await saveSetting("terminal_blocked_commands", JSON.stringify(terminalBlocked));
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const addTerminalBlocked = () => {
+        // Command names are stored lowercased (backend normalizes
+        // the same way), so RM and rm are one chip, not two.
+        const name = terminalBlockedInput.trim().toLowerCase();
+        if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+            toast.error(t("settings.terminalBlockedInvalid"));
+            return;
+        }
+        if (terminalBlocked.includes(name)) {
+            toast.error(t("settings.terminalBlockedDuplicate"));
+            return;
+        }
+        setTerminalBlocked((prev) => [...prev, name]);
+        setTerminalBlockedInput("");
     };
 
     // --- SMS: one save button PER tile, inside its own popup --------
@@ -2230,6 +2278,66 @@ function Settings() {
                                         </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveSecurityStrip} disabled={saving || !loaded} data-save-popup="security-strip">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-terminal"}
+                title={t("settings.securitySubtabs.terminal")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                                            <h3>{t("settings.terminalTitle")}</h3>
+                                            <p className="hint">{t("settings.terminalHint")}</p>
+                                            {!isMainAdmin && (
+                                                <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                                            )}
+                                            <label className="settings-field">
+                                                {t("settings.terminalGateMode")}
+                                                <select value={terminalGateMode} disabled={!isMainAdmin} onChange={(e) => setTerminalGateMode(e.target.value)} data-testid="terminal-gate-mode">
+                                                    <option value="password">{t("settings.terminalGatePassword")}</option>
+                                                    <option value="totp">{t("settings.terminalGateTotp")}</option>
+                                                </select>
+                                            </label>
+                                            <div className="settings-field">
+                                                <span>{t("settings.terminalBlockedCommands")}</span>
+                                                <p className="hint">{t("settings.terminalBlockedHint")}</p>
+                                                {terminalBlocked.length === 0 ? (
+                                                    <p className="hint">{t("settings.terminalBlockedEmpty")}</p>
+                                                ) : (
+                                                    <div className="terminal-blocked-chips">
+                                                        {terminalBlocked.map((name) => (
+                                                            <span key={name} className="terminal-blocked-chip">
+                                                                {name}
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={!isMainAdmin}
+                                                                    aria-label={`${t("settings.terminalRemoveCommand")}: ${name}`}
+                                                                    onClick={() => setTerminalBlocked((prev) => prev.filter((n) => n !== name))}
+                                                                >
+                                                                    <X size={13} />
+                                                                </button>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                                <div className="terminal-blocked-add">
+                                                    <input
+                                                        type="text"
+                                                        dir="ltr"
+                                                        disabled={!isMainAdmin}
+                                                        placeholder={t("settings.terminalBlockedPlaceholder")}
+                                                        value={terminalBlockedInput}
+                                                        onChange={(e) => setTerminalBlockedInput(e.target.value)}
+                                                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTerminalBlocked(); } }}
+                                                        data-testid="terminal-blocked-input"
+                                                    />
+                                                    <button type="button" disabled={!isMainAdmin} onClick={addTerminalBlocked}>{t("common.add")}</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveSecurityTerminal} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-terminal">{t("common.save")}</button>
                 </div>
             </Modal>
 
