@@ -1062,7 +1062,10 @@ if [ "$REPAIR" -eq 1 ] && [ -f "$ENV_FILE" ]; then
         # Database-admin credentials: keep the existing ones; installs
         # from before the database page existed get fresh ones appended
         # here, and Step 6 (repair) creates the MySQL user to match.
-        DB_ADMIN_PASSWORD="$(grep '^DB_ADMIN_PASSWORD=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
+        # || true: grep exits 1 when the key is absent (exactly the
+        # pre-database-page installs this targets) and pipefail+set -e
+        # would kill the repair silently right here (live 2026-12-14).
+        DB_ADMIN_PASSWORD="$(grep '^DB_ADMIN_PASSWORD=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
         if [ -z "$DB_ADMIN_PASSWORD" ]; then
             DB_ADMIN_PASSWORD="$(mysql_password)" \
                 || die "Step 5 failed: could not generate the database admin password."

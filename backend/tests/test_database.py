@@ -591,3 +591,13 @@ def test_installer_creates_database_admin_user():
     assert script.count(
         'GRANT ALL PRIVILEGES ON *.* TO') >= 2
     assert "DB_ADMIN_PASSWORD=%s" in script
+
+
+def test_installer_env_grep_cannot_kill_repair():
+    """set -euo pipefail + grep-no-match in a command substitution
+    killed the repair silently at Step 5 (live 2026-12-14)."""
+    import pathlib
+
+    script = (pathlib.Path(__file__).resolve().parents[2]
+              / "installation" / "install.sh").read_text()
+    assert "cut -d= -f2- || true" in script
