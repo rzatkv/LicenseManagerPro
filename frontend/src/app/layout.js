@@ -25,7 +25,7 @@
 // ('self' + telegram.org); no 'unsafe-eval' — the Turbopack runtime
 // does not eval (verified: no eval violations after this fix).
 import Providers from "./providers";
-import {BASE_PATH} from "../config";
+import {BASE_PATH, DEMO_MODE} from "../config";
 import "../index.css";
 import "../fonts/vazirmatn.css";
 
@@ -43,12 +43,15 @@ export default function RootLayout({children}) {
                     name="description"
                     content="License Manager Pro - manage API keys, licenses, users and system settings"
                 />
+                <link rel="apple-touch-icon" href={`${BASE_PATH}/icons/apple-touch-icon.png`} />
                 <script src={`${BASE_PATH}/branding-init.js`} />
                 <script src={`${BASE_PATH}/theme-init.js`} />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <meta name="theme-color" content="#111827" />
-                <link rel="manifest" href={`${BASE_PATH}/manifest.json`} />
-                <link rel="apple-touch-icon" href={`${BASE_PATH}/icons/apple-touch-icon.png`} />
+                {/* Live: dynamic manifest so the installed app name/icon
+                    follow the configured branding (2026-12-14). Demo has
+                    no backend, so it keeps the static manifest. */}
+                <link rel="manifest" href={DEMO_MODE ? `${BASE_PATH}/manifest.json` : "/api/auth/manifest.webmanifest"} />
                 <meta httpEquiv="Content-Security-Policy" content={CSP} />
             </head>
             <body>

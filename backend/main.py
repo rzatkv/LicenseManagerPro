@@ -45,7 +45,6 @@ from routers import (
     monitor,
     system,
     waf,
-    cron,
     terminal,
     users,
     webhooks,
@@ -150,15 +149,6 @@ async def lifespan(app: FastAPI):
         start_waf_worker()
     except Exception:  # noqa: BLE001 - WAF must never crash the app
         logger.exception("Could not start the WAF worker")
-    # Cron crontab re-sync (best effort): heals a stale/missing
-    # marked crontab block after a repair. Guards itself off under
-    # pytest and via LMP_DISABLE_CRON_SYNC=1; never blocks startup.
-    try:
-        from services.cron import sync_crontabs_on_startup
-
-        sync_crontabs_on_startup()
-    except Exception:  # noqa: BLE001 - cron must never crash the app
-        logger.exception("Could not sync cron crontabs on startup")
     yield
     logger.info("Shutting down the application...")
 
@@ -184,7 +174,10 @@ async def security_headers_middleware(request: Request, call_next):
     for name, value in SECURITY_HEADERS.items():
         response.headers[name] = value
     if request.url.path.startswith("/api/"):
-        response.headers["Content-Security-Policy"] = API_CSP
+        # A route may set a stricter CSP (SVG logos: sandbox) —
+        # never weaken it back to the API default.
+        if "content-security-policy" not in response.headers:
+            response.headers["Content-Security-Policy"] = API_CSP
         # v3.0: the response charset follows the `system_encoding`
         # setting (read by the maintenance middleware into request.state;
         # utf-8 when unset). This never touches the database charset.
@@ -373,7 +366,6 @@ app.include_router(database_admin.router, prefix="/api/database", tags=["Databas
 app.include_router(terminal.router, prefix="/api/terminal", tags=["Terminal"])
 app.include_router(monitor.router, prefix="/api/monitor", tags=["Monitor"])
 app.include_router(waf.router, prefix="/api/waf", tags=["WAF"])
-app.include_router(cron.router, prefix="/api/cron", tags=["Cron"])
 
 
 @app.get("/", tags=["Health Check"])

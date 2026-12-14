@@ -116,6 +116,9 @@ export function applyLogoUrl(url) {
     if (value === DEFAULT_LOGO_URL) link.setAttribute("type", "image/svg+xml");
     else link.removeAttribute("type");
     link.href = value;
+    // Installed-app / home-screen icon follows the same logo.
+    const apple = document.querySelector("link[rel='apple-touch-icon']");
+    if (apple) apple.href = value;
     return value;
 }
 

@@ -1,6 +1,7 @@
 """Authentication routes: login, first-admin bootstrap registration."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Security
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -839,6 +840,78 @@ def branding(db: Session = Depends(get_db)):
         # storage reads back as the factory default, like the names.
         "site_meta_description": get_setting_default(db, "site_meta_description", DEFAULT_META_DESCRIPTION) or DEFAULT_META_DESCRIPTION,
     }
+
+
+
+@router.get("/manifest.webmanifest")
+def branding_manifest(db: Session = Depends(get_db)):
+    """Dynamic PWA manifest (2026-12-14): the installed app's name
+    and icon follow the CONFIGURED branding, not the factory
+    defaults baked into the static manifest.json. Public (browsers
+    fetch the manifest without credentials) and branding-only —
+    the same fields /auth/branding already exposes. no-cache so a
+    Settings rename is picked up on the next install/update check
+    instead of serving a stale name."""
+    from services.settings import get_setting_default, DEFAULT_META_DESCRIPTION
+
+    def custom(key, default):
+        value = (get_setting_default(db, key, "") or "").strip()
+        return value if value and value != default else ""
+
+    name = (
+        custom("site_name", "License Manager Pro")
+        or custom("site_name_fa", "لایسنس منیجر پرو")
+        or custom("site_name_en", "LicenseManagerPro")
+        or "License Manager Pro"
+    )
+    icons = []
+    logo = ""
+    for key in ("logo_url_light", "logo_url", "logo_url_dark"):
+        logo = (get_setting_default(db, key, "") or "").strip()
+        if logo and logo != "./logo.svg":
+            break
+        logo = ""
+    if logo.startswith("/api/settings/logo/file/"):
+        ext = logo.rsplit(".", 1)[-1].lower()
+        types = {"png": "image/png", "jpg": "image/jpeg",
+                 "webp": "image/webp", "svg": "image/svg+xml"}
+        if ext in types:
+            # Uploaded raster logos are downscaled to 192px; SVG
+            # scales to any size. Chrome installability still wants
+            # a 512 PNG, so the factory icons stay as fallback below.
+            icons.append({
+                "src": logo,
+                "type": types[ext],
+                "sizes": "any" if ext == "svg" else "192x192",
+                "purpose": "any",
+            })
+    elif logo.startswith(("http://", "https://")):
+        icons.append({"src": logo, "sizes": "any", "purpose": "any"})
+    icons += [
+        {"src": "/icons/icon-192.png", "type": "image/png",
+         "sizes": "192x192", "purpose": "any maskable"},
+        {"src": "/icons/icon-512.png", "type": "image/png",
+         "sizes": "512x512", "purpose": "any maskable"},
+    ]
+    body = {
+        "name": name,
+        "short_name": name,
+        "description": get_setting_default(
+            db, "site_meta_description", DEFAULT_META_DESCRIPTION
+        ) or DEFAULT_META_DESCRIPTION,
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait-primary",
+        "background_color": "#ffffff",
+        "theme_color": "#111827",
+        "icons": icons,
+    }
+    return JSONResponse(
+        body,
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @router.get("/social-links", response_model=SocialLinksResponse)
