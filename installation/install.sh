@@ -1180,6 +1180,10 @@ pick_python() {
         return 0
     fi
     if [ "$OS_FAMILY" = "debian" ]; then
+    # Servers with IPv6 disabled otherwise stall on AAAA records.
+    if [ "$DRY_RUN" != "1" ] && [ -d /etc/apt/apt.conf.d ]; then
+        printf 'Acquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/99lmp-force-ipv4 || true
+    fi
         if apt-get install -y python3.12 python3.12-venv 2>/dev/null || apt-get install -y python3.11 python3.11-venv 2>/dev/null; then
             :
         elif [ "$OS_ID" = "ubuntu" ]; then
@@ -1203,12 +1207,17 @@ pick_python() {
 }
 
 if [ "$OS_FAMILY" = "debian" ]; then
-    run apt-get update || die "Step 1 failed: 'apt-get update' did not succeed. Check network/DNS and re-run."
+    # A partially unreachable repo (e.g. NodeSource) must not kill a repair
+    # when every package is already installed; installs below die clearly
+    # if something is genuinely missing and cannot be fetched.
+    run apt-get update || warn "'apt-get update' had failures (unreachable repo?); continuing with existing indexes."
     run apt-get install -y ca-certificates curl git gnupg lsb-release openssl sudo \
         || die "Step 1 failed: could not install base packages."
     pick_python
     # Node.js 24 LTS via NodeSource.
-    if [ "$DRY_RUN" = "1" ]; then
+    if [ "$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')" -ge 24 ] 2>/dev/null; then
+        info "Node.js $(node --version) already installed; skipping NodeSource."
+    elif [ "$DRY_RUN" = "1" ]; then
         info "Would run: curl -fsSL https://deb.nodesource.com/setup_24.x | bash -"
         info "Would run: apt-get install -y nodejs"
     else
@@ -1228,7 +1237,10 @@ if [ "$OS_FAMILY" = "debian" ]; then
     run apt-get install -y nginx libnginx-mod-http-headers-more-filter certbot python3-certbot-nginx ufw \
         || die "Step 1 failed: could not install nginx/certbot."
     # MySQL 9.7 LTS from the official Oracle APT repo.
-    if [ "$DRY_RUN" = "1" ]; then
+    if command -v mysqld >/dev/null 2>&1; then
+        info "MySQL server already installed; skipping Oracle APT repo setup."
+        systemctl enable --now mysql || warn "Could not start the mysql service via systemctl."
+    elif [ "$DRY_RUN" = "1" ]; then
         info "Would install MySQL 9.7 LTS (Oracle APT repo mysql-apt-config, server mysql-9.7-lts) and enable the mysql service."
     else
         MYSQL_APT_DEB="$(mktemp --suffix=.deb)"
@@ -1238,7 +1250,7 @@ if [ "$OS_FAMILY" = "debian" ]; then
         DEBIAN_FRONTEND=noninteractive dpkg -i "$MYSQL_APT_DEB" \
             || { rm -f "$MYSQL_APT_DEB"; die "Step 1 failed: could not install the MySQL APT config package."; }
         rm -f "$MYSQL_APT_DEB"
-        apt-get update || die "Step 1 failed: 'apt-get update' after adding the MySQL repo did not succeed."
+        apt-get update || warn "'apt-get update' after adding the MySQL repo had failures; continuing."
         DEBIAN_FRONTEND=noninteractive apt-get install -y mysql-server \
             || die "Step 1 failed: could not install mysql-server (MySQL 9.7 LTS)."
         systemctl enable --now mysql || die "Step 1 failed: could not start the mysql service."
@@ -1248,7 +1260,9 @@ else
         || die "Step 1 failed: could not install base packages."
     pick_python
     # Node.js 24 LTS via NodeSource.
-    if [ "$DRY_RUN" = "1" ]; then
+    if [ "$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')" -ge 24 ] 2>/dev/null; then
+        info "Node.js $(node --version) already installed; skipping NodeSource."
+    elif [ "$DRY_RUN" = "1" ]; then
         info "Would run: curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -"
         info "Would run: dnf install -y nodejs"
     else
