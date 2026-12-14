@@ -293,8 +293,22 @@ function tokenExpirySeconds(token) {
 }
 
 export const logout = () => {
+    // Login audit 2026-12-14: revoke server-side too (token_version
+    // bump) — clearing localStorage alone left a copied token valid.
+    // Best-effort fire-and-forget; local logout never waits on it.
+    const token = localStorage.getItem("token");
+    if (token && process.env.NEXT_PUBLIC_DEMO_MODE !== "true") {
+        try {
+            fetch(`${API_BASE_URL}/auth/logout`, {
+                method: "POST",
+                headers: {Authorization: `Bearer ${token}`},
+                keepalive: true,
+            }).catch(() => {});
+        } catch (e) {}
+    }
     localStorage.removeItem("token");
     localStorage.removeItem(USER_KEY);
+    try { sessionStorage.removeItem(RETURN_TO_KEY); } catch (e) {}
     notifyAuthChange();
 };
 

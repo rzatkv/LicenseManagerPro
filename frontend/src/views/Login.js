@@ -6,7 +6,7 @@ import {get, post} from "../utils/api";
 import {API_BASE_URL, DEMO_MODE} from "../config";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
-import {isPhoneIdentifier, startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
+import {isPhoneIdentifier, normalizeIdentifierDigits, startTelegramAuth, demoTelegramAuth, startOAuthRedirect} from "../utils/socialAuth";
 import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
 import "../styles/SocialButtons.css";
 import ThemeToggle from "../components/ThemeToggle";
@@ -149,6 +149,23 @@ function Login() {
     const recaptchaBoxRef = useRef(null);
     const recaptchaWidgetId = useRef(null);
     const router = useRouter();
+    // Login audit 2026-12-14: an OAuth login that needs the 2FA
+    // step-up lands here with the temp token stashed by
+    // SocialCallback (sessionStorage, consumed once).
+    useEffect(() => {
+        try {
+            const raw = sessionStorage.getItem("lmp-pending-2fa");
+            if (!raw) return;
+            sessionStorage.removeItem("lmp-pending-2fa");
+            const pending = JSON.parse(raw);
+            if (pending && pending.temp_token) {
+                setTempToken(pending.temp_token);
+                setTwofaChannel(pending.twofa_channel || "totp");
+                setStep("2fa");
+            }
+        } catch (e) {}
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // Hero slides (v2.3 flagship login): rotating feature lines with a
     // smooth crossfade. Pure CSS/JS animation — no video asset, so the
@@ -360,15 +377,37 @@ function Login() {
     // Telegram, 2FA) completes through finishLogin. Without it the
     // theme never loaded after a real login and fell back to default.
     const finishLogin = async (token) => {
+        // Login audit 2026-12-14: never store an empty token (the
+        // 2FA step-up response carries access_token: "" — storing it
+        // bounced the user back to login with no error), and keep
+        // `permissions` in the cached user or custom-role users lose
+        // every permission-gated page after a real login.
+        if (!token) {
+            setError(t("login.invalid"));
+            return;
+        }
         localStorage.setItem("token", token);
         try {
             const u = await get("/users/me");
-            localStorage.setItem("lmp-user", JSON.stringify({id: u.id != null ? u.id : null, email: u.email || identifier, role: u.role || "viewer", display_name: u.display_name || null, avatar_url: u.avatar_url || null}));
+            localStorage.setItem("lmp-user", JSON.stringify({id: u.id != null ? u.id : null, email: u.email || identifier, role: u.role || "viewer", display_name: u.display_name || null, avatar_url: u.avatar_url || null, permissions: u.permissions || null}));
         } catch (e) {
             localStorage.setItem("lmp-user", JSON.stringify({email: identifier, role: "viewer"}));
         }
         notifyAuthChange();
         router.push(consumeReturnPath());
+    };
+
+    // Shared first-factor response handling (login audit 2026-12-14):
+    // password, phone and Telegram logins ALL can answer with the
+    // 2FA step-up; only the password path used to honour it, so
+    // 2FA-enabled users looped back to login on the other paths.
+    const handleAuthResponse = async (data) => {
+        if (data && data.requires_2fa) {
+            enterTwofaStep(data.temp_token, data.twofa_channel, data.demo_code || "");
+            return true;
+        }
+        await finishLogin(data && data.access_token);
+        return false;
     };
 
     // Telegram login (v3.0.15): the button (not the widget iframe —
@@ -382,7 +421,7 @@ function Login() {
         setError("");
         try {
             const data = await post("/auth/telegram", auth);
-            await finishLogin(data.access_token);
+            await handleAuthResponse(data);
         } catch (err) {
             if (err && err.status === 404) setError(t("social.noAccountLinked"));
             else setError((err && err.message) || t("login.invalid"));
@@ -544,11 +583,12 @@ function Login() {
         setError("");
         try {
             const data = await post("/auth/phone/verify", {phone: identifier.trim(), code: codeToVerify.trim()});
-            // Success: show the green boxes briefly, then the same
-            // success path as before (token storage + redirect).
+            // Success: show the green boxes briefly, then finish —
+            // or enter the 2FA step when the account has it enabled
+            // (audit F1 step-up; login audit 2026-12-14).
             setPhoneOtpStatus("success");
             await new Promise((resolve) => setTimeout(resolve, 350));
-            await finishLogin(data.access_token);
+            await handleAuthResponse(data);
         } catch (err) {
             // Failure: red boxes, backend error as-is, clear the code,
             // focus the first box and allow an immediate retry.
@@ -641,7 +681,13 @@ function Login() {
             await post("/auth/2fa/resend-login", {temp_token: tempToken});
             setResendSent(true);
         } catch (err) {
-            setError(err.message || t("twofa.invalidCode"));
+            const detail = (err && (err.detail || err.message)) || "";
+            if (err && err.status === 401 && /2FA session/i.test(String(detail))) {
+                backToCredentials();
+                setError(t("twofa.sessionExpired"));
+            } else {
+                setError(t("twofa.invalidCode"));
+            }
         } finally {
             setResendBusy(false);
         }
@@ -675,7 +721,7 @@ function Login() {
             const response = await fetch(`${API_BASE_URL}/auth/login`, {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({email: identifier, password, ...(captcha || {})}),
+                body: JSON.stringify({email: identifier.trim(), password, ...(captcha || {})}),
             });
             if (!response.ok) {
                 let detail = "";
@@ -683,13 +729,9 @@ function Login() {
                 throw new Error(detail || "Invalid credentials");
             }
             const data = await response.json();
-            if (data.requires_2fa) {
-                // No access token yet: the temp token is exchanged for a
-                // JWT at /auth/verify-2fa. No way to skip this step.
-                enterTwofaStep(data.temp_token, data.twofa_channel, "");
-                return;
-            }
-            await finishLogin(data.access_token);
+            // No access token yet on requires_2fa: the temp token is
+            // exchanged for a JWT at /auth/verify-2fa. No way to skip.
+            await handleAuthResponse(data);
         } catch (err) {
             setError(loginErrorMessage(err));
             refreshChallengeAfterFailure();
@@ -732,7 +774,18 @@ function Login() {
             const data = await post("/auth/verify-2fa", {temp_token: tempToken, code: code.trim()});
             await finishLogin(data.access_token);
         } catch (err) {
-            setError(t("twofa.invalidCode"));
+            // Login audit 2026-12-14: an expired temp token (5 min)
+            // is not an "invalid code" — retrying can never succeed.
+            // Say so and return to the credentials step.
+            const detail = (err && (err.detail || err.message)) || "";
+            if (err && err.status === 401 && /2FA session/i.test(String(detail))) {
+                backToCredentials();
+                setError(t("twofa.sessionExpired"));
+            } else if (err && err.status === 429) {
+                setError(t("twofa.tooManyAttempts"));
+            } else {
+                setError(t("twofa.invalidCode"));
+            }
         }
     };
 
@@ -757,6 +810,11 @@ function Login() {
         setPhoneCooldownLeft(0);
         setPhoneBlockedUntil(null);
         setPhoneBlockedLeft(0);
+        // Login audit 2026-12-14: the custom captcha challenge is
+        // single-use and was consumed by the first step — fetch a
+        // fresh one, and let the reCAPTCHA widget re-render.
+        refreshChallengeAfterFailure();
+        setCaptchaAnswer("");
     };
 
     const twofaHintKey = twofaChannel === "email" ? "twofa.emailHint" : twofaChannel === "sms" ? "twofa.smsHint" : "twofa.loginHint";
@@ -834,12 +892,10 @@ function Login() {
                     <div className="form-group">
                         <input
                             type="text"
-                            inputMode="numeric"
                             autoComplete="one-time-code"
-                            maxLength={6}
-                            pattern="[0-9]*"
+                            maxLength={16}
                             value={code}
-                            onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
+                            onChange={(e) => setCode(normalizeIdentifierDigits(e.target.value.replace(/[^0-9A-Za-z۰-۹٠-٩-]/g, "")).toUpperCase().slice(0, 16))}
                             aria-label={t("twofa.loginHint")}
                             autoFocus
                             required

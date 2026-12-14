@@ -78,7 +78,7 @@ function OtpInput({value, onChange, disabled, status, autoFocus, focusTick, leng
             if (index + k < boxCount) next[index + k] = d;
         });
         emit(next.join(""));
-        const lastFilled = Math.min(index + cleaned.length, boxCount - 1);
+        const lastFilled = Math.min(index + cleaned.length - 1, boxCount - 1);
         const nextFocus = next.join("").length >= boxCount ? boxCount - 1 : lastFilled + 1;
         focusBox(nextFocus);
     };

@@ -115,6 +115,26 @@ def _optional_user(
     return user
 
 
+
+def _effective_twofa_channel(db: Session, user: User) -> str:
+    """The channel that can actually verify THIS user (login audit
+    2026-12-14): enrollment wins over the global setting. A user with
+    a TOTP secret always verifies via the authenticator; a user
+    enrolled via email/SMS (no secret) keeps receiving delivered
+    codes even if the admin later switches the global channel to
+    totp (email fallback — every account has an email). Switching
+    the global channel therefore never strands an enrolled user."""
+    from services.settings import get_setting_default
+
+    channel = get_setting_default(db, "twofa_channel", "totp")
+    if channel in ("email", "sms"):
+        return channel
+    if user.totp_secret or not user.totp_enabled:
+        return "totp"
+    # Enrolled via email/SMS, admin switched global to totp: keep
+    # delivering codes (email) instead of stranding the user.
+    return "email"
+
 @router.post("/login", response_model=TokenResponse)
 def login(
     request: LoginRequest,
@@ -185,7 +205,7 @@ def login(
         from services import twofa_delivery as twofa_delivery_service
         from services.settings import get_setting_default
 
-        channel = get_setting_default(db, "twofa_channel", "totp")
+        channel = _effective_twofa_channel(db, user)
         if channel in ("email", "sms"):
             ok, error = twofa_delivery_service.send_code(db, user, channel)
             if not ok:
@@ -253,17 +273,18 @@ def register(
 
 
 def _reset_link(http_request: Request, db: Session, token: str) -> str:
-    """Absolute reset URL for the emailed link: the admin-configured
-    panel domain wins, else the request Origin, else a relative link."""
+    """Reset URL for the emailed link (login audit 2026-12-14): the
+    Next.js route is /reset-password?token=... — the old hash route
+    (/#/reset-password) landed on the login page. Only the
+    admin-configured panel domain is trusted for the host; the
+    request Origin is attacker-controlled and must never decide
+    where a victim's reset token is sent."""
     from services.settings import get_setting_default
 
     domain = (get_setting_default(db, "panel_domain", "") or "").strip()
     if domain:
-        return f"https://{domain}/#/reset-password?token={token}"
-    origin = (http_request.headers.get("origin") or "").rstrip("/")
-    if origin:
-        return f"{origin}/#/reset-password?token={token}"
-    return f"#/reset-password?token={token}"
+        return f"https://{domain}/reset-password?token={token}"
+    return f"/reset-password?token={token}"
 
 
 @router.post("/change-password")
@@ -324,21 +345,25 @@ def forgot_password(
         raise HTTPException(
             status_code=429, detail="Too many failed attempts, try again later"
         )
+    from services import password_reset as password_reset_service
+
+    # Login audit 2026-12-14: the cooldown is keyed by the email
+    # STRING and applied to every request, known or unknown — the
+    # old per-user-only check made the second request 429 only for
+    # existing accounts, enumerating them.
+    email_key = f"email:{normalize_email(body.email)}"
+    remaining = password_reset_service.cooldown_remaining(email_key)
+    if remaining > 0:
+        raise HTTPException(
+            status_code=429,
+            detail="A reset link was already requested recently — please wait before requesting another",
+            headers={"Retry-After": str(remaining)},
+        )
+    password_reset_service.record_request(email_key)
     user = db.query(User).filter(User.email == normalize_email(body.email)).first()
     if user is not None and user.is_active:
         from services import mail as mail_service
-        from services import password_reset as password_reset_service
 
-        # Audit fix F5: per-user cooldown — checked only for existing
-        # accounts, so the 429 can never leak whether an email exists
-        # (unknown emails always get the plain 200 below).
-        remaining = password_reset_service.cooldown_remaining(user.id)
-        if remaining > 0:
-            raise HTTPException(
-                status_code=429,
-                detail="A reset link was already requested recently — please wait before requesting another",
-                headers={"Retry-After": str(remaining)},
-            )
         token = password_reset_service.create_token(user.id)
         link = _reset_link(http_request, db, token)
         mail_service.send_mail(
@@ -441,7 +466,7 @@ def verify_2fa_login(
         raise HTTPException(status_code=400, detail="2FA is not enabled for this user")
     from services.settings import get_setting_default
 
-    channel = get_setting_default(db, "twofa_channel", "totp")
+    channel = _effective_twofa_channel(db, user)
     if channel in ("email", "sms"):
         from services import twofa_delivery as twofa_delivery_service
 
@@ -474,7 +499,7 @@ def twofa_status(
     return {
         "enabled": current_user.totp_enabled,
         "backup_codes_remaining": twofa_service.backup_codes_remaining(current_user),
-        "channel": get_setting_default(db, "twofa_channel", "totp"),
+        "channel": _effective_twofa_channel(db, current_user),
     }
 
 
@@ -680,9 +705,7 @@ def twofa_resend_login(
     if is_ip_banned(client_ip(http_request)):
         raise HTTPException(status_code=403, detail="This IP address is banned")
     user = twofa_service.user_from_temp_token(request.temp_token, db)
-    from services.settings import get_setting_default
-
-    channel = get_setting_default(db, "twofa_channel", "totp")
+    channel = _effective_twofa_channel(db, user)
     if channel == "totp":
         raise HTTPException(
             status_code=400,
@@ -728,7 +751,7 @@ def _issue_jwt_or_2fa(db: Session, user: User, via: str) -> dict:
     from services import twofa_delivery as twofa_delivery_service
     from services.settings import get_setting_default
 
-    channel = get_setting_default(db, "twofa_channel", "totp")
+    channel = _effective_twofa_channel(db, user)
     if channel in ("email", "sms"):
         ok, error = twofa_delivery_service.send_code(db, user, channel)
         if not ok:
@@ -1187,6 +1210,7 @@ def phone_request_code(
             detail="This phone number is linked to more than one account — ask an admin to fix it",
         )
     user = users[0]
+    _require_active(user)
     policy = login_sms_code_settings(db)
     # Resend state is checked only for existing accounts (after the
     # 404/400 above) so a cooldown/block answer never leaks whether
@@ -1285,12 +1309,12 @@ def phone_verify(
             detail="This phone number is linked to more than one account — ask an admin to fix it",
         )
     user = users[0]
+    _require_active(user)
     if not twofa_delivery_service.verify_code(db, user, request.code):
         raise HTTPException(status_code=401, detail="Invalid verification code")
     # Successful verification clears the phone's resend/block state,
     # so the next login starts a fresh cycle.
     twofa_delivery_service.clear_login_resend_state(normalized)
-    _require_active(user)
     return _issue_jwt_or_2fa(db, user, "phone")
 
 

@@ -20,6 +20,7 @@ import time
 from sqlalchemy.orm import Session
 
 from models import User
+from utils.auth import normalize_code_digits
 
 # Public: how long a delivered 6-digit code stays valid, in seconds.
 # The phone-login response exposes this as `expires_in` so the
@@ -347,7 +348,7 @@ def verify_code(db: Session, user: User, code: str) -> bool:
     if entry["attempts"] >= _MAX_ATTEMPTS:
         return False
     entry["attempts"] += 1
-    if (code or "").strip() != entry["code"]:
+    if normalize_code_digits(code) != entry["code"]:
         # Wrong code: put the entry back (attempts count) unless the
         # limit is now reached.
         if entry["attempts"] < _MAX_ATTEMPTS:
@@ -431,7 +432,7 @@ def verify_phone_change_code(user_id: int, phone: str, code: str) -> bool:
     if entry["attempts"] >= _PHONE_CHANGE_MAX_ATTEMPTS:
         return False
     entry["attempts"] += 1
-    if (code or "").strip() != entry["code"]:
+    if normalize_code_digits(code) != entry["code"]:
         # Wrong code: put the entry back (attempts count) unless the
         # limit is now reached.
         if entry["attempts"] < _PHONE_CHANGE_MAX_ATTEMPTS:

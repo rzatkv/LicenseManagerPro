@@ -20,12 +20,13 @@ import {createRoot} from "react-dom/client";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 const mockPost = jest.fn();
 const mockGet = jest.fn();
 const mockToastSuccess = jest.fn();
 
 jest.mock("next/navigation", () => ({
-    useRouter: () => ({push: mockPush, replace: jest.fn()}),
+    useRouter: () => ({push: mockPush, replace: mockReplace}),
 }));
 jest.mock("next/link", () => ({href, children}) => {
     const React = require("react");
@@ -113,6 +114,21 @@ describe("SocialCallback", () => {
         });
         expect(sessionStorage.getItem("lmp-oauth-link-password")).toBeNull();
         expect(mockPush).toHaveBeenCalledWith("/profile");
+    });
+
+    test("login intent with 2FA step-up stashes temp token, stores no empty token", async () => {
+        window.history.pushState({}, "", "/auth/callback?code=authcode789&state=google:login:nonce3");
+        sessionStorage.setItem("lmp-oauth-state", "google:login:nonce3");
+        mockPost.mockResolvedValue({access_token: "", requires_2fa: true, temp_token: "temp-1", twofa_channel: "totp"});
+
+        await renderCallback();
+
+        expect(localStorage.getItem("token")).toBeNull();
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(mockReplace).toHaveBeenCalledWith("/");
+        expect(JSON.parse(sessionStorage.getItem("lmp-pending-2fa"))).toEqual({
+            temp_token: "temp-1", twofa_channel: "totp",
+        });
     });
 
     test("missing code shows an error instead of crashing", async () => {

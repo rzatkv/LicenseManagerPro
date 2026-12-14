@@ -58,6 +58,19 @@ def verify_access_token(token: str) -> dict:
         raise HTTPException(status_code=401, detail="Invalid token") from exc
 
 
+_FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
+_AR_DIGITS = "٠١٢٣٤٥٦٧٨٩"
+_DIGIT_TRANSLATION = {ord(c): str(i) for i, c in enumerate(_FA_DIGITS)}
+_DIGIT_TRANSLATION.update({ord(c): str(i) for i, c in enumerate(_AR_DIGITS)})
+
+
+def normalize_code_digits(code: str) -> str:
+    """Persian/Arabic-Indic digits -> Latin, stripped (login audit
+    2026-12-14): a code typed on a Persian keyboard must verify the
+    same as the Latin-digit code the authenticator/SMS shows."""
+    return (code or "").strip().translate(_DIGIT_TRANSLATION)
+
+
 def normalize_email(email: str) -> str:
     """Canonical email form: stripped + lowercased.
 

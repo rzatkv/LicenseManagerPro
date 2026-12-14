@@ -27,10 +27,18 @@ _REQUEST_COOLDOWN_SECONDS = 60
 
 _lock = threading.Lock()
 _store: dict[str, dict] = {}  # token -> {"user_id": int, "expires_at": float}
-_last_request: dict[int, float] = {}  # user_id -> epoch of last request
+_last_request: dict = {}  # user_id or "email:..." key -> epoch of last request
 
 
-def cooldown_remaining(user_id: int) -> int:
+def record_request(key) -> None:
+    """Record a forgot-password request time for the cooldown
+    (login audit 2026-12-14: keyed by email string for ALL
+    requests, known or unknown, so the 429 cannot enumerate)."""
+    with _lock:
+        _last_request[key] = time.time()
+
+
+def cooldown_remaining(user_id) -> int:
     """Whole seconds left on the per-user forgot-password cooldown
     (0 when a new request may go ahead), rounded up so a countdown
     never shows 0 while the wait is still in force."""

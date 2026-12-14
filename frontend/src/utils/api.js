@@ -25,7 +25,20 @@ const authHeaders = () => {
 
 // Shared error parsing for non-2xx responses (v3.0.6): getList used to
 // re-implement this inline instead of calling handleResponse.
-const throwForBadResponse = async (response) => {
+// Login audit 2026-12-14: login-step endpoints must never trigger
+// the session-expiry redirect — their 401s are credential answers
+// (e.g. "User not found or inactive" from a temp token), and the
+// never-settling promise would swallow the error + skip finallys.
+const AUTH_STEP_ENDPOINTS = [
+    "/auth/login", "/auth/verify-2fa", "/auth/2fa/resend-login",
+    "/auth/phone/request-code", "/auth/phone/verify",
+    "/auth/telegram", "/auth/google", "/auth/github",
+    "/auth/forgot-password", "/auth/reset-password",
+];
+const isAuthStepEndpoint = (endpoint) =>
+    AUTH_STEP_ENDPOINTS.some((prefix) => String(endpoint || "").startsWith(prefix));
+
+const throwForBadResponse = async (response, endpoint) => {
     if (response.ok) return;
     let detail = `Error: ${response.status}`;
     let parsed = null;
@@ -47,7 +60,7 @@ const throwForBadResponse = async (response) => {
     // raw "Token has expired" detail. The promise never settles:
     // the page is unloading, and rejecting would let the caller
     // toast the error first.
-    if (isSessionExpiredDetail(response.status, detail)) {
+    if (!isAuthStepEndpoint(endpoint) && isSessionExpiredDetail(response.status, detail)) {
         handleSessionExpired();
         await new Promise(() => {});
     }
@@ -59,7 +72,7 @@ const throwForBadResponse = async (response) => {
 };
 
 const handleResponse = async (response, endpoint) => {
-    await throwForBadResponse(response);
+    await throwForBadResponse(response, endpoint);
     // v3.0.23: 204 No Content (e.g. DELETE /calendar-events/{id})
     // carries no body — response.json() would throw on the empty body.
     if (response.status === 204) return null;
@@ -198,7 +211,7 @@ export const getList = async (path, {skip = 0, limit = 10} = {}) => {
         const response = await fetch(`${API_BASE_URL}${url}`, {
             headers: {...authHeaders()},
         });
-        await throwForBadResponse(response);
+        await throwForBadResponse(response, url);
         const body = await response.json();
         const totalHeader = Number(response.headers.get("X-Total-Count"));
         const items = Array.isArray(body) ? body : (body.api_keys || []);

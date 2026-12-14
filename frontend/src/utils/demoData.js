@@ -1692,14 +1692,17 @@ export async function mockRequest(method, endpoint, body) {
     if (method === "POST" && barePath === "/auth/login") {
         // v3.0 CAPTCHA: verified before the password is checked (when on).
         if (!verifyLoginCaptcha(body)) fail(400, "Captcha verification failed");
-        const match = db.users.find((u) => u.email === (body && body.email));
+        const match = db.users.find((u) => u.email === String((body && body.email) || "").trim().toLowerCase());
+        // Login audit 2026-12-14: an unknown email used to fall
+        // through to the demo admin. Live answers 401; demo too.
+        if (!match) fail(401, "Invalid email or password");
         // v3.0.16: the demo admin has a stored password (demo1234,
         // rotated by change/forgot password); other demo users
         // accept any password, as before. A login call that carries
         // no password at all (internal user-switching) is not checked.
         const demoPw = match && db.demoPasswords && db.demoPasswords[match.id];
         if (match && demoPw && body.password !== undefined && body.password !== demoPw) fail(401, "Invalid email or password");
-        db.currentUserId = match ? match.id : 1;
+        db.currentUserId = match.id;
         // v3.0: 2FA channel — totp returns the usual temp token; email/sms
         // "send" a code (demo: the code IS the demo 2FA code, returned as
         // demo_code so the login page can show it — demo only, never in
@@ -1795,11 +1798,20 @@ export async function mockRequest(method, endpoint, body) {
     if (method === "GET" && barePath === "/auth/social-links") {
         return {...demoSocialLinks()};
     }
+
+    // Login audit 2026-12-14: phone/social demo logins honour the
+    // 2FA step-up like the backend (_issue_jwt_or_2fa).
+    const demoAuthResponse = (user) => {
+        if (user && user.totp_enabled) {
+            return {access_token: "", token_type: "bearer", requires_2fa: true, temp_token: "demo-temp-token", twofa_channel: db.settings.twofa_channel || "totp", demo_code: DEMO_2FA_CODE};
+        }
+        return {access_token: "demo-token", token_type: "bearer"};
+    };
     if (method === "POST" && barePath === "/auth/telegram") {
         if (!demoSocialLinks().telegram_linked) fail(404, "No Telegram account is linked to this user. Link it from your Profile first.");
         db.currentUserId = 1;
         save();
-        return {access_token: "demo-token", token_type: "bearer"};
+        return demoAuthResponse(db.users.find((u) => u.id === 1));
     }
     if (method === "POST" && barePath === "/auth/telegram/link") {
         demoSocialLinks().telegram_linked = true;
@@ -1816,7 +1828,7 @@ export async function mockRequest(method, endpoint, body) {
             if (!body || !body.code) fail(400, "Authorization code is required");
             db.currentUserId = 1;
             save();
-            return {access_token: "demo-token", token_type: "bearer"};
+            return demoAuthResponse(db.users.find((u) => u.id === 1));
         }
         if (method === "POST" && barePath === `/auth/${provider}/link`) {
             if (!body || !body.code) fail(400, "Authorization code is required");
@@ -1929,7 +1941,7 @@ export async function mockRequest(method, endpoint, body) {
         _phoneLoginResend.delete(phone);
         db.currentUserId = 1;
         save();
-        return {access_token: "demo-token", token_type: "bearer"};
+        return demoAuthResponse(db.users.find((u) => u.id === 1));
     }
 
     // ---- Phone change (audit fix F1, mirrors the backend) -----------
@@ -2980,7 +2992,9 @@ export async function mockRequest(method, endpoint, body) {
         return {sent: true};
     }
     if (method === "POST" && barePath === "/auth/verify-2fa") {
-        if (body && String(body.code).trim() === DEMO_2FA_CODE) {
+        if (!body || body.temp_token !== "demo-temp-token") fail(401, "Invalid or expired 2FA session");
+        const entered = String(body.code || "").trim().toUpperCase();
+        if (entered === DEMO_2FA_CODE || /^DEMO-BACKUP-/.test(entered)) {
             return {access_token: "demo-token", token_type: "bearer"};
         }
         fail(401, "Invalid verification code");

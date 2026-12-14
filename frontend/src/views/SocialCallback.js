@@ -4,6 +4,7 @@ import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {get, post} from "../utils/api";
 import {getSocialRedirectUri} from "../utils/socialAuth";
+import {consumeReturnPath, notifyAuthChange} from "../utils/auth";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
 import "../styles/Login.css";
@@ -91,18 +92,35 @@ function SocialCallback() {
             let linkPassword = null;
             try {
                 linkPassword = sessionStorage.getItem("lmp-oauth-link-password");
+                sessionStorage.removeItem("lmp-oauth-link-password");
             } catch (e) {}
             try {
                 if (intent === "login") {
                     const data = await post(`/auth/${provider}`, {code, redirect_uri: redirectUri});
+                    // Login audit 2026-12-14: a 2FA-enabled account
+                    // answers with the step-up (access_token: "") —
+                    // stash the temp token and let the login page
+                    // render the code step instead of storing an
+                    // empty token and bouncing off the route guard.
+                    if (data && data.requires_2fa) {
+                        try {
+                            sessionStorage.setItem("lmp-pending-2fa", JSON.stringify({
+                                temp_token: data.temp_token,
+                                twofa_channel: data.twofa_channel || "totp",
+                            }));
+                        } catch (e) {}
+                        router.replace("/");
+                        return;
+                    }
                     localStorage.setItem("token", data.access_token);
                     try {
                         const u = await get("/users/me");
-                        localStorage.setItem("lmp-user", JSON.stringify({id: u.id != null ? u.id : null, email: u.email || "", role: u.role || "viewer", display_name: u.display_name || null, avatar_url: u.avatar_url || null}));
+                        localStorage.setItem("lmp-user", JSON.stringify({id: u.id != null ? u.id : null, email: u.email || "", role: u.role || "viewer", display_name: u.display_name || null, avatar_url: u.avatar_url || null, permissions: u.permissions || null}));
                     } catch (e) {
                         localStorage.setItem("lmp-user", JSON.stringify({email: "", role: "viewer"}));
                     }
-                    router.push("/dashboard");
+                    notifyAuthChange();
+                    router.push(consumeReturnPath());
                 } else {
                     await post(`/auth/${provider}/link`, {
                         code,

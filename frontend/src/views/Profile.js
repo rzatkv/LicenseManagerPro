@@ -7,7 +7,7 @@ import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
 import {useToast} from "../components/Toast";
-import {startTelegramAuth, demoTelegramAuth, startOAuthRedirect, normalizePhone} from "../utils/socialAuth";
+import {startTelegramAuth, demoTelegramAuth, startOAuthRedirect, normalizePhone, normalizeIdentifierDigits} from "../utils/socialAuth";
 import {TelegramIcon, GoogleIcon, GitHubIcon} from "../components/SocialBrandIcons";
 import "../styles/SocialButtons.css";
 import CopyButton from "../components/CopyButton";
@@ -694,7 +694,7 @@ function Profile() {
                                                 autoComplete="one-time-code"
                                                 placeholder={t("profile.codePlaceholder")}
                                                 value={phoneCode}
-                                                onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                                                onChange={(e) => setPhoneCode(normalizeIdentifierDigits(e.target.value).replace(/\D/g, "").slice(0, 8))}
                                             />
                                             <button type="button" className="btn-ghost" onClick={handleSendPhoneCode} disabled={phoneCodeBusy}>
                                                 {t("profile.sendPhoneCode")}
@@ -794,7 +794,7 @@ function Profile() {
                                         autoComplete="one-time-code"
                                         placeholder={t("profile.codePlaceholder")}
                                         value={verifyCode}
-                                        onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                        onChange={(e) => setVerifyCode(normalizeIdentifierDigits(e.target.value).replace(/\D/g, "").slice(0, 6))}
                                     />
                                     <div className="form-row">
                                         <button type="button" onClick={handleVerify2fa} disabled={busy2fa}>
@@ -836,7 +836,7 @@ function Profile() {
                                         autoComplete="one-time-code"
                                         placeholder={t("profile.codePlaceholder")}
                                         value={verifyCode}
-                                        onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                        onChange={(e) => setVerifyCode(normalizeIdentifierDigits(e.target.value).replace(/\D/g, "").slice(0, 6))}
                                     />
                                     <div className="form-row">
                                         <button type="button" onClick={handleVerify2fa} disabled={busy2fa}>
@@ -917,7 +917,7 @@ function Profile() {
                                                 autoComplete="one-time-code"
                                                 placeholder={t("profile.codePlaceholder")}
                                                 value={regenCode}
-                                                onChange={(e) => setRegenCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                                onChange={(e) => setRegenCode(normalizeIdentifierDigits(e.target.value).replace(/\D/g, "").slice(0, 6))}
                                             />
                                             <div className="form-row">
                                                 <button type="button" onClick={handleRegenerate2fa} disabled={busy2fa}>
@@ -958,11 +958,10 @@ function Profile() {
                                             <input
                                                 id="disable-code"
                                                 type="text"
-                                                inputMode="numeric"
                                                 autoComplete="one-time-code"
                                                 placeholder={t("profile.codePlaceholder")}
                                                 value={disableCode}
-                                                onChange={(e) => setDisableCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                                onChange={(e) => setDisableCode(normalizeIdentifierDigits(e.target.value.replace(/[^0-9A-Za-z۰-۹٠-٩-]/g, "")).toUpperCase().slice(0, 16))}
                                             />
                                             {(twofa.channel === "email" || twofa.channel === "sms") && (
                                                 <>

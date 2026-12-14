@@ -31,6 +31,7 @@ from models import User
 from utils.auth import (
     create_access_token,
     pwd_context,
+    normalize_code_digits,
     verify_access_token,
     verify_password,
 )
@@ -116,7 +117,7 @@ def verify_and_enable(user: User, code: str, db: Session) -> list[str]:
     if user.totp_enabled:
         raise HTTPException(status_code=400, detail="2FA is already enabled")
     totp = pyotp.TOTP(user.totp_secret)
-    if not totp.verify(code.strip(), valid_window=1):
+    if not totp.verify(normalize_code_digits(code), valid_window=1):
         raise HTTPException(status_code=400, detail="Invalid verification code")
     plain, hashed = _new_backup_codes()
     user.totp_enabled = True
@@ -132,7 +133,7 @@ def disable_totp(user: User, password: str, code: str, db: Session) -> None:
     if not verify_password(password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid password")
     totp = pyotp.TOTP(user.totp_secret)
-    if not totp.verify(code.strip(), valid_window=1):
+    if not totp.verify(normalize_code_digits(code), valid_window=1):
         raise HTTPException(status_code=400, detail="Invalid verification code")
     user.totp_enabled = False
     user.totp_secret = None
@@ -145,7 +146,7 @@ def verify_totp_only(user: User, code: str, db: Session) -> bool:
     POST /2fa/regenerate (v3.0.16): one stolen backup code must not be
     able to mint ten more. Same replay protection as verify_code
     (a code authenticates exactly once per window)."""
-    code = (code or "").strip()
+    code = normalize_code_digits(code)
     if not (user.totp_enabled and user.totp_secret):
         return False
     if (
@@ -172,7 +173,7 @@ def verify_code(user: User, code: str, db: Session) -> bool:
     """
     import json
 
-    code = (code or "").strip()
+    code = normalize_code_digits(code).upper()
     if user.totp_enabled and user.totp_secret:
         # Reject a replay of the last accepted code inside its window
         # (TOTP steps are 30s; valid_window=1 admits ±1 step, so 90s

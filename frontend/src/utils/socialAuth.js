@@ -55,14 +55,29 @@ export function startOAuthRedirect(provider, intent, clientId) {
  * and dashes, with an optional leading "+". Iranian 09xxxxxxxxx and
  * +98xxxxxxxxx both match.
  */
+const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+export function normalizeIdentifierDigits(value) {
+    return String(value || "").split("").map((ch) => {
+        const fa = FA_DIGITS.indexOf(ch);
+        if (fa >= 0) return String(fa);
+        const ar = AR_DIGITS.indexOf(ch);
+        if (ar >= 0) return String(ar);
+        return ch;
+    }).join("");
+}
+
 export function isPhoneIdentifier(value) {
-    const cleaned = String(value || "").replace(/[\s-]/g, "");
+    // Login audit 2026-12-14: Persian/Arabic digits and ( ) . must
+    // be recognised like the backend canonicalizer does — a number
+    // typed on a Persian keyboard is a phone, not an email.
+    const cleaned = normalizeIdentifierDigits(value).replace(/[\s\-().]/g, "");
     return !cleaned.includes("@") && /^\+?\d{10,15}$/.test(cleaned);
 }
 
 /** Canonical phone form: a leading 0 becomes +98, the rest is kept. */
 export function normalizePhone(value) {
-    const cleaned = String(value || "").replace(/[\s-]/g, "");
+    const cleaned = normalizeIdentifierDigits(value).replace(/[\s\-().]/g, "");
     if (/^0\d{10}$/.test(cleaned)) return `+98${cleaned.slice(1)}`;
     if (/^\d{10,15}$/.test(cleaned)) return `+${cleaned}`;
     return cleaned;

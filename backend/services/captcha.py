@@ -27,6 +27,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from services.settings import get_setting_default, update_setting
+from utils.auth import normalize_code_digits
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +174,7 @@ def verify_custom_challenge(challenge_id: str | None, answer: str | None) -> boo
     # Whitespace is ignored (the text code is displayed spaced out).
     import re as _re
 
-    return _re.sub(r"\s+", "", str(answer)).lower() == _re.sub(
+    return _re.sub(r"\s+", "", normalize_code_digits(str(answer))).lower() == _re.sub(
         r"\s+", "", expected
     ).lower()
 
