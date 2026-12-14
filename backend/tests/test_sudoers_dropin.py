@@ -43,8 +43,10 @@ def test_sudoers_entry_count_is_locked():
     # and re-validate the render against GNU visudo AND visudo-rs.
     # 49 firewall/network specs + 1 web-terminal spec ("-l", emitted
     # for both /bin/bash and /usr/bin/bash — see below) + 2 WAF specs
-    # (systemctl "reload nginx", nginx "-t" — see below).
-    assert len(_sudoers_arg_specs()) == 52
+    # (systemctl "reload nginx", nginx "-t" — see below) + 5 Cron
+    # specs (4 pinned crontab read/write + the runner "*" — see
+    # test_cron_entries below).
+    assert len(_sudoers_arg_specs()) == 57
 
 
 def test_waf_nginx_entries():
@@ -162,3 +164,51 @@ def test_installer_surfaces_visudo_error():
     # diagnostic round on the live server. Keep it visible.
     text = INSTALL_SH.read_text(encoding="utf-8")
     assert 'visudo_out="$(visudo -cf' in text
+
+
+def test_cron_entries():
+    # Cron round: the backend syncs its marked block in root's and
+    # lmp's crontab (`crontab -u <user> -l` read, `crontab -u
+    # <user> -` write on stdin) and Execute now spawns root tasks
+    # via `sudo -n <venv python> <install>/backend/cron_runner.py
+    # <id> manual`. The crontab arguments are pinned exactly (no
+    # wildcard: no `crontab -r`, no other user); the runner entry
+    # pins interpreter + script path with the task id as the sole
+    # final wildcard argument (sudo-rs grammar).
+    specs = _sudoers_arg_specs()
+    for spec in ("-u root -l", "-u root -",
+                 "-u $SERVICE_USER -l", "-u $SERVICE_USER -"):
+        assert spec in specs, f"missing cron sudoers entry: {spec!r}"
+        assert "*" not in spec
+    assert "*" in specs  # the runner task-id wildcard, counted above
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    start = text.index("render_sudoers_dropin()")
+    end = text.index("\n}\n", start)
+    body = text[start:end]
+    # crontab path resolved at install time like every other binary,
+    # with the same absent-binary skip handling.
+    assert 'crontab_bin="$(command -v crontab' in body
+    assert 'SUDOERS_SKIPPED="$SUDOERS_SKIPPED crontab"' in body
+    assert 'NOPASSWD: %s %s\\n\' "$SERVICE_USER" "$crontab_bin" "$args"' in body
+    # Runner entry pins the venv interpreter + runner path under the
+    # install dir (the backend resolves the same paths).
+    assert (
+        "NOPASSWD: %s/backend/venv/bin/python "
+        "%s/backend/cron_runner.py %s" in body
+    )
+    # The backend side of the contract stays in lockstep: exact
+    # crontab argv, sudo -n runner spawn for root tasks.
+    cron_py = (REPO_ROOT / "backend" / "services" / "cron.py").read_text(
+        encoding="utf-8"
+    )
+    assert '["crontab", "-u", user, "-l"]' in cron_py
+    assert '["crontab", "-u", user, "-"]' in cron_py
+    assert 'argv = ["sudo", "-n", *argv]' in cron_py
+    # Installer creates the runner log dir and ensures the cron
+    # service (best effort) before rendering the drop-in, so a
+    # fresh host without cron still gets the crontab entries.
+    assert "ensure_cron_runtime" in text
+    assert 'mkdir -p "$INSTALL_DIR/cron/logs"' in text
+    assert text.index("ensure_cron_runtime\n") < text.index(
+        "install_sudoers_dropin\n"
+    )

@@ -313,7 +313,7 @@ def test_sms_balance_needs_sms_read(client, auth_headers):
 def test_all_permissions_listed(client, auth_headers):
     perms = client.get("/api/roles/permissions", headers=auth_headers).json()
     assert isinstance(perms, list)
-    assert len(perms) == 33
+    assert len(perms) == 34  # + cron:read (Cron round)
     for key in (
         "security:twofa-model",
         "security:license-locking",
@@ -338,6 +338,8 @@ def test_all_permissions_listed(client, auth_headers):
         "monitor:read",
         # WAF round.
         "waf:read",
+        # Cron round.
+        "cron:read",
     ):
         assert key in perms, key
 

@@ -20,7 +20,7 @@ import {
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
   ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
-  Gauge, Activity, ShieldAlert,
+  Gauge, Activity, ShieldAlert, Clock,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -51,6 +51,7 @@ const ICONS = {
   terminal: <TerminalIcon size={18} />,
   monitor: <Activity size={18} />,
   waf: <ShieldAlert size={18} />,
+  cron: <Clock size={18} />,
   control: <Gauge size={18} />,
 };
 
@@ -291,9 +292,10 @@ function Layout({children}) {
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
     // their own dropdown directly above Settings.
-    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/monitor", "/waf", "/firewall", "/network", "/database", "/terminal"], items: [
+    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/monitor", "/waf", "/cron", "/firewall", "/network", "/database", "/terminal"], items: [
       {to: "/monitor", label: t("nav.monitor"), icon: ICONS.monitor, show: hasPermission("monitor:read")},
       {to: "/waf", label: t("nav.waf"), icon: ICONS.waf, show: hasPermission("waf:read")},
+      {to: "/cron", label: t("nav.cron"), icon: ICONS.cron, show: hasPermission("cron:read")},
       {to: "/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: hasPermission("firewall:read")},
       {to: "/network", label: t("nav.network"), icon: ICONS.network, show: hasPermission("network:read")},
       {to: "/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},

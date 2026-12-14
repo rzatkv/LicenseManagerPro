@@ -76,14 +76,15 @@ def is_permission_error(stderr: str, returncode: int | None) -> bool:
 
 
 def run_command(argv: list[str], timeout: int = DEFAULT_TIMEOUT_SECONDS,
-                sudo: bool = False):
+                sudo: bool = False, input_text: str | None = None):
     """Run ``argv`` (explicit list, no shell) and return the CompletedProcess.
 
     With ``sudo=True`` the executed argv is ``["sudo", "-n", *argv]``:
     non-interactive sudo, so a missing drop-in fails with
     NotPrivilegedError instead of prompting for a password. The
     ``shutil.which`` check always looks up the real binary (``argv[0]``),
-    never ``"sudo"``.
+    never ``"sudo"``. ``input_text`` is fed to the command's stdin
+    (the Cron page writes crontabs this way: ``crontab -u <user> -``).
 
     Raises:
         CommandNotFoundError: binary not on PATH.
@@ -102,6 +103,7 @@ def run_command(argv: list[str], timeout: int = DEFAULT_TIMEOUT_SECONDS,
             capture_output=True,
             text=True,
             timeout=timeout,
+            input=input_text,
         )
     except subprocess.TimeoutExpired:
         raise CommandError(

@@ -597,3 +597,112 @@ class WafCustomRule(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False
     )
+
+
+class CronTask(Base):
+    """One aaPanel-style scheduled task (Cron round).
+
+    ``type`` is shell / backup_database / backup_directory /
+    access_url / cut_log. The schedule is stored flattened
+    (``cycle_kind`` + the one or two fields that kind uses; the rest
+    stay NULL): minutes (``cycle_interval`` 1-59), hourly
+    (``cycle_minute``), daily (hour+minute), weekly (day_of_week
+    0-6, Sunday=0, + hour+minute), monthly (day_of_month 1-31 +
+    hour+minute). ``execute_user`` is root or lmp and decides whose
+    system crontab the task is synced into. Type-specific fields
+    that do not apply stay NULL (script for shell, url/user_agent
+    for access_url, backup_dir/keep_count for the backups and
+    cut_log, source_path for backup_directory/cut_log, exclusions
+    a JSON list for backup_directory). ``last_run_at`` is naive UTC
+    like every other datetime here; ``last_status`` is
+    success/failed or NULL when the task never ran. New table, so
+    create_all() creates it on existing installs too (no Alembic —
+    see MonitorSample).
+    """
+
+    __tablename__ = "cron_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    cycle_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    cycle_interval: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cycle_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cycle_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cycle_day_of_week: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cycle_day_of_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    execute_user: Mapped[str] = mapped_column(
+        String(16), default="lmp", nullable=False
+    )  # root | lmp
+    script: Mapped[str | None] = mapped_column(Text(16777215), nullable=True)
+    url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    backup_dir: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    keep_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    # JSON list of relative exclusion patterns (backup_directory).
+    exclusions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
+    )
+
+
+class CronScript(Base):
+    """One reusable shell script in the Cron page's script library.
+
+    Library entries are templates the admin copies into a shell
+    task; they are never executed by themselves.
+    """
+
+    __tablename__ = "cron_scripts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    content: Mapped[str] = mapped_column(Text(16777215), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
+    )
+
+
+class CronLog(Base):
+    """One execution of a CronTask, written by backend/cron_runner.py.
+
+    ``trigger`` is cron (system crontab) or manual (Execute now).
+    ``output_tail`` holds at most the last 64 KB of combined
+    stdout+stderr. ``started_at``/``finished_at`` are naive UTC.
+    """
+
+    __tablename__ = "cron_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("cron_tasks.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False, index=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="failed", nullable=False
+    )  # success | failed
+    trigger: Mapped[str] = mapped_column(
+        String(16), default="cron", nullable=False
+    )  # cron | manual
+    output_tail: Mapped[str | None] = mapped_column(
+        Text(16777215), nullable=True
+    )

@@ -174,6 +174,13 @@ ALL_PERMISSIONS: list[str] = sorted(
         # per role in Roles. Every WAF mutation stays main-admin-only
         # regardless of waf:read.
         "waf:read",
+        # Cron round: viewing the Cron page (tasks, logs, schedule,
+        # script library). Same pattern as waf:read — NO built-in
+        # role gets it by default; only the admin role holds it via
+        # "*"; the main admin grants it per role in Roles. Every
+        # cron mutation + Execute now stays main-admin-only
+        # regardless of cron:read.
+        "cron:read",
     }
 )
 
