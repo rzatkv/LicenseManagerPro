@@ -1365,7 +1365,11 @@ EnvironmentFile=-/etc/license-manager/github.env
 ExecStart=$INSTALL_DIR/backend/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --no-server-header
 Restart=always
 RestartSec=5
-NoNewPrivileges=true
+# No NoNewPrivileges here: it sets no_new_privs, which makes the kernel
+# ignore sudo's setuid bit - every `sudo -n` firewall/network command
+# then fails and those pages report "permission denied" even with the
+# sudoers drop-in installed (live incident 2026-12-14). The drop-in is
+# the least-privilege boundary: only the pinned firewall/ip commands.
 PrivateTmp=true
 
 [Install]

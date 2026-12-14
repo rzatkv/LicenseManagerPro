@@ -48,3 +48,22 @@ def test_step7_keeps_frontend_path_traversable():
         "Step 7 must keep the path to frontend/out traversable "
         "for nginx, not just make out/ itself world-readable"
     )
+
+
+def test_systemd_unit_allows_sudo_setuid():
+    """NoNewPrivileges=true breaks the firewall/network pages.
+
+    It sets no_new_privs, so the kernel ignores sudo's setuid bit and
+    every `sudo -n` command fails even with the sudoers drop-in
+    installed (live incident 2026-12-14: firewall page reported
+    "permission denied" on a host where the drop-in was in place).
+    The drop-in, not NNP, is the least-privilege boundary.
+    """
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    unit_at = text.index("render_systemd_unit()")
+    unit = text[unit_at:text.index("\n}\n", unit_at)]
+    assert "NoNewPrivileges=true" not in unit, (
+        "the systemd unit must not set NoNewPrivileges=true: it "
+        "disables sudo's setuid bit and breaks the firewall/network "
+        "pages despite the sudoers drop-in"
+    )
