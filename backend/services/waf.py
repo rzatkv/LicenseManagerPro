@@ -107,7 +107,29 @@ DEFAULT_SETTINGS: dict = {
     "threat_categories": {name: True for name in THREAT_CATEGORIES},
     "sensitive_words": [],
     "scan_detection": True,
+    # Suspicious-IP challenge (2026-12-14, Reza's spec): Cloudflare-
+    # style checkbox + image fallback for IPs flagged by threat-IP
+    # databases / behavior. Default OFF — it changes the visitor
+    # experience, so Reza enables it in one click in the Global tab.
+    # Block rules always run first; the challenge only sees
+    # suspicious-but-not-blocked HTML navigations.
+    "challenge": {
+        "enabled": False,
+        "cookie_hours": 24,
+        "sources": {
+            "threat_feeds": True,
+            "tor": True,
+            "behavioral": True,
+        },
+        "behavioral_block_threshold": 5,
+        "behavioral_window_minutes": 60,
+        "behavioral_rate_threshold": 600,
+        "pow_difficulty": 17,
+        "stage2_attempts": 3,
+    },
 }
+
+CHALLENGE_SOURCES = ("threat_feeds", "tor", "behavioral")
 
 
 class WafValidationError(ValueError):
@@ -488,6 +510,48 @@ def validate_settings_partial(data: dict, current: dict) -> dict:
             cleaned.append(validate_literal(word, "sensitive word", 100))
         # De-duplicate, keep order.
         out["sensitive_words"] = list(dict.fromkeys(cleaned))
+    if "challenge" in data:
+        out["challenge"] = _validate_challenge(
+            data["challenge"], out.get("challenge") or {})
+    return out
+
+
+def _validate_challenge(raw, current: dict) -> dict:
+    """Merge a partial challenge-settings dict over the current one
+    (defaults underneath), validating every field."""
+    if not isinstance(raw, dict):
+        raise WafValidationError("challenge must be an object")
+    defaults = DEFAULT_SETTINGS["challenge"]
+    unknown = set(raw) - set(defaults)
+    if unknown:
+        raise WafValidationError(
+            f"unknown challenge settings: {', '.join(sorted(unknown))}")
+    out = json.loads(json.dumps({**defaults, **(current or {})}))
+    out["sources"] = {**defaults["sources"],
+                      **((current or {}).get("sources") or {})}
+    if "enabled" in raw:
+        out["enabled"] = _require_bool(raw["enabled"], "challenge.enabled")
+    for key, low, high in (
+            ("cookie_hours", 1, 720),
+            ("behavioral_block_threshold", 1, 1000),
+            ("behavioral_window_minutes", 5, 1440),
+            ("behavioral_rate_threshold", 0, 100000),
+            ("pow_difficulty", 12, 24),
+            ("stage2_attempts", 1, 10)):
+        if key in raw:
+            out[key] = _require_int(raw[key], f"challenge.{key}", low, high)
+    if "sources" in raw:
+        sources = raw["sources"]
+        if not isinstance(sources, dict):
+            raise WafValidationError("challenge.sources must be an object")
+        unknown_sources = set(sources) - set(CHALLENGE_SOURCES)
+        if unknown_sources:
+            raise WafValidationError(
+                "unknown challenge sources: "
+                f"{', '.join(sorted(unknown_sources))}")
+        for name, value in sources.items():
+            out["sources"][name] = _require_bool(
+                value, f"challenge.sources.{name}")
     return out
 
 
@@ -504,6 +568,12 @@ def load_settings(db: Session) -> dict:
 
 def save_settings(db: Session, settings: dict) -> None:
     update_setting(db, SETTINGS_KEY, json.dumps(settings))
+    try:
+        from services import waf_challenge
+
+        waf_challenge.invalidate_settings_cache()
+    except Exception:  # noqa: BLE001 - cache hint only
+        pass
 
 
 def load_last_apply(db: Session) -> dict | None:
@@ -1061,6 +1131,86 @@ def _generate(settings, lists, region, traffic, custom,
                 status = 503
             server_lines.append(f"limit_req_status {status};")
             server_lines.extend(limit_lines)
+
+    # Suspicious-IP challenge locations (2026-12-14). Defined
+    # unconditionally so the vhost's auth_request/error_page always
+    # resolve. auth_request does not expand variables in its URI
+    # (proven against real nginx 1.28), so the vhost always calls
+    # the fixed check location and the BACKEND decides eligibility
+    # (HTML navigation? feature on? whitelisted? cookie? suspicious?)
+    # with an early 204 for non-HTML requests. The check location is internal
+    # and carries the shared secret only nginx knows, so a direct
+    # caller cannot spoof X-Real-IP to probe verdicts. Fail-open:
+    # if the backend is down, the vhost error_page sends the visitor
+    # to @lmp_waf_challenge_failopen, which serves the SPA exactly
+    # like location / — the site never goes down for this feature.
+    from services import waf_challenge
+
+    secret = waf_challenge.check_secret()
+    server_lines.extend([
+        "",
+        "location = /__lmp_waf_challenge_check {",
+        "    internal;",
+        "    proxy_pass http://127.0.0.1:8000/api/waf/challenge/check;",
+        "    proxy_http_version 1.1;",
+        "    proxy_pass_request_body off;",
+        '    proxy_set_header Content-Length "";',
+        "    proxy_set_header Host $host;",
+        "    proxy_set_header X-Real-IP $remote_addr;",
+        "    proxy_set_header X-Original-URI $request_uri;",
+        "    proxy_set_header X-Original-Method $request_method;",
+        "    proxy_set_header Accept $http_accept;",
+        "    proxy_set_header User-Agent $http_user_agent;",
+        "    proxy_set_header Cookie $http_cookie;",
+        f"    proxy_set_header X-LMP-Challenge-Secret {secret};",
+        "    proxy_connect_timeout 2s;",
+        "    proxy_read_timeout 3s;",
+        # Fail-open (proven on real nginx 1.28): an auth_request
+        # upstream error is NOT caught by the vhost error_page, so
+        # intercept it here and answer 204 (allow). Only 5xx is
+        # intercepted; the backend 401 verdict passes through.
+        "    proxy_intercept_errors on;",
+        "    error_page 500 502 503 504 = @lmp_waf_challenge_allow;",
+        "    proxy_hide_header Server;",
+        "    proxy_hide_header X-Powered-By;",
+        "}",
+        "location @lmp_waf_challenge_allow {",
+        "    return 204;",
+        "}",
+        "location @lmp_waf_challenge {",
+        # Named locations reject a URI part in proxy_pass (proven
+        # against real nginx 1.28); rewrite to the page path first.
+        "    rewrite ^ /api/waf/challenge/page break;",
+        "    proxy_pass http://127.0.0.1:8000;",
+        "    proxy_http_version 1.1;",
+        "    proxy_set_header Host $host;",
+        "    proxy_set_header X-Real-IP $remote_addr;",
+        "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+        "    proxy_set_header X-Forwarded-Proto $scheme;",
+        "    proxy_set_header X-Original-URI $request_uri;",
+        "    proxy_set_header User-Agent $http_user_agent;",
+        "    proxy_set_header Accept-Language $http_accept_language;",
+        "    proxy_set_header Cookie $http_cookie;",
+        "    proxy_hide_header Server;",
+        "    proxy_hide_header X-Powered-By;",
+        "}",
+        "location @lmp_waf_challenge_failopen {",
+        "    try_files $uri $uri.html $uri/ /index.html;",
+        '    add_header X-Frame-Options "DENY" always;',
+        '    add_header X-Content-Type-Options "nosniff" always;',
+        '    add_header Referrer-Policy "no-referrer" always;',
+        "    add_header Permissions-Policy"
+        ' "camera=(), microphone=(), geolocation=()" always;',
+        "    add_header Content-Security-Policy \"default-src 'self';"
+        " script-src 'self' 'unsafe-inline' https://telegram.org;"
+        " style-src 'self' 'unsafe-inline';"
+        " img-src 'self' data: blob: https://telegram.org;"
+        " font-src 'self' data:; connect-src 'self' https: wss:;"
+        " frame-src 'self' https://oauth.telegram.org;"
+        " object-src 'none'; base-uri 'self';"
+        ' frame-ancestors \'none\'" always;',
+        "}",
+    ])
     server_conf = "\n".join(server_lines) + "\n"
     return http_conf, server_conf
 
@@ -1844,7 +1994,23 @@ def waf_status(db: Session) -> dict:
         "requests_today": len(today),
         "last_apply": load_last_apply(db),
         "settings": load_settings(db),
+        "challenge": _challenge_status(),
     }
+
+
+def _challenge_status() -> dict:
+    """Challenge stats (real counts from waf/challenge.log) + threat
+    feed availability for the Global tab. Never raises."""
+    try:
+        from services import threat_feeds, waf_challenge
+
+        return {
+            "stats": waf_challenge.stats(),
+            "feeds": threat_feeds.feed_status(),
+        }
+    except Exception:  # noqa: BLE001 - status must not 500 on this
+        logger.exception("WAF challenge status failed")
+        return {"stats": {}, "feeds": []}
 
 
 # ---------------------------------------------------------------------------
@@ -1929,6 +2095,14 @@ def _worker_loop() -> None:
     startup_sync()
     while True:
         time.sleep(WORKER_INTERVAL_SECONDS)
+        # Threat-feed refresh (challenge round): daily, warn-only,
+        # atomic replace; refresh_stale itself no-ops while fresh.
+        try:
+            from services import threat_feeds
+
+            threat_feeds.refresh_stale()
+        except Exception:  # noqa: BLE001 - worker must never die
+            logger.exception("Threat feed refresh cycle failed")
         db = SessionLocal()
         try:
             auto_ban_once(db)

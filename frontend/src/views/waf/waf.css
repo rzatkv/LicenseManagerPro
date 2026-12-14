@@ -188,3 +188,16 @@
 .waf-sim-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .waf-sim-row:last-child { border-bottom: none; }
 .waf-sim-name { margin-inline-end: auto; }
+
+/* Suspicious-IP challenge (Global tab). */
+.waf-challenge-source { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+.waf-challenge-source-text { margin-inline-end: auto; min-width: 0; }
+.waf-challenge-source-label { font-size: 14px; font-weight: 600; }
+.waf-challenge-subhead { margin: 16px 0 8px; font-size: 14px; }
+.waf-challenge-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.waf-challenge-feed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.waf-challenge-feed:last-child { border-bottom: none; }
+.waf-challenge-feed-name { margin-inline-end: auto; font-weight: 600; }
+@media (max-width: 640px) {
+    .waf-challenge-stats { grid-template-columns: 1fr; }
+}

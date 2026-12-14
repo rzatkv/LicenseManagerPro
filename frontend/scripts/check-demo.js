@@ -1239,6 +1239,11 @@ function check(name, cond, extra) {
   const wafSettings = await mockRequest("PUT", "/waf/settings", {cc_rate_per_sec: 25, sensitive_words: ["casino"]});
   check("waf settings update returns settings + apply ok", wafSettings.settings.cc_rate_per_sec === 25 && wafSettings.settings.sensitive_words.includes("casino") && wafSettings.apply.ok === true);
   await mockRequest("PUT", "/waf/settings", {cc_rate_per_sec: 20, sensitive_words: []});
+  check("waf challenge status shape (stats + feeds)", wafStatus.challenge && wafStatus.challenge.stats.challenged_today > 0 && wafStatus.challenge.stats.passed_total > 0 && Array.isArray(wafStatus.challenge.feeds) && wafStatus.challenge.feeds.length === 4 && wafStatus.challenge.feeds.every((f) => f.name && f.available === true && f.entries > 0 && f.updated_at > 0), JSON.stringify(wafStatus.challenge));
+  const wafChallenge = {...wafStatus.settings.challenge, cookie_hours: 48, sources: {...wafStatus.settings.challenge.sources, tor: false}};
+  const wafChallengeSaved = await mockRequest("PUT", "/waf/settings", {challenge: wafChallenge});
+  check("waf challenge settings persist nested object", wafChallengeSaved.settings.challenge.cookie_hours === 48 && wafChallengeSaved.settings.challenge.sources.tor === false && wafChallengeSaved.settings.challenge.sources.threat_feeds === true && wafChallengeSaved.apply.ok === true);
+  await mockRequest("PUT", "/waf/settings", {challenge: wafStatus.settings.challenge});
   const wafLists = await mockRequest("GET", "/waf/lists/ip-blacklist");
   check("waf ip-blacklist seeds entries", Array.isArray(wafLists.items) && wafLists.items.length >= 2 && wafLists.items[0].value && "end_value" in wafLists.items[0]);
   const wafAdded = await mockRequest("POST", "/waf/lists/ip-blacklist", {value: "203.0.113.99", remarks: "check-demo"});

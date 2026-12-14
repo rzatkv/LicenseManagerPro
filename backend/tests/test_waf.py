@@ -671,6 +671,45 @@ def test_geoip_lookup_and_ranges(client, auth_headers, waf_env):
     assert status["geoip_available"] is True
 
 
+def test_geoip_geolite2_format_datacenter_range(waf_env):
+    # Regression (2026-12-14): DB-IP country lite mapped the London
+    # OVH range 51.89.35.64-51.89.35.255 to FR, so a GB region block
+    # never matched 51.89.35.128. GeoLite2 (sapics/ip-location-db)
+    # rows below are the real published ranges around that address.
+    waf_env["dir"].mkdir(parents=True, exist_ok=True)
+    rows = (
+        "51.89.32.224,51.89.32.239,DE\n"
+        "51.89.32.240,51.89.35.143,GB\n"
+        "51.89.35.144,51.89.35.147,DE\n"
+        "51.89.35.148,51.89.36.255,GB\n"
+        "2001:200::,2001:200:ffff:ffff:ffff:ffff:ffff:ffff,JP\n"
+    )
+    with gzip.open(waf_env["dir"] / "geoip-country.csv.gz", "wt") as fh:
+        fh.write(rows)
+    assert geoip.lookup("51.89.35.128") == "GB"
+    assert geoip.lookup("51.89.35.145") == "DE"
+    assert ("51.89.32.240", "51.89.35.143") in geoip.ranges_for_country("GB")
+
+
+def test_waf_startup_sync_regenerates_config(client, auth_headers, waf_env):
+    # Existing region rules must pick up refreshed GeoIP data after a
+    # repair without being re-saved: startup_sync always regenerates
+    # + applies the config from current DB rules + current GeoIP file.
+    _write_geoip(waf_env)
+    client.post("/api/waf/region", json={"country_code": "AU",
+                                         "status_code": 403},
+                headers=auth_headers)
+    http_conf_path = waf_env["dir"] / "waf-http.conf"
+    assert "1.0.0.0-1.0.0.255 AU;" in http_conf_path.read_text()
+    # Simulate refreshed GeoIP data (AU range moved) + stale config.
+    rows = "1.0.0.0,1.0.0.127,AU\n"
+    with gzip.open(waf_env["dir"] / "geoip-country.csv.gz", "wt") as fh:
+        fh.write(rows)
+    result = waf_service.startup_sync()
+    assert result is not None
+    assert "1.0.0.0-1.0.0.127 AU;" in http_conf_path.read_text()
+
+
 # ---------------------------------------------------------------------------
 # Log parsing + analytics
 # ---------------------------------------------------------------------------

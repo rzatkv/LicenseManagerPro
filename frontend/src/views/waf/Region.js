@@ -94,6 +94,7 @@ export default function Region() {
                     {t("waf.geoipUnavailable")}
                 </div>
             )}
+            <p className="waf-hint" style={{marginBottom: 14}}>{t("waf.geoipAttribution")}</p>
             {isMainAdmin && (
                 <div className="waf-toolbar">
                     <button type="button" disabled={busy} onClick={() => setAddOpen(true)}>

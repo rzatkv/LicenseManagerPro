@@ -351,6 +351,10 @@ Lint (backend): `ruff check backend/` and `ruff format --check` on the new files
 ## Contributors
 - **Reza Karimi** - [rzatkv](https://github.com/rzatkv)
 
+WAF country geolocation data: MaxMind GeoLite2 (redistributed by
+[sapics/ip-location-db](https://github.com/sapics/ip-location-db);
+DB-IP country lite as fallback).
+
 ---
 
 ## License

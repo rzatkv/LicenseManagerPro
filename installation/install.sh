@@ -539,6 +539,51 @@ if (\$lmp_waf_action = "403") { return 403; }
 if (\$lmp_waf_action = "404") { return 404; }
 if (\$lmp_waf_action = "502") { return 502; }
 if (\$lmp_waf_action = "503") { return 503; }
+
+# Suspicious-IP challenge locations (initial pass-through; the
+# backend regenerates with the real check secret on startup sync).
+location = /__lmp_waf_challenge_check {
+    internal;
+    proxy_pass http://127.0.0.1:8000/api/waf/challenge/check;
+    proxy_http_version 1.1;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header X-Original-URI \$request_uri;
+    proxy_set_header X-Original-Method \$request_method;
+    proxy_set_header Accept \$http_accept;
+    proxy_set_header User-Agent \$http_user_agent;
+    proxy_set_header Cookie \$http_cookie;
+    proxy_set_header X-LMP-Challenge-Secret initial-pass-through;
+    proxy_connect_timeout 2s;
+    proxy_read_timeout 3s;
+    proxy_intercept_errors on;
+    error_page 500 502 503 504 = @lmp_waf_challenge_allow;
+    proxy_hide_header Server;
+    proxy_hide_header X-Powered-By;
+}
+location @lmp_waf_challenge_allow {
+    return 204;
+}
+location @lmp_waf_challenge {
+    rewrite ^ /api/waf/challenge/page break;
+    proxy_pass http://127.0.0.1:8000;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_set_header X-Original-URI \$request_uri;
+    proxy_set_header User-Agent \$http_user_agent;
+    proxy_set_header Accept-Language \$http_accept_language;
+    proxy_set_header Cookie \$http_cookie;
+    proxy_hide_header Server;
+    proxy_hide_header X-Powered-By;
+}
+location @lmp_waf_challenge_failopen {
+    try_files \$uri \$uri.html \$uri/ /index.html;
+}
 EOF
 }
 
@@ -870,34 +915,88 @@ setup_waf_files() {
 }
 
 # download_geoip - Step 8 (after nginx is up, before the backend
-# starts and syncs WAF rules). DB-IP free country lite, current
-# month with previous-month fallback (the new month's file appears
-# a few days into the month). Only a validated download (gzip
-# magic + size > 1MB + gzip -t) replaces the existing file; every
-# failure is warn-only - region rules and the attack map degrade,
-# the install continues.
+# starts and syncs WAF rules). Primary source: MaxMind GeoLite2
+# country CSVs redistributed by sapics/ip-location-db (GitHub
+# releases, no account; updates twice weekly). DB-IP free country
+# lite mapped datacenter/VPN ranges to the registration country
+# (2026-12-14: a London OVH address resolved to FR, so a GB region
+# block never matched) - it stays only as a fallback when the
+# GeoLite2 download fails AND no usable file exists yet. Both
+# GeoLite2 files (IPv4 + IPv6) must download and validate (size
+# > 1MB, > 50000 lines, every line start_ip,end_ip,CC) before the
+# merged gzip atomically replaces the existing file; a failed
+# refresh keeps the old file. Fresh install keeps a file <= 7 days
+# old; --repair always attempts a refresh (so a pre-existing DB-IP
+# file is replaced by GeoLite2). Every failure is warn-only.
 download_geoip() {
     local waf_dir="$INSTALL_DIR/waf"
     local dest="$waf_dir/geoip-country.csv.gz"
+    local base="https://github.com/sapics/ip-location-db/releases/download/latest"
     local cur_month="" prev_month="" ym="" tmp_file="" size="" magic=""
-    local mtime="" age_days=""
+    local mtime="" age_days="" tmp_v4="" tmp_v6="" tmp_gz="" ok=""
     cur_month="$(date +%Y-%m)"
     prev_month="$(date -d 'last month' +%Y-%m 2>/dev/null || python3 -c 'import datetime; d = datetime.date.today().replace(day=1) - datetime.timedelta(days=1); print(d.strftime("%Y-%m"))')"
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would download the DB-IP free country database to $dest if it is missing or older than 35 days (kept as-is when fresh; an existing file is only replaced by a validated download):"
-        info "  curl -fsSL --connect-timeout 15 --max-time 120 https://download.db-ip.com/free/dbip-country-lite-$cur_month.csv.gz (fallback: dbip-country-lite-$prev_month.csv.gz)"
-        info "  Validated before install: gzip magic + size > 1MB (+ gzip -t when available). Any failure is warn-only: region rules and the attack map degrade, the install continues."
+        info "Would download the MaxMind GeoLite2 country database (via sapics/ip-location-db) to $dest - on --repair always, otherwise if missing or older than 7 days (an existing file is only replaced by a validated download; DB-IP country lite is the fallback when GeoLite2 fails and no usable file exists):"
+        info "  curl -fsSL --connect-timeout 15 --max-time 180 $base/geolite2-country-ipv4.csv"
+        info "  curl -fsSL --connect-timeout 15 --max-time 180 $base/geolite2-country-ipv6.csv"
+        info "  Validated before install: both files > 1MB, > 50000 lines, every line start_ip,end_ip,CC; merged and gzipped. Any failure is warn-only: region rules and the attack map degrade, the install continues."
         return 0
     fi
-    if [ -f "$dest" ]; then
+    if [ -f "$dest" ] && [ "$REPAIR" != "1" ]; then
         mtime="$(stat -c %Y "$dest" 2>/dev/null || echo 0)"
         age_days=$(( ($(date +%s) - mtime) / 86400 ))
-        if [ "$age_days" -le 35 ]; then
-            info "GeoIP country database is present and ${age_days} day(s) old (<= 35); keeping $dest."
+        if [ "$age_days" -le 7 ]; then
+            info "GeoIP country database is present and ${age_days} day(s) old (<= 7); keeping $dest."
             return 0
         fi
-        info "GeoIP country database is ${age_days} day(s) old (> 35); refreshing it."
+        info "GeoIP country database is ${age_days} day(s) old (> 7); refreshing it."
     fi
+    tmp_v4="$(mktemp "$waf_dir/.geoip-v4-XXXXXX" 2>/dev/null)" || tmp_v4=""
+    tmp_v6="$(mktemp "$waf_dir/.geoip-v6-XXXXXX" 2>/dev/null)" || tmp_v6=""
+    tmp_gz="$(mktemp "$waf_dir/.geoip-country-XXXXXX" 2>/dev/null)" || tmp_gz=""
+    if [ -z "$tmp_v4" ] || [ -z "$tmp_v6" ] || [ -z "$tmp_gz" ]; then
+        warn "WAF: could not create temp files in $waf_dir for the GeoIP download; skipping it (region rules and the attack map will degrade until $dest exists)."
+        rm -f "$tmp_v4" "$tmp_v6" "$tmp_gz"
+        return 0
+    fi
+    ok=1
+    for pair in "ipv4:$tmp_v4" "ipv6:$tmp_v6"; do
+        if ! curl -fsSL --connect-timeout 15 --max-time 180 \
+                -o "${pair#*:}" "$base/geolite2-country-${pair%%:*}.csv"; then
+            ok=""
+            break
+        fi
+        size="$(stat -c %s "${pair#*:}" 2>/dev/null || echo 0)"
+        if [ "$size" -le 1048576 ] || ! awk -F, '
+                NF != 3 || $1 == "" || $2 == "" || $3 !~ /^[A-Z][A-Z]$/ { bad++ }
+                END { exit (bad > 0 || NR <= 50000) ? 1 : 0 }' "${pair#*:}"; then
+            warn "WAF: GeoLite2 ${pair%%:*} download failed validation (size $size bytes); discarding it."
+            ok=""
+            break
+        fi
+    done
+    if [ -n "$ok" ] && command -v gzip >/dev/null 2>&1 \
+            && cat "$tmp_v4" "$tmp_v6" | gzip -c > "$tmp_gz" \
+            && gzip -t "$tmp_gz" 2>/dev/null; then
+        chmod 644 "$tmp_gz" || true
+        chown "$SERVICE_USER":"$SERVICE_USER" "$tmp_gz" 2>/dev/null || true
+        size="$(stat -c %s "$tmp_gz" 2>/dev/null || echo 0)"
+        if mv "$tmp_gz" "$dest"; then
+            info "GeoIP country database installed: $dest (MaxMind GeoLite2 via sapics/ip-location-db, $size bytes)."
+            rm -f "$tmp_v4" "$tmp_v6"
+            return 0
+        fi
+        warn "WAF: GeoLite2 download validated but could not be moved into $dest."
+    fi
+    rm -f "$tmp_v4" "$tmp_v6" "$tmp_gz"
+    if [ -f "$dest" ]; then
+        warn "WAF: could not refresh the GeoIP country database from GeoLite2; keeping the existing $dest. Re-run --repair to retry. The install continues."
+        return 0
+    fi
+    # No usable file at all: DB-IP country lite fallback (current
+    # month, then previous - the new month's file appears a few
+    # days into the month).
     for ym in "$cur_month" "$prev_month"; do
         tmp_file="$(mktemp "$waf_dir/.geoip-country-XXXXXX" 2>/dev/null)" || tmp_file=""
         if [ -z "$tmp_file" ]; then
@@ -913,7 +1012,7 @@ download_geoip() {
                 chmod 644 "$tmp_file" || true
                 chown "$SERVICE_USER":"$SERVICE_USER" "$tmp_file" 2>/dev/null || true
                 if mv "$tmp_file" "$dest"; then
-                    info "GeoIP country database installed: $dest (DB-IP country lite $ym, $size bytes)."
+                    info "GeoIP country database installed: $dest (DB-IP country lite $ym fallback, $size bytes)."
                     return 0
                 fi
                 warn "WAF: GeoIP download validated but could not be moved into $dest."
@@ -925,7 +1024,66 @@ download_geoip() {
         fi
         rm -f "$tmp_file"
     done
-    warn "WAF: could not download the DB-IP country database (tried $cur_month, then $prev_month). Region rules and the attack map will degrade until $dest exists; re-run --repair to retry. The install continues."
+    warn "WAF: could not download any GeoIP country database (GeoLite2, then DB-IP $cur_month/$prev_month). Region rules and the attack map will degrade until $dest exists; re-run --repair to retry. The install continues."
+    return 0
+}
+
+# download_threat_feeds - Step 8, beside download_geoip. Free,
+# no-account threat-IP databases for the WAF suspicious-IP
+# challenge (2026-12-14): FireHOL level1, Spamhaus DROP(+v6), Tor
+# bulk exit list, IPsum. Files land in $INSTALL_DIR/waf/threat/;
+# the backend parses them (services.threat_feeds) and refreshes
+# them daily itself. Each file is validated (size + line count)
+# before an atomic replace; any failure is warn-only and keeps the
+# previous file - a feed problem must never break the install.
+download_threat_feeds() {
+    local threat_dir="$INSTALL_DIR/waf/threat"
+    local name="" file="" min_lines="" tmp_file="" size="" lines=""
+    # name|file|min_lines|url[|url2]  (spamhaus v4+v6 concatenate)
+    local feeds="firehol|firehol_level1.netset|1000|https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
+spamhaus|spamhaus_drop.txt|500|https://www.spamhaus.org/drop/drop.txt|https://www.spamhaus.org/drop/dropv6.txt
+tor|tor_exits.txt|500|https://check.torproject.org/torbulkexitlist
+ipsum|ipsum.txt|10000|https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt"
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would download the WAF threat-IP databases (FireHOL level1, Spamhaus DROP, Tor exit list, IPsum) to $threat_dir - validated before install, warn-only on failure (the backend also refreshes them daily):"
+        printf '%s\n' "$feeds" | while IFS='|' read -r name file min_lines url url2; do
+            info "  $name -> $threat_dir/$file from $url${url2:+ and $url2}"
+        done
+        return 0
+    fi
+    mkdir -p "$threat_dir" || {
+        warn "WAF: could not create $threat_dir; threat-IP databases skipped (the suspicious-IP challenge will rely on behavior only). The install continues."
+        return 0
+    }
+    chown "$SERVICE_USER":"$SERVICE_USER" "$threat_dir" 2>/dev/null || true
+    printf '%s\n' "$feeds" | while IFS='|' read -r name file min_lines url url2; do
+        tmp_file="$(mktemp "$threat_dir/.feed-XXXXXX" 2>/dev/null)" || tmp_file=""
+        if [ -z "$tmp_file" ]; then
+            warn "WAF: could not create a temp file in $threat_dir for the $name threat feed; skipping it."
+            continue
+        fi
+        if curl -fsSL --connect-timeout 15 --max-time 120 \
+                -A "LicenseManagerPro-WAF/1.0" -o "$tmp_file" "$url" \
+            && { [ -z "$url2" ] || curl -fsSL --connect-timeout 15 --max-time 120 \
+                -A "LicenseManagerPro-WAF/1.0" "$url2" >> "$tmp_file"; }; then
+            size="$(stat -c %s "$tmp_file" 2>/dev/null || echo 0)"
+            lines="$(wc -l < "$tmp_file" 2>/dev/null || echo 0)"
+            if [ "$size" -gt 10240 ] && [ "$lines" -ge "$min_lines" ]; then
+                chmod 644 "$tmp_file" || true
+                chown "$SERVICE_USER":"$SERVICE_USER" "$tmp_file" 2>/dev/null || true
+                if mv "$tmp_file" "$threat_dir/$file"; then
+                    info "Threat-IP database installed: $threat_dir/$file ($name, $lines lines)."
+                    continue
+                fi
+                warn "WAF: $name threat feed validated but could not be moved into $threat_dir/$file."
+            else
+                warn "WAF: $name threat feed failed validation (size $size bytes, $lines lines, need >= $min_lines); discarding it."
+            fi
+        else
+            warn "WAF: could not download the $name threat-IP database; keeping any existing $threat_dir/$file. The backend retries daily; re-run --repair to retry now."
+        fi
+        rm -f "$tmp_file"
+    done
     return 0
 }
 
@@ -2045,6 +2203,17 @@ $_more_clear_headers
     include $INSTALL_DIR/waf/waf-server.conf;
 
     location / {
+        # Suspicious-IP challenge (2026-12-14): auth_request asks
+        # the backend for a verdict; block rules above already ran
+        # (server rewrite phase), so blacklisted traffic got its
+        # block error first. The backend early-204s non-HTML
+        # requests and everything while the feature is off (the
+        # default). 401 -> the branded challenge page; a backend
+        # error -> fail-open SPA serving, never a down site.
+        auth_request /__lmp_waf_challenge_check;
+        error_page 401 = @lmp_waf_challenge;
+        error_page 500 502 503 504 = @lmp_waf_challenge_failopen;
+
         try_files \$uri \$uri.html \$uri/ /index.html;
 
         # Security headers for nginx-served static files (audit fix
@@ -2240,6 +2409,7 @@ if [ "$DRY_RUN" = "1" ]; then
     info "Would back up $NGINX_MAIN_CONF and the current vhost, write the vhost, then run: nginx -t && systemctl enable --now nginx && systemctl reload nginx"
     info "On 'nginx -t' failure the backups are restored and the install aborts WITHOUT reloading - the running nginx keeps serving its previous config."
     download_geoip
+    download_threat_feeds
 else
     # WAF groundwork first: the vhost includes waf-server.conf,
     # which needs the waf-http.conf variables/log format and the
@@ -2298,6 +2468,7 @@ else
     # it still lands before Step 9 starts the backend, whose WAF
     # startup sync reads it. Warn-only on failure.
     download_geoip
+    download_threat_feeds
 fi
 
 # ---------------------------------------------------------------------------

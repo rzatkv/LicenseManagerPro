@@ -45,6 +45,7 @@ from routers import (
     monitor,
     system,
     waf,
+    waf_challenge,
     cron,
     terminal,
     users,
@@ -376,6 +377,8 @@ app.include_router(database_admin.router, prefix="/api/database", tags=["Databas
 app.include_router(terminal.router, prefix="/api/terminal", tags=["Terminal"])
 app.include_router(monitor.router, prefix="/api/monitor", tags=["Monitor"])
 app.include_router(waf.router, prefix="/api/waf", tags=["WAF"])
+app.include_router(waf_challenge.router, prefix="/api/waf/challenge",
+                   tags=["WAF Challenge"])
 app.include_router(cron.router, prefix="/api/cron", tags=["Cron"])
 
 

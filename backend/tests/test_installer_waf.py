@@ -128,8 +128,9 @@ def test_dry_run_shows_waf_setup_and_initial_config(tmp_path):
 
     # GeoIP download (warn-only) and post-certbot verification.
     assert f"{target}/waf/geoip-country.csv.gz" in output
-    assert "dbip-country-lite-" in output
-    assert "older than 35 days" in output
+    assert "geolite2-country-ipv4.csv" in output
+    assert "geolite2-country-ipv6.csv" in output
+    assert "older than 7 days" in output
     assert "Would verify the WAF server include" in output
     assert "certbot-rewritten vhost" in output
 
@@ -356,12 +357,60 @@ def test_waf_safety_invariants_in_installer():
     # broken config.
     assert "the running nginx was NOT reloaded" in text
 
-    # GeoIP: validated download (gzip magic + size), bounded time,
-    # previous-month fallback, warn-only.
+    # GeoIP: GeoLite2 (sapics/ip-location-db) primary - both CSVs,
+    # validated (size + line shape) before the merged gzip replaces
+    # the old file; repair always refreshes (replaces a legacy
+    # DB-IP file); DB-IP previous-month fallback only when GeoLite2
+    # fails and no usable file exists; warn-only throughout.
     geoip = _function_body(text, "download_geoip")
+    assert "sapics/ip-location-db/releases/download/latest" in geoip
+    assert "geolite2-country-${pair%%:*}.csv" in geoip
+    assert '"ipv4:$tmp_v4" "ipv6:$tmp_v6"' in geoip
+    assert "--max-time 180" in geoip
+    assert "50000" in geoip
+    assert '[ "$REPAIR" != "1" ]' in geoip
+    assert "-le 7" in geoip
+    # Fallback order: GeoLite2 first, DB-IP after, and the DB-IP
+    # branch is only reached when no dest file exists.
+    assert geoip.index("geolite2-country") < geoip.index("dbip-country-lite")
+    assert 'keeping the existing $dest' in geoip
     assert "--max-time 120" in geoip
     assert '"1f8b"' in geoip
     assert "1048576" in geoip
-    assert "dbip-country-lite-$cur_month.csv.gz" in geoip
-    assert "dbip-country-lite-$prev_month.csv.gz" in geoip
+    assert 'for ym in "$cur_month" "$prev_month"' in geoip
+    assert "dbip-country-lite-$ym.csv.gz" in geoip
     assert "die " not in geoip
+
+
+def test_challenge_wiring_and_threat_feeds(tmp_path):
+    """Suspicious-IP challenge (2026-12-14): vhost auth_request +
+    error_pages, initial pass-through map/locations, and the
+    threat-IP database downloads (warn-only, validated)."""
+    _target, output = _dry_run(tmp_path)
+    # Vhost: auth_request on the eligibility variable, 401 to the
+    # challenge page, backend errors fail open.
+    assert "auth_request /__lmp_waf_challenge_check;" in output
+    assert "error_page 401 = @lmp_waf_challenge;" in output
+    assert ("error_page 500 502 503 504 = "
+            "@lmp_waf_challenge_failopen;") in output
+    # Initial configs define the map (skip) and locations so
+    # nginx -t passes before the backend's first sync.
+    assert "location = /__lmp_waf_challenge_check {" in output
+    assert "location @lmp_waf_challenge {" in output
+    assert "location @lmp_waf_challenge_failopen {" in output
+    # Threat feeds announced in dry-run with all four sources.
+    assert "threat-IP databases" in output
+    for name in ("firehol", "spamhaus", "tor", "ipsum"):
+        assert f"{name} ->" in output
+
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    feeds = _function_body(text, "download_threat_feeds")
+    assert "firehol/blocklist-ipsets" in feeds
+    assert "spamhaus.org/drop/drop.txt" in feeds
+    assert "spamhaus.org/drop/dropv6.txt" in feeds
+    assert "check.torproject.org/torbulkexitlist" in feeds
+    assert "stamparm/ipsum" in feeds
+    assert "warn " in feeds
+    assert "die " not in feeds
+    # Called beside download_geoip in both dry-run and real paths.
+    assert text.count("    download_threat_feeds\n") == 2

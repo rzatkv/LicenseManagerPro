@@ -195,3 +195,15 @@ def rate_limit_2fa(request: Request) -> None:
     """FastAPI dependency: stricter limit for the 2FA code exchange
     (5/min per IP) — TOTP codes must not be brute-forceable."""
     _check(_key(request, "2fa"), config.RATE_LIMIT_2FA_PER_MINUTE)
+
+
+def rate_limit_waf_challenge(request: Request) -> None:
+    """FastAPI dependency: WAF challenge page minting (30/min per IP)
+    — bounds stage-token creation by unauthenticated visitors."""
+    _check(_key(request, "waf_challenge"), 30)
+
+
+def rate_limit_waf_challenge_verify(request: Request) -> None:
+    """FastAPI dependency: WAF challenge verification attempts
+    (15/min per IP) — captcha answers must not be brute-forceable."""
+    _check(_key(request, "waf_challenge_verify"), 15)

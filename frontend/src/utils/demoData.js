@@ -452,6 +452,14 @@ function seed() {
                 waiting_room_rate_per_sec: 10,
                 threat_categories: {sqli: true, xss: true, cmdexec: true, traversal: true, scanner: true},
                 sensitive_words: [], scan_detection: true,
+                // Suspicious-IP challenge (challenge round): enabled in
+                // demo to showcase the card; backend default is off.
+                challenge: {
+                    enabled: true, cookie_hours: 24,
+                    sources: {threat_feeds: true, tor: true, behavioral: true},
+                    behavioral_block_threshold: 5, behavioral_window_minutes: 60,
+                    behavioral_rate_threshold: 600, pow_difficulty: 17, stage2_attempts: 3,
+                },
             },
             lists: {
                 "ip-whitelist": [
@@ -843,6 +851,11 @@ function loadDb() {
                 // backfill for demo DBs saved before this round.
                 if (!parsed.monitor) parsed.monitor = fresh.monitor;
                 if (!parsed.waf) parsed.waf = fresh.waf;
+                // Challenge round: backfill the nested challenge settings
+                // into demo DBs saved before this round.
+                if (parsed.waf.settings && !parsed.waf.settings.challenge) {
+                    parsed.waf.settings.challenge = fresh.waf.settings.challenge;
+                }
                 if (!parsed.cron) parsed.cron = fresh.cron;
                 if (!parsed.firewall) parsed.firewall = fresh.firewall;
                 if (!parsed.network) parsed.network = fresh.network;
@@ -4797,6 +4810,22 @@ export async function mockRequest(method, endpoint, body) {
                 requests_today: wafRequestsForDay(0),
                 last_apply: waf.last_apply,
                 settings: waf.settings,
+                challenge: {
+                    stats: {
+                        challenged_today: 37, passed_today: 29, failed_today: 8,
+                        challenged_total: 4123, passed_total: 3560, failed_total: 563,
+                    },
+                    feeds: [
+                        {name: "firehol", available: true, entries: 125430,
+                         updated_at: Math.floor(Date.now() / 1000) - 6 * 3600},
+                        {name: "spamhaus", available: true, entries: 1427,
+                         updated_at: Math.floor(Date.now() / 1000) - 26 * 3600},
+                        {name: "tor", available: true, entries: 1328,
+                         updated_at: Math.floor(Date.now() / 1000) - 3 * 3600},
+                        {name: "ipsum", available: true, entries: 152340,
+                         updated_at: Math.floor(Date.now() / 1000) - 50 * 3600},
+                    ],
+                },
             };
         }
         if (method === "GET" && barePath === "/waf/settings") {
@@ -4808,7 +4837,7 @@ export async function mockRequest(method, endpoint, body) {
             const allowed = ["enabled", "cc_enabled", "cc_rate_per_sec", "cc_burst", "cc_status",
                 "request_defense_threshold", "static_protection", "crawl_protection", "fake_spider",
                 "waiting_room", "waiting_room_rate_per_sec", "threat_categories", "sensitive_words",
-                "scan_detection"];
+                "scan_detection", "challenge"];
             for (const key of allowed) {
                 if (body && body[key] !== undefined) waf.settings[key] = body[key];
             }

@@ -1,6 +1,10 @@
-"""Country GeoIP lookup from the DB-IP free country-lite CSV.
+"""Country GeoIP lookup from the MaxMind GeoLite2 country CSV.
 
-The installer downloads ``dbip-country-lite-YYYY-MM.csv.gz`` to
+The installer downloads the GeoLite2 country CSVs redistributed by
+sapics/ip-location-db (GitHub releases; DB-IP country lite only as a
+fallback when that fails and no file exists yet - DB-IP mapped
+datacenter/VPN ranges to the registration country, e.g. a London
+address to FR) and merges them into
 ``<install>/waf/geoip-country.csv.gz``. Format per line (no header):
 ``start_ip,end_ip,CC`` for IPv4 and IPv6 ranges. This module loads it
 into sorted integer ranges and answers:
@@ -14,7 +18,8 @@ into sorted integer ranges and answers:
 A missing/corrupt file is NOT an error: every function degrades to
 "unknown country" so region rules simply never match and the rest of
 the WAF keeps working. The parsed data is cached and reloaded when
-the file's mtime/size changes (the installer refreshes it monthly).
+the file's mtime/size changes (the installer refreshes it on every
+repair, and on install when older than 7 days).
 """
 import bisect
 import csv
