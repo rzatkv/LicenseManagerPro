@@ -1181,7 +1181,7 @@ function check(name, cond, extra) {
   const monitorPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "monitor", "page.js"), "utf8");
   const monitorViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Monitor.js"), "utf8");
   check("monitor route is PermissionRoute monitor:read", monitorPageSrc.includes('permission="monitor:read"') && monitorPageSrc.includes('from "../../../views/Monitor"'));
-  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
+  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
   check("monitor i18n keys exist in en + fa", translationsSrc.includes('"nav.monitor": "System Monitor"') && translationsSrc.includes('"nav.monitor": "مانیتورینگ سیستم"') && translationsSrc.includes('"roles.perm.monitorRead": "View system monitor"') && translationsSrc.includes('"roles.perm.monitorRead": "مشاهده مانیتورینگ سیستم"') && translationsSrc.includes('"monitor.loadAverage": "Load Average"') && translationsSrc.includes('"monitor.loadAverage": "میانگین بار"') && translationsSrc.includes('"monitor.daysToSave": "Days to save"') && translationsSrc.includes('"monitor.daysToSave": "روزهای نگهداری داده"'));
   check("monitor view wires the four endpoints and never imports demoData", monitorViewSrc.includes('get("/monitor/status")') && monitorViewSrc.includes("/monitor/history?from=") && monitorViewSrc.includes('put("/monitor/settings"') && monitorViewSrc.includes('post("/monitor/clear"') && !monitorViewSrc.includes("demoData"));
   const monPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1229,7 +1229,7 @@ function check(name, cond, extra) {
   const wafPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "waf", "page.js"), "utf8");
   const wafViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Waf.js"), "utf8");
   check("waf route is PermissionRoute waf:read", wafPageSrc.includes('permission="waf:read"') && wafPageSrc.includes('from "../../../views/Waf"'));
-  check("menu: WAF sits after System Monitor in Control Center", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/waf"') && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/firewall"') && layoutSrc.includes('hasPermission("waf:read")') && layoutSrc.includes('t("nav.waf")'));
+  check("menu: WAF sits after System Monitor in Control Center", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/waf"') && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/firewall"') && layoutSrc.includes('hasPermission("waf:read")') && layoutSrc.includes('t("nav.waf")'));
   check("waf i18n keys exist in en + fa", translationsSrc.includes('"nav.waf": "WAF"') && translationsSrc.includes('"roles.perm.wafRead": "View WAF"') && translationsSrc.includes('"roles.perm.wafRead": "مشاهده WAF"') && translationsSrc.includes('"waf.tabOverview": "Overview"') && translationsSrc.includes('"waf.tabOverview": "نمای کلی"') && translationsSrc.includes('"waf.tabAttackMap": "Attack Map"') && translationsSrc.includes('"waf.tabAttackMap": "نقشه حمله"') && translationsSrc.includes('"waf.tabGlobal": "سراسری"'));
   check("waf view wires status/settings and never imports demoData", wafViewSrc.includes('get("/waf/status")') && wafViewSrc.includes('put("/waf/settings"') && !wafViewSrc.includes("demoData"));
   const wafPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1314,6 +1314,71 @@ function check(name, cond, extra) {
   const wafClearLog = await mockRequest("POST", "/waf/blockade/clear-log", {});
   const wafBlockadeAfterClear = await mockRequest("GET", "/waf/blockade?type=interception&date=all&page=1&per_page=10");
   check("waf clear-log empties the blockade records", wafClearLog.ok === true && wafBlockadeAfterClear.total === 0, JSON.stringify(wafBlockadeAfterClear && wafBlockadeAfterClear.total));
+
+  // Cron (cron round) — source guards (route, menu after WAF, i18n),
+  // then the full mock contract: tasks CRUD + toggle + execute, logs,
+  // schedule, script library, validation, manager 403s.
+  const cronPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "cron", "page.js"), "utf8");
+  const cronViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Cron.js"), "utf8");
+  const cronTasksSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "cron", "Tasks.js"), "utf8");
+  check("cron route is PermissionRoute cron:read", cronPageSrc.includes('permission="cron:read"') && cronPageSrc.includes('from "../../../views/Cron"'));
+  check("menu: Cron sits after WAF in Control Center", layoutSrc.indexOf('to: "/waf"') !== -1 && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/cron"') && layoutSrc.indexOf('to: "/cron"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/firewall"') && layoutSrc.includes('hasPermission("cron:read")') && layoutSrc.includes('t("nav.cron")') && layoutSrc.includes("Clock"));
+  check("cron i18n keys exist in en + fa", translationsSrc.includes('"nav.cron": "Cron"') && translationsSrc.includes('"nav.cron": "کرون"') && translationsSrc.includes('"roles.perm.cronRead": "View cron tasks"') && translationsSrc.includes('"roles.perm.cronRead": "مشاهده تسک‌های کرون"') && translationsSrc.includes('"cron.tabTasks": "Cron Tasks"') && translationsSrc.includes('"cron.tabTasks": "تسک‌های کرون"') && translationsSrc.includes('"cron.tabScheduling": "زمان‌بندی تسک"') && translationsSrc.includes('"cron.tabScripts": "کتابخانه اسکریپت"') && translationsSrc.includes('"cron.summary.daily": "هر روز ساعت {time}"'));
+  check("cron views wire the endpoints and never import demoData", cronTasksSrc.includes('get("/cron/tasks")') && cronTasksSrc.includes('post("/cron/tasks"') && cronTasksSrc.includes("/toggle") && cronTasksSrc.includes("/execute") && cronTasksSrc.includes("/logs") && !cronViewSrc.includes("demoData") && !cronTasksSrc.includes("demoData"));
+  const cronPermCatalog = await mockRequest("GET", "/roles/permissions");
+  check("permissions catalog lists cron:read", cronPermCatalog.includes("cron:read"));
+  const cronTasks = await mockRequest("GET", "/cron/tasks");
+  check("cron tasks seed covers every type with cycle + next_run_at", Array.isArray(cronTasks.tasks) && cronTasks.tasks.length >= 5 && ["shell", "backup_database", "backup_directory", "access_url", "cut_log"].every((type) => cronTasks.tasks.some((task) => task.type === type)) && cronTasks.tasks.filter((task) => task.enabled).every((task) => task.next_run_at && task.cycle && task.cycle.kind) && cronTasks.tasks.some((task) => !task.enabled && task.next_run_at === null), JSON.stringify(cronTasks.tasks && cronTasks.tasks.length));
+  const cronCreated = await mockRequest("POST", "/cron/tasks", {name: "check-demo task", type: "shell", enabled: true, cycle: {kind: "minutes", interval: 10, minute: null, hour: null, day_of_week: null, day_of_month: null}, execute_user: "lmp", script: "echo hi"});
+  check("cron task create returns task + crontab_synced", cronCreated.task.name === "check-demo task" && cronCreated.crontab_synced === true && cronCreated.task.next_run_at, JSON.stringify(cronCreated.task && cronCreated.task.id));
+  const cronDanger = await mockRequest("POST", "/cron/tasks", {name: "danger task", type: "shell", enabled: true, cycle: {kind: "daily", interval: null, minute: 0, hour: 4, day_of_week: null, day_of_month: null}, execute_user: "root", script: "shutdown -h now"});
+  check("cron dangerous script warns but still saves", Array.isArray(cronDanger.warnings) && cronDanger.warnings.length === 1 && cronDanger.task.id, JSON.stringify(cronDanger.warnings));
+  await mockRequest("DELETE", `/cron/tasks/${cronDanger.task.id}`);
+  let cronBadCycle = false;
+  try { await mockRequest("POST", "/cron/tasks", {name: "bad", type: "shell", cycle: {kind: "daily", minute: 99, hour: 1}, execute_user: "root", script: "echo"}); } catch (e) { cronBadCycle = e.status === 400; }
+  check("cron task create rejects minute 99 (400)", cronBadCycle);
+  let cronBadType = false;
+  try { await mockRequest("POST", "/cron/tasks", {name: "bad", type: "nope", cycle: {kind: "daily", minute: 0, hour: 1}, execute_user: "root"}); } catch (e) { cronBadType = e.status === 400; }
+  check("cron task create rejects unknown type (400)", cronBadType);
+  const cronUpdated = await mockRequest("PUT", `/cron/tasks/${cronCreated.task.id}`, {name: "check-demo task v2", type: "access_url", enabled: true, cycle: {kind: "hourly", interval: null, minute: 15, hour: null, day_of_week: null, day_of_month: null}, execute_user: "lmp", url: "https://example.com/health", user_agent: "check-demo"});
+  check("cron task update switches type + cycle", cronUpdated.task.name === "check-demo task v2" && cronUpdated.task.type === "access_url" && cronUpdated.task.cycle.kind === "hourly");
+  const cronToggled = await mockRequest("POST", `/cron/tasks/${cronCreated.task.id}/toggle`, {enabled: false});
+  check("cron toggle off clears next_run_at", cronToggled.task.enabled === false && cronToggled.task.next_run_at === null);
+  await mockRequest("POST", `/cron/tasks/${cronCreated.task.id}/toggle`, {enabled: true});
+  const cronExecuted = await mockRequest("POST", `/cron/tasks/${cronCreated.task.id}/execute`, {});
+  check("cron execute starts", cronExecuted.ok === true && cronExecuted.started === true);
+  const cronLogs = await mockRequest("GET", `/cron/tasks/${cronCreated.task.id}/logs`);
+  check("cron execute lands a manual success log", cronLogs.logs.length >= 1 && cronLogs.logs[0].trigger === "manual" && cronLogs.logs[0].status === "success" && cronLogs.logs[0].exit_code === 0 && typeof cronLogs.logs[0].output_tail === "string", JSON.stringify(cronLogs.logs && cronLogs.logs[0]));
+  const cronAfterExec = await mockRequest("GET", "/cron/tasks");
+  const cronExecTask = cronAfterExec.tasks.find((task) => task.id === cronCreated.task.id);
+  check("cron execute stamps last_run_at + last_status", !!cronExecTask.last_run_at && cronExecTask.last_status === "success");
+  const cronClearedLogs = await mockRequest("DELETE", `/cron/tasks/${cronCreated.task.id}/logs`);
+  const cronLogsAfterClear = await mockRequest("GET", `/cron/tasks/${cronCreated.task.id}/logs`);
+  check("cron log clear empties the history", cronClearedLogs.ok === true && cronLogsAfterClear.logs.length === 0);
+  const cronSchedule = await mockRequest("GET", "/cron/schedule");
+  check("cron schedule lists enabled tasks soonest first", Array.isArray(cronSchedule.upcoming) && cronSchedule.upcoming.length >= 5 && cronSchedule.upcoming.every((row, i, rows) => i === 0 || rows[i - 1].next_run_at <= row.next_run_at) && cronSchedule.upcoming[0].task_id && cronSchedule.upcoming[0].name && cronSchedule.upcoming[0].type, JSON.stringify(cronSchedule.upcoming && cronSchedule.upcoming.length));
+  const cronScripts = await mockRequest("GET", "/cron/scripts");
+  check("cron script library seeds scripts", Array.isArray(cronScripts.scripts) && cronScripts.scripts.length >= 3 && cronScripts.scripts[0].content);
+  const cronScriptCreated = await mockRequest("POST", "/cron/scripts", {name: "check script", description: "from check-demo", content: "echo check"});
+  check("cron script create", cronScriptCreated.script.name === "check script" && cronScriptCreated.script.id);
+  const cronScriptUpdated = await mockRequest("PUT", `/cron/scripts/${cronScriptCreated.script.id}`, {name: "check script v2", description: null, content: "echo check v2"});
+  check("cron script update", cronScriptUpdated.script.name === "check script v2" && cronScriptUpdated.script.content === "echo check v2");
+  const cronScriptDeleted = await mockRequest("DELETE", `/cron/scripts/${cronScriptCreated.script.id}`);
+  check("cron script delete", cronScriptDeleted.ok === true);
+  const cronDeleted = await mockRequest("DELETE", `/cron/tasks/${cronCreated.task.id}`);
+  check("cron task delete ok + crontab_synced", cronDeleted.ok === true && cronDeleted.crontab_synced === true);
+  let cronMissing404 = false;
+  try { await mockRequest("GET", "/cron/tasks/999999/logs"); } catch (e) { cronMissing404 = e.status === 404; }
+  check("cron logs for a missing task 404", cronMissing404);
+  // Manager holds no cron:read and is not the main admin.
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  let cronMgr403 = false;
+  try { await mockRequest("GET", "/cron/tasks"); } catch (e) { cronMgr403 = e.status === 403; }
+  check("manager without cron:read gets 403 on cron tasks", cronMgr403);
+  let cronMgrCreate403 = false;
+  try { await mockRequest("POST", "/cron/tasks", {name: "x", type: "shell", cycle: {kind: "daily", minute: 0, hour: 1}, execute_user: "root", script: "echo"}); } catch (e) { cronMgrCreate403 = e.status === 403; }
+  check("manager cannot create cron tasks (403)", cronMgrCreate403);
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

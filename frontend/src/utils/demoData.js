@@ -191,6 +191,9 @@ const DEMO_DOC_IMAGE = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xml
 
 function seed() {
     const now = new Date().toISOString();
+    // Cron round: seed last-run / log timestamps a few hours back so
+    // the task list reads like a live panel on first open.
+    const hoursAgo = (hours) => new Date(Date.now() - hours * 3600 * 1000).toISOString();
     const productGroups = [
         {id: 1, name: "Server Tools", slug: "server-tools", description: "Control panels and server software.", color: "#7B6CFF", sort_order: 0, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
         {id: 2, name: "Business Apps", slug: "business-apps", description: "CRM, helpdesk and office tools.", color: "#C1165E", sort_order: 1, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
@@ -493,6 +496,90 @@ function seed() {
             nextListId: 11, nextRegionId: 4, nextTrafficId: 3, nextCustomId: 3,
             cleared_at: 0, last_apply: null,
         },
+        // Cron demo state (cron round): tasks of every type, the script
+        // library and per-task execution logs persist; next_run_at is
+        // computed from the cycle per request (see the cron handlers
+        // at the end of mockRequest), like the monitor series.
+        cron: {
+            tasks: [
+                {id: 1, name: "Renew Let's Encrypt Certificate", type: "shell", enabled: true,
+                 cycle: {kind: "daily", interval: null, minute: 38, hour: 2, day_of_week: null, day_of_month: null},
+                 execute_user: "root", script: "certbot renew --quiet\nnginx -s reload",
+                 url: null, user_agent: null, backup_dir: null, keep_count: null,
+                 source_path: null, exclusions: null,
+                 last_run_at: hoursAgo(9), last_status: "success", created_at: isoDaysAgo(30)},
+                {id: 2, name: "Backup Database [ALL]", type: "backup_database", enabled: true,
+                 cycle: {kind: "daily", interval: null, minute: 30, hour: 1, day_of_week: null, day_of_month: null},
+                 execute_user: "root", script: null, url: null, user_agent: null,
+                 backup_dir: "/www/backup/database", keep_count: 3,
+                 source_path: null, exclusions: null,
+                 last_run_at: hoursAgo(10), last_status: "success", created_at: isoDaysAgo(28)},
+                {id: 3, name: "Backup Directory [/www/wwwroot]", type: "backup_directory", enabled: true,
+                 cycle: {kind: "weekly", interval: null, minute: 30, hour: 1, day_of_week: 1, day_of_month: null},
+                 execute_user: "root", script: null, url: null, user_agent: null,
+                 backup_dir: "/www/backup/site", keep_count: 3,
+                 source_path: "/www/wwwroot", exclusions: "*/cache\n*.log",
+                 last_run_at: isoDaysAgo(2), last_status: "success", created_at: isoDaysAgo(28)},
+                {id: 4, name: "Warm up homepage cache", type: "access_url", enabled: true,
+                 cycle: {kind: "minutes", interval: 5, minute: null, hour: null, day_of_week: null, day_of_month: null},
+                 execute_user: "lmp", script: null, url: "https://example.com/",
+                 user_agent: "Mozilla/5.0 (compatible; LicenseManagerPro/1.0)",
+                 backup_dir: null, keep_count: null, source_path: null, exclusions: null,
+                 last_run_at: hoursAgo(0.1), last_status: "success", created_at: isoDaysAgo(12)},
+                {id: 5, name: "Cut Log [ALL]", type: "cut_log", enabled: true,
+                 cycle: {kind: "daily", interval: null, minute: 30, hour: 1, day_of_week: null, day_of_month: null},
+                 execute_user: "root", script: null, url: null, user_agent: null,
+                 backup_dir: null, keep_count: 180,
+                 source_path: "/www/wwwlogs/access.log", exclusions: null,
+                 last_run_at: hoursAgo(10), last_status: "success", created_at: isoDaysAgo(28)},
+                {id: 6, name: "[Do Not Delete] Scheduled task check", type: "shell", enabled: false,
+                 cycle: {kind: "hourly", interval: null, minute: 0, hour: null, day_of_week: null, day_of_month: null},
+                 execute_user: "root", script: "systemctl is-active license-manager",
+                 url: null, user_agent: null, backup_dir: null, keep_count: null,
+                 source_path: null, exclusions: null,
+                 last_run_at: isoDaysAgo(1), last_status: "failed", created_at: isoDaysAgo(20)},
+                {id: 7, name: "Monthly license report", type: "shell", enabled: true,
+                 cycle: {kind: "monthly", interval: null, minute: 0, hour: 3, day_of_week: null, day_of_month: 1},
+                 execute_user: "lmp", script: "echo \"monthly report\" > /www/backup/report.txt",
+                 url: null, user_agent: null, backup_dir: null, keep_count: null,
+                 source_path: null, exclusions: null,
+                 last_run_at: isoDaysAgo(13), last_status: "success", created_at: isoDaysAgo(25)},
+            ],
+            scripts: [
+                {id: 1, name: "Clean temporary files", description: "Remove stale files from /tmp",
+                 content: "find /tmp -type f -mtime +7 -delete\necho done", created_at: isoDaysAgo(20)},
+                {id: 2, name: "Check disk space", description: "Print disk usage of the root filesystem",
+                 content: "df -h /", created_at: isoDaysAgo(18)},
+                {id: 3, name: "Renew SSL certificate", description: "Renew certificates and reload nginx",
+                 content: "certbot renew --quiet\nnginx -s reload", created_at: isoDaysAgo(15)},
+            ],
+            logs: {
+                "1": [
+                    {id: 1, started_at: hoursAgo(9), finished_at: hoursAgo(8.99), duration_seconds: 24,
+                     exit_code: 0, status: "success", trigger: "cron",
+                     output_tail: "Certificate not yet due for renewal\nnginx: configuration file test is successful"},
+                    {id: 2, started_at: isoDaysAgo(1), finished_at: isoDaysAgo(1), duration_seconds: 31,
+                     exit_code: 0, status: "success", trigger: "cron",
+                     output_tail: "Certificate not yet due for renewal"},
+                ],
+                "2": [
+                    {id: 3, started_at: hoursAgo(10), finished_at: hoursAgo(9.98), duration_seconds: 68,
+                     exit_code: 0, status: "success", trigger: "cron",
+                     output_tail: "mysqldump: license_manager -> /www/backup/database/license_manager.sql.gz (4.2 MB)"},
+                ],
+                "4": [
+                    {id: 4, started_at: hoursAgo(0.1), finished_at: hoursAgo(0.1), duration_seconds: 1,
+                     exit_code: 0, status: "success", trigger: "cron",
+                     output_tail: "GET https://example.com/ -> 200 (184 ms)"},
+                ],
+                "6": [
+                    {id: 5, started_at: isoDaysAgo(1), finished_at: isoDaysAgo(1), duration_seconds: 2,
+                     exit_code: 3, status: "failed", trigger: "manual",
+                     output_tail: "inactive"},
+                ],
+            },
+            nextTaskId: 8, nextScriptId: 4, nextLogId: 6,
+        },
         firewall: {
             enabled: true,
             backend: "ufw",
@@ -756,6 +843,7 @@ function loadDb() {
                 // backfill for demo DBs saved before this round.
                 if (!parsed.monitor) parsed.monitor = fresh.monitor;
                 if (!parsed.waf) parsed.waf = fresh.waf;
+                if (!parsed.cron) parsed.cron = fresh.cron;
                 if (!parsed.firewall) parsed.firewall = fresh.firewall;
                 if (!parsed.network) parsed.network = fresh.network;
                 if (!parsed.database) parsed.database = fresh.database;
@@ -2745,7 +2833,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
+            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "cron:read", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -5205,6 +5293,286 @@ export async function mockRequest(method, endpoint, body) {
             waf.custom = fresh.custom;
             const apply = wafApply("waf.config.restore_defaults", {});
             return {ok: true, apply};
+        }
+    }
+
+    // ---- Cron (cron round) ---------------------------------------------
+    // Tasks/scripts/logs persist in db.cron (CRUD is stateful);
+    // next_run_at is computed from the cycle per request. Reads need
+    // cron:read, mutations are main-admin only, mirroring the
+    // contract. Mutations answer crontab_synced: true (the demo has
+    // no system crontab to fail) and warn on dangerous commands.
+    if (parts[0] === "cron") {
+        if (!db.cron) db.cron = seed().cron;
+        const cron = db.cron;
+        const cronRead = () => requirePermission("cron:read");
+        const cronAdmin = () => requireRole(["admin"]);
+        const CRON_TYPES = ["shell", "backup_database", "backup_directory", "access_url", "cut_log"];
+        const CRON_KINDS = ["minutes", "hourly", "daily", "weekly", "monthly"];
+        const DANGEROUS = /\b(shutdown|mkfs|passwd|chpasswd|mke2fs)\b|init\s+0|--stdin/;
+
+        const cycleMatches = (cycle, date) => {
+            if (!cycle) return false;
+            switch (cycle.kind) {
+                case "minutes":
+                    return date.getMinutes() % (Number(cycle.interval) || 1) === 0;
+                case "hourly":
+                    return date.getMinutes() === (Number(cycle.minute) || 0);
+                case "daily":
+                    return date.getHours() === (Number(cycle.hour) || 0)
+                        && date.getMinutes() === (Number(cycle.minute) || 0);
+                case "weekly":
+                    return date.getDay() === (Number(cycle.day_of_week) || 0)
+                        && date.getHours() === (Number(cycle.hour) || 0)
+                        && date.getMinutes() === (Number(cycle.minute) || 0);
+                case "monthly":
+                    return date.getDate() === (Number(cycle.day_of_month) || 1)
+                        && date.getHours() === (Number(cycle.hour) || 0)
+                        && date.getMinutes() === (Number(cycle.minute) || 0);
+                default:
+                    return false;
+            }
+        };
+        // Next whole minute matching the cycle (minute-step scan; the
+        // longest cycle is monthly, so 40 days always finds one).
+        const nextRunAt = (cycle, from) => {
+            const start = new Date(from || Date.now());
+            start.setSeconds(0, 0);
+            start.setMinutes(start.getMinutes() + 1);
+            for (let i = 0; i < 40 * 24 * 60; i++) {
+                const candidate = new Date(start.getTime() + i * 60000);
+                if (cycleMatches(cycle, candidate)) return candidate.toISOString();
+            }
+            return null;
+        };
+        const publicTask = (task) => ({
+            ...task,
+            next_run_at: task.enabled ? nextRunAt(task.cycle) : null,
+        });
+        const findTask = (id) => {
+            const task = cron.tasks.find((row) => row.id === Number(id));
+            if (!task) fail(404, "Cron task not found");
+            return task;
+        };
+        const findScript = (id) => {
+            const script = cron.scripts.find((row) => row.id === Number(id));
+            if (!script) fail(404, "Cron script not found");
+            return script;
+        };
+
+        const validateTask = (input) => {
+            if (!input || !String(input.name || "").trim()) fail(400, "Task name is required");
+            if (!CRON_TYPES.includes(input.type)) fail(400, "Unknown task type");
+            const cycle = input.cycle || {};
+            if (!CRON_KINDS.includes(cycle.kind)) fail(400, "Unknown cycle kind");
+            const intIn = (value, min, max, label) => {
+                if (!Number.isInteger(Number(value)) || Number(value) < min || Number(value) > max) {
+                    fail(400, `${label} must be between ${min} and ${max}`);
+                }
+            };
+            if (cycle.kind === "minutes") intIn(cycle.interval, 1, 59, "Interval");
+            if (cycle.kind !== "minutes") intIn(cycle.minute, 0, 59, "Minute");
+            if (["daily", "weekly", "monthly"].includes(cycle.kind)) intIn(cycle.hour, 0, 23, "Hour");
+            if (cycle.kind === "weekly") intIn(cycle.day_of_week, 0, 6, "Day of week");
+            if (cycle.kind === "monthly") intIn(cycle.day_of_month, 1, 31, "Day of month");
+            if (input.execute_user && !["root", "lmp"].includes(input.execute_user)) {
+                fail(400, "Execute user must be root or lmp");
+            }
+            if (input.type === "shell" && !String(input.script || "").trim()) {
+                fail(400, "Script content is required");
+            }
+            if (input.type === "access_url" && !/^https?:\/\/\S+$/.test(String(input.url || "").trim())) {
+                fail(400, "A valid URL is required");
+            }
+            if (["backup_database", "backup_directory"].includes(input.type)
+                && !String(input.backup_dir || "").trim()) {
+                fail(400, "Backup directory is required");
+            }
+            if (input.type === "backup_directory" && !String(input.source_path || "").trim()) {
+                fail(400, "Source directory is required");
+            }
+            if (input.type === "cut_log" && !String(input.source_path || "").trim()) {
+                fail(400, "Log file path is required");
+            }
+            if (["backup_database", "backup_directory", "cut_log"].includes(input.type)) {
+                intIn(input.keep_count, 1, 365, "Keep count");
+            }
+        };
+        const taskFields = (input) => ({
+            name: String(input.name).trim(),
+            type: input.type,
+            enabled: input.enabled !== false,
+            cycle: {
+                kind: input.cycle.kind,
+                interval: input.cycle.interval == null ? null : Number(input.cycle.interval),
+                minute: input.cycle.minute == null ? null : Number(input.cycle.minute),
+                hour: input.cycle.hour == null ? null : Number(input.cycle.hour),
+                day_of_week: input.cycle.day_of_week == null ? null : Number(input.cycle.day_of_week),
+                day_of_month: input.cycle.day_of_month == null ? null : Number(input.cycle.day_of_month),
+            },
+            execute_user: input.execute_user || "root",
+            script: input.script || null,
+            url: input.url || null,
+            user_agent: input.user_agent || null,
+            backup_dir: input.backup_dir || null,
+            keep_count: input.keep_count == null ? null : Number(input.keep_count),
+            source_path: input.source_path || null,
+            exclusions: input.exclusions || null,
+        });
+        const taskWarnings = (task) => (
+            task.type === "shell" && task.script && DANGEROUS.test(task.script)
+                ? ["The script contains a dangerous command (shutdown, mkfs, passwd, ...)."]
+                : []
+        );
+        const cronMutation = (action, entityId, details, extra) => {
+            logAudit(action, "cron_task", entityId, details || {});
+            save();
+            return {ok: true, crontab_synced: true, ...(extra || {})};
+        };
+
+        if (method === "GET" && barePath === "/cron/tasks") {
+            cronRead();
+            return {tasks: cron.tasks.map(publicTask)};
+        }
+        if (method === "POST" && barePath === "/cron/tasks") {
+            cronAdmin();
+            validateTask(body);
+            const task = {
+                id: cron.nextTaskId++,
+                ...taskFields(body),
+                last_run_at: null,
+                last_status: null,
+                created_at: new Date().toISOString(),
+            };
+            cron.tasks.push(task);
+            return cronMutation("cron.task.create", task.id, {name: task.name, type: task.type},
+                {task: publicTask(task), warnings: taskWarnings(task)});
+        }
+        if (method === "GET" && barePath === "/cron/schedule") {
+            cronRead();
+            const upcoming = cron.tasks
+                .filter((task) => task.enabled)
+                .map((task) => ({
+                    task_id: task.id, name: task.name, type: task.type,
+                    next_run_at: nextRunAt(task.cycle),
+                }))
+                .filter((row) => row.next_run_at)
+                .sort((a, b) => a.next_run_at.localeCompare(b.next_run_at));
+            return {upcoming};
+        }
+        if (method === "GET" && barePath === "/cron/scripts") {
+            cronRead();
+            return {scripts: cron.scripts};
+        }
+        if (method === "POST" && barePath === "/cron/scripts") {
+            cronAdmin();
+            if (!body || !String(body.name || "").trim()) fail(400, "Script name is required");
+            if (!String(body.content || "").trim()) fail(400, "Script content is required");
+            const script = {
+                id: cron.nextScriptId++,
+                name: String(body.name).trim(),
+                description: body.description || null,
+                content: body.content,
+                created_at: new Date().toISOString(),
+            };
+            cron.scripts.push(script);
+            logAudit("cron.script.create", "cron_script", script.id, {name: script.name});
+            save();
+            return {ok: true, script};
+        }
+        if (parts[1] === "scripts" && parts.length === 3) {
+            if (method === "PUT") {
+                cronAdmin();
+                const script = findScript(parts[2]);
+                if (!body || !String(body.name || "").trim()) fail(400, "Script name is required");
+                if (!String(body.content || "").trim()) fail(400, "Script content is required");
+                script.name = String(body.name).trim();
+                script.description = body.description || null;
+                script.content = body.content;
+                logAudit("cron.script.update", "cron_script", script.id, {name: script.name});
+                save();
+                return {ok: true, script};
+            }
+            if (method === "DELETE") {
+                cronAdmin();
+                const script = findScript(parts[2]);
+                cron.scripts = cron.scripts.filter((row) => row.id !== script.id);
+                logAudit("cron.script.delete", "cron_script", script.id, {name: script.name});
+                save();
+                return {ok: true};
+            }
+        }
+        if (parts[1] === "tasks" && parts.length === 3) {
+            if (method === "PUT") {
+                cronAdmin();
+                const task = findTask(parts[2]);
+                validateTask(body);
+                Object.assign(task, taskFields(body));
+                return cronMutation("cron.task.update", task.id, {name: task.name, type: task.type},
+                    {task: publicTask(task), warnings: taskWarnings(task)});
+            }
+            if (method === "DELETE") {
+                cronAdmin();
+                const task = findTask(parts[2]);
+                cron.tasks = cron.tasks.filter((row) => row.id !== task.id);
+                delete cron.logs[String(task.id)];
+                return cronMutation("cron.task.delete", task.id, {name: task.name});
+            }
+        }
+        if (parts[1] === "tasks" && parts.length === 4 && parts[3] === "toggle" && method === "POST") {
+            cronAdmin();
+            const task = findTask(parts[2]);
+            task.enabled = !!(body && body.enabled);
+            return cronMutation("cron.task.toggle", task.id,
+                {name: task.name, enabled: task.enabled}, {task: publicTask(task)});
+        }
+        if (parts[1] === "tasks" && parts.length === 4 && parts[3] === "execute" && method === "POST") {
+            cronAdmin();
+            const task = findTask(parts[2]);
+            const failed = task.type === "shell" && /\bexit\s+[1-9]/.test(task.script || "");
+            const nowIso = new Date().toISOString();
+            const outputByType = {
+                shell: failed ? "script exited with an error" : "done",
+                backup_database: `mysqldump -> ${task.backup_dir}/database.sql.gz`,
+                backup_directory: `tar -> ${task.backup_dir}/directory.tar.gz`,
+                access_url: `GET ${task.url} -> 200`,
+                cut_log: `rotated ${task.source_path}`,
+            };
+            const entry = {
+                id: cron.nextLogId++,
+                started_at: nowIso,
+                finished_at: nowIso,
+                duration_seconds: failed ? 1 : 3,
+                exit_code: failed ? 1 : 0,
+                status: failed ? "failed" : "success",
+                trigger: "manual",
+                output_tail: outputByType[task.type] || "done",
+            };
+            const key = String(task.id);
+            if (!Array.isArray(cron.logs[key])) cron.logs[key] = [];
+            cron.logs[key].unshift(entry);
+            task.last_run_at = nowIso;
+            task.last_status = entry.status;
+            logAudit("cron.task.execute", "cron_task", task.id, {name: task.name});
+            save();
+            return {ok: true, started: true};
+        }
+        if (parts[1] === "tasks" && parts.length === 4 && parts[3] === "logs") {
+            if (method === "GET") {
+                cronRead();
+                const task = findTask(parts[2]);
+                const logs = [...(cron.logs[String(task.id)] || [])]
+                    .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
+                return {logs};
+            }
+            if (method === "DELETE") {
+                cronAdmin();
+                const task = findTask(parts[2]);
+                cron.logs[String(task.id)] = [];
+                logAudit("cron.log.clear", "cron_task", task.id, {name: task.name});
+                save();
+                return {ok: true};
+            }
         }
     }
 

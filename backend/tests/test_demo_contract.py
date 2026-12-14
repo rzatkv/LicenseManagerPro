@@ -99,14 +99,14 @@ def test_demo_module_copy_matches_manifest():
 
 
 def test_permissions_match_demo_mock():
-    """F14: the 33 permission keys exist once in the backend and once in
+    """F14: the 34 permission keys exist once in the backend and once in
     the demo mock (GET /roles/permissions list)."""
     demo = _read(FRONTEND / "utils" / "demoData.js")
     m = re.search(r'return \["api_keys:create"((?:, "[^"]+")*)\];', demo)
     assert m, "demo permission list not found"
     demo_perms = {"api_keys:create"} | set(re.findall(r'"([^"]+)"', m.group(1)))
     assert sorted(demo_perms) == ALL_PERMISSIONS
-    assert len(demo_perms) == 33
+    assert len(demo_perms) == 34  # + cron:read (Cron round)
 
 
 def test_manager_seed_matches_demo():

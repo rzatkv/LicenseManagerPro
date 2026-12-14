@@ -440,13 +440,17 @@ def get_logo_file(name: str):
     inside the uploads dir; anything else 404s."""
     path, media_type = logo_upload_service.logo_file_path(name)
     # Audit fix C-F3: an SVG is an XML document a browser can execute
-    # when navigated to directly, so it is served as a download, never
-    # inline. (The API CSP default-src 'none' is a second layer; the
-    # attachment disposition is the one that stops direct execution.)
-    # Raster logos stay inline — they cannot run code.
+    # when navigated to directly. It was served as an attachment,
+    # but browsers then REFUSE it as the tab favicon (2026-12-14:
+    # the configured SVG logo showed in the sidebar yet the tab
+    # kept the factory icon). Inline + a sandbox CSP is the safe
+    # standard: direct navigation renders it in an opaque origin
+    # with scripting disabled (the API-wide CSP default-src 'none'
+    # is a second layer), while <img>/favicon use works normally.
     headers = {"Cache-Control": "public, max-age=31536000, immutable"}
     if media_type == "image/svg+xml":
-        headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        headers["X-Content-Type-Options"] = "nosniff"
     return FileResponse(
         path,
         media_type=media_type,
