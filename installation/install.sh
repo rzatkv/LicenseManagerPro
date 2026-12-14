@@ -13,8 +13,13 @@
 #     Let's Encrypt certificate for <ip>.sslip.io (90 days, auto-renewed)
 #   - sudoers drop-in /etc/sudoers.d/license-manager granting the service
 #     user passwordless sudo for ONLY the exact firewall / `ip` commands
-#     the backend runs (via sudo -n) plus /bin/bash -l for the web
-#     terminal; validated with visudo before install
+#     the backend runs (via sudo -n), /bin/bash -l for the web terminal,
+#     and `nginx -t` + `systemctl reload nginx` for WAF config applies;
+#     validated with visudo before install
+#   - WAF (web application firewall) at the nginx layer: http/server
+#     includes under $INSTALL_DIR/waf/, JSON access log, GeoIP country
+#     database; initial config is pass-through, the backend applies
+#     the real rules from the panel settings on startup
 #   - Production-tree cleanliness: the deployed tree holds runtime files
 #     only - no tests, skills, AI/agent traces or .git (pruned after the
 #     code step, verified again at the end; a violation fails the install)
@@ -32,7 +37,7 @@
 set -euo pipefail
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-    sed -n '2,27p' "$0"
+    sed -n '2,32p' "$0"
     printf '\nUsage: sudo ./install.sh [options]\n'
     printf '       sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/installation/install.sh)"\n'
     printf '\nOptions:\n'
@@ -409,14 +414,542 @@ sync_runtime_from_clone() {
 }
 
 # ---------------------------------------------------------------------------
+# WAF (web application firewall) at the nginx layer (2026-12-14)
+# ---------------------------------------------------------------------------
+# The backend owns the WAF rules: it regenerates $INSTALL_DIR/waf/
+# waf-http.conf (http context) and waf-server.conf (server context)
+# from the panel settings on startup and on every WAF change, then
+# applies them with `sudo -n nginx -t` + `sudo -n systemctl reload
+# nginx` (the two sudoers entries added for exactly that). The
+# installer only lays the groundwork so nginx can start before the
+# backend's first sync:
+#   * $INSTALL_DIR/waf/ (755, service user) with INITIAL pass-through
+#     waf-http.conf / waf-server.conf, written ONLY when absent - a
+#     backend-generated file is never overwritten, so --repair keeps
+#     the live rules exactly as they are.
+#   * waf-access.log (service-user:www-data|nginx, 664): the nginx
+#     master opens it as root and workers write through the inherited
+#     fd; the backend (service user) reads and truncates it. A
+#     logrotate file (daily, rotate 14, copytruncate) bounds its size.
+#   * An idempotent `include .../waf-http.conf;` inside the http { }
+#     block of /etc/nginx/nginx.conf, and `include .../waf-server.conf;`
+#     inside the vhost server block (render_nginx_vhost). After
+#     certbot rewrites the vhost for HTTPS, the include is verified in
+#     every serving server block and re-inserted if certbot
+#     dropped it - gated by `nginx -t`, reverted on failure, warn-only:
+#     a WAF wiring problem must never take the site down.
+#   * The DB-IP free country database (geoip-country.csv.gz) for
+#     region rules / the attack map, refreshed when missing or older
+#     than 35 days; download failures are warn-only.
+# Variable/log contract (shared with the backend generator):
+# $lmp_waf_action ("pass" or a status-code string), $lmp_waf_reason,
+# $lmp_waf_cc_key (limit_req key, "" = exempt), log_format lmp_waf
+# (escape=json, keys time/ip/method/uri/status/bytes/request_time/
+# upstream_time/ua/reason/limit_status, all quoted strings).
+# The waf/ runtime files (waf-http.conf, waf-server.conf,
+# waf-access.log, geoip-country.csv.gz) match none of the
+# production-tree prune lists above, so the final verification
+# passes with them present (locked by backend/tests/
+# test_installer_waf.py).
+NGINX_MAIN_CONF="/etc/nginx/nginx.conf"
+WAF_LOGROTATE_FILE="/etc/logrotate.d/license-manager-waf"
+
+render_waf_http_conf() { # initial http-context WAF config (pass-through)
+    cat <<'EOF'
+# LicenseManagerPro WAF - initial http-context config written by
+# install.sh (only when absent). The backend regenerates this file
+# from the panel WAF settings on startup and on every WAF change;
+# do not edit by hand - changes are overwritten on the next apply.
+# Pass-through defaults: every request passes until the backend
+# applies the real rules (seconds after first start).
+
+# Loopback is always whitelisted (panel health checks, local curl).
+geo $lmp_waf_ip_white {
+    default 0;
+    127.0.0.1 1;
+    ::1 1;
+}
+
+# Decision variables consumed by waf-server.conf. The backend
+# generator replaces these maps with the full rule chain
+# (IP whitelist > IP blacklist > UA/URL lists > region > custom
+# rules > threat patterns > CC/traffic limiting).
+map $remote_addr $lmp_waf_action {
+    default "pass";
+}
+
+map $remote_addr $lmp_waf_reason {
+    default "pass";
+}
+
+# limit_req key for CC limiting: an empty key means the request is
+# not accounted (loopback is exempt).
+map $lmp_waf_ip_white $lmp_waf_cc_key {
+    1 "";
+    default $binary_remote_addr;
+}
+
+# CC zone (backend default: 20 req/s per IP). Defined here so the
+# backend-generated waf-server.conf can reference it immediately;
+# the initial server config deliberately does NOT enforce it yet
+# (see the comment in waf-server.conf).
+limit_req_zone $lmp_waf_cc_key zone=lmp_waf_cc:10m rate=20r/s;
+
+# One JSON object per request; the backend parses this log for the
+# WAF overview / blockade / attack-map pages. The keys are
+# contractual - the backend generator emits the identical format.
+log_format lmp_waf escape=json
+    '{"time":"$time_iso8601","ip":"$remote_addr","method":"$request_method",'
+    '"uri":"$request_uri","status":"$status","bytes":"$body_bytes_sent",'
+    '"request_time":"$request_time","upstream_time":"$upstream_response_time",'
+    '"ua":"$http_user_agent","reason":"$lmp_waf_reason",'
+    '"limit_status":"$limit_req_status"}';
+EOF
+}
+
+render_waf_server_conf() { # initial server-context WAF config (pass-through)
+    cat <<EOF
+# LicenseManagerPro WAF - initial server-context config written by
+# install.sh (only when absent). The backend regenerates this file
+# from the panel WAF settings on startup and on every WAF change;
+# do not edit by hand - changes are overwritten on the next apply.
+#
+# Pass-through on purpose: NO limit_req enforcement until the
+# backend's startup sync applies the real settings (CC 20 req/s,
+# burst 40 by default). Enforcing CC before the backend first runs
+# could 503 the first-login asset burst, and if the backend failed
+# to start, the site would be rate-limited by a config nobody can
+# tune from the panel yet. The zones/maps already exist in
+# waf-http.conf, so the backend's file swap is seamless. The access
+# log and the action if-blocks below are live immediately, so WAF
+# logging works from the very first request.
+#
+# Note: this access_log replaces the http-level default for this
+# vhost (nginx does not inherit access_log into a server block that
+# defines its own), so panel traffic is logged here, in the JSON
+# lmp_waf format the backend parses, instead of the main nginx
+# access log.
+
+access_log $INSTALL_DIR/waf/waf-access.log lmp_waf;
+
+if (\$lmp_waf_action = "200") { return 200; }
+if (\$lmp_waf_action = "444") { return 444; }
+if (\$lmp_waf_action = "403") { return 403; }
+if (\$lmp_waf_action = "404") { return 404; }
+if (\$lmp_waf_action = "502") { return 502; }
+if (\$lmp_waf_action = "503") { return 503; }
+EOF
+}
+
+render_waf_logrotate() { # $1 = nginx worker group (www-data | nginx)
+    cat <<EOF
+# LicenseManagerPro WAF access log - generated by install.sh.
+# copytruncate: the nginx master keeps its open fd, so no reopen
+# signal or reload is needed after rotation, and the file keeps its
+# $SERVICE_USER:$1 ownership/mode for the backend reader.
+$INSTALL_DIR/waf/waf-access.log {
+    daily
+    rotate 14
+    compress
+    missingok
+    notifempty
+    copytruncate
+    su $SERVICE_USER $1
+}
+EOF
+}
+
+# waf_insert_http_include FILE - ensure the WAF http include sits
+# inside the first http { } block of FILE. Prints "inserted" or
+# "already-present"; exits non-zero (file untouched) when there is
+# no usable http { line. A stale include pointing at another install
+# dir is corrected in place instead of duplicated (a duplicate
+# include would redefine the maps/log_format and fail nginx -t).
+waf_insert_http_include() {
+    python3 - "$1" "    include $INSTALL_DIR/waf/waf-http.conf;" <<'PYEOF'
+import re
+import sys
+
+path, include_line = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines(keepends=True)
+except OSError as exc:
+    print(f"cannot read {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+stale = re.compile(r"\s*include\s+\S*waf-http\.conf\s*;")
+for idx, line in enumerate(lines):
+    if line.lstrip().startswith("#"):
+        continue
+    if stale.match(line):
+        if line.strip() == include_line.strip():
+            print("already-present")
+            sys.exit(0)
+        lines[idx] = include_line + "\n"
+        break
+else:
+    for idx, line in enumerate(lines):
+        if re.match(r"\s*http\s*\{", line):
+            # A one-line http {} block: inserting after it would put
+            # the include outside the http context. Refuse to guess.
+            if "}" in line.split("{", 1)[1]:
+                print(
+                    f"{path}: the http block opens and closes on one "
+                    "line; refusing to guess where the include belongs",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            lines.insert(idx + 1, include_line + "\n")
+            break
+    else:
+        print(f"{path}: no 'http {{' line found", file=sys.stderr)
+        sys.exit(1)
+
+try:
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.writelines(lines)
+except OSError as exc:
+    print(f"cannot write {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+print("inserted")
+PYEOF
+}
+
+# waf_insert_server_include FILE - ensure every serving server
+# block in FILE (the vhost, after certbot rewrote it) contains the
+# WAF server include. Prints "changed" or "unchanged"; exits
+# non-zero (file untouched) on a parse failure. Certbot's
+# non-serving blocks (the HTTP->HTTPS redirect block: return 301,
+# no locations, no root) are skipped: the include is pointless
+# there and its access_log would double-log redirects.
+waf_insert_server_include() {
+    python3 - "$1" "    include $INSTALL_DIR/waf/waf-server.conf;" <<'PYEOF'
+import re
+import sys
+
+path, include_line = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines(keepends=True)
+except OSError as exc:
+    print(f"cannot read {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+
+def code_only(line):
+    # For brace counting: drop comment lines, quoted strings (the
+    # vhost CSP header is full of semicolons) and trailing comments.
+    if line.lstrip().startswith("#"):
+        return ""
+    line = re.sub(r'"[^"]*"', '""', line)
+    if "#" in line:
+        line = line.split("#", 1)[0]
+    return line
+
+
+blocks = []
+idx = 0
+while idx < len(lines):
+    if re.match(r"\s*server\s*\{", lines[idx]):
+        depth = 0
+        end = None
+        for j in range(idx, len(lines)):
+            code = code_only(lines[j])
+            depth += code.count("{") - code.count("}")
+            if depth == 0:
+                end = j
+                break
+        if end is None:
+            print(
+                f"{path}: unbalanced braces in the server block "
+                f"starting at line {idx + 1}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        blocks.append((idx, end))
+        idx = end + 1
+    else:
+        idx += 1
+
+if not blocks:
+    print(f"{path}: no server block found", file=sys.stderr)
+    sys.exit(1)
+
+insert_at = []
+for start, end in blocks:
+    block = lines[start:end + 1]
+    has_include = any(
+        "waf-server.conf" in line and not line.lstrip().startswith("#")
+        for line in block
+    )
+    if has_include:
+        continue
+    block_text = "".join(block)
+    # Non-serving block (certbot redirect/404): no locations and no
+    # root, so nothing is ever served from it - skip the include.
+    if "location" not in block_text and "root " not in block_text:
+        continue
+    insert_at.append(start)
+
+if not insert_at:
+    print("unchanged")
+    sys.exit(0)
+
+for start in reversed(insert_at):
+    lines.insert(start + 1, include_line + "\n")
+
+try:
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.writelines(lines)
+except OSError as exc:
+    print(f"cannot write {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+print("changed")
+PYEOF
+}
+
+# ensure_waf_http_include - Step 8, before `nginx -t`. Warn-only:
+# if the include cannot be inserted, the vhost's WAF server include
+# references undefined variables and Step 8's `nginx -t` gate fails
+# the install with the previous config restored (site stays up) -
+# the warning here names the exact line to add by hand.
+ensure_waf_http_include() {
+    local result=""
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would insert '    include $INSTALL_DIR/waf/waf-http.conf;' after the first 'http {' line in $NGINX_MAIN_CONF (idempotent: skipped when already present, corrected when it points at a stale install dir)."
+        return 0
+    fi
+    if [ ! -f "$NGINX_MAIN_CONF" ]; then
+        warn "WAF: $NGINX_MAIN_CONF does not exist, so the WAF http-context include cannot be inserted. The vhost's WAF server include needs the variables/log format from $INSTALL_DIR/waf/waf-http.conf, so 'nginx -t' in this step will fail until this line sits inside the http { } block: include $INSTALL_DIR/waf/waf-http.conf;"
+        return 0
+    fi
+    if ! result="$(waf_insert_http_include "$NGINX_MAIN_CONF")"; then
+        warn "WAF: could not insert the WAF http-context include into $NGINX_MAIN_CONF (see the error above). 'nginx -t' in this step will fail until this line sits inside the http { } block: include $INSTALL_DIR/waf/waf-http.conf;"
+        return 0
+    fi
+    if [ "$result" = "already-present" ]; then
+        info "WAF http include already present in $NGINX_MAIN_CONF."
+    else
+        info "Inserted the WAF http include into $NGINX_MAIN_CONF (include $INSTALL_DIR/waf/waf-http.conf;)."
+    fi
+}
+
+# ensure_waf_include_after_certbot - Step 10, after a successful
+# certbot run. Certbot duplicates the server block for HTTPS, so
+# the WAF include should already be in the 443 block - but verify:
+# insert it into any serving block lacking it, gate on
+# `nginx -t`, reload on success, restore the certbot-written file
+# byte-for-byte on any failure. Warn-only, never die: HTTPS with a
+# missing WAF include beats a broken site.
+ensure_waf_include_after_certbot() {
+    local backup="" result=""
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would verify the WAF server include (include $INSTALL_DIR/waf/waf-server.conf;) is present in every serving server block of the certbot-rewritten vhost; if a block lacks it, insert it, gate on 'nginx -t', reload on success, restore the certbot file and warn on failure (never fail the install for this)."
+        return 0
+    fi
+    if [ -z "${NGINX_VHOST_FILE:-}" ] || [ ! -f "$NGINX_VHOST_FILE" ]; then
+        warn "WAF: vhost file '${NGINX_VHOST_FILE:-}' not found after certbot; cannot verify the WAF server include. Check that the HTTPS server block contains: include $INSTALL_DIR/waf/waf-server.conf;"
+        return 0
+    fi
+    backup="$(mktemp)" || backup=""
+    if [ -z "$backup" ] || ! cp -a "$NGINX_VHOST_FILE" "$backup"; then
+        [ -n "$backup" ] && rm -f "$backup"
+        warn "WAF: could not back up $NGINX_VHOST_FILE, so the post-certbot WAF include check is skipped (the vhost is left exactly as certbot wrote it)."
+        return 0
+    fi
+    if ! result="$(waf_insert_server_include "$NGINX_VHOST_FILE")"; then
+        rm -f "$backup"
+        warn "WAF: could not verify/insert the WAF server include in $NGINX_VHOST_FILE (see the error above); the vhost is left exactly as certbot wrote it. Check that the HTTPS server block contains: include $INSTALL_DIR/waf/waf-server.conf;"
+        return 0
+    fi
+    if [ "$result" = "unchanged" ]; then
+        rm -f "$backup"
+        info "WAF server include verified in the HTTPS vhost ($NGINX_VHOST_FILE)."
+        return 0
+    fi
+    if nginx -t && systemctl reload nginx; then
+        rm -f "$backup"
+        info "Inserted the WAF server include into the HTTPS server block (certbot had dropped it) and reloaded nginx."
+    else
+        if cp -a "$backup" "$NGINX_VHOST_FILE"; then
+            warn "WAF: inserting the WAF server include into $NGINX_VHOST_FILE failed 'nginx -t' or the reload, so the vhost was restored to the certbot-written version. The site stays up, but the WAF may not cover HTTPS until the include is added by hand and nginx is reloaded: include $INSTALL_DIR/waf/waf-server.conf;"
+        else
+            warn "WAF: inserting the WAF server include into $NGINX_VHOST_FILE failed AND the certbot-written vhost could not be restored from $backup. Check $NGINX_VHOST_FILE and run 'nginx -t' by hand; the running nginx still serves its previous config."
+            return 0
+        fi
+        rm -f "$backup"
+    fi
+}
+
+# setup_waf_files - Step 8, before the vhost is written and before
+# `nginx -t` (the vhost includes waf-server.conf, which references
+# the waf-http.conf variables and the access log path - all three
+# must exist first). Idempotent and repair-safe: existing config
+# files are never overwritten, only ownership is healed.
+setup_waf_files() {
+    local waf_dir="$INSTALL_DIR/waf" log_group="www-data" lr_tmp=""
+    [ "${OS_FAMILY:-}" = "rhel" ] && log_group="nginx"
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would create the WAF directory $waf_dir (owner $SERVICE_USER, mode 755)."
+        info "Would write the initial $waf_dir/waf-http.conf ONLY if absent (a backend-generated file is never overwritten):"
+        render_waf_http_conf
+        info "Would write the initial $waf_dir/waf-server.conf ONLY if absent (pass-through until the backend applies the real rules):"
+        render_waf_server_conf
+        info "Would create $waf_dir/waf-access.log if absent, then chown $SERVICE_USER:$log_group and chmod 664 (nginx writes it, the backend reads/truncates it)."
+        info "Would write $WAF_LOGROTATE_FILE if changed (daily, rotate 14, compress, copytruncate, su $SERVICE_USER $log_group):"
+        render_waf_logrotate "$log_group"
+        return 0
+    fi
+    mkdir -p "$waf_dir" \
+        || die "Step 8 failed: could not create the WAF directory $waf_dir."
+    chown "$SERVICE_USER":"$SERVICE_USER" "$waf_dir" 2>/dev/null \
+        || warn "WAF: could not chown $waf_dir to $SERVICE_USER; the backend may be unable to write WAF config there."
+    chmod 755 "$waf_dir" 2>/dev/null \
+        || warn "WAF: could not chmod 755 $waf_dir; nginx may be unable to traverse into it."
+    if [ -f "$waf_dir/waf-http.conf" ]; then
+        info "Keeping the existing $waf_dir/waf-http.conf (backend-generated config is never overwritten)."
+    else
+        render_waf_http_conf > "$waf_dir/waf-http.conf" \
+            || die "Step 8 failed: could not write the initial $waf_dir/waf-http.conf."
+        chmod 644 "$waf_dir/waf-http.conf" || true
+        info "Wrote the initial pass-through $waf_dir/waf-http.conf."
+    fi
+    if [ -f "$waf_dir/waf-server.conf" ]; then
+        info "Keeping the existing $waf_dir/waf-server.conf (backend-generated config is never overwritten)."
+    else
+        render_waf_server_conf > "$waf_dir/waf-server.conf" \
+            || die "Step 8 failed: could not write the initial $waf_dir/waf-server.conf."
+        chmod 644 "$waf_dir/waf-server.conf" || true
+        info "Wrote the initial pass-through $waf_dir/waf-server.conf."
+    fi
+    # Heal ownership (content untouched) so panel WAF applies can
+    # always rewrite both files.
+    chown "$SERVICE_USER":"$SERVICE_USER" \
+        "$waf_dir/waf-http.conf" "$waf_dir/waf-server.conf" 2>/dev/null \
+        || warn "WAF: could not chown the WAF config files to $SERVICE_USER; WAF applies from the panel may fail."
+    if [ ! -f "$waf_dir/waf-access.log" ]; then
+        touch "$waf_dir/waf-access.log" \
+            || die "Step 8 failed: could not create $waf_dir/waf-access.log (nginx opens it at startup; a missing log path fails 'nginx -t')."
+    fi
+    if ! chown "$SERVICE_USER":"$log_group" "$waf_dir/waf-access.log" 2>/dev/null; then
+        warn "WAF: could not chown $waf_dir/waf-access.log to $SERVICE_USER:$log_group (group missing?); falling back to $SERVICE_USER:$SERVICE_USER. The nginx master opens the log as root, so logging still works."
+        chown "$SERVICE_USER":"$SERVICE_USER" "$waf_dir/waf-access.log" 2>/dev/null || true
+    fi
+    chmod 664 "$waf_dir/waf-access.log" 2>/dev/null \
+        || warn "WAF: could not chmod 664 $waf_dir/waf-access.log."
+    if [ -d /etc/logrotate.d ]; then
+        lr_tmp="$(mktemp)" || lr_tmp=""
+        if [ -n "$lr_tmp" ] && render_waf_logrotate "$log_group" > "$lr_tmp"; then
+            chmod 644 "$lr_tmp"
+            chown root:root "$lr_tmp" 2>/dev/null || true
+            if [ -f "$WAF_LOGROTATE_FILE" ] && cmp -s "$lr_tmp" "$WAF_LOGROTATE_FILE"; then
+                rm -f "$lr_tmp"
+                info "Logrotate config $WAF_LOGROTATE_FILE is already up to date."
+            elif mv "$lr_tmp" "$WAF_LOGROTATE_FILE"; then
+                info "Installed logrotate config $WAF_LOGROTATE_FILE (daily, rotate 14, copytruncate)."
+            else
+                rm -f "$lr_tmp"
+                warn "WAF: could not install $WAF_LOGROTATE_FILE; $waf_dir/waf-access.log will grow until logrotate is configured by hand."
+            fi
+        else
+            [ -n "$lr_tmp" ] && rm -f "$lr_tmp"
+            warn "WAF: could not render the logrotate config; $waf_dir/waf-access.log will grow until logrotate is configured by hand."
+        fi
+    else
+        warn "WAF: /etc/logrotate.d does not exist (logrotate not installed?); $waf_dir/waf-access.log will grow until logrotate is configured by hand."
+    fi
+    # SELinux (RHEL enforcing): nginx must be allowed to open/write
+    # the access log under $INSTALL_DIR; without the rw type the
+    # master fails to open it and nginx will not start/reload.
+    if [ "${OS_FAMILY:-}" = "rhel" ] && command -v chcon >/dev/null 2>&1; then
+        chcon -R -t httpd_sys_rw_content_t "$waf_dir" 2>/dev/null \
+            || warn "WAF: could not set the SELinux type httpd_sys_rw_content_t on $waf_dir; under SELinux enforcing, nginx may be unable to open the WAF access log."
+    fi
+}
+
+# download_geoip - Step 8 (after nginx is up, before the backend
+# starts and syncs WAF rules). DB-IP free country lite, current
+# month with previous-month fallback (the new month's file appears
+# a few days into the month). Only a validated download (gzip
+# magic + size > 1MB + gzip -t) replaces the existing file; every
+# failure is warn-only - region rules and the attack map degrade,
+# the install continues.
+download_geoip() {
+    local waf_dir="$INSTALL_DIR/waf"
+    local dest="$waf_dir/geoip-country.csv.gz"
+    local cur_month="" prev_month="" ym="" tmp_file="" size="" magic=""
+    local mtime="" age_days=""
+    cur_month="$(date +%Y-%m)"
+    prev_month="$(date -d 'last month' +%Y-%m 2>/dev/null || python3 -c 'import datetime; d = datetime.date.today().replace(day=1) - datetime.timedelta(days=1); print(d.strftime("%Y-%m"))')"
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would download the DB-IP free country database to $dest if it is missing or older than 35 days (kept as-is when fresh; an existing file is only replaced by a validated download):"
+        info "  curl -fsSL --connect-timeout 15 --max-time 120 https://download.db-ip.com/free/dbip-country-lite-$cur_month.csv.gz (fallback: dbip-country-lite-$prev_month.csv.gz)"
+        info "  Validated before install: gzip magic + size > 1MB (+ gzip -t when available). Any failure is warn-only: region rules and the attack map degrade, the install continues."
+        return 0
+    fi
+    if [ -f "$dest" ]; then
+        mtime="$(stat -c %Y "$dest" 2>/dev/null || echo 0)"
+        age_days=$(( ($(date +%s) - mtime) / 86400 ))
+        if [ "$age_days" -le 35 ]; then
+            info "GeoIP country database is present and ${age_days} day(s) old (<= 35); keeping $dest."
+            return 0
+        fi
+        info "GeoIP country database is ${age_days} day(s) old (> 35); refreshing it."
+    fi
+    for ym in "$cur_month" "$prev_month"; do
+        tmp_file="$(mktemp "$waf_dir/.geoip-country-XXXXXX" 2>/dev/null)" || tmp_file=""
+        if [ -z "$tmp_file" ]; then
+            warn "WAF: could not create a temp file in $waf_dir for the GeoIP download; skipping it (region rules and the attack map will degrade until $dest exists)."
+            return 0
+        fi
+        if curl -fsSL --connect-timeout 15 --max-time 120 -o "$tmp_file" \
+                "https://download.db-ip.com/free/dbip-country-lite-$ym.csv.gz"; then
+            size="$(stat -c %s "$tmp_file" 2>/dev/null || echo 0)"
+            magic="$(head -c 2 "$tmp_file" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+            if [ "$size" -gt 1048576 ] && [ "$magic" = "1f8b" ] \
+                    && { ! command -v gzip >/dev/null 2>&1 || gzip -t "$tmp_file" 2>/dev/null; }; then
+                chmod 644 "$tmp_file" || true
+                chown "$SERVICE_USER":"$SERVICE_USER" "$tmp_file" 2>/dev/null || true
+                if mv "$tmp_file" "$dest"; then
+                    info "GeoIP country database installed: $dest (DB-IP country lite $ym, $size bytes)."
+                    return 0
+                fi
+                warn "WAF: GeoIP download validated but could not be moved into $dest."
+            else
+                warn "WAF: GeoIP download for $ym failed validation (size $size bytes, gzip magic '$magic'); discarding it."
+            fi
+        else
+            info "GeoIP download for $ym did not succeed; trying the fallback month."
+        fi
+        rm -f "$tmp_file"
+    done
+    warn "WAF: could not download the DB-IP country database (tried $cur_month, then $prev_month). Region rules and the attack map will degrade until $dest exists; re-run --repair to retry. The install continues."
+    return 0
+}
+
+# ---------------------------------------------------------------------------
 # Flags
 # ---------------------------------------------------------------------------
 # Hidden test/operator modes (used by backend/tests/
-# test_installer_production_tree.py; not shown in --help):
+# test_installer_production_tree.py and test_installer_waf.py; not
+# shown in --help):
 #   --verify-production-tree=DIR  read-only check, exit 0 = clean, 1 = dirty
 #   --prune-production-tree=DIR   prune DIR in place, then exit
+#   --waf-http-include=FILE       insert the WAF http include into FILE
+#                                 (an nginx.conf), print inserted/
+#                                 already-present, then exit
+#   --waf-vhost-include=FILE      insert the WAF server include into
+#                                 FILE (a vhost) where a serving
+#                                 server block lacks it, print
+#                                 changed/unchanged, then exit
+# The two WAF modes honour --install-dir for the include path and
+# only edit the named file (no nginx -t / reload - the Step 8/10
+# wrappers around the same helpers do that).
 CHECK_TREE=""
 PRUNE_TREE=""
+WAF_HTTP_INCLUDE_FILE=""
+WAF_VHOST_INCLUDE_FILE=""
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
@@ -429,6 +962,8 @@ for arg in "$@"; do
         --branch=*) BRANCH="${arg#--branch=}" ;;
         --verify-production-tree=*) CHECK_TREE="${arg#--verify-production-tree=}" ;;
         --prune-production-tree=*) PRUNE_TREE="${arg#--prune-production-tree=}" ;;
+        --waf-http-include=*) WAF_HTTP_INCLUDE_FILE="${arg#--waf-http-include=}" ;;
+        --waf-vhost-include=*) WAF_VHOST_INCLUDE_FILE="${arg#--waf-vhost-include=}" ;;
         --help|-h) ;; # handled above
         --admin-password=*|--db-password=*)
             die "Option '${arg%%=*}' was removed (security): a password on the command line is visible in 'ps' output and shell history. Set LMP_ADMIN_PASSWORD / LMP_DB_PASSWORD in the environment instead, or let the wizard ask for it with hidden input." ;;
@@ -445,6 +980,14 @@ fi
 if [ -n "$PRUNE_TREE" ]; then
     prune_production_tree "$PRUNE_TREE"
     verify_production_tree "$PRUNE_TREE"
+    exit 0
+fi
+if [ -n "$WAF_HTTP_INCLUDE_FILE" ]; then
+    waf_insert_http_include "$WAF_HTTP_INCLUDE_FILE"
+    exit 0
+fi
+if [ -n "$WAF_VHOST_INCLUDE_FILE" ]; then
+    waf_insert_server_include "$WAF_VHOST_INCLUDE_FILE"
     exit 0
 fi
 
@@ -850,16 +1393,21 @@ info "Project directory: $INSTALL_DIR"
 
 # ---------------------------------------------------------------------------
 # Sudoers drop-in for the panel service user (firewall / network pages
-# + web terminal)
+# + web terminal + WAF config apply)
 # ---------------------------------------------------------------------------
 # The panel runs as $SERVICE_USER (not root), and the backend runs its
 # firewall / `ip` commands through `sudo -n`. This drop-in grants that user
 # passwordless sudo for ONLY those exact commands (plus `bash -l` for
-# the web terminal's root shell): every entry pins the
+# the web terminal's root shell, and `nginx -t` + `systemctl reload
+# nginx` so a WAF config apply can validate and reload nginx): every
+# entry pins the
 # binary + fixed subcommand, and the trailing `*` covers only the
 # user-supplied tail (port numbers, IPs, interface names) - values the
 # backend validates server-side before argv is built. Never ALL, never a
-# wildcard on the binary or subcommand, no password handling.
+# wildcard on the binary or subcommand, no password handling. The WAF
+# entries need no wildcard at all: the arguments are exact ("-t",
+# "reload nginx"), which also keeps them inside the sudo-rs grammar
+# below.
 # Grammar constraint (sudo-rs, Ubuntu 25.10+ default sudo): a wildcard is
 # allowed ONLY as a standalone final argument - never attached to other
 # characters ("--add-port=*" is rejected) and never followed by fixed
@@ -875,7 +1423,7 @@ SUDOERS_SKIPPED=""
 
 render_sudoers_dropin() { # prints the drop-in content to stdout
     local ufw_bin="" firewall_cmd_bin="" nft_bin="" iptables_bin=""
-    local systemctl_bin="" ip_bin="" args=""
+    local systemctl_bin="" ip_bin="" nginx_bin="" args=""
     SUDOERS_SKIPPED=""
     # Binary paths are resolved at install time, not hard-coded: /usr/sbin
     # vs /sbin differs between distributions.
@@ -885,19 +1433,23 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
     iptables_bin="$(command -v iptables 2>/dev/null || true)"
     systemctl_bin="$(command -v systemctl 2>/dev/null || true)"
     ip_bin="$(command -v ip 2>/dev/null || true)"
+    nginx_bin="$(command -v nginx 2>/dev/null || true)"
     [ -n "$ufw_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED ufw"
     [ -n "$firewall_cmd_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED firewall-cmd"
     [ -n "$nft_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED nft"
     [ -n "$iptables_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED iptables"
     [ -n "$systemctl_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED systemctl"
     [ -n "$ip_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED ip"
+    [ -n "$nginx_bin" ] || SUDOERS_SKIPPED="$SUDOERS_SKIPPED nginx"
 
     printf '# LicenseManagerPro - generated by install.sh. Do not edit by hand;\n'
     printf '# re-run ./install.sh --repair to regenerate.\n'
     printf '# Grants the panel service user (%s) passwordless sudo ONLY for the\n' "$SERVICE_USER"
     printf '# exact firewall / network commands the backend runs (via sudo -n),\n'
     printf '# plus bash -l for the web terminal (root shell, permission-gated\n'
-    printf '# in the panel: terminal:use + password/TOTP gate + audit log).\n'
+    printf '# in the panel: terminal:use + password/TOTP gate + audit log),\n'
+    printf '# plus nginx -t and systemctl reload nginx for WAF config applies\n'
+    printf '# (exact arguments, no wildcards).\n'
     printf '# Each entry pins the binary + fixed subcommand; the trailing * covers\n'
     printf '# only validated trailing arguments (ports, IPs, interface names).\n'
 
@@ -933,8 +1485,29 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
         done
     fi
     if [ -n "$systemctl_bin" ]; then
-        for args in "start firewalld" "stop firewalld"; do
+        # "reload nginx" is the WAF apply step (after nginx -t below);
+        # exact arguments, no wildcard.
+        for args in "start firewalld" "stop firewalld" "reload nginx"; do
             printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$systemctl_bin" "$args"
+        done
+    fi
+    if [ -n "$nginx_bin" ]; then
+        # WAF config apply: the backend writes candidate waf-http.conf
+        # / waf-server.conf, validates with exactly `sudo -n nginx -t`,
+        # then reloads (systemctl entry above). The argument is pinned
+        # to exactly "-t" - no other nginx invocation is granted (in
+        # particular not `nginx -s reload` or a bare `nginx`, which
+        # would start a second master). The backend resolves nginx via
+        # PATH with a /usr/sbin/nginx fallback, and sudo
+        # implementations differ on path canonicalization before
+        # matching (see the bash entries below), so emit the
+        # /usr/sbin/nginx spelling too when it exists and differs
+        # from the resolved path.
+        for args in "-t"; do
+            printf '%s ALL=(root) NOPASSWD: %s %s\n' "$SERVICE_USER" "$nginx_bin" "$args"
+            if [ "$nginx_bin" != "/usr/sbin/nginx" ] && [ -x /usr/sbin/nginx ]; then
+                printf '%s ALL=(root) NOPASSWD: /usr/sbin/nginx %s\n' "$SERVICE_USER" "$args"
+            fi
         done
     fi
     if [ -n "$ip_bin" ]; then
@@ -969,7 +1542,7 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
 install_sudoers_dropin() { # install/refresh $SUDOERS_FILE (root:root, 0440)
     local tmp_file=""
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would install sudoers drop-in $SUDOERS_FILE (root:root, mode 0440) granting $SERVICE_USER NOPASSWD for only the firewall/ip commands the backend runs, plus bash -l for the web terminal:"
+        info "Would install sudoers drop-in $SUDOERS_FILE (root:root, mode 0440) granting $SERVICE_USER NOPASSWD for only the firewall/ip commands the backend runs, plus bash -l for the web terminal and nginx -t / systemctl reload nginx for WAF config applies:"
         render_sudoers_dropin
         if [ -n "$SUDOERS_SKIPPED" ]; then
             info "Skipped (binary absent on this host, entries omitted):${SUDOERS_SKIPPED}"
@@ -1038,8 +1611,9 @@ else
         || die "Step 3 failed: could not chmod $INSTALL_DIR for nginx traversal."
 fi
 
-# Sudoers drop-in (firewall / network / web terminal): fresh installs
-# AND on --repair, so a repaired panel always has the current drop-in.
+# Sudoers drop-in (firewall / network / web terminal / WAF apply):
+# fresh installs AND on --repair, so a repaired panel always has
+# the current drop-in.
 install_sudoers_dropin
 
 # ---------------------------------------------------------------------------
@@ -1363,6 +1937,18 @@ $_more_clear_headers
     root $INSTALL_DIR/frontend/out;
     index index.html;
 
+    # WAF (2026-12-14): server-context WAF rules - JSON access log,
+    # action if-blocks (200/403/404/444/502/503) and, once the backend
+    # applies the real settings, CC/traffic limit_req. Server-level
+    # limit_req is inherited by every location below (including
+    # /api/ and the terminal WebSocket); loopback is exempt via the
+    # empty CC key. The http-context half (maps/geo/log_format/
+    # limit_req_zone) is included from /etc/nginx/nginx.conf. The
+    # backend regenerates the included file on startup and on every
+    # WAF change; the installer only writes the initial pass-through
+    # version when absent and never overwrites it.
+    include $INSTALL_DIR/waf/waf-server.conf;
+
     location / {
         try_files \$uri \$uri.html \$uri/ /index.html;
 
@@ -1467,11 +2053,12 @@ ExecStart=$INSTALL_DIR/backend/venv/bin/uvicorn main:app --host 127.0.0.1 --port
 Restart=always
 RestartSec=5
 # No NoNewPrivileges here: it sets no_new_privs, which makes the kernel
-# ignore sudo's setuid bit - every `sudo -n` firewall/network command
-# then fails and those pages report "permission denied" even with the
-# sudoers drop-in installed (live incident 2026-12-14). The drop-in is
-# the least-privilege boundary: only the pinned firewall/ip commands
-# and bash -l for the web terminal.
+# ignore sudo's setuid bit - every sudo -n firewall/network/WAF
+# command then fails and those pages report "permission denied" even
+# with the sudoers drop-in installed (live incident 2026-12-14). The
+# drop-in is the least-privilege boundary: only the pinned
+# firewall/ip commands, bash -l for the web terminal, and nginx -t /
+# systemctl reload nginx for WAF config applies.
 PrivateTmp=true
 
 [Install]
@@ -1520,9 +2107,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 8 - Nginx vhost
+# Step 8 - Nginx vhost + WAF groundwork
 # ---------------------------------------------------------------------------
-step "Step 8/10 - Nginx vhost"
+step "Step 8/10 - Nginx vhost + WAF"
 
 # server_name: the site host, plus the raw IP when the site is IP-based
 # (so the site also answers directly on the IP over plain HTTP).
@@ -1551,15 +2138,71 @@ if [ "$DRY_RUN" != "1" ] && ! headers_more_available; then
 fi
 
 if [ "$DRY_RUN" = "1" ]; then
-    info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/out, SPA fallback; /api proxy to 127.0.0.1:8000)."
+    setup_waf_files
+    ensure_waf_http_include
+    info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/out, SPA fallback; /api proxy to 127.0.0.1:8000; WAF server include inside the server block)."
     render_nginx_vhost "$SERVER_NAMES" "80"
-    info "Would run: nginx -t && systemctl enable --now nginx && systemctl reload nginx"
+    info "Would back up $NGINX_MAIN_CONF and the current vhost, write the vhost, then run: nginx -t && systemctl enable --now nginx && systemctl reload nginx"
+    info "On 'nginx -t' failure the backups are restored and the install aborts WITHOUT reloading - the running nginx keeps serving its previous config."
+    download_geoip
 else
+    # WAF groundwork first: the vhost includes waf-server.conf,
+    # which needs the waf-http.conf variables/log format and the
+    # access log path to exist before `nginx -t` can pass.
+    setup_waf_files
+    # Back up the two files this step modifies (nginx.conf gains the
+    # WAF http include, the vhost is rewritten). If `nginx -t`
+    # rejects the result, both are restored byte-for-byte and the
+    # running nginx is never reloaded with a broken config - a bad
+    # WAF/vhost config must never take the site down. (The
+    # sites-enabled/default symlink write_nginx_vhost removes is
+    # not restored; that only matters on a fresh install that has
+    # already failed loudly here.)
+    NGINX_CONF_BACKUP=""
+    VHOST_BACKUP=""
+    VHOST_EXISTED=0
+    if [ -f "$NGINX_MAIN_CONF" ]; then
+        NGINX_CONF_BACKUP="$(mktemp)" || NGINX_CONF_BACKUP=""
+        if [ -n "$NGINX_CONF_BACKUP" ]; then
+            cp -a "$NGINX_MAIN_CONF" "$NGINX_CONF_BACKUP" || NGINX_CONF_BACKUP=""
+        fi
+    fi
+    if [ -f "$NGINX_VHOST_FILE" ]; then
+        VHOST_EXISTED=1
+        VHOST_BACKUP="$(mktemp)" || VHOST_BACKUP=""
+        if [ -n "$VHOST_BACKUP" ]; then
+            cp -a "$NGINX_VHOST_FILE" "$VHOST_BACKUP" || VHOST_BACKUP=""
+        fi
+    fi
+    ensure_waf_http_include
     write_nginx_vhost
-    run nginx -t || die "Step 8 failed: 'nginx -t' rejected the generated vhost. The file is $NGINX_VHOST_FILE."
+    if ! nginx -t; then
+        if [ -n "$NGINX_CONF_BACKUP" ]; then
+            cp -a "$NGINX_CONF_BACKUP" "$NGINX_MAIN_CONF" \
+                || warn "Could not restore $NGINX_MAIN_CONF from its backup ($NGINX_CONF_BACKUP); restore it by hand before reloading nginx."
+        fi
+        if [ "$VHOST_EXISTED" = "1" ]; then
+            if [ -n "$VHOST_BACKUP" ]; then
+                cp -a "$VHOST_BACKUP" "$NGINX_VHOST_FILE" \
+                    || warn "Could not restore $NGINX_VHOST_FILE from its backup ($VHOST_BACKUP); restore it by hand before reloading nginx."
+            fi
+        else
+            rm -f "$NGINX_VHOST_FILE" "$NGINX_SITES_ENABLED/license-manager"
+        fi
+        [ -n "$NGINX_CONF_BACKUP" ] && rm -f "$NGINX_CONF_BACKUP"
+        [ -n "$VHOST_BACKUP" ] && rm -f "$VHOST_BACKUP"
+        die "Step 8 failed: 'nginx -t' rejected the generated config (see the nginx error above). The previous $NGINX_MAIN_CONF and vhost were restored from backup and the running nginx was NOT reloaded, so an existing site stays up on its old config. Fix the cause (often a hand-edited WAF config in $INSTALL_DIR/waf/, or a missing WAF http include in $NGINX_MAIN_CONF) and re-run."
+    fi
+    [ -n "$NGINX_CONF_BACKUP" ] && rm -f "$NGINX_CONF_BACKUP"
+    [ -n "$VHOST_BACKUP" ] && rm -f "$VHOST_BACKUP"
     run systemctl enable --now nginx || die "Step 8 failed: could not start nginx."
     run systemctl reload nginx || die "Step 8 failed: 'systemctl reload nginx' did not succeed."
-    info "Nginx vhost installed and reloaded."
+    info "Nginx vhost installed and reloaded (WAF wired: http include in $NGINX_MAIN_CONF, server include in $NGINX_VHOST_FILE)."
+    # GeoIP last in this step: the download can take up to ~2x120s
+    # on a dead network, and the site should already be up by then;
+    # it still lands before Step 9 starts the backend, whose WAF
+    # startup sync reads it. Warn-only on failure.
+    download_geoip
 fi
 
 # ---------------------------------------------------------------------------
@@ -1603,11 +2246,17 @@ if [ "$USE_HTTPS" = "yes" ]; then
     if [ "$DRY_RUN" = "1" ]; then
         info "Would run: certbot --nginx -d $SITE_HOST --non-interactive --agree-tos --email $ADMIN_EMAIL --redirect"
         info "(Requires the domain to already resolve to this server; certbot rewrites the Nginx vhost for SSL.)"
+        ensure_waf_include_after_certbot
         HTTPS_OK=1
     else
         if run certbot --nginx -d "$SITE_HOST" --non-interactive --agree-tos --email "$ADMIN_EMAIL" --redirect; then
             HTTPS_OK=1
             info "HTTPS enabled via certbot."
+            # Certbot duplicates the server block for 443, so the WAF
+            # include should have copied over - verify it did, and
+            # re-insert (nginx -t gated, revert + warn on failure)
+            # if not. Never fails the install.
+            ensure_waf_include_after_certbot
         else
             warn "certbot did not succeed. The site stays on plain HTTP for now."
             warn "Check that $SITE_HOST resolves to this server, then run: sudo certbot --nginx -d $SITE_HOST"

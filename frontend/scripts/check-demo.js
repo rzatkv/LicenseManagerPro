@@ -1181,7 +1181,7 @@ function check(name, cond, extra) {
   const monitorPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "monitor", "page.js"), "utf8");
   const monitorViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Monitor.js"), "utf8");
   check("monitor route is PermissionRoute monitor:read", monitorPageSrc.includes('permission="monitor:read"') && monitorPageSrc.includes('from "../../../views/Monitor"'));
-  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
+  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
   check("monitor i18n keys exist in en + fa", translationsSrc.includes('"nav.monitor": "System Monitor"') && translationsSrc.includes('"nav.monitor": "مانیتورینگ سیستم"') && translationsSrc.includes('"roles.perm.monitorRead": "View system monitor"') && translationsSrc.includes('"roles.perm.monitorRead": "مشاهده مانیتورینگ سیستم"') && translationsSrc.includes('"monitor.loadAverage": "Load Average"') && translationsSrc.includes('"monitor.loadAverage": "میانگین بار"') && translationsSrc.includes('"monitor.daysToSave": "Days to save"') && translationsSrc.includes('"monitor.daysToSave": "روزهای نگهداری داده"'));
   check("monitor view wires the four endpoints and never imports demoData", monitorViewSrc.includes('get("/monitor/status")') && monitorViewSrc.includes("/monitor/history?from=") && monitorViewSrc.includes('put("/monitor/settings"') && monitorViewSrc.includes('post("/monitor/clear"') && !monitorViewSrc.includes("demoData"));
   const monPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1221,6 +1221,99 @@ function check(name, cond, extra) {
   check("monitor status is empty right after clear", monAfterClear.sample_count === 0 && monAfterClear.data_size_bytes === 0 && monAfterClear.latest === null, JSON.stringify(monAfterClear && {sample_count: monAfterClear.sample_count, latest: monAfterClear.latest}));
   const monHistAfterClear = await mockRequest("GET", `/monitor/history?from=${monNow - 3600}&to=${Math.floor(Date.now() / 1000)}`);
   check("monitor history is empty right after clear", Array.isArray(monHistAfterClear.points) && monHistAfterClear.points.length === 0, JSON.stringify(monHistAfterClear.points && monHistAfterClear.points.length));
+
+  // WAF (waf round) — source guards (route, menu after monitor, i18n),
+  // then the full mock contract: status/settings, lists CRUD +
+  // import/export/clear, region, traffic, custom (+copy), blockade,
+  // overview/realtime/attack-map/report, simulate, config round-trip.
+  const wafPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "waf", "page.js"), "utf8");
+  const wafViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Waf.js"), "utf8");
+  check("waf route is PermissionRoute waf:read", wafPageSrc.includes('permission="waf:read"') && wafPageSrc.includes('from "../../../views/Waf"'));
+  check("menu: WAF sits after System Monitor in Control Center", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/waf"') && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/firewall"') && layoutSrc.includes('hasPermission("waf:read")') && layoutSrc.includes('t("nav.waf")'));
+  check("waf i18n keys exist in en + fa", translationsSrc.includes('"nav.waf": "WAF"') && translationsSrc.includes('"roles.perm.wafRead": "View WAF"') && translationsSrc.includes('"roles.perm.wafRead": "مشاهده WAF"') && translationsSrc.includes('"waf.tabOverview": "Overview"') && translationsSrc.includes('"waf.tabOverview": "نمای کلی"') && translationsSrc.includes('"waf.tabAttackMap": "Attack Map"') && translationsSrc.includes('"waf.tabAttackMap": "نقشه حمله"') && translationsSrc.includes('"waf.tabGlobal": "سراسری"'));
+  check("waf view wires status/settings and never imports demoData", wafViewSrc.includes('get("/waf/status")') && wafViewSrc.includes('put("/waf/settings"') && !wafViewSrc.includes("demoData"));
+  const wafPermCatalog = await mockRequest("GET", "/roles/permissions");
+  check("permissions catalog lists waf:read", wafPermCatalog.includes("waf:read"));
+  const wafStatus = await mockRequest("GET", "/waf/status");
+  check("waf status shape (enabled/geoip/log/interceptions/settings)", wafStatus.enabled === true && wafStatus.geoip_available === true && wafStatus.log_available === true && wafStatus.interceptions_total > 0 && wafStatus.requests_today > 0 && wafStatus.settings && wafStatus.settings.cc_rate_per_sec === 20 && wafStatus.settings.threat_categories.sqli === true, JSON.stringify(wafStatus && {enabled: wafStatus.enabled, interceptions_today: wafStatus.interceptions_today}));
+  const wafSettings = await mockRequest("PUT", "/waf/settings", {cc_rate_per_sec: 25, sensitive_words: ["casino"]});
+  check("waf settings update returns settings + apply ok", wafSettings.settings.cc_rate_per_sec === 25 && wafSettings.settings.sensitive_words.includes("casino") && wafSettings.apply.ok === true);
+  await mockRequest("PUT", "/waf/settings", {cc_rate_per_sec: 20, sensitive_words: []});
+  const wafLists = await mockRequest("GET", "/waf/lists/ip-blacklist");
+  check("waf ip-blacklist seeds entries", Array.isArray(wafLists.items) && wafLists.items.length >= 2 && wafLists.items[0].value && "end_value" in wafLists.items[0]);
+  const wafAdded = await mockRequest("POST", "/waf/lists/ip-blacklist", {value: "203.0.113.99", remarks: "check-demo"});
+  check("waf list add returns item + apply", wafAdded.item.value === "203.0.113.99" && wafAdded.apply.ok === true);
+  let wafBadIp = false;
+  try { await mockRequest("POST", "/waf/lists/ip-blacklist", {value: "not-an-ip!!"}); } catch (e) { wafBadIp = e.status === 400; }
+  check("waf list add rejects an invalid IP (400)", wafBadIp);
+  const wafImported = await mockRequest("POST", "/waf/lists/ua-blacklist/import", {text: "evilbot\nsqlmap\n"});
+  check("waf list import counts added/skipped", wafImported.added === 1 && wafImported.skipped === 1, JSON.stringify(wafImported));
+  const wafExported = await mockRequest("GET", "/waf/lists/ua-blacklist/export");
+  check("waf list export returns text lines", typeof wafExported.text === "string" && wafExported.text.includes("evilbot"));
+  const wafDeleted = await mockRequest("DELETE", `/waf/lists/ip-blacklist/${wafAdded.item.id}`);
+  check("waf list delete ok", wafDeleted.ok === true && wafDeleted.apply.ok === true);
+  const wafCleared = await mockRequest("POST", "/waf/lists/url-blacklist/clear", {});
+  const wafUrlBlack = await mockRequest("GET", "/waf/lists/url-blacklist");
+  check("waf list clear empties the list", wafCleared.ok === true && wafUrlBlack.items.length === 0);
+  const wafCountries = await mockRequest("GET", "/waf/countries");
+  check("waf countries list has code+name rows", wafCountries.items.length > 200 && wafCountries.items.some((c) => c.code === "IR" && c.name));
+  const wafRegionAdd = await mockRequest("POST", "/waf/region", {country_code: "FR", status_code: 403, action: "intercept"});
+  check("waf region add", wafRegionAdd.item.country_code === "FR" && wafRegionAdd.apply.ok === true);
+  const wafRegionPut = await mockRequest("PUT", `/waf/region/${wafRegionAdd.item.id}`, {enabled: false, status_code: 404});
+  check("waf region update", wafRegionPut.item.enabled === false && wafRegionPut.item.status_code === 404);
+  const wafRegionDel = await mockRequest("DELETE", `/waf/region/${wafRegionAdd.item.id}`);
+  check("waf region delete", wafRegionDel.ok === true);
+  const wafTrafficAdd = await mockRequest("POST", "/waf/traffic", {name: "check_rule", url_pattern: "/api/", rate_per_sec: 15, action_status: 503});
+  check("waf traffic add", wafTrafficAdd.item.name === "check_rule" && wafTrafficAdd.item.hits === 0);
+  const wafTrafficPut = await mockRequest("PUT", `/waf/traffic/${wafTrafficAdd.item.id}`, {enabled: false});
+  check("waf traffic toggle", wafTrafficPut.item.enabled === false);
+  const wafTrafficDel = await mockRequest("DELETE", `/waf/traffic/${wafTrafficAdd.item.id}`);
+  check("waf traffic delete", wafTrafficDel.ok === true);
+  const wafCustomAdd = await mockRequest("POST", "/waf/custom", {name: "check_custom", action_status: 403, conditions: [{field: "header", operator: "contains", value: "evil", header_name: "X-Test"}]});
+  check("waf custom add with header condition", wafCustomAdd.item.conditions[0].header_name === "X-Test");
+  const wafCustomCopy = await mockRequest("POST", `/waf/custom/${wafCustomAdd.item.id}/copy`, {});
+  check("waf custom copy", wafCustomCopy.item.name === "check_custom_copy" && wafCustomCopy.item.id !== wafCustomAdd.item.id);
+  await mockRequest("DELETE", `/waf/custom/${wafCustomCopy.item.id}`);
+  const wafCustomDel = await mockRequest("DELETE", `/waf/custom/${wafCustomAdd.item.id}`);
+  check("waf custom delete", wafCustomDel.ok === true);
+  const wafBlockade = await mockRequest("GET", "/waf/blockade?type=interception&date=all&page=1&per_page=10");
+  check("waf blockade page shape", wafBlockade.items.length === 10 && wafBlockade.total > 100 && wafBlockade.items[0].ip && wafBlockade.items[0].reason && typeof wafBlockade.items[0].time === "number", JSON.stringify(wafBlockade && wafBlockade.total));
+  const wafBlockadeIp = await mockRequest("GET", "/waf/blockade?type=ip_block&date=today&page=1&per_page=5");
+  check("waf blockade ip_block filter", wafBlockadeIp.items.every((r) => ["ip_blacklist", "cc", "traffic"].includes(r.reason)));
+  const wafBlockIp = await mockRequest("POST", "/waf/blockade/block-ip", {ip: "203.0.113.7"});
+  const wafIpBlackAfter = await mockRequest("GET", "/waf/lists/ip-blacklist");
+  check("waf blockade block-ip lands in the blacklist", wafBlockIp.ok === true && wafIpBlackAfter.items.some((i) => i.value === "203.0.113.7"));
+  const wafWhiteUrl = await mockRequest("POST", "/waf/blockade/white-url", {url: "/api/tags"});
+  check("waf blockade white-url ok", wafWhiteUrl.ok === true && wafWhiteUrl.apply.ok === true);
+  const wafOverview = await mockRequest("GET", "/waf/overview?date=today");
+  check("waf overview shape (trend/hourly/clients/status/ranking)", wafOverview.requests > 0 && wafOverview.malicious > 0 && wafOverview.trend.length === 48 && wafOverview.hourly_traffic.length === 24 && wafOverview.clients.length > 0 && wafOverview.status_codes.length > 0 && wafOverview.blocked_ranking.length > 0 && typeof wafOverview.requests_prev === "number");
+  const wafRealtime = await mockRequest("GET", "/waf/realtime");
+  check("waf realtime series (30 buckets each)", wafRealtime.qps.length === 30 && wafRealtime.traffic_kbps.length === 30 && wafRealtime.latency_ms.length === 30 && typeof wafRealtime.qps[0].v === "number");
+  const wafAttack = await mockRequest("GET", "/waf/attack-map");
+  check("waf attack-map shape (countries/attackers/totals/7d/types)", wafAttack.countries.length > 0 && wafAttack.top_attackers.length > 0 && wafAttack.top_attackers.length <= 20 && wafAttack.totals.total_blocks > 0 && wafAttack.blocked_7d.length === 7 && wafAttack.block_types.length > 0 && typeof wafAttack.qps_now === "number");
+  const wafReport = await mockRequest("GET", "/waf/report?date=today");
+  check("waf report shape (ip/uri/types/leaderboard + ratio)", wafReport.ip_report.length > 0 && wafReport.uri_report.length > 0 && wafReport.types.length > 0 && wafReport.leaderboard.length > 0 && wafReport.ip_report[0].ratio > 0 && wafReport.ip_report[0].ratio <= 1);
+  const wafSimulate = await mockRequest("POST", "/waf/simulate", {});
+  check("waf simulate blocks attacks and passes normal requests", wafSimulate.results.length >= 5 && wafSimulate.results.some((r) => r.blocked && r.reason === "sqli") && wafSimulate.results.some((r) => !r.blocked));
+  const wafConfig = await mockRequest("GET", "/waf/export-config");
+  check("waf export-config shape", wafConfig.config && wafConfig.config.settings && wafConfig.config.lists && Array.isArray(wafConfig.config.region));
+  const wafImportConfig = await mockRequest("POST", "/waf/import-config", {config: wafConfig.config});
+  check("waf import-config round-trip", wafImportConfig.ok === true && wafImportConfig.apply.ok === true);
+  const wafRestore = await mockRequest("POST", "/waf/restore-defaults", {});
+  const wafAfterRestore = await mockRequest("GET", "/waf/lists/url-blacklist");
+  check("waf restore-defaults reseeds lists", wafRestore.ok === true && wafAfterRestore.items.length >= 2);
+  // Manager holds no waf:read and is not the main admin.
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  let wafMgr403 = false;
+  try { await mockRequest("GET", "/waf/status"); } catch (e) { wafMgr403 = e.status === 403; }
+  check("manager without waf:read gets 403 on waf status", wafMgr403);
+  let wafMgrSettings403 = false;
+  try { await mockRequest("PUT", "/waf/settings", {enabled: false}); } catch (e) { wafMgrSettings403 = e.status === 403; }
+  check("manager cannot change waf settings (403)", wafMgrSettings403);
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+  const wafClearLog = await mockRequest("POST", "/waf/blockade/clear-log", {});
+  const wafBlockadeAfterClear = await mockRequest("GET", "/waf/blockade?type=interception&date=all&page=1&per_page=10");
+  check("waf clear-log empties the blockade records", wafClearLog.ok === true && wafBlockadeAfterClear.total === 0, JSON.stringify(wafBlockadeAfterClear && wafBlockadeAfterClear.total));
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

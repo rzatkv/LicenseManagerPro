@@ -99,14 +99,14 @@ def test_demo_module_copy_matches_manifest():
 
 
 def test_permissions_match_demo_mock():
-    """F14: the 32 permission keys exist once in the backend and once in
+    """F14: the 33 permission keys exist once in the backend and once in
     the demo mock (GET /roles/permissions list)."""
     demo = _read(FRONTEND / "utils" / "demoData.js")
     m = re.search(r'return \["api_keys:create"((?:, "[^"]+")*)\];', demo)
     assert m, "demo permission list not found"
     demo_perms = {"api_keys:create"} | set(re.findall(r'"([^"]+)"', m.group(1)))
     assert sorted(demo_perms) == ALL_PERMISSIONS
-    assert len(demo_perms) == 32
+    assert len(demo_perms) == 33
 
 
 def test_manager_seed_matches_demo():
@@ -162,7 +162,7 @@ def test_settings_validation_keys_match_demo():
     demo_body = _function_body(demo, "function validateSettingValue(key, value) {")
     demo_keys = set(re.findall(r'key === "([^"]+)"', demo_body))
     assert backend_keys == demo_keys, f"backend={sorted(backend_keys)} demo={sorted(demo_keys)}"
-    assert len(backend_keys) == 34  # was 28 before this round (the old 25 pin was already stale); + 5 login-SMS policy keys (code length / TTL / resend cooldown / max resends / block) + 1 site_meta_description (Next.js migration, 2026-12-13)
+    assert len(backend_keys) == 36  # was 28 before this round (the old 25 pin was already stale); + 5 login-SMS policy keys (code length / TTL / resend cooldown / max resends / block) + 1 site_meta_description (Next.js migration, 2026-12-13) + 2 web-terminal keys (terminal_gate_mode / terminal_blocked_commands, 2026-12-14; pin caught up in the WAF round)
 
 
 def test_sms_providers_match():

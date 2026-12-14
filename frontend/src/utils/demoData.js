@@ -435,6 +435,62 @@ function seed() {
             cleared_at: 0,
             disabled_at: 0,
         },
+        // WAF demo state (waf round): settings, lists, region, traffic
+        // and custom rules persist; blockade records and chart series
+        // are generated deterministically per request (see the waf
+        // handlers at the end of mockRequest), like the monitor series.
+        waf: {
+            settings: {
+                enabled: true, cc_enabled: true, cc_rate_per_sec: 20, cc_burst: 40,
+                cc_status: 503, request_defense_threshold: 20, static_protection: false,
+                crawl_protection: true, fake_spider: true, waiting_room: false,
+                waiting_room_rate_per_sec: 10,
+                threat_categories: {sqli: true, xss: true, cmdexec: true, traversal: true, scanner: true},
+                sensitive_words: [], scan_detection: true,
+            },
+            lists: {
+                "ip-whitelist": [
+                    {id: 1, value: "127.0.0.1", end_value: "127.0.0.255", remarks: "Loopback", created_at: isoDaysAgo(30)},
+                    {id: 2, value: "192.168.1.10", end_value: null, remarks: "Office", created_at: isoDaysAgo(12)},
+                ],
+                "ip-blacklist": [
+                    {id: 3, value: "203.0.113.44", end_value: null, remarks: "Repeated SQL injection", created_at: isoDaysAgo(3)},
+                    {id: 4, value: "198.51.100.0/24", end_value: null, remarks: "Scanner range", created_at: isoDaysAgo(6)},
+                ],
+                "ua-whitelist": [
+                    {id: 5, value: "Googlebot", end_value: null, remarks: "Search crawler", created_at: isoDaysAgo(20)},
+                ],
+                "ua-blacklist": [
+                    {id: 6, value: "sqlmap", end_value: null, remarks: "Attack tool", created_at: isoDaysAgo(9)},
+                    {id: 7, value: "masscan", end_value: null, remarks: "Port scanner", created_at: isoDaysAgo(9)},
+                ],
+                "url-whitelist": [
+                    {id: 8, value: "/api/health", end_value: null, remarks: "Health check", created_at: isoDaysAgo(15)},
+                ],
+                "url-blacklist": [
+                    {id: 9, value: "/wp-admin", end_value: null, remarks: "Not a WordPress site", created_at: isoDaysAgo(11)},
+                    {id: 10, value: "/.env", end_value: null, remarks: "Secret file probe", created_at: isoDaysAgo(11)},
+                ],
+            },
+            region: [
+                {id: 1, country_code: "BR", enabled: true, status_code: 444, action: "intercept"},
+                {id: 2, country_code: "AU", enabled: true, status_code: 403, action: "intercept"},
+                {id: 3, country_code: "US", enabled: true, status_code: 503, action: "pass"},
+            ],
+            traffic: [
+                {id: 1, name: "api_login_10", url_pattern: "/api/auth/login", rate_per_sec: 10, action_status: 503, enabled: true, hits: 42},
+                {id: 2, name: "otp_5", url_pattern: "/api/auth/phone", rate_per_sec: 5, action_status: 503, enabled: true, hits: 17},
+            ],
+            custom: [
+                {id: 1, name: "block-debug-params", enabled: true, hits: 23, action_status: 403,
+                 conditions: [{field: "param", operator: "contains", value: "XDEBUG_SESSION_START"}]},
+                {id: 2, name: "old-scanner-ua", enabled: true, hits: 6, action_status: 444,
+                 conditions: [{field: "ua", operator: "contains", value: "Nmap"},
+                              {field: "method", operator: "equals", value: "GET"}]},
+            ],
+            nextListId: 11, nextRegionId: 4, nextTrafficId: 3, nextCustomId: 3,
+            cleared_at: 0, last_apply: null,
+        },
         firewall: {
             enabled: true,
             backend: "ufw",
@@ -697,6 +753,7 @@ function loadDb() {
                 // Firewall / network / database demo state (2026-12-13):
                 // backfill for demo DBs saved before this round.
                 if (!parsed.monitor) parsed.monitor = fresh.monitor;
+                if (!parsed.waf) parsed.waf = fresh.waf;
                 if (!parsed.firewall) parsed.firewall = fresh.firewall;
                 if (!parsed.network) parsed.network = fresh.network;
                 if (!parsed.database) parsed.database = fresh.database;
@@ -2681,7 +2738,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write"];
+            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -4536,6 +4593,611 @@ export async function mockRequest(method, endpoint, body) {
                 }
             }
             return {interfaces: [...MONITOR_INTERFACES], points};
+        }
+    }
+
+    // ---- WAF (waf round) ------------------------------------------------
+    // Settings/lists/region/traffic/custom persist in db.waf (CRUD is
+    // stateful); blockade records and chart series are generated
+    // deterministically per day (seeded PRNG), like the monitor
+    // series, so reloads keep stable charts. Reads need waf:read,
+    // mutations are main-admin only, mirroring the contract. Every
+    // mutation answers with apply:{ok,error} and is audit-logged.
+    if (parts[0] === "waf") {
+        if (!db.waf) db.waf = seed().waf;
+        const waf = db.waf;
+        const WAF_LIST_KINDS = ["ip-whitelist", "ip-blacklist", "ua-whitelist", "ua-blacklist", "url-whitelist", "url-blacklist"];
+        const wafApply = (action, details) => {
+            waf.last_apply = {ok: true, at: Math.floor(Date.now() / 1000), error: null};
+            logAudit(action, "waf", null, details || {});
+            save();
+            return {ok: true, error: null};
+        };
+        const wafRead = () => requirePermission("waf:read");
+        const wafAdmin = () => requireRole(["admin"]);
+
+        // Deterministic PRNG (mulberry32) seeded per day.
+        const rngFor = (seedValue) => {
+            let a = seedValue >>> 0;
+            return () => {
+                a = (a + 0x6D2B79F5) >>> 0;
+                let x = a;
+                x = Math.imul(x ^ (x >>> 15), x | 1);
+                x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+                return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+            };
+        };
+        const dayStart = (offsetDays) => {
+            const d = new Date();
+            d.setHours(0, 0, 0, 0);
+            return Math.floor(d.getTime() / 1000) - offsetDays * 86400;
+        };
+        const WAF_COUNTRIES_POOL = ["US", "CN", "RU", "DE", "NL", "FR", "GB", "IN", "BR", "TR",
+            "BG", "BE", "SE", "CH", "JP", "IT", "VN", "HK", "KR", "PL", "UA", "ES", "CA", "AU", "IR"];
+        const WAF_REASONS = ["custom", "cc", "sqli", "cmdexec", "scanner", "ip_blacklist",
+            "ua_blacklist", "url_blacklist", "region", "xss", "traversal", "keyword",
+            "crawl", "fake_spider", "traffic"];
+        const WAF_URLS = ["/", "/api/tags", "/xmlrpc.php", "/wp-login.php", "/.env",
+            "/?XDEBUG_SESSION_START=phpstorm", "/cgi-bin/luci/;stok=/locale",
+            "/api/auth/login", "/admin", "/phpmyadmin/", "/.git/config",
+            "/api/licenses?search=%27%20OR%201=1", "/uploads/shell.php", "/favicon.ico"];
+        const WAF_UAS = ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+            "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+            "sqlmap/1.8#stable (https://sqlmap.org)", "python-requests/2.32.3",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Firefox/133.0",
+            "masscan/1.3", "curl/8.7.1", "Nmap Scripting Engine"];
+        // Blockade records for one day (offset 0 = today), newest first.
+        const wafRecordsForDay = (offsetDays) => {
+            const start = dayStart(offsetDays);
+            const now = Math.floor(Date.now() / 1000);
+            const end = offsetDays === 0 ? now : start + 86400;
+            if (end <= start) return [];
+            const rand = rngFor(start / 86400);
+            const count = 90 + Math.floor(rand() * 70);
+            const records = [];
+            for (let i = 0; i < count; i++) {
+                const time = start + Math.floor(rand() * (end - start));
+                if (time <= (waf.cleared_at || 0)) continue;
+                const reason = WAF_REASONS[Math.floor(rand() * WAF_REASONS.length)];
+                records.push({
+                    time,
+                    ip: `${11 + Math.floor(rand() * 210)}.${Math.floor(rand() * 256)}.${Math.floor(rand() * 256)}.${1 + Math.floor(rand() * 254)}`,
+                    country_code: WAF_COUNTRIES_POOL[Math.floor(rand() * WAF_COUNTRIES_POOL.length)],
+                    method: rand() < 0.78 ? "GET" : "POST",
+                    url: WAF_URLS[Math.floor(rand() * WAF_URLS.length)],
+                    status: [403, 444, 503, 404][Math.floor(rand() * 4)],
+                    reason,
+                    ua: WAF_UAS[Math.floor(rand() * WAF_UAS.length)],
+                });
+            }
+            return records.sort((a, b) => b.time - a.time);
+        };
+        const wafRecordsRange = (days) => {
+            const out = [];
+            for (let d = 0; d < days; d++) out.push(...wafRecordsForDay(d));
+            return out.sort((a, b) => b.time - a.time);
+        };
+        const wafDayOffset = (dateParam) => {
+            if (!dateParam || dateParam === "today") return 0;
+            if (dateParam === "yesterday") return 1;
+            const parsed = Date.parse(`${dateParam}T00:00:00`);
+            if (!Number.isFinite(parsed)) fail(400, "Invalid date");
+            return Math.round((dayStart(0) - Math.floor(parsed / 1000)) / 86400);
+        };
+        const wafRequestsForDay = (offsetDays) => {
+            const rand = rngFor(dayStart(offsetDays) / 86400 + 777);
+            return 4200 + Math.floor(rand() * 2800);
+        };
+
+        if (method === "GET" && barePath === "/waf/status") {
+            wafRead();
+            const today = wafRecordsForDay(0);
+            return {
+                enabled: !!waf.settings.enabled,
+                geoip_available: true,
+                geoip_updated_at: Math.floor(Date.now() / 1000) - 3 * 86400,
+                log_available: true,
+                interceptions_total: wafRecordsRange(30).length + 18420,
+                interceptions_today: today.length,
+                requests_today: wafRequestsForDay(0),
+                last_apply: waf.last_apply,
+                settings: waf.settings,
+            };
+        }
+        if (method === "GET" && barePath === "/waf/settings") {
+            wafRead();
+            return waf.settings;
+        }
+        if (method === "PUT" && barePath === "/waf/settings") {
+            wafAdmin();
+            const allowed = ["enabled", "cc_enabled", "cc_rate_per_sec", "cc_burst", "cc_status",
+                "request_defense_threshold", "static_protection", "crawl_protection", "fake_spider",
+                "waiting_room", "waiting_room_rate_per_sec", "threat_categories", "sensitive_words",
+                "scan_detection"];
+            for (const key of allowed) {
+                if (body && body[key] !== undefined) waf.settings[key] = body[key];
+            }
+            const apply = wafApply("waf.settings.update", {...(body || {})});
+            return {settings: waf.settings, apply};
+        }
+
+        // Lists: /waf/lists/{kind}[/{id}|/import|/export|/clear]
+        if (parts[1] === "lists" && WAF_LIST_KINDS.includes(parts[2])) {
+            const kind = parts[2];
+            const list = waf.lists[kind];
+            const validateValue = (value, endValue) => {
+                if (!value || typeof value !== "string" || value.length > 512
+                    || /[\u0000-\u001f\u007f]/.test(value)) {
+                    fail(400, "Invalid value");
+                }
+                if (kind.startsWith("ip-")) {
+                    const ipRe = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$|^[0-9a-fA-F:]+(\/\d{1,3})?$/;
+                    if (!ipRe.test(value.trim())) fail(400, "Invalid IP address");
+                    if (endValue && !ipRe.test(String(endValue).trim())) fail(400, "Invalid end IP address");
+                }
+            };
+            if (method === "GET" && parts.length === 3) {
+                wafRead();
+                return {items: [...list]};
+            }
+            if (method === "POST" && parts.length === 3) {
+                wafAdmin();
+                validateValue(body && body.value, body && body.end_value);
+                const item = {
+                    id: waf.nextListId++, value: String(body.value).trim(),
+                    end_value: body.end_value ? String(body.end_value).trim() : null,
+                    remarks: body.remarks || null, created_at: new Date().toISOString(),
+                };
+                list.push(item);
+                const apply = wafApply("waf.list.add", {kind, value: item.value});
+                return {item, apply};
+            }
+            if (method === "DELETE" && parts.length === 4) {
+                wafAdmin();
+                const index = list.findIndex((i) => i.id === Number(parts[3]));
+                if (index === -1) fail(404, "Entry not found");
+                const [removed] = list.splice(index, 1);
+                const apply = wafApply("waf.list.delete", {kind, value: removed.value});
+                return {ok: true, apply};
+            }
+            if (method === "POST" && parts[3] === "import") {
+                wafAdmin();
+                let added = 0;
+                let skipped = 0;
+                for (const line of String((body && body.text) || "").split("\n")) {
+                    const value = line.trim();
+                    if (!value) continue;
+                    try {
+                        validateValue(value, null);
+                        if (list.some((i) => i.value === value)) { skipped++; continue; }
+                        list.push({id: waf.nextListId++, value, end_value: null,
+                            remarks: null, created_at: new Date().toISOString()});
+                        added++;
+                    } catch (e) { skipped++; }
+                }
+                const apply = wafApply("waf.list.import", {kind, added, skipped});
+                return {added, skipped, apply};
+            }
+            if (method === "GET" && parts[3] === "export") {
+                wafRead();
+                return {text: list.map((i) => i.value).join("\n")};
+            }
+            if (method === "POST" && parts[3] === "clear") {
+                wafAdmin();
+                waf.lists[kind] = [];
+                const apply = wafApply("waf.list.clear", {kind});
+                return {ok: true, apply};
+            }
+        }
+
+        if (method === "GET" && barePath === "/waf/countries") {
+            wafRead();
+            const codes = ("AF AL DZ AS AD AO AI AQ AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BQ BA BW BV BR IO BN BG BF BI CV KH CM CA KY CF TD CL CN CX CC CO KM CG CD CK CR CI HR CU CW CY CZ DK DJ DM DO EC EG SV GQ ER EE ET FK FO FJ FI FR GF PF TF GA GM GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HM VA HN HK HU IS IN ID IR IQ IE IM IL IT JM JP JE JO KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MS MA MZ MM NA NR NP NL NC NZ NI NE NG NU NF MP NO OM PK PW PS PA PG PY PE PH PL PT PR QA RE RO RU RW BL SH KN LC MF PM VC WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA GS SS ES LK SD SR SJ SZ SE CH SY TW TJ TZ TH TL TG TK TO TT TN TR TM TC TV UG UA AE GB US UM UY UZ VU VE VN VG VI WF EH YE ZM ZW").split(" ");
+            let names = null;
+            try { names = new Intl.DisplayNames(["en"], {type: "region"}); } catch (e) {}
+            return {items: codes.map((code) => ({code, name: (names && names.of(code)) || code}))};
+        }
+
+        // Region rules.
+        if (parts[1] === "region") {
+            if (method === "GET" && parts.length === 2) {
+                wafRead();
+                return {items: [...waf.region]};
+            }
+            if (method === "POST" && parts.length === 2) {
+                wafAdmin();
+                if (!body || !/^[A-Z]{2}$/.test(body.country_code || "")) fail(400, "Invalid country code");
+                const item = {
+                    id: waf.nextRegionId++, country_code: body.country_code,
+                    enabled: true, status_code: Number(body.status_code) || 444,
+                    action: body.action === "pass" ? "pass" : "intercept",
+                };
+                waf.region.push(item);
+                const apply = wafApply("waf.region.add", {country_code: item.country_code});
+                return {item, apply};
+            }
+            if (method === "PUT" && parts.length === 3) {
+                wafAdmin();
+                const item = waf.region.find((i) => i.id === Number(parts[2]));
+                if (!item) fail(404, "Region rule not found");
+                for (const key of ["enabled", "status_code", "action"]) {
+                    if (body && body[key] !== undefined) item[key] = body[key];
+                }
+                const apply = wafApply("waf.region.update", {id: item.id});
+                return {item, apply};
+            }
+            if (method === "DELETE" && parts.length === 3) {
+                wafAdmin();
+                const index = waf.region.findIndex((i) => i.id === Number(parts[2]));
+                if (index === -1) fail(404, "Region rule not found");
+                waf.region.splice(index, 1);
+                const apply = wafApply("waf.region.delete", {id: Number(parts[2])});
+                return {ok: true, apply};
+            }
+        }
+
+        // Traffic rules.
+        if (parts[1] === "traffic") {
+            if (method === "GET" && parts.length === 2) {
+                wafRead();
+                return {items: [...waf.traffic]};
+            }
+            if (method === "POST" && parts.length === 2) {
+                wafAdmin();
+                if (!body || !body.name || !body.url_pattern || !(Number(body.rate_per_sec) > 0)) {
+                    fail(400, "name, url_pattern and rate_per_sec are required");
+                }
+                const item = {
+                    id: waf.nextTrafficId++, name: body.name, url_pattern: body.url_pattern,
+                    rate_per_sec: Number(body.rate_per_sec),
+                    action_status: Number(body.action_status) || 503, enabled: true, hits: 0,
+                };
+                waf.traffic.push(item);
+                const apply = wafApply("waf.traffic.add", {name: item.name});
+                return {item, apply};
+            }
+            if (method === "PUT" && parts.length === 3) {
+                wafAdmin();
+                const item = waf.traffic.find((i) => i.id === Number(parts[2]));
+                if (!item) fail(404, "Traffic rule not found");
+                for (const key of ["name", "url_pattern", "rate_per_sec", "action_status", "enabled"]) {
+                    if (body && body[key] !== undefined) item[key] = body[key];
+                }
+                const apply = wafApply("waf.traffic.update", {id: item.id});
+                return {item, apply};
+            }
+            if (method === "DELETE" && parts.length === 3) {
+                wafAdmin();
+                const index = waf.traffic.findIndex((i) => i.id === Number(parts[2]));
+                if (index === -1) fail(404, "Traffic rule not found");
+                waf.traffic.splice(index, 1);
+                const apply = wafApply("waf.traffic.delete", {id: Number(parts[2])});
+                return {ok: true, apply};
+            }
+        }
+
+        // Custom rules.
+        if (parts[1] === "custom") {
+            if (method === "GET" && parts.length === 2) {
+                wafRead();
+                return {items: [...waf.custom]};
+            }
+            if (method === "POST" && parts.length === 2) {
+                wafAdmin();
+                if (!body || !body.name || !Array.isArray(body.conditions) || body.conditions.length === 0) {
+                    fail(400, "name and conditions are required");
+                }
+                const item = {
+                    id: waf.nextCustomId++, name: body.name, enabled: true, hits: 0,
+                    conditions: body.conditions, action_status: Number(body.action_status) || 403,
+                };
+                waf.custom.push(item);
+                const apply = wafApply("waf.custom.add", {name: item.name});
+                return {item, apply};
+            }
+            if (method === "POST" && parts.length === 4 && parts[3] === "copy") {
+                wafAdmin();
+                const source = waf.custom.find((i) => i.id === Number(parts[2]));
+                if (!source) fail(404, "Custom rule not found");
+                const item = {...JSON.parse(JSON.stringify(source)),
+                    id: waf.nextCustomId++, name: `${source.name}_copy`, hits: 0};
+                waf.custom.push(item);
+                const apply = wafApply("waf.custom.copy", {id: source.id});
+                return {item, apply};
+            }
+            if (method === "PUT" && parts.length === 3) {
+                wafAdmin();
+                const item = waf.custom.find((i) => i.id === Number(parts[2]));
+                if (!item) fail(404, "Custom rule not found");
+                for (const key of ["name", "conditions", "action_status", "enabled"]) {
+                    if (body && body[key] !== undefined) item[key] = body[key];
+                }
+                const apply = wafApply("waf.custom.update", {id: item.id});
+                return {item, apply};
+            }
+            if (method === "DELETE" && parts.length === 3) {
+                wafAdmin();
+                const index = waf.custom.findIndex((i) => i.id === Number(parts[2]));
+                if (index === -1) fail(404, "Custom rule not found");
+                waf.custom.splice(index, 1);
+                const apply = wafApply("waf.custom.delete", {id: Number(parts[2])});
+                return {ok: true, apply};
+            }
+        }
+
+        // Blockade records + actions.
+        if (parts[1] === "blockade") {
+            if (method === "GET" && parts.length === 2) {
+                wafRead();
+                const type = query.get("type") || "interception";
+                const search = (query.get("search") || "").toLowerCase();
+                const date = query.get("date") || "all";
+                let records = date === "all" ? wafRecordsRange(7)
+                    : wafRecordsForDay(wafDayOffset(date));
+                if (type === "ip_block") {
+                    records = records.filter((r) => ["ip_blacklist", "cc", "traffic"].includes(r.reason));
+                } else if (type === "rule_hit") {
+                    records = records.filter((r) => !["ip_blacklist", "cc", "traffic"].includes(r.reason));
+                }
+                if (search) {
+                    records = records.filter((r) => [r.ip, r.url, r.ua, r.country_code, r.reason]
+                        .some((v) => String(v).toLowerCase().includes(search)));
+                }
+                const page = Math.max(1, Number(query.get("page")) || 1);
+                const perPage = Math.max(1, Number(query.get("per_page")) || 10);
+                return {
+                    items: records.slice((page - 1) * perPage, page * perPage),
+                    total: records.length,
+                };
+            }
+            if (method === "POST" && parts[2] === "block-ip") {
+                wafAdmin();
+                if (!body || !body.ip) fail(400, "ip is required");
+                if (!waf.lists["ip-blacklist"].some((i) => i.value === body.ip)) {
+                    waf.lists["ip-blacklist"].push({id: waf.nextListId++, value: body.ip,
+                        end_value: null, remarks: "Blocked from blockade log",
+                        created_at: new Date().toISOString()});
+                }
+                const apply = wafApply("waf.blockade.block_ip", {ip: body.ip});
+                return {ok: true, apply};
+            }
+            if (method === "POST" && parts[2] === "white-url") {
+                wafAdmin();
+                if (!body || !body.url) fail(400, "url is required");
+                if (!waf.lists["url-whitelist"].some((i) => i.value === body.url)) {
+                    waf.lists["url-whitelist"].push({id: waf.nextListId++, value: body.url,
+                        end_value: null, remarks: "Whitelisted from blockade log",
+                        created_at: new Date().toISOString()});
+                }
+                const apply = wafApply("waf.blockade.white_url", {url: body.url});
+                return {ok: true, apply};
+            }
+            if (method === "POST" && parts[2] === "clear-log") {
+                wafAdmin();
+                waf.cleared_at = Math.floor(Date.now() / 1000);
+                const apply = wafApply("waf.blockade.clear_log", {});
+                return {ok: true, apply};
+            }
+        }
+
+        if (method === "GET" && barePath === "/waf/overview") {
+            wafRead();
+            const offset = wafDayOffset(query.get("date") || "today");
+            const records = wafRecordsForDay(offset);
+            const requests = wafRequestsForDay(offset);
+            const start = dayStart(offset);
+            const rand = rngFor(start / 86400 + 4242);
+            const trend = [];
+            for (let i = 0; i < 48; i++) {
+                const wave = Math.sin((i / 48) * Math.PI * 2 - Math.PI / 2) * 0.5 + 0.5;
+                const total = Math.round((requests / 48) * (0.25 + wave) * (0.6 + rand() * 0.9));
+                trend.push({
+                    time: start + i * 1800, total,
+                    blocked: Math.round(total * (records.length / Math.max(1, requests)) * (0.5 + rand())),
+                    traffic_bytes: Math.round(total * (9000 + rand() * 22000)),
+                    ip_count: Math.round(total * (0.3 + rand() * 0.4)),
+                });
+            }
+            const hourly = Array.from({length: 24}, (_, hour) => ({
+                hour,
+                bytes: Math.round(trend[hour * 2].traffic_bytes + trend[hour * 2 + 1].traffic_bytes),
+            }));
+            const ranking = {};
+            records.forEach((r) => {
+                if (!ranking[r.ip]) {
+                    ranking[r.ip] = {ip: r.ip, country_code: r.country_code, blocks: 0, traffic_bytes: 0};
+                }
+                ranking[r.ip].blocks++;
+                ranking[r.ip].traffic_bytes += 1200;
+            });
+            return {
+                requests, malicious: records.length,
+                requests_prev: wafRequestsForDay(offset + 1),
+                malicious_prev: wafRecordsForDay(offset + 1).length,
+                trend, hourly_traffic: hourly,
+                clients: [
+                    {name: "Chrome", count: Math.round(requests * 0.52)},
+                    {name: "Firefox", count: Math.round(requests * 0.14)},
+                    {name: "Safari", count: Math.round(requests * 0.11)},
+                    {name: "Edge", count: Math.round(requests * 0.08)},
+                    {name: "Bot", count: Math.round(requests * 0.15)},
+                ],
+                status_codes: [
+                    {code: 200, count: Math.round(requests * 0.81)},
+                    {code: 301, count: Math.round(requests * 0.04)},
+                    {code: 403, count: Math.round(records.length * 0.55)},
+                    {code: 404, count: Math.round(requests * 0.07)},
+                    {code: 444, count: Math.round(records.length * 0.3)},
+                    {code: 503, count: Math.round(records.length * 0.15)},
+                ],
+                blocked_ranking: Object.values(ranking)
+                    .sort((a, b) => b.blocks - a.blocks).slice(0, 10),
+            };
+        }
+
+        if (method === "GET" && barePath === "/waf/realtime") {
+            wafRead();
+            const now = Math.floor(Date.now() / 1000);
+            const series = (base, spread, seedSalt) => Array.from({length: 30}, (_, i) => {
+                const t = now - (29 - i) * 10;
+                const rand = rngFor(Math.floor(t / 10) + seedSalt);
+                const v = waf.settings.enabled
+                    ? Math.max(0, base + (rand() - 0.35) * spread) : 0;
+                return {t, v: Math.round(v * 100) / 100};
+            });
+            return {
+                qps: series(2.4, 3.2, 11),
+                traffic_kbps: series(180, 260, 22),
+                latency_ms: series(24, 30, 33),
+            };
+        }
+
+        if (method === "GET" && barePath === "/waf/attack-map") {
+            wafRead();
+            const week = wafRecordsRange(7);
+            const today = wafRecordsForDay(0);
+            const byCountry = {};
+            const byIp = {};
+            week.forEach((r) => {
+                if (!byCountry[r.country_code]) {
+                    byCountry[r.country_code] = {code: r.country_code, blocks: 0, requests: 0};
+                }
+                byCountry[r.country_code].blocks++;
+                byCountry[r.country_code].requests += 9;
+                if (!byIp[r.ip]) {
+                    byIp[r.ip] = {ip: r.ip, country_code: r.country_code, hits: 0,
+                        last_time: r.time, last_url: r.url, reason: r.reason};
+                }
+                byIp[r.ip].hits++;
+                if (r.time > byIp[r.ip].last_time) {
+                    byIp[r.ip].last_time = r.time;
+                    byIp[r.ip].last_url = r.url;
+                    byIp[r.ip].reason = r.reason;
+                }
+            });
+            const types = {};
+            today.forEach((r) => { types[r.reason] = (types[r.reason] || 0) + 1; });
+            return {
+                countries: Object.values(byCountry).sort((a, b) => b.blocks - a.blocks),
+                top_attackers: Object.values(byIp).sort((a, b) => b.hits - a.hits).slice(0, 20),
+                totals: {
+                    requests_today: wafRequestsForDay(0),
+                    malicious_today: today.length,
+                    total_blocks: week.length + 18420,
+                    blocks_today: today.length,
+                },
+                blocked_7d: Array.from({length: 7}, (_, i) => {
+                    const offset = 6 - i;
+                    const d = new Date(dayStart(offset) * 1000);
+                    const pad = (n) => String(n).padStart(2, "0");
+                    return {
+                        date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+                        count: wafRecordsForDay(offset).length,
+                    };
+                }),
+                block_types: Object.entries(types)
+                    .map(([reason, count]) => ({reason, count}))
+                    .sort((a, b) => b.count - a.count),
+                qps_now: waf.settings.enabled ? 2.4 : 0,
+            };
+        }
+
+        if (method === "GET" && barePath === "/waf/report") {
+            wafRead();
+            let records;
+            if (query.get("from") && query.get("to")) {
+                const fromOffset = wafDayOffset(query.get("from"));
+                const toOffset = wafDayOffset(query.get("to"));
+                records = [];
+                for (let d = toOffset; d <= fromOffset && d < toOffset + 31; d++) {
+                    records.push(...wafRecordsForDay(d));
+                }
+            } else {
+                records = wafRecordsForDay(wafDayOffset(query.get("date") || "today"));
+            }
+            const total = Math.max(1, records.length);
+            const aggregate = (keyFn, shape) => {
+                const map = {};
+                records.forEach((r) => {
+                    const key = keyFn(r);
+                    if (!map[key]) map[key] = shape(r);
+                    map[key].attacks++;
+                });
+                return Object.values(map)
+                    .map((row) => ({...row, ratio: row.attacks / total}))
+                    .sort((a, b) => b.attacks - a.attacks);
+            };
+            const types = {};
+            const leaderboard = {};
+            records.forEach((r) => {
+                types[r.reason] = (types[r.reason] || 0) + 1;
+                leaderboard[r.country_code] = (leaderboard[r.country_code] || 0) + 1;
+            });
+            return {
+                ip_report: aggregate((r) => r.ip,
+                    (r) => ({ip: r.ip, country_code: r.country_code, attacks: 0})).slice(0, 50),
+                uri_report: aggregate((r) => r.url,
+                    (r) => ({uri: r.url, attacks: 0})).slice(0, 50),
+                types: Object.entries(types).map(([reason, count]) => ({reason, count}))
+                    .sort((a, b) => b.count - a.count),
+                leaderboard: Object.entries(leaderboard)
+                    .map(([country_code, count]) => ({country_code, count}))
+                    .sort((a, b) => b.count - a.count).slice(0, 12),
+            };
+        }
+
+        if (method === "POST" && barePath === "/waf/simulate") {
+            // Read-only evaluation: waf:read, matching the backend.
+            wafRead();
+            const threats = waf.settings.threat_categories || {};
+            const sample = (name, blocked, reason) => ({
+                name, blocked: !!(waf.settings.enabled && blocked),
+                reason: waf.settings.enabled && blocked ? reason : "pass",
+            });
+            return {results: [
+                sample("SQL injection (UNION SELECT)", threats.sqli, "sqli"),
+                sample("XSS (<script> in parameter)", threats.xss, "xss"),
+                sample("Command execution (; cat /etc/passwd)", threats.cmdexec, "cmdexec"),
+                sample("Path traversal (../../.env)", threats.traversal, "traversal"),
+                sample("Scanner probe (sqlmap User-Agent)", threats.scanner, "scanner"),
+                sample("Normal panel login page", false, "pass"),
+                sample("Normal API request", false, "pass"),
+            ]};
+        }
+
+        if (method === "GET" && barePath === "/waf/export-config") {
+            wafRead();
+            return {config: {
+                settings: waf.settings, lists: waf.lists, region: waf.region,
+                traffic: waf.traffic, custom: waf.custom,
+            }};
+        }
+        if (method === "POST" && barePath === "/waf/import-config") {
+            wafAdmin();
+            const config = body && body.config;
+            if (!config || typeof config !== "object") fail(400, "config is required");
+            if (config.settings) waf.settings = {...waf.settings, ...config.settings};
+            if (config.lists) {
+                for (const kind of WAF_LIST_KINDS) {
+                    if (Array.isArray(config.lists[kind])) waf.lists[kind] = config.lists[kind];
+                }
+            }
+            if (Array.isArray(config.region)) waf.region = config.region;
+            if (Array.isArray(config.traffic)) waf.traffic = config.traffic;
+            if (Array.isArray(config.custom)) waf.custom = config.custom;
+            const apply = wafApply("waf.config.import", {});
+            return {ok: true, apply};
+        }
+        if (method === "POST" && barePath === "/waf/restore-defaults") {
+            wafAdmin();
+            const fresh = seed().waf;
+            waf.settings = fresh.settings;
+            waf.lists = fresh.lists;
+            waf.region = fresh.region;
+            waf.traffic = fresh.traffic;
+            waf.custom = fresh.custom;
+            const apply = wafApply("waf.config.restore_defaults", {});
+            return {ok: true, apply};
         }
     }
 

@@ -509,3 +509,91 @@ class MonitorSample(Base):
         Float, nullable=False, default=0.0
     )
     network_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+
+
+class WafListEntry(Base):
+    """One WAF black/white list entry (aaPanel-style WAF round).
+
+    ``kind`` is one of ip-whitelist / ip-blacklist / ua-whitelist /
+    ua-blacklist / url-whitelist / url-blacklist. IP entries hold a
+    single IP, a CIDR, or a range (``value`` = start, ``end_value`` =
+    end); UA/URL entries hold a literal string (regex-escaped by the
+    nginx config generator, never raw). ``expires_at`` is set only for
+    automatic temporary bans (request-defence threshold); NULL means
+    permanent. New table, so create_all() creates it on existing
+    installs too (no Alembic — see MonitorSample).
+    """
+
+    __tablename__ = "waf_list_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    value: Mapped[str] = mapped_column(String(1024), nullable=False)
+    end_value: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    remarks: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+
+
+class WafRegionRule(Base):
+    """One WAF region (country) rule: intercept with ``status_code`` or
+    pass traffic from ``country_code`` (ISO 3166-1 alpha-2)."""
+
+    __tablename__ = "waf_region_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    country_code: Mapped[str] = mapped_column(
+        String(2), nullable=False, index=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, default=403, nullable=False)
+    action: Mapped[str] = mapped_column(
+        String(16), default="intercept", nullable=False
+    )  # intercept | pass
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+
+
+class WafTrafficRule(Base):
+    """One WAF per-URL traffic limit (limit_req zone): a single IP may
+    hit ``url_pattern`` (literal path prefix) at most ``rate_per_sec``
+    times per second; excess gets ``action_status``. ``hits`` is a
+    stored counter kept for shape compatibility — the read path
+    derives the live count from the WAF access log (see
+    services/waf.py), because nginx limit_req rejections are only
+    visible there."""
+
+    __tablename__ = "waf_traffic_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    url_pattern: Mapped[str] = mapped_column(String(500), nullable=False)
+    rate_per_sec: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    action_status: Mapped[int] = mapped_column(Integer, default=503, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    hits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+
+
+class WafCustomRule(Base):
+    """One WAF custom interception rule: ALL ``conditions`` (JSON list
+    of {field, operator, value, header_name?}) must match, then the
+    request is answered with ``action_status``. ``hits`` as on
+    WafTrafficRule — derived from the access log on read."""
+
+    __tablename__ = "waf_custom_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    conditions: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    action_status: Mapped[int] = mapped_column(Integer, default=403, nullable=False)
+    hits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )

@@ -168,6 +168,12 @@ ALL_PERMISSIONS: list[str] = sorted(
         # admin grants it per role in Roles. Settings/clear stay
         # main-admin-only regardless.
         "monitor:read",
+        # WAF round: viewing the WAF page + its reports. Same pattern
+        # as monitor:read — NO built-in role gets it by default; only
+        # the admin role holds it via "*"; the main admin grants it
+        # per role in Roles. Every WAF mutation stays main-admin-only
+        # regardless of waf:read.
+        "waf:read",
     }
 )
 

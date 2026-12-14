@@ -42,8 +42,37 @@ def test_sudoers_entry_count_is_locked():
     # Deliberate lock: changing the allowlist must update this count
     # and re-validate the render against GNU visudo AND visudo-rs.
     # 49 firewall/network specs + 1 web-terminal spec ("-l", emitted
-    # for both /bin/bash and /usr/bin/bash — see below).
-    assert len(_sudoers_arg_specs()) == 50
+    # for both /bin/bash and /usr/bin/bash — see below) + 2 WAF specs
+    # (systemctl "reload nginx", nginx "-t" — see below).
+    assert len(_sudoers_arg_specs()) == 52
+
+
+def test_waf_nginx_entries():
+    # WAF config apply (2026-12-14): the backend writes candidate
+    # waf-http.conf / waf-server.conf, validates with exactly
+    # `sudo -n nginx -t`, then `sudo -n systemctl reload nginx`.
+    # Both grants pin exact arguments — no wildcard anywhere — so
+    # no other nginx/systemctl invocation is granted (in particular
+    # not `nginx -s reload` or a bare `nginx`).
+    specs = _sudoers_arg_specs()
+    assert "reload nginx" in specs
+    assert "-t" in specs
+    for spec in ("reload nginx", "-t"):
+        assert "*" not in spec
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    start = text.index("render_sudoers_dropin()")
+    end = text.index("\n}\n", start)
+    body = text[start:end]
+    # nginx path resolved at install time like every other binary,
+    # with the same absent-binary skip handling.
+    assert 'nginx_bin="$(command -v nginx' in body
+    assert 'SUDOERS_SKIPPED="$SUDOERS_SKIPPED nginx"' in body
+    assert 'NOPASSWD: %s %s\\n\' "$SERVICE_USER" "$nginx_bin" "$args"' in body
+    # The backend resolves nginx via PATH with a /usr/sbin/nginx
+    # fallback, and sudo implementations differ on path
+    # canonicalization — the fallback spelling is emitted too when
+    # it exists and differs (same reasoning as the bash entries).
+    assert "NOPASSWD: /usr/sbin/nginx %s" in body
 
 
 def test_web_terminal_bash_entries():
