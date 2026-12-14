@@ -141,7 +141,7 @@ export default function Overview() {
     const clients = (data && data.clients) || [];
     const statusCodes = (data && data.status_codes) || [];
     const ranking = (data && data.blocked_ranking) || [];
-    const prevLabel = dateMode === "yesterday" ? t("waf.dayBefore") : t("waf.yesterday");
+    const prevLabel = dateMode === "yesterday" ? t("waf.comparedToDayBefore") : t("waf.comparedToYesterday");
 
     const dateTabs = (
         <div className="waf-subtabs" role="tablist" aria-label={t("waf.selectDate")}>
