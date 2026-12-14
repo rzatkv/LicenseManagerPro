@@ -63,17 +63,17 @@
 [dir="rtl"] .waf-switch.small.on .waf-switch-knob { transform: translateX(-20px); }
 
 /* Overview layout. */
-.waf-grid-overview { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
-.waf-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: start; }
-.waf-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-.waf-grid-map { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
-.waf-grid-map-inner { grid-template-columns: 1fr 300px; }
-.waf-grid-report { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
+.waf-grid-overview { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+.waf-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.waf-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.waf-grid-map { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.waf-grid-map-inner { grid-template-columns: minmax(0, 1fr) 300px; }
+.waf-grid-report { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 1100px) {
-    .waf-grid-overview, .waf-grid-map, .waf-grid-map-inner, .waf-grid-report { grid-template-columns: 1fr; }
-    .waf-grid-3 { grid-template-columns: 1fr; }
+    .waf-grid-overview, .waf-grid-map, .waf-grid-map-inner, .waf-grid-report { grid-template-columns: minmax(0, 1fr); }
+    .waf-grid-3 { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 900px) { .waf-grid-2 { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .waf-grid-2 { grid-template-columns: minmax(0, 1fr); } }
 
 .waf-stat-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .waf-stat { padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
@@ -200,4 +200,24 @@
 .waf-challenge-feed-name { margin-inline-end: auto; font-weight: 600; }
 @media (max-width: 640px) {
     .waf-challenge-stats { grid-template-columns: 1fr; }
+}
+
+/* Mobile overflow guard (2026-12-14, Reza phone screenshot): grid/flex
+   children default to min-width:auto, so one wide descendant (chart,
+   ranking table, legend) forced the whole overview column to ~410px
+   on a 390px phone and cards clipped off the left edge in RTL.
+   Every WAF layout child may shrink below its content size. */
+.waf-container > *, .waf-grid-overview > *, .waf-grid-2 > *, .waf-grid-3 > *,
+.waf-grid-map > *, .waf-grid-report > *, .waf-stat-pair > *,
+.waf-challenge-stats > *, .waf-threat-grid > * { min-width: 0; }
+.waf-card, .waf-stat, .waf-mini-chart, .waf-table-wrap { max-width: 100%; }
+.waf-search { min-width: min(220px, 100%); }
+@media (max-width: 640px) {
+    .waf-card { padding: 14px; }
+    .waf-stat-value { font-size: 24px; }
+    .waf-selected-grid { grid-template-columns: minmax(0, 1fr); }
+    .waf-rank-row { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
+    .waf-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+    .waf-form .form-grid, .waf-condition-row { grid-template-columns: minmax(0, 1fr); }
+    .waf-toolbar .spacer { margin-inline-start: 0; }
 }

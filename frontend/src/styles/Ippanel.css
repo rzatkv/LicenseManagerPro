@@ -144,3 +144,15 @@ html[data-theme="dark"] .ippanel-chat-bubble.own .ippanel-chat-time { color: #93
 .ippanel-doc-image figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted); min-width: 0; }
 .ippanel-doc-image figcaption span { min-width: 0; overflow-wrap: break-word; }
 .ippanel-doc-image figcaption .btn-ghost { flex-shrink: 0; padding: 6px 12px; gap: 6px; }
+
+/* Mobile (2026-12-14 full-panel audit): form grid minmax(240px) and
+   nowrap row-actions overflowed a 390px phone. */
+.ippanel-container > *, .ippanel-sections > *, .ippanel-form-grid > * { min-width: 0; }
+@media (max-width: 640px) {
+    .ippanel-container { padding: 14px; }
+    .ippanel-form-grid { grid-template-columns: minmax(0, 1fr); }
+    .ippanel-row-actions { white-space: normal; }
+    .ippanel-container .row-actions { flex-wrap: wrap; white-space: normal; max-width: 100%; }
+    .ippanel-ticket-side-grid { grid-template-columns: minmax(0, 1fr); }
+    .ippanel-chat-msg { max-width: 100%; }
+}
