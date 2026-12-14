@@ -1175,6 +1175,53 @@ function check(name, cond, extra) {
   await mockRequest("PUT", "/settings/terminal_gate_mode", {key: "terminal_gate_mode", value: "password"});
   await mockRequest("PUT", "/settings/terminal_blocked_commands", {key: "terminal_blocked_commands", value: JSON.stringify(["rm", "reboot", "shutdown"])});
 
+  // System Monitor (monitor round) — at the very end on purpose: the
+  // clear check empties the demo series. Source guards first (route,
+  // menu-first-in-Control-Center, i18n), then the mock contract.
+  const monitorPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "monitor", "page.js"), "utf8");
+  const monitorViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Monitor.js"), "utf8");
+  check("monitor route is PermissionRoute monitor:read", monitorPageSrc.includes('permission="monitor:read"') && monitorPageSrc.includes('from "../../../views/Monitor"'));
+  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
+  check("monitor i18n keys exist in en + fa", translationsSrc.includes('"nav.monitor": "System Monitor"') && translationsSrc.includes('"nav.monitor": "مانیتورینگ سیستم"') && translationsSrc.includes('"roles.perm.monitorRead": "View system monitor"') && translationsSrc.includes('"roles.perm.monitorRead": "مشاهده مانیتورینگ سیستم"') && translationsSrc.includes('"monitor.loadAverage": "Load Average"') && translationsSrc.includes('"monitor.loadAverage": "میانگین بار"') && translationsSrc.includes('"monitor.daysToSave": "Days to save"') && translationsSrc.includes('"monitor.daysToSave": "روزهای نگهداری داده"'));
+  check("monitor view wires the four endpoints and never imports demoData", monitorViewSrc.includes('get("/monitor/status")') && monitorViewSrc.includes("/monitor/history?from=") && monitorViewSrc.includes('put("/monitor/settings"') && monitorViewSrc.includes('post("/monitor/clear"') && !monitorViewSrc.includes("demoData"));
+  const monPermCatalog = await mockRequest("GET", "/roles/permissions");
+  check("permissions catalog lists monitor:read", monPermCatalog.includes("monitor:read"), JSON.stringify(monPermCatalog && monPermCatalog.length));
+  const monStatus = await mockRequest("GET", "/monitor/status");
+  check("monitor status shape (enabled/retention/size/count/interfaces/latest)", monStatus.enabled === true && monStatus.retention_days === 30 && monStatus.data_size_bytes > 0 && monStatus.sample_count > 0 && JSON.stringify(monStatus.interfaces) === JSON.stringify(["eth0", "eth1"]) && monStatus.latest && typeof monStatus.latest.cpu_percent === "number" && monStatus.latest.network.eth0 && typeof monStatus.latest.network.eth0.down_kbps === "number", JSON.stringify(monStatus && {enabled: monStatus.enabled, retention_days: monStatus.retention_days, sample_count: monStatus.sample_count}));
+  const monNow = Math.floor(Date.now() / 1000);
+  const monHist = await mockRequest("GET", `/monitor/history?from=${monNow - 3600}&to=${monNow}`);
+  const monPoint = monHist.points && monHist.points[monHist.points.length - 1];
+  check("monitor history returns 1-minute points with the contract fields", Array.isArray(monHist.points) && monHist.points.length >= 59 && monHist.points.length <= 61 && JSON.stringify(monHist.interfaces) === JSON.stringify(["eth0", "eth1"]) && ["ts", "load1", "load5", "load15", "cpu_percent", "memory_percent", "swap_percent", "disk_read_kbps", "disk_write_kbps", "disk_read_iops", "disk_write_iops"].every((f) => typeof monPoint[f] === "number") && typeof monPoint.network.eth1.up_kbps === "number", JSON.stringify(monHist.points && monHist.points.length));
+  const monHistAgain = await mockRequest("GET", `/monitor/history?from=${monNow - 3600}&to=${monNow}`);
+  check("monitor history is deterministic for the same range", JSON.stringify(monHistAgain.points) === JSON.stringify(monHist.points));
+  let monBadRange = false;
+  try { await mockRequest("GET", "/monitor/history?from=200&to=100"); } catch (e) { monBadRange = e.status === 400; }
+  check("monitor history rejects to <= from (400)", monBadRange);
+  const monRet = await mockRequest("PUT", "/monitor/settings", {retention_days: 7});
+  check("monitor retention saves and returns the status shape", monRet.retention_days === 7 && monRet.sample_count <= 7 * 1440, JSON.stringify(monRet && monRet.retention_days));
+  let monBadRetention = false;
+  try { await mockRequest("PUT", "/monitor/settings", {retention_days: 0}); } catch (e) { monBadRetention = e.status === 400; }
+  check("monitor retention rejects 0 (400)", monBadRetention);
+  const monOff = await mockRequest("PUT", "/monitor/settings", {enabled: false});
+  check("monitor toggle off saves", monOff.enabled === false, JSON.stringify(monOff && monOff.enabled));
+  const monOn = await mockRequest("PUT", "/monitor/settings", {enabled: true, retention_days: 30});
+  check("monitor toggle on + retention restore saves", monOn.enabled === true && monOn.retention_days === 30, JSON.stringify(monOn && {enabled: monOn.enabled, retention_days: monOn.retention_days}));
+  // Manager holds no monitor:read and is not the main admin.
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  let monMgr403 = false;
+  try { await mockRequest("GET", "/monitor/status"); } catch (e) { monMgr403 = e.status === 403; }
+  check("manager without monitor:read gets 403 on monitor status", monMgr403);
+  let monMgrSettings403 = false;
+  try { await mockRequest("PUT", "/monitor/settings", {enabled: false}); } catch (e) { monMgrSettings403 = e.status === 403; }
+  check("manager cannot change monitor settings (403)", monMgrSettings403);
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+  const monCleared = await mockRequest("POST", "/monitor/clear", {});
+  check("monitor clear reports the cleared sample count", monCleared.cleared > 0, JSON.stringify(monCleared));
+  const monAfterClear = await mockRequest("GET", "/monitor/status");
+  check("monitor status is empty right after clear", monAfterClear.sample_count === 0 && monAfterClear.data_size_bytes === 0 && monAfterClear.latest === null, JSON.stringify(monAfterClear && {sample_count: monAfterClear.sample_count, latest: monAfterClear.latest}));
+  const monHistAfterClear = await mockRequest("GET", `/monitor/history?from=${monNow - 3600}&to=${Math.floor(Date.now() / 1000)}`);
+  check("monitor history is empty right after clear", Array.isArray(monHistAfterClear.points) && monHistAfterClear.points.length === 0, JSON.stringify(monHistAfterClear.points && monHistAfterClear.points.length));
+
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

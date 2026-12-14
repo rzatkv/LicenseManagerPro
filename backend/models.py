@@ -5,6 +5,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -465,3 +466,46 @@ class AuditLog(Base):
     # (a mutation attempt the service rejected, e.g. a 400/403/503).
     result: Mapped[str] = mapped_column(String(20), default="success", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+
+
+class MonitorSample(Base):
+    """One system-monitor sample (aaPanel-style), taken every minute by
+    the background sampler in services/monitor.py from /proc.
+
+    Rates (disk/network) are computed against the previous sample's
+    counters at sample time and stored ready to chart; the first
+    sample after a restart stores 0 rates. ``network_json`` is a JSON
+    object {interface: {"up_kbps": f, "down_kbps": f}}. ``ts`` is
+    naive UTC like every other datetime in this schema. A new table,
+    so create_all() creates it on existing installs too (no Alembic —
+    see CustomCalendarEvent). Rows older than the
+    monitor_retention_days setting are pruned by the sampler.
+    """
+
+    __tablename__ = "monitor_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    ts: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False, index=True
+    )
+    load1: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    load5: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    load15: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    cpu_percent: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    memory_percent: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    swap_percent: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    disk_read_kbps: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    disk_write_kbps: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    disk_read_iops: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    disk_write_iops: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    network_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")

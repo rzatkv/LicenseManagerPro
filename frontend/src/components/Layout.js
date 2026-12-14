@@ -20,7 +20,7 @@ import {
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
   ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
-  Gauge,
+  Gauge, Activity,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -49,6 +49,7 @@ const ICONS = {
   network: <NetworkIcon size={18} />,
   database: <DatabaseIcon size={18} />,
   terminal: <TerminalIcon size={18} />,
+  monitor: <Activity size={18} />,
   control: <Gauge size={18} />,
 };
 
@@ -289,7 +290,8 @@ function Layout({children}) {
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
     // their own dropdown directly above Settings.
-    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/firewall", "/network", "/database", "/terminal"], items: [
+    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/monitor", "/firewall", "/network", "/database", "/terminal"], items: [
+      {to: "/monitor", label: t("nav.monitor"), icon: ICONS.monitor, show: hasPermission("monitor:read")},
       {to: "/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: hasPermission("firewall:read")},
       {to: "/network", label: t("nav.network"), icon: ICONS.network, show: hasPermission("network:read")},
       {to: "/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},

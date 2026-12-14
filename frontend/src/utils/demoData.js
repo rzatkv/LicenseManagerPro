@@ -425,6 +425,16 @@ function seed() {
         // mirroring the API contract. Persisted in the demo DB like
         // everything else here; the loadDb backfill below seeds it
         // into demo DBs saved before this round.
+        // System Monitor demo state (monitor round): the series itself
+        // is generated deterministically per request (see the monitor
+        // handlers at the end of mockRequest); only the toggle,
+        // retention and clear/disable timestamps persist.
+        monitor: {
+            enabled: true,
+            retention_days: 30,
+            cleared_at: 0,
+            disabled_at: 0,
+        },
         firewall: {
             enabled: true,
             backend: "ufw",
@@ -686,6 +696,7 @@ function loadDb() {
                 if (!parsed.calendarEvents) { parsed.calendarEvents = []; parsed.nextCalendarEventId = 1; }
                 // Firewall / network / database demo state (2026-12-13):
                 // backfill for demo DBs saved before this round.
+                if (!parsed.monitor) parsed.monitor = fresh.monitor;
                 if (!parsed.firewall) parsed.firewall = fresh.firewall;
                 if (!parsed.network) parsed.network = fresh.network;
                 if (!parsed.database) parsed.database = fresh.database;
@@ -2670,7 +2681,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write"];
+            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -4400,6 +4411,132 @@ export async function mockRequest(method, endpoint, body) {
         logAudit("terminal.session.open", "terminal", null, {gate_mode: gateMode});
         save();
         return {ticket: `demo-ticket-${Date.now()}`, expires_in: 60};
+    }
+
+    // ---- System Monitor (monitor round) -------------------------------
+    // The series is generated deterministically (daily sine wave +
+    // seeded noise, 1-minute resolution) instead of stored: the same
+    // timestamp always yields the same sample, so status.latest and
+    // history agree and reloads keep a stable chart. Only the toggle,
+    // retention and cleared_at/disabled_at persist in db.monitor.
+    // Clearing empties the series (samples resume from cleared_at,
+    // like the live collector); disabling freezes it at disabled_at.
+    if (parts[0] === "monitor") {
+        const MONITOR_INTERFACES = ["eth0", "eth1"];
+        const monitorState = () => {
+            if (!db.monitor) db.monitor = {enabled: true, retention_days: 30, cleared_at: 0, disabled_at: 0};
+            return db.monitor;
+        };
+        const round2 = (v) => Math.round(v * 100) / 100;
+        const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+        const monitorPoint = (ts) => {
+            const noise = (seed) => {
+                const x = Math.sin((ts / 60) * 12.9898 + seed * 78.233) * 43758.5453;
+                return x - Math.floor(x);
+            };
+            // Daily rhythm: quiet at night, busy around midday.
+            const dayFrac = (ts % 86400) / 86400;
+            const wave = Math.sin(dayFrac * Math.PI * 2 - Math.PI / 2) * 0.5 + 0.5;
+            const cpu = clamp(16 + 40 * wave + 12 * Math.sin(ts / 1800) + (noise(1) - 0.5) * 18, 2, 97);
+            const diskSpike = noise(6) > 0.92 ? 2600 * noise(7) : 0;
+            return {
+                ts,
+                load1: round2(Math.max(0.05, cpu / 36 + noise(4) * 0.6)),
+                load5: round2(Math.max(0.05, cpu / 40 + noise(5) * 0.4)),
+                load15: round2(Math.max(0.05, cpu / 44 + noise(8) * 0.3)),
+                cpu_percent: round2(cpu),
+                memory_percent: round2(clamp(52 + 11 * wave + 4 * Math.sin(ts / 7200) + (noise(2) - 0.5) * 3, 30, 92)),
+                swap_percent: round2(clamp(5 + 6 * wave + (noise(3) - 0.5) * 2, 0, 40)),
+                disk_read_kbps: round2(Math.max(0, 180 + 850 * wave * noise(9) + diskSpike)),
+                disk_write_kbps: round2(Math.max(0, 120 + 620 * wave * noise(10) + diskSpike * 0.6)),
+                disk_read_iops: round2(Math.max(0, 14 + 90 * wave * noise(11) + diskSpike / 28)),
+                disk_write_iops: round2(Math.max(0, 10 + 70 * wave * noise(12) + diskSpike / 40)),
+                network: {
+                    eth0: {
+                        up_kbps: round2(Math.max(0, 140 + 950 * wave * (0.35 + noise(13)))),
+                        down_kbps: round2(Math.max(0, 380 + 2700 * wave * (0.35 + noise(14)))),
+                    },
+                    eth1: {
+                        up_kbps: round2(Math.max(0, 24 + 180 * wave * noise(15))),
+                        down_kbps: round2(Math.max(0, 60 + 420 * wave * noise(16))),
+                    },
+                },
+            };
+        };
+        // The retained window: [earliest, end] unix seconds.
+        const monitorWindow = () => {
+            const st = monitorState();
+            const now = Math.floor(Date.now() / 1000);
+            const end = st.enabled ? now : (st.disabled_at || now);
+            const earliest = Math.max(end - st.retention_days * 86400, st.cleared_at || 0);
+            return {st, end, earliest};
+        };
+        const monitorStatus = () => {
+            const {st, end, earliest} = monitorWindow();
+            const sampleCount = Math.max(0, Math.floor((end - earliest) / 60));
+            return {
+                enabled: !!st.enabled,
+                retention_days: st.retention_days,
+                // ~180 bytes per stored sample (row + indexes).
+                data_size_bytes: sampleCount * 180,
+                sample_count: sampleCount,
+                interfaces: [...MONITOR_INTERFACES],
+                latest: sampleCount > 0 ? monitorPoint(Math.floor(end / 60) * 60) : null,
+            };
+        };
+
+        if (method === "GET" && barePath === "/monitor/status") {
+            requirePermission("monitor:read");
+            return monitorStatus();
+        }
+        if (method === "PUT" && barePath === "/monitor/settings") {
+            requireRole(["admin"]);
+            const st = monitorState();
+            if (body && body.enabled !== undefined) {
+                if (typeof body.enabled !== "boolean") fail(400, "enabled must be a boolean");
+                st.enabled = body.enabled;
+                st.disabled_at = body.enabled ? 0 : Math.floor(Date.now() / 1000);
+            }
+            if (body && body.retention_days !== undefined) {
+                const days = Number(body.retention_days);
+                if (!Number.isInteger(days) || days < 1 || days > 3650) {
+                    fail(400, "retention_days must be a positive whole number");
+                }
+                st.retention_days = days;
+            }
+            logAudit("monitor.settings.update", "monitor", null, {enabled: st.enabled, retention_days: st.retention_days});
+            save();
+            return monitorStatus();
+        }
+        if (method === "POST" && barePath === "/monitor/clear") {
+            requireRole(["admin"]);
+            const cleared = monitorStatus().sample_count;
+            monitorState().cleared_at = Math.floor(Date.now() / 1000);
+            logAudit("monitor.clear", "monitor", null, {cleared});
+            save();
+            return {cleared};
+        }
+        if (method === "GET" && barePath === "/monitor/history") {
+            requirePermission("monitor:read");
+            const from = Number(query.get("from"));
+            const to = Number(query.get("to"));
+            if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+                fail(400, "from and to (unix seconds, to > from) are required");
+            }
+            const {end, earliest} = monitorWindow();
+            const start = Math.max(from, earliest);
+            const stop = Math.min(to, end);
+            const points = [];
+            if (stop > start) {
+                // 1-minute resolution, capped at ~7 days of points;
+                // wider ranges step up so the payload stays bounded.
+                const step = Math.max(60, Math.ceil((stop - start) / 10080 / 60) * 60);
+                for (let ts = Math.ceil(start / step) * step; ts <= stop; ts += step) {
+                    points.push(monitorPoint(ts));
+                }
+            }
+            return {interfaces: [...MONITOR_INTERFACES], points};
+        }
     }
 
     fail(404, `Demo API has no route ${method} ${path}`);

@@ -1,0 +1,141 @@
+/* System Monitor page (monitor round): aaPanel-style top bar + chart
+   cards. Glass cards, theme variables only, RTL-safe (logical
+   properties / flex), stacks on mobile. */
+.monitor-container { padding: 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; min-width: 0; }
+.monitor-container h1 { flex-shrink: 0; margin: 0; }
+
+/* Top bar: toggle, days-to-save, data size, clear. */
+.monitor-topbar {
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px 32px;
+    flex-wrap: wrap;
+}
+.monitor-topbar-item { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.monitor-topbar-label { color: var(--muted); font-size: 14px; font-weight: 600; }
+.monitor-topbar-state { color: var(--muted); font-size: 13px; }
+.monitor-topbar-clear { margin-inline-start: auto; }
+.monitor-retention-input {
+    width: 84px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14px;
+    text-align: center;
+}
+
+/* On/off switch (button role=switch). */
+.monitor-switch {
+    width: 52px;
+    height: 28px;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    transition: background 0.2s ease;
+    box-shadow: none;
+}
+.monitor-switch:hover:not(:disabled) { box-shadow: none; filter: none; }
+.monitor-switch:disabled { opacity: 0.55; cursor: not-allowed; }
+.monitor-switch-knob {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--muted-2);
+    transition: transform 0.2s ease, background 0.2s ease;
+}
+/* Knob travels toward the inline end when on (left in RTL, right in
+   LTR) — the translate sign flips with direction. */
+.monitor-switch.on { background: var(--success); border-color: var(--success); }
+.monitor-switch.on .monitor-switch-knob { background: var(--on-accent); transform: translateX(24px); }
+[dir="rtl"] .monitor-switch.on .monitor-switch-knob { transform: translateX(-24px); }
+
+.monitor-disabled-note { padding: 14px 20px; color: var(--warning); border-color: var(--warning); }
+.monitor-error { padding: 16px 20px; color: var(--danger); border-color: var(--danger); }
+.monitor-empty { padding: 20px; }
+.monitor-empty-tabs { display: flex; justify-content: center; margin-top: 8px; }
+
+/* Chart cards. */
+.monitor-chart-card { padding: 16px 20px 12px; min-width: 0; }
+.monitor-chart-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+.monitor-chart-head h2 { margin: 0; font-size: 16px; margin-inline-end: auto; }
+.monitor-chart-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) {
+    .monitor-chart-row { grid-template-columns: 1fr; }
+}
+
+/* Range tabs (Yesterday / Today / Last 7 days / Custom) on every card. */
+.monitor-range-tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    flex-wrap: wrap;
+}
+.monitor-range-tabs button {
+    padding: 5px 14px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: none;
+    white-space: nowrap;
+}
+.monitor-range-tabs button:hover:not(:disabled) { box-shadow: none; filter: none; color: var(--text); }
+.monitor-range-tabs button.active { background: var(--accent-gradient); color: var(--on-accent); }
+
+/* Legend chips under each chart title. */
+.monitor-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 4px; }
+.monitor-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+}
+.monitor-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+/* Network interface selector. */
+.monitor-iface-select { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.monitor-iface-select select {
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+}
+
+/* Tooltip rows (glass style object lives in Monitor.js). */
+.monitor-tooltip-time { font-weight: 700; margin-bottom: 4px; }
+.monitor-tooltip-row { display: flex; align-items: center; gap: 6px; line-height: 1.7; }
+
+/* Custom-range popup form. */
+.monitor-custom-form { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.monitor-custom-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
+
+@media (max-width: 640px) {
+    .monitor-container { padding: 14px; }
+    .monitor-topbar-clear { margin-inline-start: 0; }
+    .monitor-chart-head h2 { margin-inline-end: 0; width: 100%; }
+}

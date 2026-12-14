@@ -42,6 +42,7 @@ from routers import (
     settings,
     sms,
     ippanel,
+    monitor,
     system,
     terminal,
     users,
@@ -128,6 +129,15 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
     logger.info("Database tables are initialized.")
+    # System monitor sampler (daemon thread, one /proc sample a
+    # minute). It guards itself off under pytest and via
+    # LMP_DISABLE_MONITOR_SAMPLER=1, and must never block startup.
+    try:
+        from services.monitor import start_monitor_sampler
+
+        start_monitor_sampler()
+    except Exception:  # noqa: BLE001 - monitor must never crash the app
+        logger.exception("Could not start the monitor sampler")
     yield
     logger.info("Shutting down the application...")
 
@@ -340,6 +350,7 @@ app.include_router(firewall.router, prefix="/api/firewall", tags=["Firewall"])
 app.include_router(network.router, prefix="/api/network", tags=["Network"])
 app.include_router(database_admin.router, prefix="/api/database", tags=["Database"])
 app.include_router(terminal.router, prefix="/api/terminal", tags=["Terminal"])
+app.include_router(monitor.router, prefix="/api/monitor", tags=["Monitor"])
 
 
 @app.get("/", tags=["Health Check"])

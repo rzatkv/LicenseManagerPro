@@ -162,6 +162,12 @@ ALL_PERMISSIONS: list[str] = sorted(
         # default — only the admin role holds it via "*"; the main
         # admin grants it per role in Roles.
         "terminal:use",
+        # System monitor round: viewing the monitor page + history.
+        # Same pattern as terminal:use — NO built-in role gets it by
+        # default; only the admin role holds it via "*"; the main
+        # admin grants it per role in Roles. Settings/clear stay
+        # main-admin-only regardless.
+        "monitor:read",
     }
 )
 
