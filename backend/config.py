@@ -13,6 +13,15 @@ load_dotenv()
 # For MySQL use e.g. mysql+pymysql://user:password@localhost:3306/license_manager
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./license_manager.db")
 
+# Database-admin page connection (phpMyAdmin-like): the app user only
+# has privileges on the panel's own database, so listing/creating other
+# databases and managing MySQL users needs a dedicated admin user.
+# install.sh creates it (lmp_admin, ALL PRIVILEGES ON *.* WITH GRANT
+# OPTION) and writes these into backend/.env. Empty = fall back to the
+# app connection (page then only sees the panel database).
+DB_ADMIN_USER = os.getenv("DB_ADMIN_USER", "")
+DB_ADMIN_PASSWORD = os.getenv("DB_ADMIN_PASSWORD", "")
+
 # JWT secret. MUST be changed in production (see .env.example).
 SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production")
 ALGORITHM = "HS256"

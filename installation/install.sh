@@ -65,6 +65,13 @@ SERVICE_USER="lmp"
 APP_VERSION="3.0.13"
 DB_NAME="license_manager"
 DB_USER="lmp"
+# Dedicated MySQL admin user for the database-admin page (phpMyAdmin-
+# like): the app user only holds privileges on the panel database, so
+# managing other databases / MySQL users needs server-wide rights.
+# Created in Step 6 (fresh install AND repair), credentials stored in
+# backend/.env as DB_ADMIN_USER / DB_ADMIN_PASSWORD.
+DB_ADMIN_USER="${DB_USER}_admin"
+DB_ADMIN_PASSWORD=""
 DB_HOST="127.0.0.1"
 DB_PORT="3306"
 
@@ -1052,6 +1059,17 @@ if [ "$REPAIR" -eq 1 ] && [ -f "$ENV_FILE" ]; then
                 info "Added missing $key to backend/.env."
             fi
         done
+        # Database-admin credentials: keep the existing ones; installs
+        # from before the database page existed get fresh ones appended
+        # here, and Step 6 (repair) creates the MySQL user to match.
+        DB_ADMIN_PASSWORD="$(grep '^DB_ADMIN_PASSWORD=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
+        if [ -z "$DB_ADMIN_PASSWORD" ]; then
+            DB_ADMIN_PASSWORD="$(mysql_password)" \
+                || die "Step 5 failed: could not generate the database admin password."
+            printf 'DB_ADMIN_USER=%s\n' "$DB_ADMIN_USER" >> "$ENV_FILE"
+            printf 'DB_ADMIN_PASSWORD=%s\n' "$DB_ADMIN_PASSWORD" >> "$ENV_FILE"
+            info "Added DB_ADMIN_USER/DB_ADMIN_PASSWORD to backend/.env (database-admin page)."
+        fi
     fi
 else
     if [ "$DRY_RUN" = "1" ]; then
@@ -1068,6 +1086,8 @@ else
         SECRET_KEY="$(openssl rand -hex 32)" \
             || die "Step 5 failed: 'openssl rand -hex 32' did not succeed."
         [ -n "$SECRET_KEY" ] || die "Step 5 failed: generated SECRET_KEY is empty."
+        DB_ADMIN_PASSWORD="$(mysql_password)" \
+            || die "Step 5 failed: could not generate the database admin password."
         DB_PASSWORD_ENCODED="$(url_encode "$DB_PASSWORD")" \
             || die "Step 5 failed: could not URL-encode the database password."
         DATABASE_URL_VALUE="mysql+pymysql://${DB_USER}:${DB_PASSWORD_ENCODED}@${DB_HOST}:${DB_PORT}/${DB_NAME}"
@@ -1082,6 +1102,8 @@ else
             printf 'DAILY_REQUEST_LIMIT=100\n'
             printf 'RATE_LIMIT_AUTH_PER_MINUTE=10\n'
             printf 'RATE_LIMIT_VALIDATE_PER_MINUTE=60\n'
+            printf 'DB_ADMIN_USER=%s\n' "$DB_ADMIN_USER"
+            printf 'DB_ADMIN_PASSWORD=%s\n' "$DB_ADMIN_PASSWORD"
         } > "$ENV_FILE" || die "Step 5 failed: could not write $ENV_FILE."
         chmod 600 "$ENV_FILE" || die "Step 5 failed: could not chmod 600 $ENV_FILE."
         chown "$SERVICE_USER":"$SERVICE_USER" "$ENV_FILE" \
@@ -1169,10 +1191,35 @@ if [ "$DRY_RUN" = "1" ]; then
     info "  CREATE USER IF NOT EXISTS '$DB_USER'@'%' IDENTIFIED BY '<password>';"
     info "  ALTER USER '$DB_USER'@'%' IDENTIFIED BY '<password>'; (always syncs the password to this run's .env)"
     info "  GRANT ALL PRIVILEGES ON \`$DB_NAME\`.* TO '$DB_USER'@'%'; FLUSH PRIVILEGES;"
+    info "  CREATE USER IF NOT EXISTS '$DB_ADMIN_USER'@'%' IDENTIFIED BY '<password>'; (database-admin page)"
+    info "  GRANT ALL PRIVILEGES ON *.* TO '$DB_ADMIN_USER'@'%' WITH GRANT OPTION; FLUSH PRIVILEGES;"
     info "  Then verify the app user can log in over TCP: mysql -u '$DB_USER' -h $DB_HOST -P $DB_PORT -e 'SELECT 1;'"
     info "Schema is created/migrated by the backend itself on startup (ensure_schema); no migration step."
 elif [ "$REPAIR" -eq 1 ]; then
-    info "Repair mode: database and grants are left exactly as they are (never dropped)."
+    info "Repair mode: database and app grants are left exactly as they are (never dropped)."
+    # The database-admin page needs its server-wide user; installs from
+    # before it existed never created one (page 500'd on mysql.user).
+    # Ensure it exists with the .env password. Warn-only: a failure here
+    # must not abort the whole repair — the page then reports the cause.
+    if [ -n "$DB_ADMIN_PASSWORD" ]; then
+        setup_mysql_root
+        SQL_FILE="$(mktemp)"
+        chmod 600 "$SQL_FILE"
+        {
+            printf "CREATE USER IF NOT EXISTS '%s'@'%%' IDENTIFIED BY '%s';\n" "$DB_ADMIN_USER" "${DB_ADMIN_PASSWORD//\'/\'\'}"
+            printf "ALTER USER '%s'@'%%' IDENTIFIED BY '%s';\n" "$DB_ADMIN_USER" "${DB_ADMIN_PASSWORD//\'/\'\'}"
+            printf "GRANT ALL PRIVILEGES ON *.* TO '%s'@'%%' WITH GRANT OPTION;\n" "$DB_ADMIN_USER"
+            printf 'FLUSH PRIVILEGES;\n'
+        } > "$SQL_FILE"
+        if mysql --defaults-extra-file="$ROOT_CNF" < "$SQL_FILE" 2>/dev/null; then
+            info "Database admin user '$DB_ADMIN_USER' is ready (database-admin page)."
+        else
+            warn "Could not create/refresh the database admin user '$DB_ADMIN_USER' (MySQL root access failed). The database-admin page will report the error until this succeeds."
+        fi
+        rm -f "$SQL_FILE" "$ROOT_CNF"
+    else
+        warn "No DB_ADMIN_PASSWORD available; skipping database admin user setup."
+    fi
 else
     setup_mysql_root
     trap 'rm -f "$ROOT_CNF"' EXIT
@@ -1194,6 +1241,12 @@ else
         # and the backend would then fail to log in (access denied).
         printf "ALTER USER '%s'@'%%' IDENTIFIED BY '%s';\n" "$DB_USER" "${DB_PASSWORD//\'/\'\'}"
         printf "GRANT ALL PRIVILEGES ON \`%s\`.* TO '%s'@'%%';\n" "$DB_NAME" "$DB_USER"
+        # Database-admin page user: server-wide rights (other databases,
+        # mysql.user management). Separate from the app user so the app
+        # connection itself stays least-privilege.
+        printf "CREATE USER IF NOT EXISTS '%s'@'%%' IDENTIFIED BY '%s';\n" "$DB_ADMIN_USER" "${DB_ADMIN_PASSWORD//\'/\'\'}"
+        printf "ALTER USER '%s'@'%%' IDENTIFIED BY '%s';\n" "$DB_ADMIN_USER" "${DB_ADMIN_PASSWORD//\'/\'\'}"
+        printf "GRANT ALL PRIVILEGES ON *.* TO '%s'@'%%' WITH GRANT OPTION;\n" "$DB_ADMIN_USER"
         printf 'FLUSH PRIVILEGES;\n'
     } > "$SQL_FILE"
     mysql --defaults-extra-file="$ROOT_CNF" < "$SQL_FILE" \
@@ -1205,9 +1258,11 @@ else
     # with the cause named.
     MYSQL_PWD="$DB_PASSWORD" mysql -u "$DB_USER" -h "$DB_HOST" -P "$DB_PORT" -e "SELECT 1;" >/dev/null 2>&1 \
         || { rm -f "$SQL_FILE" "$ROOT_CNF"; trap - EXIT; die "Step 6 failed: the app user '$DB_USER' cannot log in to MySQL on $DB_HOST:$DB_PORT. Check that MySQL listens on TCP (not only the Unix socket) and that the password is correct."; }
+    MYSQL_PWD="$DB_ADMIN_PASSWORD" mysql -u "$DB_ADMIN_USER" -h "$DB_HOST" -P "$DB_PORT" -e "SELECT 1 FROM mysql.user LIMIT 1;" >/dev/null 2>&1 \
+        || { rm -f "$SQL_FILE" "$ROOT_CNF"; trap - EXIT; die "Step 6 failed: the database admin user '$DB_ADMIN_USER' cannot log in / read mysql.user on $DB_HOST:$DB_PORT."; }
     rm -f "$SQL_FILE" "$ROOT_CNF"
     trap - EXIT
-    info "Database '$DB_NAME' and user '$DB_USER' are ready."
+    info "Database '$DB_NAME', app user '$DB_USER' and database admin user '$DB_ADMIN_USER' are ready."
 fi
 
 # ---------------------------------------------------------------------------

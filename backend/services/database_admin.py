@@ -439,7 +439,7 @@ def list_databases(conn) -> dict:
         for row in rows:
             name = row["name"]
             stats = conn.execute(text(
-                "SELECT COUNT(*) AS tables, "
+                "SELECT COUNT(*) AS `tables`, "
                 "COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS size_bytes "
                 "FROM information_schema.TABLES "
                 "WHERE TABLE_SCHEMA = :schema"),
@@ -510,7 +510,7 @@ def list_tables(conn, db_name: str) -> dict:
     _check_database_exists(conn, db_name)
     if _is_mysql(conn):
         rows = _rows_to_dicts(conn.execute(text(
-            "SELECT TABLE_NAME AS name, TABLE_ROWS AS rows, "
+            "SELECT TABLE_NAME AS name, TABLE_ROWS AS `rows`, "
             "DATA_LENGTH + INDEX_LENGTH AS size_bytes, "
             "ENGINE AS engine, TABLE_COLLATION AS collation "
             "FROM information_schema.TABLES "

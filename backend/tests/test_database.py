@@ -540,3 +540,54 @@ def test_mysql_delete_user():
     db_admin.delete_user(conn, "app", "%")
     executed = " ".join(str(c.args[0]) for c in conn.execute.call_args_list)
     assert "DROP USER 'app'@'%'" in executed
+
+
+# ---------------------------------------------------------------------------
+# Live 500 regression (2026-12-14): the page ran on the app connection
+# (privileges only on the panel database) and MySQL-only SQL was never
+# exercised by the SQLite suite.
+# ---------------------------------------------------------------------------
+
+def test_mysql_reserved_aliases_are_quoted():
+    """ROWS is reserved in MySQL 8.0.2+/9: `TABLE_ROWS AS rows` is a
+    syntax error there, which surfaced as a raw 500 live."""
+    import inspect
+
+    src = inspect.getsource(db_admin)
+    assert "AS `rows`" in src
+    assert "AS `tables`" in src
+    assert "AS rows" not in src.replace("AS `rows`", "")
+
+
+def test_router_maps_sqlalchemy_errors_to_503():
+    """Access-denied etc. must surface as a clear 503, never raw 500."""
+    from fastapi import HTTPException
+    from sqlalchemy.exc import OperationalError
+
+    from routers import database_admin as db_router
+
+    def boom():
+        raise OperationalError(
+            "SELECT", {}, Exception(
+                "(1142, \"SELECT command denied to user 'lmp'@'%' "
+                "for table 'user'\")"))
+
+    with pytest.raises(HTTPException) as caught:
+        db_router._run(boom)
+    assert caught.value.status_code == 503
+    assert "denied" in caught.value.detail
+    assert "--repair" in caught.value.detail
+
+
+def test_installer_creates_database_admin_user():
+    """install.sh must create the server-wide admin user on fresh
+    install AND repair, and persist its credentials in backend/.env."""
+    import pathlib
+
+    script = (pathlib.Path(__file__).resolve().parents[2]
+              / "installation" / "install.sh").read_text()
+    assert 'DB_ADMIN_USER="${DB_USER}_admin"' in script
+    # fresh install + repair both create/grant it
+    assert script.count(
+        'GRANT ALL PRIVILEGES ON *.* TO') >= 2
+    assert "DB_ADMIN_PASSWORD=%s" in script

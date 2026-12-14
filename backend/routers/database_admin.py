@@ -8,11 +8,17 @@ Deliberate omission: per-privilege GRANT/REVOKE editing is NOT offered.
 User create/delete is included; privilege editing was left out rather
 than half-built (see services/database_admin.py).
 """
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+import config
 from database import get_db
 from models import User
 from services.audit import log_audit
@@ -20,13 +26,52 @@ from services import database_admin as db_admin
 from utils.auth import require_admin
 from utils.permissions import require_permission
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+
+_admin_engine = None
+
+
+def _get_admin_engine():
+    """Engine for the dedicated MySQL admin user, or None.
+
+    The app user only holds privileges on the panel's own database, so
+    server-wide work (other databases, mysql.user) needs the admin user
+    install.sh creates (DB_ADMIN_USER / DB_ADMIN_PASSWORD in .env).
+    """
+    global _admin_engine
+    if _admin_engine is not None:
+        return _admin_engine
+    if not (config.DB_ADMIN_USER and config.DB_ADMIN_PASSWORD):
+        return None
+    url = make_url(config.DATABASE_URL)
+    if not url.drivername.startswith("mysql"):
+        return None
+    admin_url = url.set(username=config.DB_ADMIN_USER,
+                        password=config.DB_ADMIN_PASSWORD,
+                        database=None)
+    _admin_engine = create_engine(admin_url, pool_pre_ping=True)
+    return _admin_engine
 
 
 def _conn(db: Session):
-    """A raw connection on the app's engine (MySQL in prod, SQLite tests)."""
-    engine = db.get_bind()
+    """Admin connection when configured, else the app's engine."""
+    engine = _get_admin_engine() or db.get_bind()
     return engine.connect()
+
+
+def _db_error(exc: SQLAlchemyError) -> HTTPException:
+    # Never a raw 500: surface the MySQL error (admin-only page) so the
+    # cause is visible instead of a blank failure.
+    logger.exception("database admin operation failed")
+    orig = getattr(exc, "orig", None)
+    detail = str(orig or exc).strip()
+    if "denied" in detail.lower() or "privilege" in detail.lower():
+        detail += (" — the database admin user is missing or lacks "
+                   "privileges; run the installer with --repair to "
+                   "create it.")
+    return HTTPException(status_code=503, detail=detail[:500])
 
 
 def _run(fn, *args, **kwargs):
@@ -35,6 +80,8 @@ def _run(fn, *args, **kwargs):
     except db_admin.DatabaseError as exc:
         raise HTTPException(status_code=exc.status_code,
                             detail=exc.detail) from exc
+    except SQLAlchemyError as exc:
+        raise _db_error(exc) from exc
 
 
 def _run_logged(fn, db, actor_email, action, entity, entity_id=None,
@@ -51,6 +98,13 @@ def _run_logged(fn, db, actor_email, action, entity, entity_id=None,
                   result="failure")
         raise HTTPException(status_code=exc.status_code,
                             detail=exc.detail) from exc
+    except SQLAlchemyError as exc:
+        http_exc = _db_error(exc)
+        merged = dict(details or {})
+        merged["error"] = http_exc.detail
+        log_audit(db, actor_email, action, entity, entity_id, merged,
+                  result="failure")
+        raise http_exc from exc
 
 
 class DatabaseCreate(BaseModel):
