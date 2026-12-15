@@ -220,10 +220,6 @@
     font-size: 14px;
 }
 
-.dashboard-empty {
-    text-align: center;
-    color: var(--muted);
-}
 
 /* v2.0 charts + highlights slider.
    v3.0.9: a real responsive GRID, not a centered flex row of capped

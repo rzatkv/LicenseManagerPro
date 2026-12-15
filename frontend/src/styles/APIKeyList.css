@@ -33,47 +33,10 @@ table td {
     text-align: center;
 }
 
-table .delete-btn {
-    padding: 5px 10px;
-    background: var(--danger);
-    color: var(--on-accent);
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-}
 
-table .edit-btn {
-    padding: 5px 10px;
-    background: var(--success);
-    color: var(--on-accent);
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-}
 .add-api-key-form { display: flex; flex-direction: column; gap: 8px; border-radius: 20px; padding: 16px; }
 .add-api-key-form input { width: 100%; box-sizing: border-box; }
 
-/* Filter bar (v2.3): wrapping flex row — the search input grows, selects
-   stay auto-width, Clear appears only while a filter is active. */
-.filter-container {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.filter-container label {
-    color: var(--muted);
-    white-space: nowrap;
-    font-size: 14px;
-}
-
-.filter-container select {
-    padding: 5px 10px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--text);
-}
 
 .toolbar .search-wrap {
     flex: 1 1 280px;
@@ -96,8 +59,6 @@ table .edit-btn {
    higher specificity would otherwise override .row-actions .icon-btn. */
 .api-key-list-container table .row-actions .icon-btn { padding: 0; width: 32px; height: 32px; }
 .api-key-list-container table .row-actions .icon-btn svg { display: block; }
-.api-key-list-container table .view-btn { background: var(--success); color: var(--on-accent); border: none; }
-
 /* Phone-range consistency (v3.0.1, same pattern as Licenses/Products
    v2.3.3): the WHOLE phone range (≤640px) shows exactly Key + Actions.
    ID, rights, expiry and single-use join the details popup, so the key

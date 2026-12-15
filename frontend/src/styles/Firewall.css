@@ -19,8 +19,6 @@
 .firewall-preset { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13px; }
 .firewall-preset .btn-ghost { padding: 2px 8px; }
 
-.firewall-container table .delete-btn { padding: 5px 10px; background: var(--danger); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
-.firewall-container table .delete-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .firewall-container table .badge { cursor: default; border: none; font: inherit; }
 .firewall-container table button.badge { cursor: pointer; }
 

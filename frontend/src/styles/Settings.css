@@ -10,6 +10,7 @@
     min-width: 0;
 }
 .settings-container h1 { flex-shrink: 0; }
+.settings-container .update-message { margin-bottom: 20px; font-size: 16px; }
 .settings-tabpanel { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding-bottom: 4px; }
 
 .settings-container h1 {
@@ -18,12 +19,6 @@
     color: var(--text);
 }
 
-.update-message {
-    color: var(--success);
-    text-align: center;
-    margin-bottom: 20px;
-    font-size: 16px;
-}
 
 table {
     width: 100%;
@@ -75,9 +70,6 @@ table td button {
 .settings-tab { padding: 10px 18px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
 .settings-tab:hover { border-color: var(--accent); color: var(--text); }
 .settings-tab.active { background: var(--accent-gradient); color: #fff; border-color: transparent; box-shadow: var(--shadow); }
-.settings-section { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
-.settings-section h3 { margin: 0; }
-.settings-section h4 { margin: 8px 0 0; }
 
 /* Tiles (v3.0.24): one glass tile per settings section — the
    multi-section tabs (general, security, sms, email, telegram) show
@@ -124,10 +116,6 @@ table td button {
 .security-toggles { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 
 /* v3.0 form fields: one labelled field per row, inputs full width. */
-.settings-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); max-width: 520px; }
-.settings-field input, .settings-field select, .settings-field textarea { width: 100%; }
-.settings-field-row { display: flex; gap: 16px; flex-wrap: wrap; }
-.settings-field-row .settings-field { flex: 1; min-width: 180px; }
 .settings-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; font-weight: 600; color: var(--text); max-width: 520px; }
 .settings-container .hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
@@ -169,9 +157,6 @@ table td button {
 .test-ok { color: var(--success); font-weight: 600; font-size: 14px; }
 .test-fail { color: var(--danger); font-weight: 600; font-size: 14px; }
 
-/* v3.0.4: section headers carry a lucide icon. */
-.settings-section h3 { display: flex; align-items: center; gap: 8px; }
-.settings-section h3 svg { color: var(--accent); flex-shrink: 0; }
 
 /* Settings → Security → terminal tile: blocked-command chips. */
 .terminal-blocked-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }

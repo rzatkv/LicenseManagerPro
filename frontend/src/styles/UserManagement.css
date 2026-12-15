@@ -48,39 +48,9 @@ table td {
     text-align: center;
 }
 
-table .delete-btn {
-    padding: 5px 10px;
-    background: var(--danger);
-    color: var(--on-accent);
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-}
-.hint { color: var(--muted); font-size: 13px; }
 .dashboard-section { margin: 30px auto; max-width: 900px; }
 .dashboard-section h2 { text-align: center; color: var(--text); margin-bottom: 15px; }
 
-/* Filter bar (v2.3): wrapping flex row — the search input grows, selects
-   stay auto-width, Clear appears only while a filter is active. */
-.filter-container {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.filter-container label {
-    color: var(--muted);
-    white-space: nowrap;
-    font-size: 14px;
-}
-
-.filter-container select {
-    padding: 5px 10px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--text);
-}
 
 .toolbar .search-wrap {
     flex: 1 1 280px;
@@ -96,7 +66,6 @@ table .delete-btn {
    specificity would otherwise override .row-actions .icon-btn. */
 .user-management-container table .row-actions .icon-btn { padding: 0; width: 32px; height: 32px; }
 .user-management-container table .row-actions .icon-btn svg { display: block; }
-.user-management-container table .view-btn { background: var(--success); color: var(--on-accent); border: none; }
 
 /* Phone-range consistency (v3.0.1, same pattern as Licenses/Products
    v2.3.3): the WHOLE phone range (≤640px) shows exactly Email + Actions.

@@ -311,6 +311,47 @@ pre::-webkit-scrollbar-track { background: transparent; }
 .btn-success { background: var(--success); }
 .btn-success:hover:not(:disabled) { box-shadow: 0 8px 20px rgba(34, 197, 94, 0.35); }
 
+/* ------------------------------------------------------- shared page classes
+   Classes reused across routes live HERE (global), never in a single
+   page stylesheet: Next.js loads CSS per route, so a class defined
+   only in e.g. Settings.css is unstyled on every other route that
+   uses it — labels render inline stuck to their inputs and cards
+   lose padding/gaps (IPPanel 2026-12-15, then Products/Blacklist/
+   Calendar/Profile/Terminal the same way). Page stylesheets may
+   still scope-override these (.ippanel-container .hint, …). */
+.settings-section { padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.settings-section h3 { margin: 0; display: flex; align-items: center; gap: 8px; }
+.settings-section h3 svg { color: var(--accent); flex-shrink: 0; }
+.settings-section h4 { margin: 8px 0 0; }
+.settings-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); max-width: 520px; min-width: 0; }
+.settings-field input, .settings-field select, .settings-field textarea { width: 100%; min-width: 0; }
+.settings-field-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.settings-field-row .settings-field { flex: 1; min-width: 180px; }
+.hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.filter-container { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.filter-container label { color: var(--muted); white-space: nowrap; font-size: 14px; }
+.filter-container select { padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); }
+.dashboard-empty { text-align: center; color: var(--muted); }
+.form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.form-row > * { flex: 1; min-width: 140px; }
+.field-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+.field-label > span { font-weight: 600; color: var(--text); }
+.field-label > * { min-width: 0; }
+.field-label .hint { overflow-wrap: break-word; min-width: 0; }
+.btn-small { padding: 6px 12px; font-size: 13px; }
+.btn-danger-ghost { color: var(--danger); }
+.btn-danger-ghost:hover:not(:disabled) { border-color: var(--danger); }
+.data-table { width: 100%; }
+.update-message { color: var(--success); text-align: center; }
+/* Row action buttons (text and icon forms share the colour coding). */
+.delete-btn { padding: 5px 10px; background: var(--danger); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
+.delete-btn:hover:not(:disabled) { box-shadow: 0 6px 16px rgba(239, 68, 68, 0.35); }
+.delete-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.edit-btn { padding: 5px 10px; background: var(--success); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
+.view-btn { padding: 5px 10px; background: var(--success); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
+.view-btn:hover:not(:disabled) { box-shadow: 0 6px 16px rgba(34, 197, 94, 0.35); }
+.renew-btn { padding: 5px 10px; border-radius: 999px; cursor: pointer; }
+
 .search-input {
     width: 100%;
     max-width: 360px;

@@ -46,5 +46,3 @@
 .database-users { padding: 20px; margin-top: 20px; }
 .database-users .database-structure-head { margin-top: 0; }
 
-.database-container table .delete-btn { padding: 5px 10px; background: var(--danger); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
-.database-container table .delete-btn:disabled { opacity: 0.55; cursor: not-allowed; }

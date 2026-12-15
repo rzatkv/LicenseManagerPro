@@ -11,8 +11,6 @@
 .network-addr-remove { padding: 0 6px; background: none; border: none; color: var(--danger); font-size: 16px; line-height: 1; cursor: pointer; border-radius: 999px; }
 .network-addr-remove:hover { background: var(--danger); color: var(--on-accent); }
 
-.network-container table .delete-btn { padding: 5px 10px; background: var(--danger); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
-.network-container table .delete-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .network-form { padding: 16px; }
 .network-form-iface { margin: 0 0 12px; color: var(--muted); font-size: 14px; }

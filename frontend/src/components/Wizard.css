@@ -80,8 +80,6 @@
    in any wizard, so text controls simply stretch. */
 .wizard-body input, .wizard-body select, .wizard-body textarea { width: 100%; }
 /* Visible field labels (not placeholder-only): a stacked label + control. */
-.field-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
-.field-label > span { font-weight: 600; color: var(--text); }
 /* Inline per-step validation message shown when Next is disabled. */
 .wizard-error { color: var(--danger); font-size: 13px; margin: 4px 0 0; }
 .wizard-body .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -100,8 +98,6 @@
 .wizard-review-row span { text-align: end; overflow-wrap: break-word; min-width: 0; }
 /* Hints inside a field label wrap inside the card, never overflow it
    (the install-path hint was cut off at the card's right edge). */
-.field-label .hint { overflow-wrap: break-word; min-width: 0; }
-.field-label > * { min-width: 0; }
 .wizard-nav { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
 .wizard-spacer { flex: 1; }
 .wizard-success { padding: 8px 0; }

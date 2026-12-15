@@ -9,27 +9,6 @@
 .audit-logs-container h1 { text-align: center; margin-bottom: 20px; }
 .audit-logs-container .toolbar { justify-content: center; }
 
-/* Filter bar (v2.3): wrapping flex row — the search input grows, selects
-   stay auto-width, Clear appears only while a filter is active. */
-.filter-container {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.filter-container label {
-    color: var(--muted);
-    white-space: nowrap;
-    font-size: 14px;
-}
-
-.filter-container select {
-    padding: 5px 10px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--text);
-}
 
 .toolbar .search-wrap {
     flex: 1 1 280px;
@@ -49,8 +28,6 @@
    ≤640px and delete lives in the popup. */
 .audit-logs-container table .row-actions .icon-btn { padding: 0; width: 32px; height: 32px; }
 .audit-logs-container table .row-actions .icon-btn svg { display: block; }
-.audit-logs-container table .view-btn { background: var(--success); color: var(--on-accent); border: none; }
-.audit-logs-container table .delete-btn { background: var(--danger); color: var(--on-accent); border: none; }
 
 /* Phone-range consistency (v3.0.1, same pattern as Licenses/Products
    v2.3.3): the WHOLE phone range (≤640px) shows exactly Action +

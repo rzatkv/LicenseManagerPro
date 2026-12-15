@@ -14,6 +14,7 @@ import Modal from "../components/Modal";
 import ToggleSwitch from "../components/ToggleSwitch";
 import {TableSkeleton} from "../components/Skeleton";
 import "../styles/Notifications.css";
+import "../components/NotificationsBell.css"; // notif-item/dot/title classes reused by this page
 
 function Notifications() {
     const {t, lang} = useLanguage();

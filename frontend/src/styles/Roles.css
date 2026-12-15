@@ -55,7 +55,6 @@
 /* Icon buttons in the table keep their 32px size (same pattern as
    Products/Licenses — the global .row-actions .icon-btn rule sizes
    them; these rules only colour them). */
-.roles-container table .row-actions .delete-btn { background: var(--danger); color: var(--on-accent); border: none; }
 
 /* Real phones (CSS widths ~360–500px): the auto-layout table with all
    five columns is ~499px wide (measured live-DOM) and pushes the

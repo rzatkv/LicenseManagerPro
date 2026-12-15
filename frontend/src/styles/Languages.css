@@ -10,9 +10,4 @@
 .lang-key-row { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
 .lang-key-row label { width: 260px; flex-shrink: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lang-key-row input { flex: 1; min-width: 0; }
-.hint { color: var(--muted); font-size: 13px; }
-.update-message { color: var(--success); text-align: center; }
-.dashboard-empty { text-align: center; color: var(--muted); }
-.languages-container table .view-btn { padding: 5px 10px; background: var(--success); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
-.languages-container table .delete-btn { padding: 5px 10px; background: var(--danger); color: var(--on-accent); border: none; border-radius: 999px; cursor: pointer; }
 @media (max-width: 768px) { .lang-key-row { flex-direction: column; align-items: stretch; } .lang-key-row label { width: auto; } }

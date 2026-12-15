@@ -1,3 +1,5 @@
+.calendar-events-container { padding: 20px; min-width: 0; }
+.calendar-events-container h1 { text-align: center; margin-bottom: 20px; }
 /* Custom calendar events page (v3.0.23): the settings page for the
    events added from the header calendar popover. */
 .calendar-events-form { padding: 16px; margin: 16px 0; }
