@@ -633,7 +633,7 @@ def _query(client, headers, operation, params):
                        headers=headers)
 
 
-def test_history_written_on_success_masked(client, auth_headers, transport):
+def test_history_written_on_success_unmasked(client, auth_headers, transport):
     _configure(client, auth_headers)
     transport.queue_response("/v1/services/postal", FakeResponse(200, {
         "code": "1234567890",
@@ -655,23 +655,24 @@ def test_history_written_on_success_masked(client, auth_headers, transport):
     assert item["actor_email"]
     assert item["track_id"]
     assert item["created_at"].endswith("Z")
-    # Inputs masked, full postal code nowhere in the list payload.
-    assert "1234567890" not in resp.text
-    assert item["inputs"]["code"] == "123••••90"
+    # Inputs stored in FULL (Reza 2026-12-15: performed inquiries
+    # must not be masked, for later viewing).
+    assert item["inputs"]["code"] == "1234567890"
+    assert "••••" not in resp.text
     assert item["actor_email"] in body["admins"]
 
     detail = client.get(f"/api/jibit/history/{item['id']}",
                         headers=auth_headers)
     assert detail.status_code == 200, detail.text
     result = detail.json()["result"]
-    # Result snapshot: identifiers masked, answer readable.
+    # Result snapshot: full values, answer readable.
     # Duplicate top-level code + description fields stripped (Reza).
     assert "code" not in result
     assert "districtDescription" not in result["addressInfo"]
     assert result["addressInfo"]["county"] == "تهران"
-    assert result["addressInfo"]["postalCode"] == "123••••90"
+    assert result["addressInfo"]["postalCode"] == "1234567890"
     assert result["addressInfo"]["province"] == "تهران"
-    assert "1234567890" not in detail.text
+    assert "••••" not in detail.text
 
 
 def test_history_written_on_failure(client, auth_headers, transport):
@@ -684,7 +685,8 @@ def test_history_written_on_failure(client, auth_headers, transport):
                   {"nationalCode": "14012463917"})
     assert resp.status_code == 404
 
-    # Validation failure is recorded too, without raw invalid input.
+    # Validation failure is recorded too, with the submitted values
+    # for the operation's known fields (full, for later viewing).
     resp = _query(client, auth_headers, "matching.nationalcode_mobile",
                   {"nationalCode": "123", "mobileNumber": "09123456789"})
     assert resp.status_code == 400
@@ -696,9 +698,10 @@ def test_history_written_on_failure(client, auth_headers, transport):
     assert by_op["identity.legal"]["error_code"] == "legal_identity_info.not_found"
     assert by_op["identity.legal"]["error_message"]
     assert by_op["identity.legal"]["track_id"] == "track-fail-1"
-    assert by_op["identity.legal"]["inputs"]["nationalCode"] == "140••••17"
+    assert by_op["identity.legal"]["inputs"]["nationalCode"] == "14012463917"
     assert by_op["matching.nationalcode_mobile"]["error_code"] == "invalid.input"
-    assert by_op["matching.nationalcode_mobile"]["inputs"] == {}
+    assert by_op["matching.nationalcode_mobile"]["inputs"] == {
+        "nationalCode": "123", "mobileNumber": "09123456789"}
     detail = client.get(
         f"/api/jibit/history/{by_op['identity.legal']['id']}",
         headers=auth_headers).json()
@@ -726,11 +729,13 @@ def test_history_filters_pagination_search(client, auth_headers, transport):
     by_op = client.get("/api/jibit/history?operation=matching.nationalcode_mobile",
                        headers=auth_headers).json()
     assert by_op["total"] == 1
-    assert by_op["items"][0]["inputs"]["nationalCode"] == "001••••78"
+    assert by_op["items"][0]["inputs"]["nationalCode"] == "0012345678"
 
+    # Search sees full stored inputs (no masking): the 3 postal rows
+    # plus the matching row (national code/mobile contain 123).
     by_search = client.get("/api/jibit/history?search=123",
                            headers=auth_headers).json()
-    assert by_search["total"] == 3
+    assert by_search["total"] == 4
     by_admin = client.get(
         f"/api/jibit/history?admin={page1['admins'][0]}",
         headers=auth_headers).json()
@@ -779,20 +784,115 @@ def test_history_permission_and_feature_gate(client, auth_headers, transport):
                       headers=auth_headers).status_code == 200
 
 
-def test_mask_result_unit():
-    masked = jibit_service.mask_result({
+def test_sanitize_result_unit():
+    # Full values stored (Reza: no masking); only credential-named
+    # fields are redacted so secrets/tokens are never persisted.
+    stored = jibit_service.sanitize_result({
         "matched": True,
         "nationalCode": "0012345678",
         "owners": [{"firstName": "علی", "mobileNumber": "09123456789"}],
         "accessToken": "should-not-stay",
         "note": "6037991234567890",
     })
-    assert masked["matched"] is True
-    assert masked["nationalCode"] == "001••••78"
-    assert masked["owners"][0]["firstName"] == "علی"
-    assert masked["owners"][0]["mobileNumber"] == "091••••89"
-    assert masked["accessToken"] == "[redacted]"
-    assert masked["note"] == "603••••90"
+    assert stored["matched"] is True
+    assert stored["nationalCode"] == "0012345678"
+    assert stored["owners"][0]["firstName"] == "علی"
+    assert stored["owners"][0]["mobileNumber"] == "09123456789"
+    assert stored["accessToken"] == "[redacted]"
+    assert stored["note"] == "6037991234567890"
+
+
+def test_description_fields_never_returned_or_stored(
+        client, auth_headers, transport):
+    """Reza 2026-12-15: «حتی ذخیرشون هم نکن» — explanation fields of
+    every operation are stripped before return AND history storage."""
+    _configure(client, auth_headers)
+    shapes = [
+        ("identity.info", "/v1/services/identity",
+         {"nationalCode": "0012345678", "birthDate": "13600331"},
+         {"identityInfo": {"firstName": "علی",
+                           "nationalCode": "0012345678",
+                           "birthDate": "13600331",
+                           "genderDescription": "مرد",
+                           "توضیح": "اضافه"},
+          "explanation": "اضافه"}),
+        ("identity.legal", "/v1/services/identity/legal",
+         {"nationalCode": "14012463917"},
+         {"legalIdentityInfo": {"name": "شرکت نمونه",
+                                "nationalCode": "14012463917",
+                                "companyTypeDescription": "سهامی خاص",
+                                "stateDescription": "فعال",
+                                "description": "اضافه"}}),
+        ("matching.nationalcode_mobile", "/v1/services/matching",
+         {"nationalCode": "0012345678", "mobileNumber": "09123456789"},
+         {"matched": True, "matchDescription": "تطابق دارد",
+          "explanationText": "اضافه"}),
+        ("postal.address", "/v1/services/postal",
+         {"code": "1234567890"},
+         {"code": "1234567890",
+          "addressInfo": {"postalCode": "1234567890",
+                          "province": "تهران",
+                          "districtDescription": "مرکزی",
+                          "streetDescription": "خیابان امام خمینی"}}),
+    ]
+    for operation, suffix, params, payload in shapes:
+        transport.queue_response(suffix, FakeResponse(200, payload))
+        resp = _query(client, auth_headers, operation, params)
+        assert resp.status_code == 200, resp.text
+        assert "اضافه" not in resp.text, operation
+        assert "Description" not in resp.text.replace(
+            "companyTypeDescription", ""), operation
+    # Company type (a value, not an explanation) survives.
+    history = client.get("/api/jibit/history?per_page=10",
+                         headers=auth_headers).json()
+    assert history["total"] == 4
+    for item in history["items"]:
+        detail = client.get(f"/api/jibit/history/{item['id']}",
+                            headers=auth_headers)
+        assert "اضافه" not in detail.text, item["operation"]
+        assert "Description" not in detail.text.replace(
+            "companyTypeDescription", ""), item["operation"]
+    legal = next(i for i in history["items"]
+                 if i["operation"] == "identity.legal")
+    detail = client.get(f"/api/jibit/history/{legal['id']}",
+                        headers=auth_headers).json()
+    assert detail["result"]["legalIdentityInfo"][
+        "companyTypeDescription"] == "سهامی خاص"
+
+
+def test_legacy_history_row_cleaned_on_read(client, auth_headers):
+    """Old stored postal snapshot (Reza screenshot): duplicate code,
+    توضیح rows, طبقه/پلاک 0 never display again."""
+    from models import JibitInquiryHistory
+    db = SessionLocal()
+    try:
+        db.add(JibitInquiryHistory(
+            actor_email="demo@demo.com", operation="postal.address",
+            status="success",
+            inputs_json=json.dumps({"code": "6561234575"}),
+            result_json=json.dumps({
+                "code": "6561234575",
+                "addressInfo": {
+                    "postalCode": "6561234575", "province": "همدان",
+                    "district": "اسله", "city": "فامنین", "floor": 0,
+                    "districtDescription": "مرکزی", "village": "مفتح",
+                    "streetDescription": "خیابان امام خمینی",
+                    "no": 0}}),
+            track_id="lmp-legacy-1"))
+        db.commit()
+    finally:
+        db.close()
+    items = client.get("/api/jibit/history",
+                       headers=auth_headers).json()["items"]
+    detail = client.get(f"/api/jibit/history/{items[0]['id']}",
+                        headers=auth_headers)
+    assert detail.status_code == 200, detail.text
+    result = detail.json()["result"]
+    assert "code" not in result
+    assert "Description" not in detail.text
+    assert "مرکزی" not in detail.text
+    assert result["addressInfo"]["postalCode"] == "6561234575"
+    assert result["addressInfo"]["province"] == "همدان"
 
 
 def test_history_note_edit_and_delete(client, auth_headers, transport):
@@ -810,7 +910,7 @@ def test_history_note_edit_and_delete(client, auth_headers, transport):
     assert resp.status_code == 200, resp.text
     assert resp.json()["note"] == "برای مشتری نمونه"
     # Record itself untouched.
-    assert resp.json()["inputs"]["code"] == "123••••90"
+    assert resp.json()["inputs"]["code"] == "1234567890"
     listed = client.get("/api/jibit/history?search=مشتری",
                         headers=auth_headers).json()
     assert listed["total"] == 1

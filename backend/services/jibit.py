@@ -31,8 +31,11 @@ Rules honoured here:
   to Jibit's own Persian ``message``. No sandbox/pricing/rate-limit
   numbers exist in the doc; none are invented here.
 - Every upstream call carries a unique X-TRACK-ID (<=50 chars) that
-  is returned for support follow-up. Secrets/tokens/identity payloads
-  are never logged; audit details carry masked inputs only.
+  is returned for support follow-up. Secrets/tokens are never logged
+  or stored; audit details carry masked inputs only, while the
+  inquiry history («استعلام‌های انجام‌شده») stores full inputs and
+  the full result for later viewing (Reza, 2026-12-15: «اطلاعات
+  استعلام های انجام شده نباید مسک بشه برای مشاهده های بعدی»).
 """
 import hashlib
 import json
@@ -437,6 +440,26 @@ def _allowlist(info, order):
             if info.get(k) not in (None, "")}
 
 
+# Explanation/description fields are never returned or stored, for
+# ANY operation (Reza, 2026-12-15: «اونایی که آبی کردم رو نمیخوام پس
+# نشونش نده» + «حتی ذخیرشون هم نکن»). companyTypeDescription is the
+# company-type value itself («نوع شرکت»), not an explanation row.
+_DESCRIPTION_KEY_RE = re.compile(
+    r"description|explanation|explain|توضیح", re.IGNORECASE)
+
+
+def strip_description_fields(value):
+    """Recursively drop explanation/description fields (any naming
+    variant) from a Jibit payload before return/storage."""
+    if isinstance(value, dict):
+        return {k: strip_description_fields(v) for k, v in value.items()
+                if k == "companyTypeDescription"
+                or not _DESCRIPTION_KEY_RE.search(str(k))}
+    if isinstance(value, list):
+        return [strip_description_fields(item) for item in value]
+    return value
+
+
 def clean_identity_result(payload):
     if not isinstance(payload, dict):
         return payload
@@ -630,8 +653,11 @@ class JibitClient:
             payload = clean_identity_result(payload)
         elif operation == "identity.legal":
             payload = clean_legal_result(payload)
+        # «حتی ذخیرشون هم نکن»: no explanation/description field of
+        # any operation reaches the response or the history snapshot.
+        payload = strip_description_fields(payload)
         return {"operation": operation, "result": payload,
-                "track_id": track_id, "_masked_inputs": mask_inputs(query)}
+                "track_id": track_id}
 
 
 # ---------------------------------------------------------------------------
@@ -640,52 +666,31 @@ class JibitClient:
 
 logger = logging.getLogger(__name__)
 
-# Result fields that carry a sensitive identifier and are masked in
-# the stored snapshot (same spirit as mask_inputs for the request).
-# The inquiry answer itself (names, addresses, match outcome,
-# percentages) stays readable — that is what the history is for.
-_SENSITIVE_RESULT_KEYS = {
-    "number", "value", "iban", "cardNumber", "nationalCode",
-    "mobileNumber", "mobile", "tel", "depositNumber", "fida",
-    "postalCode", "code", "economicCode",
-}
+# History stores the FULL result (Reza, 2026-12-15) — identifiers
+# included — so performed inquiries can be viewed later exactly as
+# they answered. The only exception is credential material: a
+# secret/token/password-named field is redacted before storage,
+# since keys and tokens must never be persisted.
 _SECRET_RESULT_KEY_RE = re.compile(
     r"password|secret|token|api[_-]?key|apikey|credential", re.IGNORECASE)
-_CARD_LIKE_RE = re.compile(r"^\d{16}$")
-_IBAN_LIKE_RE = re.compile(r"^IR\d{24}$", re.IGNORECASE)
 
 
-def _mask_identifier(text: str) -> str:
-    if len(text) > 6:
-        return f"{text[:3]}••••{text[-2:]}"
-    return "••••"
-
-
-def mask_result(value, key: str | None = None):
-    """Deep-copy a Jibit result with sensitive identifier fields
-    masked and any credential-named field redacted. Bare card/IBAN
-    shaped strings are masked wherever they appear."""
+def sanitize_result(value):
+    """Deep-copy a Jibit result for history storage, redacting only
+    credential-named fields. Everything else — national code, legal
+    ID, mobile, postal/economic code, card/IBAN-shaped strings — is
+    stored in full (Reza: no masking in performed inquiries)."""
     if isinstance(value, dict):
-        out = {}
-        for k, v in value.items():
-            if _SECRET_RESULT_KEY_RE.search(str(k)):
-                out[k] = "[redacted]"
-            elif k in _SENSITIVE_RESULT_KEYS and isinstance(v, (str, int)):
-                out[k] = _mask_identifier(str(v))
-            else:
-                out[k] = mask_result(v, k)
-        return out
+        return {k: ("[redacted]" if _SECRET_RESULT_KEY_RE.search(str(k))
+                    else sanitize_result(v))
+                for k, v in value.items()}
     if isinstance(value, list):
-        return [mask_result(item, key) for item in value]
-    if isinstance(value, str) and (
-            _CARD_LIKE_RE.match(value.strip())
-            or _IBAN_LIKE_RE.match(value.strip())):
-        return _mask_identifier(value.strip())
+        return [sanitize_result(item) for item in value]
     return value
 
 
 def record_history(db: Session, actor_email: str, operation: str,
-                   masked_inputs: dict, status: str,
+                   inputs: dict, status: str,
                    result: dict | None = None,
                    error_code: str | None = None,
                    error_message: str | None = None,
@@ -699,8 +704,8 @@ def record_history(db: Session, actor_email: str, operation: str,
             actor_email=actor_email,
             operation=str(operation or "")[:64],
             status=status,
-            inputs_json=json.dumps(masked_inputs or {}, ensure_ascii=False),
-            result_json=(json.dumps(mask_result(result), ensure_ascii=False)
+            inputs_json=json.dumps(inputs or {}, ensure_ascii=False),
+            result_json=(json.dumps(sanitize_result(result), ensure_ascii=False)
                          if result is not None else None),
             error_code=error_code,
             error_message=error_message,
@@ -732,10 +737,22 @@ def _history_row(row, include_result: bool = False) -> dict:
     }
     if include_result:
         try:
-            out["result"] = (json.loads(row.result_json)
-                             if row.result_json else None)
+            result = (json.loads(row.result_json)
+                      if row.result_json else None)
         except ValueError:
-            out["result"] = None
+            result = None
+        # Legacy rows stored before the cleanup still carry the
+        # duplicate «کد», explanation rows etc. (Reza screenshot
+        # 2026-12-15) — clean on read so they never display again.
+        if isinstance(result, dict):
+            if row.operation == "postal.address":
+                result = clean_postal_result(result)
+            elif row.operation == "identity.info":
+                result = clean_identity_result(result)
+            elif row.operation == "identity.legal":
+                result = clean_legal_result(result)
+            result = strip_description_fields(result)
+        out["result"] = result
     return out
 
 

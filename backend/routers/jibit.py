@@ -13,8 +13,11 @@ feature is switched off, so it can be re-enabled; balances/report/
 query refuse with 403 feature_disabled while off.
 
 Audit: inquiries log operation + masked inputs + track id + outcome;
-settings changes log configured flags only. Keys/tokens/full identity
-values never reach audit, logs or responses.
+settings changes log configured flags only. Keys/tokens never reach
+audit, logs or responses. The inquiry history, by contrast, stores
+FULL inputs + full result for later viewing (Reza, 2026-12-15:
+«اطلاعات استعلام های انجام شده نباید مسک بشه») — the audit log keeps
+its masking, history does not.
 """
 from datetime import datetime, time
 
@@ -116,15 +119,25 @@ def run_query(body: dict = Body(...),
               current_user: User = Depends(require_permission("jibit:query"))):
     operation = str((body or {}).get("operation") or "")
     params = (body or {}).get("params") or {}
-    # Masked inputs for audit, computed from the validated query when
-    # validation passes; on a validation failure only the operation
-    # name is logged (raw invalid input is never stored).
+    # Audit gets masked inputs; history gets the full validated
+    # inputs (Reza: performed inquiries must not be masked, so they
+    # can be viewed later in full). On a validation failure the
+    # audit log carries no inputs, while history keeps the submitted
+    # values for the operation's known fields only (capped), so the
+    # failed attempt is still viewable later.
     masked = {}
+    full_inputs = {}
     try:
-        masked = jibit_service.mask_inputs(
-            jibit_service.validate_operation(operation, params))
+        validated = jibit_service.validate_operation(operation, params)
+        masked = jibit_service.mask_inputs(validated)
+        full_inputs = dict(validated)
     except jibit_service.JibitError:
         masked = {}
+        spec = jibit_service.OPERATIONS.get(operation)
+        if spec and isinstance(params, dict):
+            full_inputs = {name: str(params[name])[:64]
+                           for name, _kind, _req in spec[3]
+                           if name in params}
     try:
         result = client.query(db, operation, params)
     except jibit_service.JibitError as exc:
@@ -138,25 +151,25 @@ def run_query(body: dict = Body(...),
             history_message = (
                 f"{exc.message} (پیام جیبیت: {exc.jibit_message})")
         jibit_service.record_history(
-            db, current_user.email, operation, masked, "failure",
+            db, current_user.email, operation, full_inputs, "failure",
             error_code=exc.code, error_message=history_message,
             track_id=exc.track_id)
         raise HTTPException(status_code=exc.status_code,
                             detail=exc.detail()) from exc
-    result.pop("_masked_inputs", None)
     log_audit(db, current_user.email, "jibit.query", "jibit", operation,
               {"operation": operation, "inputs": masked,
                "track_id": result.get("track_id")})
     jibit_service.record_history(
-        db, current_user.email, operation, masked, "success",
+        db, current_user.email, operation, full_inputs, "success",
         result=result.get("result"), track_id=result.get("track_id"))
     return result
 
 
 # --- Inquiry history (jibit:read, feature-gated) ---------------------------
 # «استعلام‌های انجام‌شده» tab (Reza, 2026-12-15), placed before the
-# «لاگ‌ها» tab. Every inquiry attempt is persisted (masked inputs,
-# masked result snapshot); see services.jibit.record_history.
+# «لاگ‌ها» tab. Every inquiry attempt is persisted with FULL inputs
+# and the full result snapshot (no masking — Reza, 2026-12-15);
+# see services.jibit.record_history.
 
 def _parse_history_date(value: str | None, end_of_day: bool = False):
     if not value:

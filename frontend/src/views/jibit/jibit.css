@@ -92,12 +92,38 @@
 }
 .jibit-match-badge.ok { background: var(--success-soft, var(--accent-soft)); color: var(--success, var(--accent)); }
 .jibit-match-badge.bad { background: var(--danger-soft, var(--surface-2)); color: var(--danger); }
-.jibit-result-rows { display: flex; flex-direction: column; min-width: 0; }
+/* Categorized card grid (Reza 2026-12-15, Telegram-analysis style):
+   each field its own rounded card, muted label + icon on top, bold
+   value below; 3 columns desktop / 2 tablet / 1 mobile. */
+.jibit-result-rows {
+    display: grid; gap: 12px; min-width: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.jibit-field-card {
+    display: flex; flex-direction: column; gap: 10px; min-width: 0;
+    padding: 14px; border: 1px solid var(--border);
+    border-radius: 16px; background: var(--surface);
+    box-sizing: border-box;
+}
+.jibit-field-card.wide { grid-column: span 2; }
+.jibit-field-card-label {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--muted); font-size: 13px; font-weight: 600;
+}
+.jibit-field-card-label svg { color: var(--accent); flex-shrink: 0; }
+.jibit-field-card-value {
+    font-weight: 700; font-size: 15px; line-height: 1.9;
+    overflow-wrap: anywhere; min-width: 0;
+}
 .jibit-result-row {
     display: flex; justify-content: space-between; gap: 16px;
     padding: 8px 2px; border-bottom: 1px solid var(--border); min-width: 0;
 }
 .jibit-result-row:last-child { border-bottom: none; }
+.jibit-result-rows > .jibit-result-row {
+    border: 1px solid var(--border); border-radius: 16px;
+    background: var(--surface); padding: 14px; box-sizing: border-box;
+}
 .jibit-result-label { color: var(--muted); font-size: 13px; font-weight: 600; flex-shrink: 0; }
 .jibit-result-value { font-weight: 600; text-align: end; overflow-wrap: anywhere; min-width: 0; }
 .jibit-result-section { margin-top: 14px; min-width: 0; }
@@ -106,6 +132,59 @@
     border: 1px solid var(--border); border-radius: 14px;
     background: var(--surface-2); padding: 10px 14px; margin-bottom: 10px; min-width: 0;
 }
+
+/* Inquiry pricing tab: card grid like the result cards */
+.jibit-pricing-subtitle { margin-bottom: 14px; }
+.jibit-pricing-grid {
+    display: grid; gap: 12px; min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.jibit-pricing-card {
+    display: flex; flex-direction: column; gap: 6px; min-width: 0;
+    padding: 16px; border: 1px solid var(--border);
+    border-radius: 16px; background: var(--surface);
+    box-sizing: border-box;
+}
+.jibit-pricing-card-head {
+    display: flex; align-items: center; gap: 12px; min-width: 0;
+}
+.jibit-pricing-title {
+    font-weight: 700; font-size: 15px; line-height: 1.9;
+    overflow-wrap: anywhere; min-width: 0;
+}
+.jibit-pricing-price {
+    font-weight: 800; font-size: 22px; line-height: 1.7;
+    color: var(--accent); overflow-wrap: anywhere; min-width: 0;
+}
+.jibit-pricing-toman {
+    color: var(--muted); font-size: 13px; font-weight: 600;
+    overflow-wrap: anywhere; min-width: 0;
+}
+.jibit-pricing-note {
+    color: var(--muted); font-size: 13px; line-height: 1.9;
+    overflow-wrap: anywhere; min-width: 0;
+}
+.jibit-pricing-subscription {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; min-width: 0; margin-top: 12px;
+    padding: 16px; border: 1px solid var(--accent);
+    border-radius: 16px; background: var(--accent-soft);
+    box-sizing: border-box;
+}
+.jibit-pricing-subscription-price {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.jibit-pricing-vat { margin-top: 14px; }
+.jibit-pricing-source {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    margin: 8px 0 0; color: var(--muted); font-size: 13px;
+    font-weight: 600; min-width: 0;
+}
+.jibit-pricing-source a {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--accent); text-decoration: none;
+}
+.jibit-pricing-source a:hover { text-decoration: underline; }
 
 /* Performed-inquiries history tab */
 .jibit-history-filters {
@@ -248,7 +327,7 @@
 }
 
 @media (max-width: 900px) {
-    .jibit-form-grid, .jibit-history-filters {
+    .jibit-form-grid, .jibit-history-filters, .jibit-result-rows {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .jibit-form-grid--n1 { grid-template-columns: minmax(0, 1fr); }
@@ -257,9 +336,11 @@
     .jibit-container { padding: 12px; }
     .jibit-card { padding: 14px; }
     .jibit-form-actions button { width: 100%; }
-    .jibit-form-grid, .jibit-history-filters {
+    .jibit-form-grid, .jibit-history-filters, .jibit-result-rows,
+    .jibit-pricing-grid {
         grid-template-columns: minmax(0, 1fr);
     }
+    .jibit-field-card.wide { grid-column: span 1; }
     .jibit-form-grid--n1 { max-width: none; }
     .jibit-history-row { flex-wrap: wrap; }
     .jibit-history-row-actions { width: 100%; }

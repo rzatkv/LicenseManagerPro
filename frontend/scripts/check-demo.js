@@ -1505,14 +1505,15 @@ function check(name, cond, extra) {
   catch (e) { jibitNameParam = e.status === 400; }
   check("jibit identity name param rejected (deleted)", jibitNameParam);
   // Performed-inquiries history: seeded rows + the 4 queries above
-  // (+1 rejected) were recorded; list masked, detail snapshot.
+  // (+1 rejected) were recorded; full values, no masking (Reza).
   const jibitHistory = await mockRequest("GET", "/jibit/history?per_page=5&page=1");
   check("jibit history lists performed inquiries paginated",
         jibitHistory.total >= 9 && jibitHistory.items.length === 5 &&
         jibitHistory.pages >= 2 && jibitHistory.admins.includes("demo@demo.com") &&
         !("result" in jibitHistory.items[0]));
-  check("jibit history inputs masked",
-        !JSON.stringify(jibitHistory).includes("0012345678"));
+  check("jibit history inputs full, not masked",
+        JSON.stringify(jibitHistory).includes("0012345678") &&
+        !JSON.stringify(jibitHistory).includes("••••"));
   const jibitHistoryFail = await mockRequest("GET", "/jibit/history?status=failure");
   check("jibit history failure filter",
         jibitHistoryFail.total >= 1 &&
@@ -1523,9 +1524,10 @@ function check(name, cond, extra) {
         jibitHistoryOp.items.every((h) => h.operation === "postal.address"));
   const jibitHistoryDetail = await mockRequest(
       "GET", `/jibit/history/${jibitHistoryOp.items[0].id}`);
-  check("jibit history detail masked snapshot",
+  check("jibit history detail full snapshot, not masked",
         jibitHistoryDetail.result &&
-        !JSON.stringify(jibitHistoryDetail).includes("1234567890"));
+        JSON.stringify(jibitHistoryDetail).includes("1234567890") &&
+        !JSON.stringify(jibitHistoryDetail).includes("••••"));
   // History edit (note only) + delete + delete-all (Reza 2026-12-15).
   const jibitNote = await mockRequest(
       "PATCH", `/jibit/history/${jibitHistoryDetail.id}`,

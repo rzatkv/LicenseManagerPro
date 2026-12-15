@@ -1,4 +1,7 @@
 {
+  "allowScripts": {
+    "@parcel/watcher@2.6.0": false
+  },
   "overrides": {
     "@babel/core": "$@babel/core",
     "glob": "^15.0.5",

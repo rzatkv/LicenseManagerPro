@@ -652,42 +652,64 @@ function seed() {
         // of the box; only masked hints ever leave the mock.
         jibit: {
             api_key: "demo-jibit-api-key", secret_key: "demo-jibit-secret-key",
-            // Performed-inquiries history seed (masked, like backend).
+            // Performed-inquiries history seed (full values, no
+            // masking — Reza 2026-12-15, like backend).
             history: [
                 {id: 1, actor_email: "demo@demo.com",
                  operation: "identity.info",
                  status: "success",
-                 inputs: {nationalCode: "001••••78", birthDate: "136••••31"},
+                 inputs: {nationalCode: "0012345678", birthDate: "13600331"},
                  result: {identityInfo: {
                      firstName: "علی", lastName: "رضایی",
                      fatherName: "حسن", gender: "MALE",
-                     birthDate: "136••••31", nationalCode: "001••••78",
+                     birthDate: "13600331", nationalCode: "0012345678",
                      birthPlace: "تهران", alive: true}},
                  error_code: null, error_message: null,
                  track_id: "lmp-demo-hist1", created_at: isoDaysAgo(2)},
                 {id: 2, actor_email: "demo@demo.com",
                  operation: "matching.nationalcode_mobile",
                  status: "success",
-                 inputs: {nationalCode: "001••••78", mobileNumber: "091••••89"},
+                 inputs: {nationalCode: "0012345678", mobileNumber: "09123456789"},
                  result: {matched: true},
                  error_code: null, error_message: null,
                  track_id: "lmp-demo-hist2", created_at: isoDaysAgo(1)},
                 {id: 3, actor_email: "demo@demo.com",
                  operation: "identity.legal",
-                 status: "failure", inputs: {nationalCode: "140••••17"},
+                 status: "failure", inputs: {nationalCode: "14012345670"},
                  result: null,
                  error_code: "legal_identity_info.not_found",
                  error_message: "اطلاعات حقوقی یافت نشد.",
                  track_id: "lmp-demo-hist3", created_at: isoDaysAgo(1)},
                 {id: 4, actor_email: "demo@demo.com", operation: "postal.address",
-                 status: "success", inputs: {code: "123••••90"},
+                 status: "success", inputs: {code: "1234567890"},
                  result: {addressInfo: {
-                     postalCode: "123••••90", province: "تهران",
+                     postalCode: "1234567890", province: "تهران",
                      county: "تهران",
                      address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲"}},
                  error_code: null, error_message: null,
                  note: "نشانی مشتری نمونه",
                  track_id: "lmp-demo-hist4", created_at: isoDaysAgo(0)},
+                // Legacy-shaped row (pre-cleanup snapshot, Reza
+                // screenshot 2026-12-15): duplicate code, توضیح
+                // rows, طبقه/پلاک 0 — rendering must hide them.
+                {id: 5, actor_email: "demo@demo.com",
+                 operation: "postal.address",
+                 status: "success", inputs: {code: "6561234575"},
+                 result: {code: "6561234575", addressInfo: {
+                     postalCode: "6561234575",
+                     address: "استان همدان، شهرستان فامنین، بخش مرکزی، روستا مفتح، محله مسجد حضرت ابوالفضل(ع)، خیابان (اصلی)، خیابان امام خمینی، پلاک ۰، طبقه ۰",
+                     province: "همدان", district: "اسله", city: "فامنین",
+                     street: "محله مسجد حضرت ابوالفضل(ع)، خیابان (اصلی)، خیابان امام خمینی",
+                     floor: 0,
+                     districtDescription: "مرکزی",
+                     village: "مفتح",
+                     villageDescription: "روستا",
+                     localityDescription: "مسجد حضرت ابوالفضل(ع)",
+                     streetTypeDescription: "خیابان (اصلی)",
+                     streetDescription: "خیابان امام خمینی",
+                     no: 0}},
+                 error_code: null, error_message: null,
+                 track_id: "lmp-demo-hist5", created_at: isoDaysAgo(0)},
             ],
         },
         firewall: {
@@ -6046,6 +6068,9 @@ export async function mockRequest(method, endpoint, body) {
                      {code: "invalid.operation",
                       message: "عملیات استعلام انتخاب‌شده معتبر نیست."});
             }
+            // Audit log keeps masked inputs; history stores the
+            // full inputs + full result (Reza 2026-12-15: performed
+            // inquiries must not be masked for later viewing).
             const masked = {};
             for (const [k, v] of Object.entries(params)) {
                 const text = String(v);
@@ -6055,34 +6080,29 @@ export async function mockRequest(method, endpoint, body) {
             logAudit("jibit.query", "jibit", operation,
                      {operation, inputs: masked});
             const tid = trackId();
-            const maskResult = (value, key) => {
-                if (Array.isArray(value)) return value.map((v) => maskResult(v, key));
+            const sanitizeResult = (value) => {
+                if (Array.isArray(value)) return value.map(sanitizeResult);
                 if (value && typeof value === "object") {
                     const out = {};
                     for (const [k, v] of Object.entries(value)) {
-                        out[k] = ["number", "value", "iban", "cardNumber",
-                                  "nationalCode", "mobileNumber", "mobile",
-                                  "tel", "depositNumber", "fida",
-                                  "postalCode", "code", "economicCode"].includes(k)
-                            && (typeof v === "string" || typeof v === "number")
-                            ? (String(v).length > 6
-                                ? `${String(v).slice(0, 3)}••••${String(v).slice(-2)}`
-                                : "••••")
-                            : maskResult(v, k);
+                        // «حتی ذخیرشون هم نکن»: explanation fields
+                        // are never stored (company type excepted).
+                        if (k !== "companyTypeDescription"
+                            && /description|explanation|explain|توضیح/i.test(k)) {
+                            continue;
+                        }
+                        out[k] = /password|secret|token|api[_-]?key|apikey|credential/i.test(k)
+                            ? "[redacted]" : sanitizeResult(v);
                     }
                     return out;
-                }
-                if (typeof value === "string"
-                        && (/^\d{16}$/.test(value) || /^IR\d{24}$/i.test(value))) {
-                    return `${value.slice(0, 3)}••••${value.slice(-2)}`;
                 }
                 return value;
             };
             db.jibit.history.push({
                 id: Math.max(0, ...db.jibit.history.map((h) => h.id)) + 1,
                 actor_email: currentUser().email, operation,
-                status: "success", inputs: masked,
-                result: maskResult(result),
+                status: "success", inputs: {...params},
+                result: sanitizeResult(result),
                 error_code: null, error_message: null,
                 track_id: tid, created_at: new Date().toISOString(),
             });

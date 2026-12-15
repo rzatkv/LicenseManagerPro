@@ -3,6 +3,7 @@ import React, {useCallback, useEffect, useMemo, useState} from "react";
 import {get, post, patch, del} from "../utils/api";
 import {getCurrentRole, hasPermission} from "../utils/auth";
 import {formatDateTime, formatNumber} from "../utils/format";
+import {jibitDisplayValue} from "../utils/jibitDisplay";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
 import Modal from "../components/Modal";
@@ -17,7 +18,10 @@ import {gregorianToJdn, jdnToJalali, parseGregorianIso} from "../utils/calendar"
 import {SearchCheck, Wallet, BarChart3, History, Fingerprint,
     Building2, Smartphone, MapPin, Eye, Pencil, Trash2, Copy,
     Check, CircleCheck, CircleX, Clock, User, Hash,
-    StickyNote} from "lucide-react";
+    StickyNote, Calendar, ContactRound, Landmark, Mail, Home,
+    Layers, Heart, Users, FileText, Banknote, PenLine,
+    TriangleAlert, Briefcase, Tag, ShieldCheck, Map,
+    ExternalLink} from "lucide-react";
 import "./jibit/jibit.css";
 import "../styles/PageAuditLogs.css";
 
@@ -86,7 +90,8 @@ function todayIso() {
 /**
  * «استعلام‌های انجام‌شده» tab (Reza, 2026-12-15) — placed before
  * the «لاگ‌ها» tab. Lists every performed inquiry (success and
- * failure) with masked inputs; filters by operation / status /
+ * failure) with FULL inputs/result (no masking — Reza
+ * 2026-12-15, for later viewing); filters by operation / status /
  * admin / date range / search. Each row carries explicit
  * «جزئیات» / «ویرایش» / «حذف» action buttons (Reza: no need to
  * click the row itself); ویرایش edits only the admin note
@@ -99,6 +104,108 @@ const OP_ICONS = {
     "matching.nationalcode_mobile": Smartphone,
     "postal.address": MapPin,
 };
+
+/**
+ * «تعرفه استعلام‌ها» tab (Reza, 2026-12-15) — after the history
+ * tab, before the log tab. Static prices read from the official
+ * Jibit pricing page (https://jibit.ir/pricing/, به‌روزرسانی
+ * ۱۴۰۵) on 2026-12-15; no backend call, so the demo shows the
+ * same tab. Postal-code inquiry is NOT listed on that page; its
+ * 27,500-rial price is derived from Reza's wallet balance
+ * difference (9,480,800 − 9,453,300, 2026-12-15) and labelled
+ * as such. 10% VAT is added to the fees; the inquiry services
+ * also carry a monthly subscription.
+ */
+const PRICING = [
+    {id: "identity.info", rial: 45000},
+    {id: "identity.legal", rial: 50000},
+    {id: "matching.nationalcode_mobile", rial: 12000},
+    {id: "postal.address", rial: 27500, derived: true},
+];
+const PRICING_SUBSCRIPTION_RIAL = 10000000;
+
+function JibitPricing({t, lang}) {
+    const priceText = (rial) =>
+        `${formatNumber(rial, lang)} ${t("jibit.pricingRial")}`;
+    const tomanText = (rial) =>
+        `${formatNumber(rial / 10, lang)} ${t("jibit.pricingToman")}`;
+    return (
+        <section className="glass-card jibit-card">
+            <div className="jibit-card-head">
+                <Banknote size={18} />
+                <h2>{t("jibit.tabPricing")}</h2>
+            </div>
+            <p className="jibit-hint jibit-pricing-subtitle">
+                {t("jibit.pricingSubtitle")}
+            </p>
+            <div className="jibit-pricing-grid">
+                {PRICING.map(({id, rial, derived}) => {
+                    const Icon = OP_ICONS[id] || Hash;
+                    return (
+                        <div className="jibit-pricing-card" key={id}
+                            data-jibit-pricing={id}>
+                            <span className="jibit-pricing-card-head">
+                                <span className="jibit-history-icon">
+                                    <Icon size={20} aria-hidden="true" />
+                                </span>
+                                <span className="jibit-pricing-title">
+                                    {t(`jibit.pricingLabel.${id}`)}
+                                </span>
+                            </span>
+                            <span className="jibit-pricing-price">
+                                {priceText(rial)}
+                            </span>
+                            <span className="jibit-pricing-toman">
+                                {tomanText(rial)}
+                            </span>
+                            <span className="jibit-pricing-note">
+                                {t("jibit.pricingPerInquiry")}
+                                {" · "}
+                                {t(`jibit.pricingNote.${id}`)}
+                            </span>
+                            {derived && (
+                                <span className="jibit-pricing-note">
+                                    {t("jibit.pricingDerivedNote")}
+                                </span>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+            <div className="jibit-pricing-subscription">
+                <span className="jibit-pricing-card-head">
+                    <span className="jibit-history-icon">
+                        <Calendar size={20} aria-hidden="true" />
+                    </span>
+                    <span className="jibit-pricing-title">
+                        {t("jibit.pricingSubscription")}
+                    </span>
+                </span>
+                <span className="jibit-pricing-subscription-price">
+                    <span className="jibit-pricing-price">
+                        {priceText(PRICING_SUBSCRIPTION_RIAL)}
+                    </span>
+                    <span className="jibit-pricing-toman">
+                        {tomanText(PRICING_SUBSCRIPTION_RIAL)}
+                        {" · "}
+                        {t("jibit.pricingPerMonth")}
+                    </span>
+                </span>
+            </div>
+            <p className="jibit-hint jibit-pricing-vat">
+                {t("jibit.pricingVat")}
+            </p>
+            <p className="jibit-pricing-source">
+                <a href="https://jibit.ir/pricing/" target="_blank"
+                    rel="noreferrer">
+                    {t("jibit.pricingSource")}
+                    <ExternalLink size={13} aria-hidden="true" />
+                </a>
+                <span>{t("jibit.pricingUpdated")}</span>
+            </p>
+        </section>
+    );
+}
 
 function CopyButton({t, value}) {
     const [copied, setCopied] = useState(false);
@@ -116,6 +223,49 @@ function CopyButton({t, value}) {
             {copied ? <Check size={14} /> : <Copy size={14} />}
             <span>{copied ? t("common.copied") : t("common.copy")}</span>
         </button>
+    );
+}
+
+// Categorized field cards (Reza, 2026-12-15, like the Telegram
+// «تحلیل پاسخ» grid): every field its own card — small muted label
+// with a field-specific icon on top, bold value below — in a
+// 3/2/1-column grid. Long values span a wider card.
+const FIELD_ICONS = {
+    firstName: User, lastName: User, fullName: User, fatherName: User,
+    name: Building2, gender: Users, birthDate: Calendar,
+    registerDate: Calendar, establishmentDate: Calendar,
+    lastChangeDate: Calendar, bankruptcyDate: Calendar,
+    nationalCode: Fingerprint, mobileNumber: Smartphone,
+    postalCode: Mail, code: Mail, province: Map, county: Map,
+    city: MapPin, district: MapPin, village: Home, street: MapPin,
+    address: Home, floor: Layers, no: Hash,
+    identificationNumber: ContactRound,
+    identificationSerialCode: ContactRound,
+    identificationSerialNumber: ContactRound,
+    birthPlace: MapPin, birthPlaceCode: Hash, alive: Heart,
+    economicCode: Landmark, registerNumber: FileText,
+    registrationUnitTitle: Landmark,
+    companyTypeDescription: Building2, state: ShieldCheck,
+    type: Tag, activity: Briefcase, totalStock: Banknote,
+    signatureAuthority: PenLine, bankruptcyState: TriangleAlert,
+    reviewTypeState: FileText, suspensionState: TriangleAlert,
+    matched: CircleCheck,
+};
+const WIDE_FIELDS = new Set(["address", "activity", "street",
+    "signatureAuthority", "registrationUnitTitle", "name"]);
+function JibitFieldCard({fieldKey, label, value}) {
+    const Icon = FIELD_ICONS[fieldKey] || Hash;
+    const wide = WIDE_FIELDS.has(fieldKey)
+        || String(value).length > 42;
+    return (
+        <div className={`jibit-field-card${wide ? " wide" : ""}`}
+            data-jibit-field={fieldKey}>
+            <span className="jibit-field-card-label">
+                <Icon size={14} aria-hidden="true" />
+                {label}
+            </span>
+            <span className="jibit-field-card-value" dir="auto">{value}</span>
+        </div>
     );
 }
 
@@ -192,7 +342,8 @@ function JibitHistory({t, lang, renderResult}) {
     const inputSummary = (inputs, operation) => {
         const entries = inputEntries(inputs, operation);
         if (entries.length === 0) return "—";
-        return entries.map((e) => `${e.name}: ${e.value}`).join("، ");
+        return entries.map((e) =>
+            `${e.name}: ${jibitDisplayValue(e.key, e.value, lang)}`).join("، ");
     };
 
     const openDetail = async (item) => {
@@ -441,15 +592,11 @@ function JibitHistory({t, lang, renderResult}) {
                                 <div className="jibit-result-rows">
                                     {inputEntries(detail.inputs, detail.operation)
                                         .map((entry) => (
-                                            <div className="jibit-result-row"
-                                                key={entry.key}>
-                                                <span className="jibit-result-label">
-                                                    {entry.name}
-                                                </span>
-                                                <span className="jibit-result-value" dir="auto">
-                                                    {String(entry.value)}
-                                                </span>
-                                            </div>
+                                            <JibitFieldCard key={entry.key}
+                                                fieldKey={entry.key}
+                                                label={entry.name}
+                                                value={jibitDisplayValue(
+                                                    entry.key, entry.value, lang)} />
                                         ))}
                                     {inputEntries(detail.inputs, detail.operation)
                                         .length === 0 && (
@@ -701,31 +848,56 @@ function Jibit() {
         const text = String(value);
         if (["type", "status", "gender"].includes(key)) {
             const label = t(`jibit.enum.${text}`);
-            return label === `jibit.enum.${text}` ? text : label;
+            return label === `jibit.enum.${text}`
+                ? jibitDisplayValue(key, text, lang) : label;
         }
         if (key.endsWith("SimilarityPercentage")) {
             return `${formatNumber(value, lang)}${t("jibit.percent")}`;
         }
-        if (typeof value === "number") return formatNumber(value, lang);
-        return text;
+        if (typeof value === "number") {
+            // Date fields can arrive numeric (birthDate 13600331):
+            // slashes + Persian digits, no thousands grouping.
+            if (/date$/i.test(String(key || ""))) {
+                return jibitDisplayValue(key, text, lang);
+            }
+            return formatNumber(value, lang);
+        }
+        return jibitDisplayValue(key, text, lang);
     };
     const renderRows = (obj) => (
         <div className="jibit-result-rows">
             {Object.entries(obj).map(([key, value]) => {
                 if (value !== null && typeof value === "object") return null;
-                // Explanation/description rows are not wanted (Reza).
-                if (/description|explain/i.test(key)
+                // Explanation/description rows are not wanted (Reza:
+                // «اونایی که آبی کردم رو نمیخوام پس نشونش نده») —
+                // filter any naming variant AND unknown keys, whose
+                // label would fall back to «توضیح», so legacy stored
+                // snapshots render clean too. The duplicate «کد»
+                // field and zero/empty طبقه/پلاک rows go as well.
+                if (key === "code") return null;
+                if (/description|explanation|explain|توضیح/i.test(key)
                     && key !== "companyTypeDescription") return null;
+                if (t(`jibit.result.${key}`) === `jibit.result.${key}`) {
+                    return null;
+                }
+                if ((key === "floor" || key === "no")
+                    && (value === 0 || value === "0" || value === "")) {
+                    return null;
+                }
                 return (
-                    <div className="jibit-result-row" key={key}>
-                        <span className="jibit-result-label">{fieldLabel(key)}</span>
-                        <span className="jibit-result-value">{scalarText(key, value)}</span>
-                    </div>
+                    <JibitFieldCard key={key} fieldKey={key}
+                        label={fieldLabel(key)}
+                        value={scalarText(key, value)} />
                 );
             })}
         </div>
     );
     const renderValue = (key, value) => {
+        // Unknown sections would head as «توضیح» — never show them
+        // (legacy snapshots, Reza 2026-12-15).
+        if (/description|explanation|explain|توضیح/i.test(key)
+            && key !== "companyTypeDescription") return null;
+        if (t(`jibit.result.${key}`) === `jibit.result.${key}`) return null;
         if (Array.isArray(value)) {
             if (value.length === 0) return null;
             return (
@@ -810,6 +982,9 @@ function Jibit() {
                 <button type="button" role="tab" aria-selected={tab === "history"}
                     className={tab === "history" ? "active" : ""}
                     onClick={() => setTab("history")}>{t("jibit.tabHistory")}</button>
+                <button type="button" role="tab" aria-selected={tab === "pricing"}
+                    className={tab === "pricing" ? "active" : ""}
+                    onClick={() => setTab("pricing")}>{t("jibit.tabPricing")}</button>
                 <button type="button" role="tab" aria-selected={tab === "log"}
                     className={tab === "log" ? "active" : ""}
                     onClick={() => setTab("log")}>{t("jibit.tabLog")}</button>
@@ -819,6 +994,8 @@ function Jibit() {
                 <PageAuditLogs scope="jibit" />
             ) : tab === "history" ? (
                 <JibitHistory t={t} lang={lang} renderResult={renderResult} />
+            ) : tab === "pricing" ? (
+                <JibitPricing t={t} lang={lang} />
             ) : (
                 <>
                     <div className="jibit-top-grid">
