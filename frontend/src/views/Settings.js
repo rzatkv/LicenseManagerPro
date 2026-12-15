@@ -13,7 +13,7 @@ import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE, BASE_PATH} from "../config";
 import {getCurrentRole, getCurrentUser} from "../utils/auth";
 import {notifyBrandingChanged, resolveLogoUrl, DEFAULT_META_DESCRIPTION} from "../utils/branding";
-import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal, Terminal as TerminalIcon, Clock, X} from "lucide-react";
+import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal, Terminal as TerminalIcon, Clock, X, SearchCheck} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
 import "../styles/Settings.css";
 
@@ -26,7 +26,7 @@ const TABS = ["general", "language", "languages", "theme", "widgets", "security"
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
-const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip", "terminal", "session"];
+const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip", "terminal", "session", "jibit", "ippanel"];
 // Tile icons (v3.0.24): same glyphs as the old sub-tab dropdown icons,
 // larger for the tile grid.
 const SECURITY_TILE_ICONS = {
@@ -40,6 +40,8 @@ const SECURITY_TILE_ICONS = {
   strip: <Filter size={22} />,
   terminal: <TerminalIcon size={22} />,
   session: <Clock size={22} />,
+  jibit: <SearchCheck size={22} />,
+  ippanel: <MessageSquare size={22} />,
 };
 const SMS_PROVIDERS = ["ippanel"];
 const SMS_PROVIDER_FIELDS = {
@@ -353,6 +355,16 @@ function Settings() {
     // Session lifetime (2026-12-14): login-session duration in
     // hours, main-admin-only; applies to new logins only.
     const [sessionHours, setSessionHours] = useState("1");
+    // Addon feature switches + Jibit keys (Reza, 2026-12-15): the
+    // Jibit Api/Secret keys live HERE in Settings -> Security (tile
+    // «جیبیت»), main-admin only, secret write-only/masked; the same
+    // section holds the enable/disable toggles for Jibit and for the
+    // IPPanel console. When off, the Addons menu item hides for
+    // everyone and the addon APIs refuse; keys are retained.
+    const [features, setFeatures] = useState({ippanel: true, jibit: true});
+    const [jibitCfg, setJibitCfg] = useState({configured: false, api_key_configured: false, secret_key_configured: false, api_key_masked: "", secret_key_masked: ""});
+    const [jibitKeys, setJibitKeys] = useState({api_key: "", secret_key: ""});
+    const [jibitTest, setJibitTest] = useState(null);
     // --- SMS / Email / Telegram forms ------------------------------------
     const [sms, setSms] = useState({active_provider: "", providers: {}});
     const [email, setEmail] = useState({smtp_host: "", smtp_port: 587, encryption: "tls", username: "", password: "", from_address: "", from_name: "", signature: "", templates: {}});
@@ -502,6 +514,14 @@ function Settings() {
                 const tx = await get("/settings/notification-texts");
                 setTexts(tx || {});
             } catch (err) { /* texts stay at defaults */ }
+            try {
+                const ft = await get("/settings/features");
+                if (ft) setFeatures({ippanel: ft.ippanel !== false, jibit: ft.jibit !== false});
+            } catch (err) { /* features stay on by default */ }
+            try {
+                const jb = await get("/jibit/settings");
+                if (jb) setJibitCfg(jb);
+            } catch (err) { /* main-admin only; others keep defaults */ }
             try {
                 const pt = await get("/settings/notification-patterns");
                 setPatterns(pt || {});
@@ -905,6 +925,52 @@ function Settings() {
             toast.error(err.message || t("settings.updateFailed"));
         } finally {
             setSaving(false);
+        }
+    };
+
+    const handleToggleFeature = async (name, enabled) => {
+        if (!isMainAdmin) return;
+        try {
+            const data = await put(`/settings/features/${name}`, {enabled});
+            const next = {ippanel: data.ippanel !== false, jibit: data.jibit !== false};
+            setFeatures(next);
+            try { localStorage.setItem("lmp-features", JSON.stringify(next)); } catch (e) {}
+            window.dispatchEvent(new CustomEvent("lmp-features-changed", {detail: next}));
+            toast.success(t("settings.featureSaved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        }
+    };
+
+    const handleSaveJibitKeys = async () => {
+        if (!isMainAdmin) return;
+        setSaving(true);
+        try {
+            const data = await put("/jibit/settings", {
+                api_key: jibitKeys.api_key.trim(),
+                secret_key: jibitKeys.secret_key.trim(),
+            });
+            setJibitCfg(data);
+            setJibitKeys({api_key: "", secret_key: ""});
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleJibitTest = async () => {
+        if (!isMainAdmin) return;
+        setJibitTest({testing: true});
+        try {
+            const data = await post("/jibit/settings/test", {});
+            const balances = (data.balances || [])
+                .map((b) => `${b.balanceType}: ${b.amount} ${b.currency || ""}`.trim())
+                .join(" — ");
+            setJibitTest({ok: true, balances});
+        } catch (err) {
+            setJibitTest({ok: false, message: err.message || t("settings.jibitTestFail")});
         }
     };
 
@@ -2393,6 +2459,99 @@ function Settings() {
                 </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveSecuritySession} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-session">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-jibit"}
+                title={t("settings.securitySubtabs.jibit")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                    <h3>{t("settings.jibitTitle")}</h3>
+                    <p className="hint">{t("settings.jibitHint")}</p>
+                    {!isMainAdmin && (
+                        <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                    )}
+                    <div className="settings-toggle-row">
+                        <span>{t("settings.jibitEnabled")}</span>
+                        <ToggleSwitch
+                            checked={features.jibit}
+                            onChange={(v) => handleToggleFeature("jibit", v)}
+                            ariaLabel={t("settings.jibitEnabled")}
+                        />
+                    </div>
+                    <p className="hint">{t("settings.jibitEnabledHint")}</p>
+                    <label className="settings-field">
+                        {t("settings.jibitApiKey")}
+                        <input
+                            type="password"
+                            autoComplete="new-password"
+                            dir="ltr"
+                            disabled={!isMainAdmin}
+                            placeholder={jibitCfg.api_key_configured ? jibitCfg.api_key_masked : ""}
+                            value={jibitKeys.api_key}
+                            onChange={(e) => setJibitKeys((prev) => ({...prev, api_key: e.target.value}))}
+                            data-testid="jibit-api-key"
+                        />
+                    </label>
+                    <label className="settings-field">
+                        {t("settings.jibitSecretKey")}
+                        <input
+                            type="password"
+                            autoComplete="new-password"
+                            dir="ltr"
+                            disabled={!isMainAdmin}
+                            placeholder={jibitCfg.secret_key_configured ? jibitCfg.secret_key_masked : ""}
+                            value={jibitKeys.secret_key}
+                            onChange={(e) => setJibitKeys((prev) => ({...prev, secret_key: e.target.value}))}
+                            data-testid="jibit-secret-key"
+                        />
+                    </label>
+                    <p className="hint">
+                        {jibitCfg.configured ? t("settings.configured") : t("settings.notConfigured")}
+                    </p>
+                    <p className="hint">{t("settings.jibitIpWhitelist")}</p>
+                    <div className="row-actions">
+                        <button type="button" className="btn-ghost" onClick={handleJibitTest}
+                            disabled={!isMainAdmin || !jibitCfg.configured || (jibitTest && jibitTest.testing)}
+                            data-testid="jibit-test">
+                            {t("settings.jibitTest")}
+                        </button>
+                        {jibitTest && !jibitTest.testing && (
+                            <span className={jibitTest.ok ? "test-ok" : "test-fail"}>
+                                {jibitTest.ok
+                                    ? `${t("settings.jibitTestOk")} ${jibitTest.balances}`
+                                    : jibitTest.message}
+                            </span>
+                        )}
+                    </div>
+                </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveJibitKeys} disabled={saving || !loaded || !isMainAdmin} data-save-popup="security-jibit">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "security-ippanel"}
+                title={t("settings.securitySubtabs.ippanel")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                    <h3>{t("settings.ippanelFeatureTitle")}</h3>
+                    <p className="hint">{t("settings.ippanelFeatureHint")}</p>
+                    {!isMainAdmin && (
+                        <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                    )}
+                    <div className="settings-toggle-row">
+                        <span>{t("settings.ippanelEnabled")}</span>
+                        <ToggleSwitch
+                            checked={features.ippanel}
+                            onChange={(v) => handleToggleFeature("ippanel", v)}
+                            ariaLabel={t("settings.ippanelEnabled")}
+                        />
+                    </div>
+                    <p className="hint">{t("settings.ippanelEnabledHint")}</p>
                 </div>
             </Modal>
 

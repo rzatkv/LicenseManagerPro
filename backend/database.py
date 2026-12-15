@@ -299,6 +299,13 @@ def seed_settings(db):
         "email_config": "{}",
         "telegram_config": '{"bot_token": "", "chat_ids": []}',
         "notification_channels": "{}",
+        # Addon feature switches (Settings -> Security, main admin):
+        # both ON by default — IPPanel preserves existing behaviour,
+        # Jibit's menu stays permission-gated and needs keys.
+        "feature_ippanel_enabled": "on",
+        "feature_jibit_enabled": "on",
+        # Jibit keys JSON, written by /api/jibit/settings only.
+        "jibit_config": "{}",
     }
     for key, value in defaults.items():
         existing = db.query(SystemSetting).filter(SystemSetting.key == key).first()

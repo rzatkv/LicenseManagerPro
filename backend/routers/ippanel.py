@@ -21,9 +21,14 @@ from database import get_db
 from models import User
 from services import sms as sms_service
 from services import sms_ippanel as ippanel
+from services.features import require_feature
 from utils.permissions import require_permission
 
-router = APIRouter()
+# Feature switch (Settings -> Security, main admin): when IPPanel is
+# off, every addon-console API refuses with 403 feature_disabled.
+# Internal SMS plumbing (/api/sms/*, login/2FA/notification sending
+# through IPPanel) is deliberately NOT gated — see services/features.py.
+router = APIRouter(dependencies=[Depends(require_feature("ippanel"))])
 
 
 def _api_key(db: Session) -> str:

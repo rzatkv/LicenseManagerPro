@@ -201,6 +201,14 @@ ALL_PERMISSIONS: list[str] = sorted(
         "ssl:read",
         "ssl:apply",
         "ssl:settings",
+        # Jibit inquiry round: categorized permissions for the
+        # «استعلام جیبیت» Addons page. Same pattern — NO built-in role
+        # gets them by default; only the admin role holds them via
+        # "*"; the main admin grants them per role in Roles.
+        # jibit:read = view page/balance/usage, jibit:query = run
+        # inquiries. Keys stay main-admin-only regardless.
+        "jibit:read",
+        "jibit:query",
     }
 )
 

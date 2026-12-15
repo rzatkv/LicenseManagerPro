@@ -53,6 +53,7 @@ const PERM_GROUPS = [
     ["settings", ["settings", "security", "sms", "email", "telegram", "notifications", "languages"]],
     ["system", ["system", "dashboard", "downloads"]],
     ["control", ["monitor", "waf", "cron", "ftp", "ssl", "firewall", "network", "database", "terminal"]],
+    ["addons", ["jibit"]],
 ];
 
 function groupPermissions(permissions) {

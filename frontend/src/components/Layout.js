@@ -20,7 +20,7 @@ import {
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
   ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
-  Gauge, Activity, ShieldAlert, Clock, FolderUp, LockKeyhole,
+  Gauge, Activity, ShieldAlert, Clock, FolderUp, LockKeyhole, SearchCheck,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -43,6 +43,7 @@ const ICONS = {
   notifications: <Bell size={18} />,
   groups: <Folder size={18} />,
   ippanel: <MessageSquare size={18} />,
+  jibit: <SearchCheck size={18} />,
   addons: <Puzzle size={18} />,
   calendarEvents: <CalendarDays size={18} />,
   firewall: <Shield size={18} />,
@@ -88,6 +89,33 @@ function Layout({children}) {
   const [logoUrlDark, setLogoUrlDark] = useState(() => readBrandingCache()?.logoUrlDark || "");
   const [siteMetaDescription, setSiteMetaDescription] = useState(() => readBrandingCache()?.siteMetaDescription || "");
   const [brandingReady, setBrandingReady] = useState(() => readBrandingCache() !== null);
+  // Addon feature switches (Settings -> Security, main admin): when
+  // IPPanel/Jibit is OFF its Addons menu item disappears for everyone
+  // (incl. the main admin). Seeded from a localStorage cache for the
+  // first paint, refreshed from GET /settings/features, and updated
+  // live when Settings toggles one (lmp-features-changed event).
+  const [features, setFeatures] = useState(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem("lmp-features") || "null");
+      if (cached && typeof cached === "object") {
+        return {ippanel: cached.ippanel !== false, jibit: cached.jibit !== false};
+      }
+    } catch (e) {}
+    return {ippanel: true, jibit: true};
+  });
+  useEffect(() => {
+    let cancelled = false;
+    const apply = (data) => {
+      if (!data || typeof data !== "object") return;
+      const next = {ippanel: data.ippanel !== false, jibit: data.jibit !== false};
+      if (!cancelled) setFeatures(next);
+      try { localStorage.setItem("lmp-features", JSON.stringify(next)); } catch (e) {}
+    };
+    get("/settings/features").then(apply).catch(() => {});
+    const onChanged = (event) => apply(event && event.detail);
+    window.addEventListener("lmp-features-changed", onChanged);
+    return () => { cancelled = true; window.removeEventListener("lmp-features-changed", onChanged); };
+  }, []);
   const pathname = usePathname();
   const user = getCurrentUser();
   const role = user && user.role ? user.role : "viewer";
@@ -288,9 +316,10 @@ function Layout({children}) {
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
     // nav; the /ippanel route and page are unchanged).
-    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel"], items: [
+    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel", "/jibit"], items: [
       {to: "/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
-      {to: "/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage},
+      {to: "/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage && features.ippanel},
+      {to: "/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
     // their own dropdown directly above Settings.

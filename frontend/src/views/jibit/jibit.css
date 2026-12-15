@@ -1,0 +1,105 @@
+/* Jibit inquiry page: glass cards, chip groups, categorized result
+   rows. Theme variables only, RTL-safe; minmax(0,1fr) grids and
+   min-width:0 children so nothing overflows at 390px / 360px. */
+.jibit-container { padding: 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; min-width: 0; }
+.jibit-container h1 { margin: 0; }
+.jibit-hint { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.9; }
+.jibit-centered { text-align: center; }
+.jibit-error { color: var(--danger); font-size: 14px; margin: 8px 0 0; overflow-wrap: anywhere; }
+
+.jibit-tabs { display: flex; gap: 2px; padding: 6px; overflow-x: auto; min-width: 0; }
+.jibit-tabs button {
+    padding: 9px 16px; border: none; border-radius: 12px;
+    background: transparent; color: var(--muted);
+    font-family: inherit; font-size: 14px; font-weight: 600;
+    cursor: pointer; box-shadow: none; white-space: nowrap;
+}
+.jibit-tabs button.active { background: var(--accent-soft); color: var(--accent); }
+
+.jibit-top-grid {
+    display: grid; gap: 16px; min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+}
+.jibit-card { padding: 16px 20px; min-width: 0; }
+.jibit-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; min-width: 0; }
+.jibit-card-head h2 { margin: 0; font-size: 17px; }
+
+.jibit-balance-grid {
+    display: grid; gap: 12px; min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+}
+.jibit-balance-grid > div {
+    display: flex; flex-direction: column; gap: 4px; min-width: 0;
+    padding: 12px 14px; border: 1px solid var(--border);
+    border-radius: 14px; background: var(--surface-2);
+}
+.jibit-stat-label { color: var(--muted); font-size: 13px; font-weight: 600; }
+.jibit-stat-value { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+
+.jibit-usage-form { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-bottom: 10px; }
+.jibit-usage-form .jibit-field { flex: 1 1 160px; }
+
+.jibit-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; min-width: 0; }
+.jibit-chip {
+    padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+    font-family: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; box-shadow: none;
+}
+.jibit-chip.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2, var(--accent)));
+    color: var(--on-accent, #fff); border-color: transparent;
+}
+.jibit-ops {
+    display: grid; gap: 10px; margin-bottom: 16px; min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.jibit-op {
+    padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); text-align: start;
+    font-family: inherit; font-size: 14px; font-weight: 600;
+    cursor: pointer; box-shadow: none; min-width: 0; overflow-wrap: anywhere;
+}
+.jibit-op.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+.jibit-form-grid {
+    display: grid; gap: 12px; min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.jibit-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; min-width: 0; }
+.jibit-field input, .jibit-field select {
+    padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 14px; box-sizing: border-box;
+    width: 100%; min-width: 0;
+}
+.jibit-optional { color: var(--muted); font-weight: 400; }
+.jibit-form-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+
+.jibit-result-title { margin: 0 0 12px; }
+.jibit-match-badge {
+    display: inline-block; padding: 6px 16px; border-radius: 999px;
+    font-weight: 700; margin-bottom: 12px;
+}
+.jibit-match-badge.ok { background: var(--success-soft, var(--accent-soft)); color: var(--success, var(--accent)); }
+.jibit-match-badge.bad { background: var(--danger-soft, var(--surface-2)); color: var(--danger); }
+.jibit-result-rows { display: flex; flex-direction: column; min-width: 0; }
+.jibit-result-row {
+    display: flex; justify-content: space-between; gap: 16px;
+    padding: 8px 2px; border-bottom: 1px solid var(--border); min-width: 0;
+}
+.jibit-result-row:last-child { border-bottom: none; }
+.jibit-result-label { color: var(--muted); font-size: 13px; font-weight: 600; flex-shrink: 0; }
+.jibit-result-value { font-weight: 600; text-align: end; overflow-wrap: anywhere; min-width: 0; }
+.jibit-result-section { margin-top: 14px; min-width: 0; }
+.jibit-result-section h4 { margin: 0 0 8px; font-size: 14px; }
+.jibit-result-card {
+    border: 1px solid var(--border); border-radius: 14px;
+    background: var(--surface-2); padding: 10px 14px; margin-bottom: 10px; min-width: 0;
+}
+
+@media (max-width: 640px) {
+    .jibit-container { padding: 12px; }
+    .jibit-card { padding: 14px; }
+    .jibit-form-actions button { width: 100%; }
+}

@@ -42,6 +42,7 @@ from routers import (
     settings,
     sms,
     ippanel,
+    jibit,
     monitor,
     system,
     waf,
@@ -371,6 +372,7 @@ app.include_router(search.router, prefix="/api/search", tags=["Search"])
 app.include_router(settings.router, prefix="/api/settings", tags=["Settings"])
 app.include_router(sms.router, prefix="/api/sms", tags=["SMS"])
 app.include_router(ippanel.router, prefix="/api/ippanel", tags=["IPPanel"])
+app.include_router(jibit.router, prefix="/api/jibit", tags=["Jibit"])
 app.include_router(system.router, prefix="/api/system", tags=["System"])
 app.include_router(audit_logs.router, prefix="/api/audit-logs", tags=["Audit Logs"])
 app.include_router(firewall.router, prefix="/api/firewall", tags=["Firewall"])

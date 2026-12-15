@@ -2871,6 +2871,23 @@ const SECTIONS = [
 
 function Ippanel() {
     const {t, lang} = useLanguage();
+    // Feature switch (Settings -> Security): when IPPanel is off the
+    // direct route is blocked with a clear message (the menu item is
+    // hidden and /api/ippanel/* refuses with feature_disabled too).
+    const [featureDisabled, setFeatureDisabled] = useState(false);
+    const [featureChecked, setFeatureChecked] = useState(false);
+    useEffect(() => {
+        let cancelled = false;
+        get("/settings/features")
+            .then((data) => {
+                if (!cancelled && data && data.ippanel === false) {
+                    setFeatureDisabled(true);
+                }
+            })
+            .catch(() => {})
+            .finally(() => { if (!cancelled) setFeatureChecked(true); });
+        return () => { cancelled = true; };
+    }, []);
     const [section, setSection] = useState("send");
     const [balance, setBalance] = useState(null);
     const [balanceError, setBalanceError] = useState(null);
@@ -2880,6 +2897,23 @@ function Ippanel() {
             .then((data) => setBalance(data))
             .catch((err) => setBalanceError(err.message || t("common.error")));
     }, [t]);
+
+    if (!featureChecked) {
+        return (
+            <div className="ippanel-container page-enter">
+                <h1 className="gradient-text">{t("ippanel.title")}</h1>
+            </div>
+        );
+    }
+    if (featureDisabled) {
+        return (
+            <div className="ippanel-container page-enter">
+                <h1 className="gradient-text">{t("ippanel.title")}</h1>
+                <EmptyState title={t("ippanel.disabledTitle")} />
+                <p className="hint" style={{textAlign: "center"}}>{t("ippanel.disabledBody")}</p>
+            </div>
+        );
+    }
 
     return (
         <div className="ippanel-container page-enter">

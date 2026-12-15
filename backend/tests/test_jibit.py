@@ -1,0 +1,579 @@
+"""Jibit inquiry integration tests: token generate/cache/refresh/
+401-regenerate with a fake HTTP transport, Persian error mapping,
+permission slices (jibit:read vs jibit:query vs none vs main admin),
+settings main-admin-only + secret never in any response/audit, input
+validation per operation group, and the addon feature switches
+(Jibit + IPPanel off -> 403 feature_disabled; settings stay open;
+internal SMS endpoints are not gated)."""
+import json
+
+import pytest
+
+from database import SessionLocal
+from main import app
+from models import AuditLog
+from routers.jibit import get_jibit_client
+from services import jibit as jibit_service
+from services.jibit import JibitClient, JibitError
+from utils.permissions import ALL_PERMISSIONS, ROLE_PERMISSIONS
+
+API_KEY = "jibit-api-key-123456"
+SECRET_KEY = "jibit-secret-key-abcdef"
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, payload=None, headers=None):
+        self.status_code = status_code
+        self._payload = payload or {}
+        self.headers = headers or {}
+
+    def json(self):
+        return self._payload
+
+
+class FakeTransport:
+    """Records calls; answers by (method, path-suffix) queue or default."""
+
+    def __init__(self):
+        self.calls = []
+        self.queue = {}
+
+    def queue_response(self, suffix, response):
+        self.queue.setdefault(suffix, []).append(response)
+
+    def __call__(self, method, url, headers, params, json_body, timeout):
+        self.calls.append({
+            "method": method, "url": url, "headers": dict(headers),
+            "params": params, "json": json_body, "timeout": timeout})
+        for suffix, responses in self.queue.items():
+            if url.endswith(suffix) and responses:
+                return responses.pop(0)
+        if url.endswith("/v1/tokens/generate"):
+            n = sum(1 for c in self.calls if c["url"].endswith("/generate"))
+            return FakeResponse(200, {"accessToken": f"access-{n}",
+                                      "refreshToken": f"refresh-{n}"})
+        if url.endswith("/v1/tokens/refresh"):
+            return FakeResponse(200, {"accessToken": "access-refreshed",
+                                      "refreshToken": "refresh-refreshed"})
+        if url.endswith("/v1/balances"):
+            return FakeResponse(200, {"balances": [
+                {"balanceType": "PRF", "currency": "IRR", "amount": 1250000},
+                {"balanceType": "POF", "currency": "IRR", "amount": 0}]})
+        if url.endswith("/v1/reports/daily"):
+            return FakeResponse(200, {"report": [{"services": [
+                {"service": "cards", "persianName": "استعلام کارت",
+                 "count": 3}]}]})
+        return FakeResponse(200, {"matched": True})
+
+
+@pytest.fixture()
+def transport():
+    fake = FakeTransport()
+    jibit_service._clear_token_cache()
+    app.dependency_overrides[get_jibit_client] = (
+        lambda: JibitClient(transport=fake))
+    yield fake
+    app.dependency_overrides.pop(get_jibit_client, None)
+    jibit_service._clear_token_cache()
+
+
+def _configure(client, auth_headers):
+    resp = client.put("/api/jibit/settings",
+                      json={"api_key": API_KEY, "secret_key": SECRET_KEY},
+                      headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    return resp
+
+
+def _user_with_permissions(client, auth_headers, email, permissions):
+    resp = client.post("/api/roles",
+                       json={"name": f"Role for {email}",
+                             "permissions": permissions},
+                       headers=auth_headers)
+    assert resp.status_code == 201, resp.text
+    resp = client.post("/api/users",
+                       json={"email": email, "password": "userpass123",
+                             "role_id": resp.json()["id"]},
+                       headers=auth_headers)
+    assert resp.status_code == 201, resp.text
+    login = client.post("/api/auth/login",
+                        json={"email": email, "password": "userpass123"})
+    assert login.status_code == 200, login.text
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+def _audit_rows():
+    db = SessionLocal()
+    try:
+        return [(r.action, r.details or "", r.result)
+                for r in db.query(AuditLog).all()]
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Permissions registration
+# ---------------------------------------------------------------------------
+
+def test_permissions_registered_default_none():
+    for perm in ("jibit:read", "jibit:query"):
+        assert perm in ALL_PERMISSIONS
+        for role, perms in ROLE_PERMISSIONS.items():
+            if role != "admin":
+                assert perm not in perms, (perm, role)
+
+
+def test_all_20_inquiry_operations_allowlisted():
+    assert len(jibit_service.OPERATIONS) == 20
+
+
+# ---------------------------------------------------------------------------
+# Settings: main-admin only, secret write-only
+# ---------------------------------------------------------------------------
+
+def test_settings_masked_and_secret_never_returned(client, auth_headers,
+                                                    transport):
+    resp = _configure(client, auth_headers)
+    body = resp.text
+    assert API_KEY not in body and SECRET_KEY not in body
+    data = resp.json()
+    assert data["configured"] is True
+    assert data["api_key_masked"].endswith(API_KEY[-2:])
+    assert data["enabled"] is True
+
+    resp = client.get("/api/jibit/settings", headers=auth_headers)
+    assert resp.status_code == 200
+    assert API_KEY not in resp.text and SECRET_KEY not in resp.text
+
+    # Generic settings API never exposes the config either.
+    resp = client.get("/api/settings", headers=auth_headers)
+    assert "jibit_config" not in resp.json()
+    assert SECRET_KEY not in resp.text
+    resp = client.get("/api/settings/jibit_config", headers=auth_headers)
+    assert resp.status_code == 404
+    resp = client.put("/api/settings/jibit_config",
+                      json={"key": "jibit_config", "value": "{}"},
+                      headers=auth_headers)
+    assert resp.status_code == 400
+
+    # Audit carries flags only.
+    for _action, details, _result in _audit_rows():
+        assert API_KEY not in details and SECRET_KEY not in details
+
+
+def test_settings_main_admin_only(client, auth_headers, transport):
+    reader = _user_with_permissions(client, auth_headers,
+                                    "reader@example.com",
+                                    ["jibit:read", "jibit:query",
+                                     "settings:write"])
+    assert client.get("/api/jibit/settings",
+                      headers=reader).status_code == 403
+    assert client.put("/api/jibit/settings",
+                      json={"api_key": "x", "secret_key": "y"},
+                      headers=reader).status_code == 403
+    assert client.post("/api/jibit/settings/test",
+                       headers=reader).status_code == 403
+
+
+def test_settings_partial_update_and_clear(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    # Empty keeps the stored secret.
+    resp = client.put("/api/jibit/settings", json={"secret_key": ""},
+                      headers=auth_headers)
+    assert resp.json()["secret_key_configured"] is True
+    # __CLEAR__ removes it.
+    resp = client.put("/api/jibit/settings",
+                      json={"secret_key": "__CLEAR__"},
+                      headers=auth_headers)
+    assert resp.json()["secret_key_configured"] is False
+    assert resp.json()["configured"] is False
+
+
+# ---------------------------------------------------------------------------
+# Token lifecycle
+# ---------------------------------------------------------------------------
+
+def test_token_cached_across_calls(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    for _ in range(3):
+        resp = client.get("/api/jibit/balances", headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["balances"][0]["balanceType"] == "PRF"
+    generates = [c for c in transport.calls
+                 if c["url"].endswith("/v1/tokens/generate")]
+    assert len(generates) == 1
+    assert generates[0]["json"] == {"apiKey": API_KEY,
+                                    "secretKey": SECRET_KEY}
+    balance_calls = [c for c in transport.calls
+                     if c["url"].endswith("/v1/balances")]
+    assert all(c["headers"]["Authorization"] == "Bearer access-1"
+               for c in balance_calls)
+    # Every call carries a track id within the documented 50 chars.
+    assert all(0 < len(c["headers"]["X-TRACK-ID"]) <= 50
+               for c in transport.calls)
+
+
+def test_token_refresh_before_expiry(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    client.get("/api/jibit/balances", headers=auth_headers)
+    # Age the cached access token past the refresh buffer.
+    with jibit_service._token_lock:
+        jibit_service._token_cache["access_expires_at"] = 0
+    resp = client.get("/api/jibit/balances", headers=auth_headers)
+    assert resp.status_code == 200
+    refreshes = [c for c in transport.calls
+                 if c["url"].endswith("/v1/tokens/refresh")]
+    assert len(refreshes) == 1
+    assert refreshes[0]["json"] == {"accessToken": "access-1",
+                                    "refreshToken": "refresh-1"}
+    last = [c for c in transport.calls if c["url"].endswith("/v1/balances")][-1]
+    assert last["headers"]["Authorization"] == "Bearer access-refreshed"
+
+
+def test_401_on_cached_token_regenerates_once(client, auth_headers,
+                                              transport):
+    _configure(client, auth_headers)
+    client.get("/api/jibit/balances", headers=auth_headers)
+    transport.queue_response("/v1/balances", FakeResponse(
+        401, {"code": "forbidden", "message": "دسترسی مجاز نیست"}))
+    resp = client.get("/api/jibit/balances", headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    generates = [c for c in transport.calls
+                 if c["url"].endswith("/v1/tokens/generate")]
+    assert len(generates) == 2  # initial + one regenerate
+    last = [c for c in transport.calls if c["url"].endswith("/v1/balances")][-1]
+    assert last["headers"]["Authorization"] == "Bearer access-2"
+
+
+def test_forbidden_on_fresh_token_surfaces(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    transport.queue_response("/v1/balances", FakeResponse(
+        403, {"code": "forbidden", "message": "اشتراک فعال نیست"}))
+    resp = client.get("/api/jibit/balances", headers=auth_headers)
+    assert resp.status_code == 403
+    detail = resp.json()["detail"]
+    assert detail["code"] == "forbidden"
+    assert "اشتراک" in detail["message"] or "مجاز" in detail["message"]
+    assert detail["track_id"]
+
+
+def test_not_configured_error(client, auth_headers, transport):
+    resp = client.get("/api/jibit/balances", headers=auth_headers)
+    assert resp.status_code == 400
+    assert resp.json()["detail"]["code"] == "not_configured"
+    assert transport.calls == []
+
+
+def test_connection_test_generates_and_reads_balance(client, auth_headers,
+                                                     transport):
+    _configure(client, auth_headers)
+    resp = client.post("/api/jibit/settings/test", headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ok"] is True
+    assert resp.json()["balances"][0]["amount"] == 1250000
+    assert SECRET_KEY not in resp.text
+
+
+# ---------------------------------------------------------------------------
+# Error mapping
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("code,status", [
+    ("daily_limit.reached", 429),
+    ("providers.not_available", 503),
+    ("server.error", 502),
+    ("card.not_valid", 400),
+    ("iban.not_found", 404),
+    ("invalid.credentials", 400),
+])
+def test_error_mapping(client, auth_headers, transport, code, status):
+    _configure(client, auth_headers)
+    suffix = "/v1/tokens/generate" if code == "invalid.credentials" \
+        else "/v1/balances"
+    transport.queue_response(suffix, FakeResponse(
+        400, {"code": code, "message": "پیام جیبیت"}))
+    resp = client.get("/api/jibit/balances", headers=auth_headers)
+    assert resp.status_code == status, resp.text
+    detail = resp.json()["detail"]
+    assert detail["code"] == code
+    # Our Persian mapping wins over the upstream message.
+    assert detail["message"] == jibit_service.ERROR_MESSAGES_FA[code]
+
+
+def test_unknown_error_code_falls_back_to_jibit_message(
+        client, auth_headers, transport):
+    _configure(client, auth_headers)
+    transport.queue_response("/v1/balances", FakeResponse(
+        400, {"code": "brand.new_code", "message": "پیام فارسی جیبیت"}))
+    resp = client.get("/api/jibit/balances", headers=auth_headers)
+    assert resp.json()["detail"]["message"] == "پیام فارسی جیبیت"
+
+
+# ---------------------------------------------------------------------------
+# Permission slices
+# ---------------------------------------------------------------------------
+
+def test_permission_slices(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    reader = _user_with_permissions(client, auth_headers,
+                                    "jread@example.com", ["jibit:read"])
+    querier = _user_with_permissions(client, auth_headers,
+                                     "jquery@example.com", ["jibit:query"])
+    nobody = _user_with_permissions(client, auth_headers,
+                                    "jnone@example.com", [])
+
+    assert client.get("/api/jibit/balances",
+                      headers=reader).status_code == 200
+    assert client.get("/api/jibit/reports/daily?yearMonthDay=040915",
+                      headers=reader).status_code == 200
+    assert client.post("/api/jibit/query",
+                       json={"operation": "social.msq",
+                             "params": {"nationalCode": "0012345678"}},
+                       headers=reader).status_code == 403
+
+    assert client.get("/api/jibit/balances",
+                      headers=querier).status_code == 403
+    assert client.post("/api/jibit/query",
+                       json={"operation": "social.msq",
+                             "params": {"nationalCode": "0012345678"}},
+                       headers=querier).status_code == 200
+
+    assert client.get("/api/jibit/balances",
+                      headers=nobody).status_code == 403
+    assert client.post("/api/jibit/query",
+                       json={"operation": "social.msq",
+                             "params": {"nationalCode": "0012345678"}},
+                       headers=nobody).status_code == 403
+    # Main admin: everything.
+    assert client.get("/api/jibit/balances",
+                      headers=auth_headers).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Input validation per operation group
+# ---------------------------------------------------------------------------
+
+VALID = {
+    "cards.info": {"number": "6037991234567890"},
+    "ibans.info": {"value": "IR123456789101234567891012"},
+    "cards.to_deposit": {"number": "6037991234567890"},
+    "cards.to_iban": {"number": "6037991234567890"},
+    "availability.card_to_iban": {},
+    "deposits.to_iban": {"bank": "MELLI", "number": "1234567890"},
+    "matching.card_nationalcode_birthdate": {
+        "cardNumber": "6037991234567890", "nationalCode": "0012345678",
+        "birthDate": "13600331"},
+    "matching.deposit_nationalcode_birthdate": {
+        "bank": "MELLAT", "depositNumber": "1234567890",
+        "nationalCode": "0012345678", "birthDate": "13600331"},
+    "matching.iban_nationalcode_birthdate": {
+        "iban": "IR123456789101234567891012",
+        "nationalCode": "0012345678", "birthDate": "13600331"},
+    "matching.card_name": {"cardNumber": "6037991234567890",
+                           "name": "علی رضایی"},
+    "matching.deposit_name": {"bank": "MELLAT",
+                              "depositNumber": "1234567890",
+                              "name": "علی رضایی"},
+    "matching.iban_name": {"iban": "IR123456789101234567891012",
+                           "name": "علی رضایی"},
+    "matching.nationalcode_mobile": {"nationalCode": "0012345678",
+                                     "mobileNumber": "09123456789"},
+    "postal.address": {"code": "1234567890"},
+    "postal.wgs": {"code": "1234567890"},
+    "identity.similarity": {"nationalCode": "0012345678",
+                            "birthDate": "13600331", "firstName": "علی"},
+    "foreigners.identity": {"fida": "0123456789"},
+    "corporation.identity": {"code": "0123456789"},
+    "social.msq": {"nationalCode": "0012345678"},
+    "social.sana": {"nationalCode": "0012345678",
+                    "mobileNumber": "09123456789"},
+}
+
+
+def test_every_operation_validates_and_calls(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    assert set(VALID) == set(jibit_service.OPERATIONS)
+    for operation, params in VALID.items():
+        resp = client.post("/api/jibit/query",
+                           json={"operation": operation, "params": params},
+                           headers=auth_headers)
+        assert resp.status_code == 200, (operation, resp.text)
+        assert resp.json()["operation"] == operation
+        assert resp.json()["track_id"]
+    # Fixed flags are added server-side, never by the caller.
+    card_calls = [c for c in transport.calls if c["url"].endswith("/v1/cards")]
+    assert any(c["params"].get("deposit") == "true" for c in card_calls)
+    assert any(c["params"].get("iban") == "true" for c in card_calls)
+
+
+@pytest.mark.parametrize("operation,params", [
+    ("cards.info", {"number": "1234"}),
+    ("cards.info", {"number": "6037991234567890", "deposit": "true"}),
+    ("ibans.info", {"value": "IR123"}),
+    ("deposits.to_iban", {"bank": "NOPE", "number": "1234567890"}),
+    ("deposits.to_iban", {"bank": "UNKNOWN", "number": "1234567890"}),
+    ("matching.nationalcode_mobile",
+     {"nationalCode": "1111111111", "mobileNumber": "09123456789"}),
+    ("matching.nationalcode_mobile",
+     {"nationalCode": "0012345678", "mobileNumber": "08123456789"}),
+    ("matching.card_nationalcode_birthdate",
+     {"cardNumber": "6037991234567890", "nationalCode": "0012345678",
+      "birthDate": "13601331"}),
+    ("postal.address", {"code": "12345"}),
+    ("identity.similarity",
+     {"nationalCode": "0012345678", "birthDate": "13600331"}),
+    ("foreigners.identity", {"fida": "abc"}),
+    ("corporation.identity", {"code": "123"}),
+    ("social.sana", {"nationalCode": "0012345678"}),
+    ("unknown.operation", {}),
+    ("cards.info", {}),
+])
+def test_invalid_inputs_rejected_before_upstream(
+        client, auth_headers, transport, operation, params):
+    _configure(client, auth_headers)
+    before = len(transport.calls)
+    resp = client.post("/api/jibit/query",
+                       json={"operation": operation, "params": params},
+                       headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert len(transport.calls) == before  # nothing reached Jibit
+
+
+def test_persian_digits_and_mobile_prefixes_normalized():
+    query = jibit_service.validate_operation(
+        "matching.nationalcode_mobile",
+        {"nationalCode": "۰۰۱۲۳۴۵۶۷۸", "mobileNumber": "+989123456789"})
+    assert query == {"nationalCode": "0012345678",
+                     "mobileNumber": "09123456789"}
+
+
+def test_daily_report_validation(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    resp = client.get("/api/jibit/reports/daily?yearMonthDay=040915",
+                      headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["report"][0]["services"][0]["count"] == 3
+    resp = client.get("/api/jibit/reports/daily?yearMonthDay=123",
+                      headers=auth_headers)
+    assert resp.status_code == 400
+
+
+def test_query_audit_masks_sensitive_inputs(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    resp = client.post(
+        "/api/jibit/query",
+        json={"operation": "matching.card_nationalcode_birthdate",
+              "params": VALID["matching.card_nationalcode_birthdate"]},
+        headers=auth_headers)
+    assert resp.status_code == 200
+    rows = [d for a, d, _r in _audit_rows() if a == "jibit.query"]
+    assert rows
+    assert "6037991234567890" not in rows[-1]
+    assert "0012345678" not in rows[-1]
+    assert "13600331" not in rows[-1]
+    assert "matching.card_nationalcode_birthdate" in rows[-1]
+
+
+# ---------------------------------------------------------------------------
+# Feature switches (Jibit + IPPanel)
+# ---------------------------------------------------------------------------
+
+def test_feature_defaults_on(client, auth_headers):
+    resp = client.get("/api/settings/features", headers=auth_headers)
+    assert resp.json() == {"ippanel": True, "jibit": True}
+    resp = client.get("/api/settings", headers=auth_headers)
+    assert resp.json()["feature_ippanel_enabled"] == "on"
+    assert resp.json()["feature_jibit_enabled"] == "on"
+
+
+def test_jibit_off_blocks_apis_but_settings_stay(client, auth_headers,
+                                                 transport):
+    _configure(client, auth_headers)
+    resp = client.put("/api/settings/features/jibit",
+                      json={"enabled": False}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["jibit"] is False
+
+    for method, url, kwargs in [
+            ("get", "/api/jibit/balances", {}),
+            ("get", "/api/jibit/reports/daily?yearMonthDay=040915", {}),
+            ("post", "/api/jibit/query",
+             {"json": {"operation": "social.msq",
+                       "params": {"nationalCode": "0012345678"}}})]:
+        resp = getattr(client, method)(url, headers=auth_headers, **kwargs)
+        assert resp.status_code == 403, (url, resp.text)
+        assert resp.json()["detail"]["code"] == "feature_disabled"
+        assert resp.json()["detail"]["feature"] == "jibit"
+
+    # Settings + test stay reachable for the main admin; keys retained.
+    resp = client.get("/api/jibit/settings", headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["configured"] is True
+    assert resp.json()["enabled"] is False
+    assert client.post("/api/jibit/settings/test",
+                       headers=auth_headers).status_code == 200
+
+    # Re-enable restores everything.
+    client.put("/api/settings/features/jibit", json={"enabled": True},
+               headers=auth_headers)
+    assert client.get("/api/jibit/balances",
+                      headers=auth_headers).status_code == 200
+    # Toggle was audit-logged.
+    actions = [a for a, _d, _r in _audit_rows()]
+    assert actions.count("feature.toggle") == 2
+
+
+def test_ippanel_off_blocks_addon_apis_not_internal_sms(
+        client, auth_headers, transport):
+    # Default ON: the addon API answers (400 not configured here, but
+    # crucially not feature_disabled).
+    resp = client.get("/api/ippanel/numbers", headers=auth_headers)
+    assert resp.status_code != 403 or \
+        resp.json()["detail"].get("code") != "feature_disabled"
+
+    client.put("/api/settings/features/ippanel", json={"enabled": False},
+               headers=auth_headers)
+    resp = client.get("/api/ippanel/numbers", headers=auth_headers)
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "feature_disabled"
+    assert resp.json()["detail"]["feature"] == "ippanel"
+    resp = client.post("/api/ippanel/send", json={"sending_type": "peer_to_peer"},
+                       headers=auth_headers)
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "feature_disabled"
+
+    # Internal SMS plumbing is NOT gated (login codes/notifications
+    # through IPPanel keep working): /api/sms/* must not answer
+    # feature_disabled.
+    resp = client.get("/api/sms/balance", headers=auth_headers)
+    assert not (resp.status_code == 403
+                and isinstance(resp.json().get("detail"), dict)
+                and resp.json()["detail"].get("code") == "feature_disabled")
+
+    # Re-enable restores the addon API.
+    client.put("/api/settings/features/ippanel", json={"enabled": True},
+               headers=auth_headers)
+    resp = client.get("/api/ippanel/numbers", headers=auth_headers)
+    assert not (resp.status_code == 403
+                and isinstance(resp.json().get("detail"), dict)
+                and resp.json()["detail"].get("code") == "feature_disabled")
+
+
+def test_feature_toggle_main_admin_only(client, auth_headers):
+    manager = _user_with_permissions(client, auth_headers,
+                                     "mgr@example.com",
+                                     ["settings:write", "sms:write"])
+    for name in ("jibit", "ippanel"):
+        resp = client.put(f"/api/settings/features/{name}",
+                          json={"enabled": False}, headers=manager)
+        assert resp.status_code == 403
+    resp = client.put("/api/settings/features/nope",
+                      json={"enabled": False}, headers=auth_headers)
+    assert resp.status_code == 404
+    resp = client.put("/api/settings/features/jibit",
+                      json={"enabled": "off"}, headers=auth_headers)
+    assert resp.status_code == 400
+    # Still on after the refused toggles.
+    assert client.get("/api/settings/features",
+                      headers=auth_headers).json() == {
+                          "ippanel": True, "jibit": True}

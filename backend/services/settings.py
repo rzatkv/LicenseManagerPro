@@ -121,6 +121,10 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         # typed endpoints too — never via the generic settings PUT.
         "notification_texts",
         "sms_ippanel_patterns",
+        # Jibit keys (JSON {api_key, secret_key}) have their own
+        # main-admin endpoint under /api/jibit/settings — never via
+        # the generic settings PUT.
+        "jibit_config",
     }
 )
 
@@ -132,7 +136,7 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
 # adds (see routers/settings.py), like captcha_config below.
 NEVER_EXPOSE_VIA_API: frozenset[str] = frozenset(
     {"captcha_config", "sms_config", "email_config", "telegram_config",
-     "google_client_secret", "github_client_secret"}
+     "google_client_secret", "github_client_secret", "jibit_config"}
 )
 
 _HOSTNAME_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"

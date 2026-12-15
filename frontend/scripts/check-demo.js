@@ -112,12 +112,13 @@ function check(name, cond, extra) {
   // 11 per-channel send rows (v3.0 per-channel logs) + 17 scoped
   // firewall/network/database rows (audit-logs round) + 3 scoped
   // terminal rows (terminal round) + 4 scoped ftp rows (FTP round)
-  // + 2 scoped ssl rows (SSL round), 42 total.
+  // + 2 scoped ssl rows (SSL round) + 2 scoped jibit rows
+  // (Jibit round), 44 total.
   const a1 = await mockRequest("GET", "/audit-logs?skip=0&limit=10");
   const row = a1.items && a1.items[0];
   const shapeOk = row && ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in row);
   const allShapeOk = (a1.items || []).every((r) => ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in r));
-  check("audit logs seeded (42 rows: 5 legacy + 11 channel + 26 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 42 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
+  check("audit logs seeded (44 rows: 5 legacy + 11 channel + 28 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 44 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
   // 9b. Channel filter separates the streams (v3.0 per-channel logs).
   const aEmail = await mockRequest("GET", "/audit-logs?channel=email&skip=0&limit=50");
   check("audit logs channel=email returns only email rows", aEmail.items && aEmail.items.length > 0 && aEmail.items.every((r) => (r.action || "").startsWith("notify.email_")), JSON.stringify(aEmail && aEmail.total));
@@ -917,6 +918,12 @@ function check(name, cond, extra) {
   check("Layout seeds branding from the cache and gates the sidebar brand", fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8").includes("readBrandingCache()") && fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8").includes("brandingReady") && fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8").includes("layout-brand--pending"));
   const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8");
   check("Layout reads branding from the public endpoint", layoutSrc.includes('get("/auth/branding")'));
+  check("menu: Jibit sits in Add-ons next to IPPanel, permission+feature gated",
+        layoutSrc.includes('routes: ["/calendar-events", "/ippanel", "/jibit"]') &&
+        layoutSrc.indexOf('to: "/ippanel"') < layoutSrc.indexOf('to: "/jibit"') &&
+        layoutSrc.includes('hasPermission("jibit:read") && features.jibit') &&
+        layoutSrc.includes("canManage && features.ippanel") &&
+        layoutSrc.includes('get("/settings/features")'));
   check("Layout keeps the tab title + favicon in sync with the branding", layoutSrc.includes("applyBranding({siteName, siteNameFa, siteNameEn, logoUrl, logoUrlLight, logoUrlDark, siteMetaDescription}, isDark, lang)") && layoutSrc.includes("BRANDING_CHANGED_EVENT"));
   check("Layout updates the sidebar brand on a branding event", layoutSrc.includes("addEventListener(BRANDING_CHANGED_EVENT") && layoutSrc.includes("setSiteName(detail.siteName || \"\")") && layoutSrc.includes("setLogoUrl(detail.logoUrl || \"\")"));
   check("Login reads branding from the public endpoint, not /settings", loginSrc.includes('get("/auth/branding")') && !loginSrc.includes('get("/settings")'));
@@ -929,6 +936,13 @@ function check(name, cond, extra) {
   check("Login refetches branding on focus + visibilitychange", loginSrc.includes('addEventListener("focus", refetch)') && loginSrc.includes('addEventListener("visibilitychange", onVisibility)') && loginSrc.includes('document.visibilityState === "visible"'));
   check("Login branding fetch is shared between mount and refetch", loginSrc.includes("const fetchBranding = useCallback") && loginSrc.includes("useEffect(() => fetchBranding(), [fetchBranding])"));
   const settingsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Settings.js"), "utf8");
+  check("Settings Security holds Jibit keys + both feature toggles",
+        settingsSrc.includes('"session", "jibit", "ippanel"') &&
+        settingsSrc.includes('popup === "security-jibit"') &&
+        settingsSrc.includes('popup === "security-ippanel"') &&
+        settingsSrc.includes('handleToggleFeature("jibit"') &&
+        settingsSrc.includes('handleToggleFeature("ippanel"') &&
+        settingsSrc.includes('put("/jibit/settings"'));
   check("Settings broadcasts the new name right after a general save", settingsSrc.includes("notifyBrandingChanged({siteNameFa: nextBranding.site_name_fa.trim(), siteNameEn: nextBranding.site_name_en.trim()"));
   check("Settings broadcasts the new logo right after a general save", settingsSrc.includes("logoUrl: nextBranding.logo_url"));
   // v3.0.19 (per-theme logo upload): each logo field has its own
@@ -1458,6 +1472,82 @@ function check(name, cond, extra) {
   let sslMgr403 = false;
   try { await mockRequest("GET", "/ssl/status"); } catch (e) { sslMgr403 = e.status === 403; }
   check("manager without ssl:read gets 403", sslMgr403);
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+
+  // ---- Jibit inquiry + feature switches (Jibit round) ---------------------
+  const features0 = await mockRequest("GET", "/settings/features");
+  check("features default on (ippanel + jibit)", features0.ippanel === true && features0.jibit === true);
+  const jibitCfg = await mockRequest("GET", "/jibit/settings");
+  check("jibit settings configured + masked, no raw keys",
+        jibitCfg.configured === true && jibitCfg.enabled === true &&
+        !JSON.stringify(jibitCfg).includes("demo-jibit-secret-key") &&
+        !JSON.stringify(jibitCfg).includes("demo-jibit-api-key"));
+  const jibitTest = await mockRequest("POST", "/jibit/settings/test", {});
+  check("jibit connection test ok with balances", jibitTest.ok === true && jibitTest.balances.length === 2);
+  const jibitBalances = await mockRequest("GET", "/jibit/balances");
+  check("jibit balances PRF/POF", jibitBalances.balances.some((b) => b.balanceType === "PRF") && jibitBalances.balances.some((b) => b.balanceType === "POF"));
+  const jibitUsage = await mockRequest("GET", "/jibit/reports/daily?yearMonthDay=040915");
+  check("jibit daily usage report", jibitUsage.report[0].services.length >= 3);
+  const jibitOps = {
+    "cards.info": {number: "6037991234567890"},
+    "ibans.info": {value: "IR123456789101234567891012"},
+    "cards.to_deposit": {number: "6037991234567890"},
+    "cards.to_iban": {number: "6037991234567890"},
+    "availability.card_to_iban": {},
+    "deposits.to_iban": {bank: "MELLI", number: "1234567890"},
+    "matching.card_nationalcode_birthdate": {cardNumber: "6037991234567890", nationalCode: "0012345678", birthDate: "13600331"},
+    "matching.deposit_nationalcode_birthdate": {bank: "MELLAT", depositNumber: "1234567890", nationalCode: "0012345678", birthDate: "13600331"},
+    "matching.iban_nationalcode_birthdate": {iban: "IR123456789101234567891012", nationalCode: "0012345678", birthDate: "13600331"},
+    "matching.card_name": {cardNumber: "6037991234567890", name: "علی رضایی"},
+    "matching.deposit_name": {bank: "MELLAT", depositNumber: "1234567890", name: "علی رضایی"},
+    "matching.iban_name": {iban: "IR123456789101234567891012", name: "علی رضایی"},
+    "matching.nationalcode_mobile": {nationalCode: "0012345678", mobileNumber: "09123456789"},
+    "postal.address": {code: "1234567890"},
+    "postal.wgs": {code: "1234567890"},
+    "identity.similarity": {nationalCode: "0012345678", birthDate: "13600331", firstName: "علی"},
+    "foreigners.identity": {fida: "0123456789"},
+    "corporation.identity": {code: "0123456789"},
+    "social.msq": {nationalCode: "0012345678"},
+    "social.sana": {nationalCode: "0012345678", mobileNumber: "09123456789"},
+  };
+  let jibitOpsOk = 0;
+  for (const [operation, params] of Object.entries(jibitOps)) {
+    const r = await mockRequest("POST", "/jibit/query", {operation, params});
+    if (r.operation === operation && r.result && r.track_id) jibitOpsOk += 1;
+  }
+  check("jibit all 20 inquiry operations answer", jibitOpsOk === 20, String(jibitOpsOk));
+  const jibitAudit = await mockRequest("GET", "/audit-logs?scope=jibit&skip=0&limit=5");
+  check("jibit audit scope rows", jibitAudit.total >= 2 && jibitAudit.items.every((l) => l.action.startsWith("jibit.")));
+  check("jibit permissions catalogued", ["jibit:read", "jibit:query"].every((p) => permArr.includes(p)));
+  // Feature off: APIs refuse feature_disabled, settings stay reachable.
+  await mockRequest("PUT", "/settings/features/jibit", {enabled: false});
+  let jibitOff403 = false;
+  try { await mockRequest("GET", "/jibit/balances"); } catch (e) { jibitOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
+  check("jibit off blocks balances 403 feature_disabled", jibitOff403);
+  let jibitQueryOff403 = false;
+  try { await mockRequest("POST", "/jibit/query", {operation: "social.msq", params: {nationalCode: "0012345678"}}); } catch (e) { jibitQueryOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
+  check("jibit off blocks query 403 feature_disabled", jibitQueryOff403);
+  const jibitCfgOff = await mockRequest("GET", "/jibit/settings");
+  check("jibit settings reachable while off, keys retained", jibitCfgOff.configured === true && jibitCfgOff.enabled === false);
+  await mockRequest("PUT", "/settings/features/jibit", {enabled: true});
+  const jibitBack = await mockRequest("GET", "/jibit/balances");
+  check("jibit re-enabled restores balances", jibitBack.balances.length === 2);
+  // IPPanel off: addon APIs refuse, internal SMS balance does not.
+  await mockRequest("PUT", "/settings/features/ippanel", {enabled: false});
+  let ipOff403 = false;
+  try { await mockRequest("GET", "/ippanel/numbers"); } catch (e) { ipOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
+  check("ippanel off blocks addon API 403 feature_disabled", ipOff403);
+  const smsBalanceOff = await mockRequest("GET", "/sms/balance");
+  check("ippanel off does not gate internal sms balance", smsBalanceOff && typeof smsBalanceOff === "object");
+  await mockRequest("PUT", "/settings/features/ippanel", {enabled: true});
+  // Non-main-admin cannot toggle.
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  let toggleMgr403 = false;
+  try { await mockRequest("PUT", "/settings/features/jibit", {enabled: false}); } catch (e) { toggleMgr403 = e.status === 403; }
+  check("manager cannot toggle features", toggleMgr403);
+  let jibitMgr403 = false;
+  try { await mockRequest("GET", "/jibit/balances"); } catch (e) { jibitMgr403 = e.status === 403; }
+  check("manager without jibit:read gets 403", jibitMgr403);
   await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
 
   console.log(`\n${passed} passed, ${failed} failed.`);

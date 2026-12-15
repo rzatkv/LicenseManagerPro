@@ -102,6 +102,45 @@ def test_weak_password_and_unknown_fields_rejected():
             "home": "/home/alice", "uid": 0})
 
 
+def test_debian_conf_exact_contents():
+    """Every Debian conf file, byte-exact. Formats per
+    pure-ftpd-wrapper(8): space-separated where the CLI/conf take
+    colon forms — Umask '133 022' (colon = 'not two octal numbers',
+    live bug 2026-12-15), PassivePortRange two numbers; Bind keeps
+    its comma (arbitrary string to -S); booleans yes/no; one-number
+    files plain; MinUID rendered (distro 1000 blocks lmpftp)."""
+    base = dict(ftp_service.DEFAULT_SETTINGS)
+    assert ftp_service.render_debian_conf(base) == {
+        "Bind": "0.0.0.0,21\n",
+        "ChrootEveryone": "yes\n",
+        "NoAnonymous": "yes\n",
+        "PassivePortRange": "39000 40000\n",
+        "MaxClientsNumber": "50\n",
+        "MaxClientsPerIP": "5\n",
+        "PureDB": "/etc/pure-ftpd/pureftpd.pdb\n",
+        "CreateHomeDir": "no\n",
+        "AllowUserFXP": "no\n",
+        "Umask": "133 022\n",
+        "TLS": "0\n",
+        "MinUID": "100\n",
+        "PAMAuthentication": "no\n",
+        "UnixAuthentication": "no\n",
+    }
+    # No colon-form value anywhere except Bind's ip,port comma form.
+    for name, content in ftp_service.render_debian_conf(base).items():
+        assert ":" not in content, (name, content)
+    # RHEL pure-ftpd.conf keeps the colon Umask + MinUID line.
+    rhel = ftp_service.render_rhel_conf(base)
+    assert "Umask 133:022" in rhel
+    assert "MinUID 100" in rhel
+    assert "PassivePortRange 39000 40000" in rhel
+    # A low lmpftp uid lowers MinUID; junk falls back to 100.
+    assert ftp_helper.render_debian_conf(base, min_uid=42)["MinUID"] \
+        == "42\n"
+    assert ftp_helper.render_debian_conf(base, min_uid="x")["MinUID"] \
+        == "100\n"
+
+
 def test_config_generation_tls_modes():
     base = dict(ftp_service.DEFAULT_SETTINGS)
     debian = ftp_service.render_debian_conf(base)
@@ -581,11 +620,16 @@ def test_helper_ftps_failure_rolls_back(helper_env, monkeypatch):
     ftp_helper.handle({"command": "ssl-custom", "cert_pem": cert_pem,
                        "key_pem": key_pem})
     # Plain FTP config in place, plus the stale conf/CertFile the
-    # buggy first build wrote (must be removed by any apply).
+    # buggy first build wrote (must be removed by any apply) and a
+    # poison colon-form conf/Umask (live bug 2026-12-15: wrapper
+    # 'not two octal numbers'). The snapshot therefore contains the
+    # poison Umask; rollback must sanitise, never restore it.
     ftp_helper.handle({"command": "apply-settings",
                        "settings": dict(ftp_helper.DEFAULT_SETTINGS)})
     assert (etc / "conf" / "TLS").read_text() == "0\n"
+    assert (etc / "conf" / "Umask").read_text() == "133 022\n"
     (etc / "conf" / "CertFile").write_text("/etc/pure-ftpd/pure-ftpd.pem\n")
+    (etc / "conf" / "Umask").write_text("133:022\n")
 
     # Fake systemctl: is-active ok, restart fails while TLS != 0
     # (simulating the wrapper rejecting the FTPS config), succeeds
@@ -614,6 +658,25 @@ def test_helper_ftps_failure_rolls_back(helper_env, monkeypatch):
     assert exc.error_key == "ftp_service_failed"
     assert exc.rolled_back is True
     assert exc.journal and "CertFile" in exc.journal[-1]
-    # Previous (plain FTP) config restored; stale CertFile gone.
+    # Previous (plain FTP) config restored; stale CertFile gone;
+    # poison colon Umask sanitised to the space form, not restored.
     assert (etc / "conf" / "TLS").read_text() == "0\n"
     assert not (etc / "conf" / "CertFile").exists()
+    assert (etc / "conf" / "Umask").read_text() == "133 022\n"
+
+
+def test_helper_apply_self_heals_stale_conf(helper_env):
+    """Reza's server after repair: stale colon Umask + CertFile +
+    distro MinUID 1000 on disk; one apply/start rewrites them all."""
+    tmp_path, etc = helper_env
+    (etc / "conf" / "Umask").write_text("133:022\n")
+    (etc / "conf" / "CertFile").write_text("/etc/pure-ftpd/pure-ftpd.pem\n")
+    (etc / "conf" / "MinUID").write_text("1000\n")
+    (etc / "conf" / "PAMAuthentication").write_text("yes\n")
+    ftp_helper.handle({"command": "service", "action": "start",
+                       "settings": dict(ftp_helper.DEFAULT_SETTINGS)})
+    assert (etc / "conf" / "Umask").read_text() == "133 022\n"
+    assert not (etc / "conf" / "CertFile").exists()
+    assert int((etc / "conf" / "MinUID").read_text()) <= 100
+    assert (etc / "conf" / "PAMAuthentication").read_text() == "no\n"
+    assert (etc / "conf" / "UnixAuthentication").read_text() == "no\n"

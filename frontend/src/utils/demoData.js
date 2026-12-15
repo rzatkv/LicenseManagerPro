@@ -332,6 +332,9 @@ function seed() {
             terminal_blocked_commands: JSON.stringify(["rm", "reboot", "shutdown"]),
             // Session lifetime in hours (main-admin-only).
             session_duration_hours: "1",
+            // Addon feature switches (both on by default).
+            feature_ippanel_enabled: "on",
+            feature_jibit_enabled: "on",
             system_encoding: "utf-8",
             product_notes_enabled: "on",
             // v3.0.14: Google/GitHub OAuth keys (plain settings; the
@@ -419,13 +422,16 @@ function seed() {
             // SSL round: scoped ssl seed rows for the SSL page's log tab.
             {id: 41, actor_email: "demo@demo.com", action: "ssl.letsencrypt", entity: "ssl_certificate", entity_id: "panel.example.com", details: {domain: "panel.example.com", type: "letsencrypt"}, result: "success", created_at: isoDaysAgo(30)},
             {id: 42, actor_email: "manager@demo.com", action: "ssl.settings.update", entity: "ssl_settings", entity_id: null, details: {before: {force_https: false}, after: {force_https: true}}, result: "success", created_at: isoDaysAgo(2)},
+            // Jibit round: scoped jibit seed rows for the page log tab.
+            {id: 43, actor_email: "demo@demo.com", action: "jibit.query", entity: "jibit", entity_id: "cards.info", details: {operation: "cards.info", inputs: {number: "603••••90"}}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 44, actor_email: "demo@demo.com", action: "jibit.settings.test", entity: "jibit", entity_id: null, details: {}, result: "success", created_at: isoDaysAgo(2)},
         ],
         nextLicenseId: 9,
         nextApiKeyId: 4,
         nextUserId: 5,
         nextProductId: 4,
         nextDeliveryId: 3,
-        nextAuditLogId: 43,
+        nextAuditLogId: 45,
         nextGroupId: 3,
         nextNotificationId: 4,
         nextBlacklistId: 1,
@@ -642,6 +648,9 @@ function seed() {
             force_https: true,
             hsts: false,
         },
+        // Jibit demo state: demo keys so the inquiry page works out
+        // of the box; only masked hints ever leave the mock.
+        jibit: {api_key: "demo-jibit-api-key", secret_key: "demo-jibit-secret-key"},
         firewall: {
             enabled: true,
             backend: "ufw",
@@ -917,6 +926,14 @@ function loadDb() {
                 // SSL round: same backfill for the SSL demo state +
                 // scoped log rows.
                 if (!parsed.ssl) parsed.ssl = fresh.ssl;
+                // Jibit round backfill.
+                if (!parsed.jibit) parsed.jibit = fresh.jibit;
+                if (parsed.settings.feature_ippanel_enabled === undefined) parsed.settings.feature_ippanel_enabled = "on";
+                if (parsed.settings.feature_jibit_enabled === undefined) parsed.settings.feature_jibit_enabled = "on";
+                if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^jibit\./.test(l.action || ""))) {
+                    const scoped = fresh.audit_logs.filter((l) => /^jibit\./.test(l.action || ""));
+                    scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
+                }
                 if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^ssl\./.test(l.action || ""))) {
                     const scoped = fresh.audit_logs.filter((l) => /^ssl\./.test(l.action || ""));
                     scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
@@ -1269,7 +1286,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -2926,7 +2943,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "cron:read", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
+            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "cron:read", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "jibit:query", "jibit:read", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -3121,18 +3138,38 @@ export async function mockRequest(method, endpoint, body) {
     // Specific config routes (sms/email/telegram/notification-channels,
     // handled below) must not be swallowed by this generic single-setting
     // block — it runs first in the file.
-    const CONFIG_ROUTES = ["sms-config", "email-config", "telegram-config", "notification-channels", "notification-texts", "notification-patterns"];
+    // Addon feature switches (Settings -> Security tiles, main admin).
+    if (parts[0] === "settings" && parts[1] === "features") {
+        const featureState = () => ({
+            ippanel: db.settings.feature_ippanel_enabled !== "off",
+            jibit: db.settings.feature_jibit_enabled !== "off",
+        });
+        if (method === "GET" && parts.length === 2) return featureState();
+        if (method === "PUT" && parts.length === 3) {
+            if (currentUser().role !== "admin") {
+                fail(403, "Only the main admin can change feature switches");
+            }
+            const name = decodeURIComponent(parts[2]);
+            if (!["ippanel", "jibit"].includes(name)) fail(404, "Feature not found");
+            if (!body || typeof body.enabled !== "boolean") fail(400, "enabled must be a boolean");
+            db.settings[`feature_${name}_enabled`] = body.enabled ? "on" : "off";
+            logAudit("feature.toggle", "feature", name, {enabled: body.enabled});
+            save();
+            return featureState();
+        }
+    }
+    const CONFIG_ROUTES = ["sms-config", "email-config", "telegram-config", "notification-channels", "notification-texts", "notification-patterns", "features"];
     if (parts[0] === "settings" && !CONFIG_ROUTES.includes(parts[1])) {
         if (method === "GET" && parts.length === 1) {
             // v3.0.16: the raw OAuth secrets never leave the API (like
             // the JSON configs above) — only the boolean *_configured
             // flags, mirroring the backend list endpoint.
-            const {captcha_config: _hidden, sms_config: _sms, email_config: _email, telegram_config: _tg, google_client_secret: _gsec, github_client_secret: _ghsec, ...rest} = db.settings;
+            const {captcha_config: _hidden, sms_config: _sms, email_config: _email, telegram_config: _tg, google_client_secret: _gsec, github_client_secret: _ghsec, jibit_config: _jibit, ...rest} = db.settings;
             return {...rest, google_client_secret_configured: Boolean(_gsec), github_client_secret_configured: Boolean(_ghsec)};
         }
         if (parts.length === 2) {
             const key = decodeURIComponent(parts[1]);
-            if (key === "captcha_config") fail(404, "Setting not found");
+            if (key === "captcha_config" || key === "jibit_config") fail(404, "Setting not found");
             // v3.0.16: single-key GET of an OAuth secret 404s (like
             // captcha_config); PUT still works — it is an editable key.
             if (method === "GET" && (key === "google_client_secret" || key === "github_client_secret")) fail(404, "Setting not found");
@@ -3363,7 +3400,7 @@ export async function mockRequest(method, endpoint, body) {
         // the legacy admin/manager gate of the unscoped history page.
         const scope = query.get("scope");
         if (scope) {
-            if (!["firewall", "network", "database", "terminal", "ftp", "ssl"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
+            if (!["firewall", "network", "database", "terminal", "ftp", "ssl", "jibit"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
             requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
             requirePermission("audit:read");
         } else {
@@ -3380,7 +3417,7 @@ export async function mockRequest(method, endpoint, body) {
     // (minus pagination), aggregated per admin / action / day.
     if (parts[0] === "audit-logs" && method === "GET" && parts.length === 2 && parts[1] === "summary") {
         const scope = query.get("scope");
-        if (!scope || !["firewall", "network", "database", "terminal", "ftp", "ssl"].includes(scope)) fail(400, "summary requires scope=firewall|network|database|terminal|ftp|ssl");
+        if (!scope || !["firewall", "network", "database", "terminal", "ftp", "ssl", "jibit"].includes(scope)) fail(400, "summary requires scope=firewall|network|database|terminal|ftp|ssl|jibit");
         requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
         requirePermission("audit:read");
         const list = filterAuditLogs(query);
@@ -3686,6 +3723,13 @@ export async function mockRequest(method, endpoint, body) {
     // api.js cannot send FormData through the mock; the live page sends
     // real multipart FormData instead.
     if (parts[0] === "ippanel") {
+        // Feature switch: the addon console refuses while off
+        // (internal /sms/* sending is deliberately not gated).
+        if (db.settings.feature_ippanel_enabled === "off") {
+            fail(403, "آی‌پی‌پنل غیرفعال است. مدیر اصلی می‌تواند آن را از تنظیمات ← امنیت فعال کند.",
+                 {code: "feature_disabled", feature: "ippanel",
+                  message: "آی‌پی‌پنل غیرفعال است. مدیر اصلی می‌تواند آن را از تنظیمات ← امنیت فعال کند."});
+        }
         const ipState = () => {
             if (!db.ippanel) db.ippanel = seed().ippanel;
             return db.ippanel;
@@ -5732,6 +5776,183 @@ export async function mockRequest(method, endpoint, body) {
     // gate account mutations, ftp:service the service + settings +
     // SSL, ftp:logs the log. Passwords and private keys are accepted
     // and discarded — never stored, never returned, never audited.
+    // ---- Jibit inquiry (Jibit round) --------------------------------------
+    // Demo parity for /jibit/*: settings (main-admin only, masked),
+    // connection test, balances, daily usage and all 20 inquiry
+    // operations with realistic Persian sample data. The feature
+    // switch gates balances/report/query exactly like the backend;
+    // settings + test stay reachable so it can be re-enabled.
+    if (parts[0] === "jibit") {
+        if (!db.jibit) db.jibit = seed().jibit;
+        const jibitEnabled = () => db.settings.feature_jibit_enabled !== "off";
+        const requireJibitEnabled = () => {
+            if (!jibitEnabled()) {
+                fail(403, "سیستم استعلام جیبیت غیرفعال است. مدیر اصلی می‌تواند آن را از تنظیمات ← امنیت فعال کند.",
+                     {code: "feature_disabled", feature: "jibit",
+                      message: "سیستم استعلام جیبیت غیرفعال است. مدیر اصلی می‌تواند آن را از تنظیمات ← امنیت فعال کند."});
+            }
+        };
+        const maskKey = (v) => (!v ? "" : v.length <= 4 ? "••••" : `${v.slice(0, 2)}••••${v.slice(-2)}`);
+        const publicJibitConfig = () => ({
+            configured: Boolean(db.jibit.api_key && db.jibit.secret_key),
+            api_key_configured: Boolean(db.jibit.api_key),
+            secret_key_configured: Boolean(db.jibit.secret_key),
+            api_key_masked: maskKey(db.jibit.api_key),
+            secret_key_masked: maskKey(db.jibit.secret_key),
+            enabled: jibitEnabled(),
+        });
+        const demoBalances = [
+            {balanceType: "PRF", currency: "IRR", amount: 12500000},
+            {balanceType: "POF", currency: "IRR", amount: 0},
+        ];
+        const trackId = () => `lmp-demo-${Math.random().toString(16).slice(2, 10)}`;
+        const requireMainAdmin = () => {
+            if (currentUser().role !== "admin") {
+                fail(403, "Only the main admin can manage the Jibit settings");
+            }
+        };
+
+        if (method === "GET" && barePath === "/jibit/settings") {
+            requireMainAdmin();
+            return publicJibitConfig();
+        }
+        if (method === "PUT" && barePath === "/jibit/settings") {
+            requireMainAdmin();
+            for (const field of ["api_key", "secret_key"]) {
+                const value = body && body[field] != null ? String(body[field]).trim() : "";
+                if (value === "__CLEAR__") db.jibit[field] = "";
+                else if (value) db.jibit[field] = value;
+            }
+            logAudit("jibit.settings.update", "jibit", null, {
+                api_key_configured: Boolean(db.jibit.api_key),
+                secret_key_configured: Boolean(db.jibit.secret_key)});
+            save();
+            return publicJibitConfig();
+        }
+        if (method === "POST" && barePath === "/jibit/settings/test") {
+            requireMainAdmin();
+            if (!publicJibitConfig().configured) {
+                fail(400, "کلیدهای جیبیت هنوز تنظیم نشده‌اند؛ مدیر اصلی باید آن‌ها را در تنظیمات ← امنیت وارد کند.",
+                     {code: "not_configured",
+                      message: "کلیدهای جیبیت هنوز تنظیم نشده‌اند؛ مدیر اصلی باید آن‌ها را در تنظیمات ← امنیت وارد کند."});
+            }
+            logAudit("jibit.settings.test", "jibit", null, {});
+            save();
+            return {ok: true, balances: demoBalances, track_id: trackId()};
+        }
+        if (method === "GET" && barePath === "/jibit/balances") {
+            requireJibitEnabled();
+            requirePermission("jibit:read");
+            if (!publicJibitConfig().configured) {
+                fail(400, "کلیدهای جیبیت هنوز تنظیم نشده‌اند.",
+                     {code: "not_configured", message: "کلیدهای جیبیت هنوز تنظیم نشده‌اند."});
+            }
+            return {balances: demoBalances, track_id: trackId()};
+        }
+        if (method === "GET" && barePath === "/jibit/reports/daily") {
+            requireJibitEnabled();
+            requirePermission("jibit:read");
+            const day = query.get("yearMonthDay") || "";
+            if (!/^\d{6}$/.test(day)) fail(400, "تاریخ گزارش معتبر نیست.");
+            return {yearMonthDay: day, track_id: trackId(), report: [{services: [
+                {service: "cards", persianName: "استعلام کارت", count: 12},
+                {service: "matching", persianName: "تطبیق هویت", count: 5},
+                {service: "postal", persianName: "استعلام کدپستی", count: 3},
+            ]}]};
+        }
+        if (method === "POST" && barePath === "/jibit/query") {
+            requireJibitEnabled();
+            requirePermission("jibit:query");
+            const operation = body && body.operation;
+            const params = (body && body.params) || {};
+            const ibanInfo = {
+                bank: "MELLI", depositNumber: "1234567890",
+                iban: params.iban || params.value || "IR123456789101234567891012",
+                status: "ACTIVE",
+                owners: [{firstName: "علی", lastName: "رضایی"}],
+            };
+            const results = {
+                "cards.info": {number: params.number, cardInfo: {
+                    bank: "MELLI", type: "DEBIT", ownerName: "علی رضایی",
+                    depositNumber: "1234567890"}},
+                "ibans.info": {value: params.value, ibanInfo},
+                "cards.to_deposit": {number: params.number, type: "DEBIT",
+                    depositInfo: {bank: "MELLI", depositNumber: "1234567890"}},
+                "cards.to_iban": {number: params.number, type: "DEBIT", ibanInfo},
+                "availability.card_to_iban": {availabilityReport: [
+                    {bankIdentifier: "MELLI", availability: "AVAILABLE"},
+                    {bankIdentifier: "MELLAT", availability: "AVAILABLE"},
+                    {bankIdentifier: "SEPAH", availability: "NOT_AVAILABLE"},
+                    {bankIdentifier: "PASARGAD", availability: "AVAILABLE"},
+                ]},
+                "deposits.to_iban": {number: params.number,
+                    depositToIBANInfo: {bank: params.bank || "MELLI",
+                                        iban: ibanInfo.iban},
+                    ibanInfo},
+                "postal.address": {code: params.code, addressInfo: {
+                    postalCode: params.code, province: "تهران",
+                    district: "تهران", street: "خیابان ولیعصر",
+                    address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲، طبقه ۳",
+                    no: "۱۲", floor: "۳"}},
+                "postal.wgs": {code: params.code, wgsInfo: {
+                    postalCode: params.code, latitude: 35.7219,
+                    longitude: 51.3347}},
+                "identity.similarity": {
+                    firstNameSimilarityPercentage: 100,
+                    lastNameSimilarityPercentage: 95,
+                    fullNameSimilarityPercentage: 98,
+                    fatherNameSimilarityPercentage: 90},
+                "foreigners.identity": {fida: params.fida, foreignerIdentityInfo: {
+                    fida: params.fida, firstName: "احمد", lastName: "محمدی",
+                    fatherName: "عبدالله", ancestorName: "رحیم",
+                    birthDate: "13700101", gender: "MALE",
+                    birthPlaceCountry: "افغانستان", birthPlaceCity: "کابل",
+                    nationality: "Afghan",
+                    identificationDocuments: [{
+                        type: "کارت آمایش", code: "123456789",
+                        issueDate: "14020101", expirationDate: "14050101"}]}},
+                "corporation.identity": {code: params.code, corporationIdentityInfo: {
+                    code: params.code, firstName: "علی", lastName: "رضایی",
+                    fatherName: "حسن", nationalCode: "0012345678",
+                    unionName: "اتحادیه صنف نمونه", boardTitle: "فروشگاه نمونه",
+                    licType: "پروانه کسب", licState: "فعال",
+                    licIssueDate: "14000101", licExpireDate: "14050101",
+                    address: "تهران، خیابان نمونه، پلاک ۱۲",
+                    postalCode: "1234567890", tel: "02112345678",
+                    mobile: "09123456789", isicName: "خرده‌فروشی"}},
+                "social.msq": {nationalCode: params.nationalCode,
+                    militaryServiceQualificationInfo: {
+                        nationalCode: params.nationalCode, qualified: true,
+                        description: "مشمول دارای کارت پایان خدمت است.",
+                        providerTrackerId: "demo-msq-1"}},
+                "social.sana": {nationalCode: params.nationalCode,
+                    mobileNumber: params.mobileNumber,
+                    registered: true, matched: true},
+            };
+            let result = results[operation];
+            if (!result && String(operation || "").startsWith("matching.")) {
+                result = {matched: true};
+            }
+            if (!result) {
+                fail(400, "عملیات استعلام انتخاب‌شده معتبر نیست.",
+                     {code: "invalid.operation",
+                      message: "عملیات استعلام انتخاب‌شده معتبر نیست."});
+            }
+            const masked = {};
+            for (const [k, v] of Object.entries(params)) {
+                const text = String(v);
+                masked[k] = k === "bank" ? text
+                    : text.length > 6 ? `${text.slice(0, 3)}••••${text.slice(-2)}`
+                    : "••••";
+            }
+            logAudit("jibit.query", "jibit", operation,
+                     {operation, inputs: masked});
+            save();
+            return {operation, result, track_id: trackId()};
+        }
+        fail(404, "Not found");
+    }
+
     if (parts[0] === "ftp") {
         if (!db.ftp) db.ftp = seed().ftp;
         const ftp = db.ftp;

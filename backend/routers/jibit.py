@@ -1,0 +1,139 @@
+"""Jibit inquiry routes — prefix /api/jibit.
+
+Placement (Reza, 2026-12-15): the inquiry page lives in the
+«افزونه‌ها» (Addons) menu next to IPPanel; the Api Key + Secret Key
+are entered in Settings -> «امنیت» (Security), main-admin only.
+
+Permissions (server-enforced, default none, main admin via "*"):
+- jibit:read   GET /balances, GET /reports/daily (page + usage view)
+- jibit:query  POST /query (run one allowlisted inquiry)
+Settings get/update + connection test are main-admin only (role
+"admin", like the other Security tiles) and stay reachable while the
+feature is switched off, so it can be re-enabled; balances/report/
+query refuse with 403 feature_disabled while off.
+
+Audit: inquiries log operation + masked inputs + track id + outcome;
+settings changes log configured flags only. Keys/tokens/full identity
+values never reach audit, logs or responses.
+"""
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from database import get_db
+from models import User
+from services import jibit as jibit_service
+from services.audit import log_audit
+from services.features import require_feature
+from utils.auth import get_current_user
+from utils.permissions import require_permission
+
+router = APIRouter()
+
+
+def get_jibit_client() -> jibit_service.JibitClient:
+    """Dependency hook — tests override it with a fake transport."""
+    return jibit_service.JibitClient()
+
+
+def require_main_admin(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can manage the Jibit settings",
+        )
+    return current_user
+
+
+def _run(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except jibit_service.JibitError as exc:
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail()) from exc
+
+
+# --- Settings (main admin only; reachable while the feature is off) -------
+
+@router.get("/settings")
+def get_settings(db: Session = Depends(get_db),
+                 _user: User = Depends(require_main_admin)):
+    return jibit_service.public_config(db)
+
+
+@router.put("/settings")
+def update_settings(body: dict = Body(...),
+                    db: Session = Depends(get_db),
+                    current_user: User = Depends(require_main_admin)):
+    result = _run(jibit_service.update_config, db, body)
+    log_audit(db, current_user.email, "jibit.settings.update", "jibit", None,
+              {"api_key_configured": result["api_key_configured"],
+               "secret_key_configured": result["secret_key_configured"]})
+    return result
+
+
+@router.post("/settings/test")
+def test_connection(db: Session = Depends(get_db),
+                    client: jibit_service.JibitClient = Depends(get_jibit_client),
+                    current_user: User = Depends(require_main_admin)):
+    try:
+        result = client.test_connection(db)
+    except jibit_service.JibitError as exc:
+        log_audit(db, current_user.email, "jibit.settings.test", "jibit",
+                  None, {"code": exc.code, "track_id": exc.track_id},
+                  result="failure")
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail()) from exc
+    log_audit(db, current_user.email, "jibit.settings.test", "jibit", None,
+              {"track_id": result.get("track_id")})
+    return result
+
+
+# --- Read views (jibit:read, feature-gated) --------------------------------
+
+@router.get("/balances", dependencies=[Depends(require_feature("jibit"))])
+def get_balances(db: Session = Depends(get_db),
+                 client: jibit_service.JibitClient = Depends(get_jibit_client),
+                 _user: User = Depends(require_permission("jibit:read"))):
+    return _run(client.balances, db)
+
+
+@router.get("/reports/daily", dependencies=[Depends(require_feature("jibit"))])
+def get_daily_report(yearMonthDay: str = Query(...),
+                     db: Session = Depends(get_db),
+                     client: jibit_service.JibitClient = Depends(get_jibit_client),
+                     _user: User = Depends(require_permission("jibit:read"))):
+    return _run(client.daily_report, db, yearMonthDay)
+
+
+# --- Inquiry (jibit:query, feature-gated) ----------------------------------
+
+@router.post("/query", dependencies=[Depends(require_feature("jibit"))])
+def run_query(body: dict = Body(...),
+              db: Session = Depends(get_db),
+              client: jibit_service.JibitClient = Depends(get_jibit_client),
+              current_user: User = Depends(require_permission("jibit:query"))):
+    operation = str((body or {}).get("operation") or "")
+    params = (body or {}).get("params") or {}
+    # Masked inputs for audit, computed from the validated query when
+    # validation passes; on a validation failure only the operation
+    # name is logged (raw invalid input is never stored).
+    masked = {}
+    try:
+        masked = jibit_service.mask_inputs(
+            jibit_service.validate_operation(operation, params))
+    except jibit_service.JibitError:
+        masked = {}
+    try:
+        result = client.query(db, operation, params)
+    except jibit_service.JibitError as exc:
+        log_audit(db, current_user.email, "jibit.query", "jibit", operation,
+                  {"operation": operation, "inputs": masked,
+                   "code": exc.code, "track_id": exc.track_id},
+                  result="failure")
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail()) from exc
+    result.pop("_masked_inputs", None)
+    log_audit(db, current_user.email, "jibit.query", "jibit", operation,
+              {"operation": operation, "inputs": masked,
+               "track_id": result.get("track_id")})
+    return result

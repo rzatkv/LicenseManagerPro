@@ -31,6 +31,7 @@ from services import logo_upload as logo_upload_service
 from services import mail as mail_service
 from services import notify_channels as notify_channels_service
 from services import sms as sms_service
+from services import features as features_service
 from services import telegram as telegram_service
 from services.audit import log_audit
 from services.settings import (
@@ -380,6 +381,43 @@ def update_notification_patterns(
     log_audit(db, current_user.email, "setting.update", "setting",
               "sms_ippanel_patterns", {})
     return mapping
+
+
+@router.get("/features", response_model=dict)
+def get_features(
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(get_current_user),
+):
+    """Addon feature switches {ippanel: bool, jibit: bool} — read by
+    the sidebar/menu for every logged-in user."""
+    return features_service.all_features(db)
+
+
+@router.put("/features/{name}", response_model=dict)
+def update_feature(
+    name: str,
+    body: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Enable/disable an addon (Settings -> Security tiles). Main
+    admin only; keys/settings are retained while off. When off, the
+    menu item hides for everyone and the addon APIs refuse with 403
+    feature_disabled (internal IPPanel SMS sending is not gated)."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only the main admin can change feature switches",
+        )
+    if name not in features_service.FEATURES:
+        raise HTTPException(status_code=404, detail=f"Feature '{name}' not found")
+    enabled = (body or {}).get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled must be a boolean")
+    result = features_service.set_feature_enabled(db, name, enabled)
+    log_audit(db, current_user.email, "feature.toggle", "feature", name,
+              {"enabled": enabled})
+    return result
 
 
 @router.get("", response_model=dict)
