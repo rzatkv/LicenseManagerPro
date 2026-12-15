@@ -38,9 +38,7 @@ const F = (name, kind, required = true, labelKey = null) =>
     ({name, kind, required, labelKey});
 const ALL_OPS = [
     {id: "identity.similarity", fields: [
-        F("nationalCode", "national"), F("birthDate", "birth"),
-        F("firstName", "name", false), F("lastName", "name", false),
-        F("fullName", "name", false), F("fatherName", "name", false)]},
+        F("nationalCode", "national"), F("birthDate", "birth")]},
     {id: "corporation.identity",
      fields: [F("code", "corp", true, "legalNationalCode")]},
     {id: "matching.nationalcode_mobile", fields: [
@@ -62,6 +60,15 @@ function isoToJalaliYyMmDd(iso) {
     const j = jdnToJalali(gregorianToJdn(g));
     const pad = (n) => String(n).padStart(2, "0");
     return `${pad(j.year % 100)}${pad(j.month)}${pad(j.day)}`;
+}
+// Birth date is picked with the panel DatePicker (Gregorian ISO
+// day, displayed Shamsi); Jibit wants Jalali YYYYMMDD (8 digits).
+function isoToJalaliYyyyMmDd(iso) {
+    const g = parseGregorianIso(iso);
+    if (!g) return "";
+    const j = jdnToJalali(gregorianToJdn(g));
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${j.year}${pad(j.month)}${pad(j.day)}`;
 }
 function todayIso() {
     const now = new Date();
@@ -408,10 +415,19 @@ function Jibit() {
         e.preventDefault();
         setBusy(true);
         setError("");
+        const missing = op.fields.find((field) => field.required
+            && !(values[field.name] || "").trim());
+        if (missing) {
+            setBusy(false);
+            setError(`${t(`jibit.field.${missing.labelKey || missing.name}`)}: ${t("common.required")}`);
+            return;
+        }
         const params = {};
         op.fields.forEach((field) => {
             const v = (values[field.name] || "").trim();
-            if (v) params[field.name] = v;
+            if (!v) return;
+            params[field.name] = field.kind === "birth"
+                ? isoToJalaliYyyyMmDd(v) : v;
         });
         try {
             const data = await post("/jibit/query", {operation: op.id, params});
@@ -633,27 +649,34 @@ function Jibit() {
                             ))}
                         </div>
                         <form className="jibit-form" onSubmit={runQuery}>
-                            {op.id === "identity.similarity" && (
-                                <p className="jibit-hint">{t("jibit.similarityHint")}</p>
-                            )}
-                            <div className="jibit-form-grid">
+                            <div className={
+                                `jibit-form-grid jibit-form-grid--n${op.fields.length}`}>
                                 {op.fields.map((field) => (
                                     <label className="jibit-field" key={field.name}>
-                                        {t(`jibit.field.${field.labelKey || field.name}`)}
-                                        {!field.required && (
-                                            <span className="jibit-optional">
-                                                {` (${t("jibit.optional")})`}
-                                            </span>
-                                        )}
-                                        <input
-                                                type={field.kind === "name" ? "text" : "tel"}
-                                                dir={field.kind === "name" ? undefined : "ltr"}
-                                                inputMode={field.kind === "name" ? undefined : "numeric"}
+                                        <span className="jibit-field-label">
+                                            {t(`jibit.field.${field.labelKey || field.name}`)}
+                                        </span>
+                                        {field.kind === "birth" ? (
+                                            <DatePicker
+                                                value={values[field.name] || ""}
+                                                onChange={(iso) => setValues(
+                                                    (v) => ({...v, [field.name]: iso}))}
+                                                lang={lang}
+                                                testId="jibit-birth-date"
+                                                initialSystem={calendarSystem}
+                                                ariaLabel={t(
+                                                    `jibit.field.${field.labelKey || field.name}`)} />
+                                        ) : (
+                                            <input
+                                                type="tel"
+                                                dir="ltr"
+                                                inputMode="numeric"
                                                 required={field.required}
                                                 value={values[field.name] || ""}
                                                 onChange={(e) => setValues(
                                                     (v) => ({...v, [field.name]: e.target.value}))}
                                             />
+                                        )}
                                     </label>
                                 ))}
                             </div>

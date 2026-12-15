@@ -657,8 +657,7 @@ function seed() {
                 {id: 1, actor_email: "demo@demo.com",
                  operation: "identity.similarity",
                  status: "success",
-                 inputs: {nationalCode: "001••••78", birthDate: "136••••31",
-                          firstName: "ع•••"},
+                 inputs: {nationalCode: "001••••78", birthDate: "136••••31"},
                  result: {firstNameSimilarityPercentage: 100,
                      lastNameSimilarityPercentage: 95,
                      fullNameSimilarityPercentage: 98,
@@ -5925,6 +5924,35 @@ export async function mockRequest(method, endpoint, body) {
             requirePermission("jibit:query");
             const operation = body && body.operation;
             const params = (body && body.params) || {};
+            // Validation parity with backend: identity takes only
+            // nationalCode + birthDate; corporation code is the
+            // 11-digit شناسه ملی حقوقی (check digit) or the
+            // documented 10-digit guild code. Persian digits ok.
+            const faDigits = (v) => String(v ?? "")
+                .replace(/[۰-۹]/g, (c) => "۰۱۲۳۴۵۶۷۸۹".indexOf(c))
+                .replace(/[\s-]/g, "");
+            const legalIdOk = (v) => {
+                if (/^\d{10}$/.test(v)) return true;
+                if (!/^\d{11}$/.test(v)) return false;
+                const d = [...v].map(Number), z = d[9] + 2;
+                const coef = [29, 27, 23, 19, 17];
+                let check = d.slice(0, 10)
+                    .reduce((sum, digit, i) =>
+                        sum + (digit + z) * coef[i % 5], 0) % 11;
+                if (check === 10) check = 0;
+                return check === d[10];
+            };
+            const invalidInput = (message) => fail(400, message,
+                {code: "invalid.input", message});
+            if (operation === "identity.similarity"
+                    && Object.keys(params).some((k) =>
+                        !["nationalCode", "birthDate"].includes(k))) {
+                invalidInput("پارامتر ناشناخته برای این استعلام");
+            }
+            if (operation === "corporation.identity"
+                    && !legalIdOk(faDigits(params.code))) {
+                invalidInput("شناسه ملی حقوقی (۱۱ رقم) معتبر نیست.");
+            }
             const results = {
                 "identity.similarity": {
                     firstNameSimilarityPercentage: 100,

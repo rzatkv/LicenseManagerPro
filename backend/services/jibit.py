@@ -23,9 +23,10 @@ Rules honoured here:
   calls; the 2 token calls are internal. NOTE: the doc has no
   exact «اطلاعات هویتی» (national code + birth date returning
   identity info) or «اطلاعات حقوقی» (legal national ID) operation —
-  identity.similarity is the civil-registry similarity check (needs
-  at least one name part, returns similarity percentages) and
-  corporation.identity takes the 10-digit guild/corporation code;
+  identity.similarity is the civil-registry similarity check
+  (national code + birth date only, per Reza 2026-12-15; Jibit's
+  own error surfaces if it wants more) and corporation.identity
+  takes the 11-digit شناسه ملی حقوقی (10-digit guild code too);
   they are the closest documented endpoints, flagged to Reza.
 - Errors map to Persian messages by Jibit error code, falling back
   to Jibit's own Persian ``message``. No sandbox/pricing/rate-limit
@@ -65,9 +66,7 @@ OPERATIONS = {
     "identity.similarity": (
         "identity", "/v1/services/identity/similarity", {},
         [("nationalCode", "national_code", True),
-         ("birthDate", "birth_date", True),
-         ("firstName", "name", False), ("lastName", "name", False),
-         ("fullName", "name", False), ("fatherName", "name", False)]),
+         ("birthDate", "birth_date", True)]),
     "corporation.identity": ("corporation", "/v1/services/corporation/identity",
                              {}, [("code", "corporation_code", True)]),
     "matching.nationalcode_mobile": (
@@ -237,6 +236,21 @@ def _invalid(field_fa: str) -> JibitError:
     return JibitError("invalid.input", f"{field_fa} معتبر نیست.")
 
 
+def _legal_id_checksum_ok(v: str) -> bool:
+    """شناسه ملی حقوقی check digit: z = 10th digit + 2; weighted sum
+    of (digit + z) with coefficients 29,27,23,19,17 repeating over
+    the first 10 digits, mod 11 (10 -> 0), equals the 11th digit.
+    Verified against a real ID (14012463917)."""
+    digits = [int(c) for c in v]
+    z = digits[9] + 2
+    coefficients = (29, 27, 23, 19, 17)
+    total = sum((digits[i] + z) * coefficients[i % 5] for i in range(10))
+    check = total % 11
+    if check == 10:
+        check = 0
+    return check == digits[10]
+
+
 def _validate_param(kind: str, value) -> str:
     if kind == "national_code":
         v = _digits(value)
@@ -268,15 +282,16 @@ def _validate_param(kind: str, value) -> str:
             raise _invalid("کدپستی (۱۰ رقم)")
         return v
     if kind == "corporation_code":
+        # شناسه ملی اشخاص حقوقی is 11 digits with a check digit
+        # (Reza's live ID 14012463917 was rejected by the old
+        # 10-digit-only rule taken from the doc's guild code). The
+        # documented 10-digit guild code stays accepted too.
         v = _digits(value)
-        if not re.fullmatch(r"\d{10}", v):
-            raise _invalid("شناسه ملی حقوقی (۱۰ رقم)")
-        return v
-    if kind == "name":
-        v = " ".join(str(value).strip().split())
-        if not (2 <= len(v) <= 100):
-            raise _invalid("نام")
-        return v
+        if re.fullmatch(r"\d{10}", v):
+            return v
+        if re.fullmatch(r"\d{11}", v) and _legal_id_checksum_ok(v):
+            return v
+        raise _invalid("شناسه ملی حقوقی (۱۱ رقم)")
     raise _invalid("ورودی")
 
 
@@ -305,9 +320,6 @@ def validate_operation(operation: str, params) -> dict:
                 raise JibitError("invalid.input", f"فیلد «{name}» الزامی است.")
             continue
         query[name] = _validate_param(kind, raw)
-    if operation == "identity.similarity" and not any(
-            k in query for k in ("firstName", "lastName", "fullName", "fatherName")):
-        raise JibitError("query_parameters.not_provided")
     return query
 
 
@@ -323,13 +335,11 @@ def validate_year_month_day(value) -> str:
 
 def mask_inputs(query: dict) -> dict:
     """Audit-safe view of inquiry inputs: sensitive identifiers are
-    partially masked, name parts partially masked."""
+    partially masked."""
     masked = {}
     for key, value in query.items():
         text = str(value)
-        if key in ("firstName", "lastName", "fullName", "fatherName"):
-            masked[key] = (text[:1] + "•••") if text else text
-        elif len(text) > 6:
+        if len(text) > 6:
             masked[key] = f"{text[:3]}••••{text[-2:]}"
         else:
             masked[key] = "••••"

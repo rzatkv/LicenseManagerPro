@@ -62,18 +62,27 @@
 }
 .jibit-op.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
+.jibit-form .jibit-hint { margin-bottom: 12px; }
+/* Balanced field grid by field count (Reza, 2026-12-15): auto-fit
+   crammed 5 identity fields in one row and orphaned the 6th.
+   6 fields = 3+3, 2 = one pair, 1 = capped single column. */
 .jibit-form-grid {
-    display: grid; gap: 12px; min-width: 0;
-    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    display: grid; gap: 14px 12px; min-width: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.jibit-form-grid--n1 {
+    grid-template-columns: minmax(0, 1fr); max-width: 440px;
+}
+.jibit-form-grid--n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .jibit-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; min-width: 0; }
+/* Label wrapper: keeps the label one flex item above its input. */
+.jibit-field-label { line-height: 1.8; overflow-wrap: anywhere; }
 .jibit-field input, .jibit-field select {
     padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px;
     background: var(--surface); color: var(--text);
     font-family: inherit; font-size: 14px; box-sizing: border-box;
     width: 100%; min-width: 0;
 }
-.jibit-optional { color: var(--muted); font-weight: 400; }
 .jibit-form-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
 
 .jibit-result-title { margin: 0 0 12px; }
@@ -100,8 +109,8 @@
 
 /* Performed-inquiries history tab */
 .jibit-history-filters {
-    display: grid; gap: 12px; min-width: 0; margin-bottom: 12px;
-    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    display: grid; gap: 14px 12px; min-width: 0; margin-bottom: 12px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .jibit-history-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .jibit-ghost-btn {
@@ -143,8 +152,18 @@
     color: var(--muted); font-size: 13px; font-weight: 600;
 }
 
+@media (max-width: 900px) {
+    .jibit-form-grid, .jibit-history-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .jibit-form-grid--n1 { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 640px) {
     .jibit-container { padding: 12px; }
     .jibit-card { padding: 14px; }
     .jibit-form-actions button { width: 100%; }
+    .jibit-form-grid, .jibit-history-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .jibit-form-grid--n1 { max-width: none; }
 }

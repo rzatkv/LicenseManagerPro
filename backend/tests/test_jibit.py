@@ -357,8 +357,8 @@ def test_permission_slices(client, auth_headers, transport):
 
 VALID = {
     "identity.similarity": {"nationalCode": "0012345678",
-                            "birthDate": "13600331", "firstName": "علی"},
-    "corporation.identity": {"code": "0123456789"},
+                            "birthDate": "13600331"},
+    "corporation.identity": {"code": "14012463917"},
     "matching.nationalcode_mobile": {"nationalCode": "0012345678",
                                      "mobileNumber": "09123456789"},
     "postal.address": {"code": "1234567890"},
@@ -385,6 +385,25 @@ def test_every_operation_validates_and_calls(client, auth_headers, transport):
         assert resp.status_code == 400, (removed, resp.text)
 
 
+def test_legal_national_id_11_digits_accepted(
+        client, auth_headers, transport):
+    """Reza live 2026-12-15: شناسه ملی حقوقی 14012463917 (11 digits,
+    valid check digit) was rejected as invalid. Persian digits too;
+    the documented 10-digit guild code still works."""
+    _configure(client, auth_headers)
+    for code in ("14012463917", "۱۴۰۱۲۴۶۳۹۱۷", "0123456789"):
+        resp = client.post(
+            "/api/jibit/query",
+            json={"operation": "corporation.identity",
+                  "params": {"code": code}},
+            headers=auth_headers)
+        assert resp.status_code == 200, (code, resp.text)
+    sent = [c for c in transport.calls
+            if "/v1/services/corporation/identity" in c["url"]]
+    assert [c["params"]["code"] for c in sent] == [
+        "14012463917", "14012463917", "0123456789"]
+
+
 @pytest.mark.parametrize("operation,params", [
     ("postal.address", {"code": "12345"}),
     ("postal.address", {"code": "1234567890", "wgs": "true"}),
@@ -393,11 +412,15 @@ def test_every_operation_validates_and_calls(client, auth_headers, transport):
     ("matching.nationalcode_mobile",
      {"nationalCode": "0012345678", "mobileNumber": "08123456789"}),
     ("identity.similarity",
-     {"nationalCode": "0012345678", "birthDate": "13601331",
-      "firstName": "علی"}),
+     {"nationalCode": "0012345678", "birthDate": "13601331"}),
+    # Name parts were deleted (Reza, 2026-12-15): unknown param now.
     ("identity.similarity",
-     {"nationalCode": "0012345678", "birthDate": "13600331"}),
+     {"nationalCode": "0012345678", "birthDate": "13600331",
+      "firstName": "علی"}),
     ("corporation.identity", {"code": "123"}),
+    # 11 digits but wrong check digit.
+    ("corporation.identity", {"code": "14012463918"}),
+    ("corporation.identity", {"code": "1401246391a"}),
     ("matching.nationalcode_mobile", {"nationalCode": "0012345678"}),
     ("unknown.operation", {}),
     ("postal.address", {}),
