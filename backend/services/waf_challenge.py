@@ -54,8 +54,12 @@ MAX_NEXT_LENGTH = 512
 # ---------------------------------------------------------------------------
 
 def _sign(domain: bytes, payload: dict) -> str:
+    # Strip base64 padding: a cookie value containing "=" gets
+    # double-quoted by Starlette/http.cookies and browsers return it
+    # quoted, which made the pass cookie unverifiable (challenge
+    # loop) for most IP lengths. No "=" -> never quoted.
     body = base64.urlsafe_b64encode(
-        json.dumps(payload, separators=(",", ":")).encode()).decode()
+        json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
     mac = hmac.new(
         hashlib.sha256(domain + b":" + SECRET_KEY.encode()).digest(),
         body.encode(), hashlib.sha256).hexdigest()
@@ -67,13 +71,17 @@ def _unsign(domain: bytes, token: str) -> dict | None:
         body, mac = token.rsplit(".", 1)
     except (ValueError, AttributeError):
         return None
-    expected = hmac.new(
-        hashlib.sha256(domain + b":" + SECRET_KEY.encode()).digest(),
-        body.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(mac, expected):
+    key = hashlib.sha256(domain + b":" + SECRET_KEY.encode()).digest()
+    # Accept legacy padded bodies (stage tokens/cookies issued
+    # before padding was stripped) as well as current unpadded ones.
+    candidates = {body, body.rstrip("=")}
+    if not any(hmac.compare_digest(
+            mac, hmac.new(key, c.encode(), hashlib.sha256).hexdigest())
+            for c in candidates):
         return None
     try:
-        payload = json.loads(base64.urlsafe_b64decode(body.encode()))
+        padded = body + "=" * (-len(body) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode()))
     except (ValueError, TypeError):
         return None
     return payload if isinstance(payload, dict) else None
@@ -113,6 +121,11 @@ def cookie_from_header(header: str | None) -> str | None:
     for part in (header or "").split(";"):
         name, _, value = part.strip().partition("=")
         if name == COOKIE_NAME and value:
+            # Legacy cookies were issued double-quoted (value held
+            # "="); browsers return the quotes. Strip one pair so
+            # already-issued cookies verify without re-solving.
+            if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+                value = value[1:-1]
             return value
     return None
 

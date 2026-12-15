@@ -149,6 +149,48 @@ def test_cookie_sign_verify_tamper_expiry():
     assert not waf_challenge.verify_cookie(None, "45.155.204.9", "UA")
 
 
+def test_cookie_roundtrip_through_set_cookie_all_ip_lengths():
+    """Regression: padded base64 made Starlette quote the cookie and
+    browsers returned it quoted -> verify always failed -> challenge
+    loop for most IP lengths. Round-trip via a real Set-Cookie."""
+    from fastapi.responses import JSONResponse
+    ips = ["1.2.3.4", "45.155.204.9", "171.25.193.25", "192.168.100.200",
+           "2001:db8::1", "2a01:4f8:1c1c:1234::1"]
+    for ip in ips:
+        value, max_age = waf_challenge.make_cookie(ip, "Mozilla/5.0", 24, now=1000.0)
+        assert "=" not in value
+        resp = JSONResponse({})
+        resp.set_cookie(waf_challenge.COOKIE_NAME, value, max_age=max_age,
+                        path="/", httponly=True, samesite="lax", secure=True)
+        pair = resp.headers["set-cookie"].split(";")[0]
+        parsed = waf_challenge.cookie_from_header(pair)
+        assert parsed == value
+        assert waf_challenge.verify_cookie(parsed, ip, "Mozilla/5.0", now=2000.0)
+
+
+def test_legacy_quoted_cookie_still_verifies():
+    """Cookies issued before the padding fix arrive double-quoted."""
+    import base64 as _b64
+    import hashlib as _hl
+    import hmac as _hmac
+    import json as _json
+    from config import SECRET_KEY
+    payload = {"ip": "45.155.204.9",
+               "ua": waf_challenge._ua_hash("Mozilla/5.0"),
+               "exp": 1797432000}
+    body = _b64.urlsafe_b64encode(
+        _json.dumps(payload, separators=(",", ":")).encode()).decode()
+    assert "=" in body  # the legacy padded form
+    mac = _hmac.new(
+        _hl.sha256(waf_challenge._COOKIE_DOMAIN + b":" + SECRET_KEY.encode()).digest(),
+        body.encode(), _hl.sha256).hexdigest()
+    legacy = f"{body}.{mac}"
+    parsed = waf_challenge.cookie_from_header(
+        f'{waf_challenge.COOKIE_NAME}="{legacy}"')
+    assert waf_challenge.verify_cookie(
+        parsed, "45.155.204.9", "Mozilla/5.0", now=1797345600.0)
+
+
 def test_stage1_pass_escalate_reject():
     ip, ua = "45.155.204.9", "Mozilla/5.0 Chrome"
     issued = waf_challenge.issue_stage1_token(ip, ua, 12)

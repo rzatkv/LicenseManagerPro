@@ -44,6 +44,8 @@ const isSafeHttpUrl = (url) =>
 // draws into a ResponsiveContainer with an explicit pixel height per
 // size (v3.0.4), so the svg's rendered height grows with the size at
 // every viewport, including 360px.
+const AXIS_TICK = {fontSize: 11, fill: "var(--muted)"};
+const TOOLTIP_STYLE = {background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, color: "var(--text)", fontSize: 12};
 const CHART_HEIGHT = {S: 150, M: 200, L: 280};
 // v3.0.10: webhook chart height per size — the widget took no size
 // prop and rendered a fixed 150px chart, so S/M/L changed nothing
@@ -578,8 +580,8 @@ function Dashboard() {
                 get("/users"),
                 get("/dashboard/webhook-stats").catch(() => null),
             ]);
-            setSummary(summaryData);
-            setUsers(usersData);
+            setSummary(summaryData && typeof summaryData === "object" ? summaryData : {usersCount: 0, productsCount: 0});
+            setUsers(Array.isArray(usersData) ? usersData : []);
             setWebhookStats(webhookData);
             setError("");
             setLastUpdated(new Date());
@@ -721,7 +723,7 @@ function Dashboard() {
         </button>
     );
 
-    const recentUsers = [...users].sort((a, b) => b.id - a.id);
+    const recentUsers = [...(Array.isArray(users) ? users : [])].sort((a, b) => (b.id || 0) - (a.id || 0));
 
     // v3.0.19: cap the TABLE list heights by MEASURED rows. The cap
     // is a COUNT (M table rows); rows have different heights across
