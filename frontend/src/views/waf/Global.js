@@ -38,7 +38,44 @@ const CHALLENGE_SOURCES = [
 ];
 
 /** Threat-feed display names (proper nouns, same in both languages). */
-const FEED_NAMES = {firehol: "FireHOL", spamhaus: "Spamhaus DROP", tor: "Tor", ipsum: "IPsum"};
+const FEED_NAMES = {firehol: "FireHOL", spamhaus: "Spamhaus DROP", tor: "Tor", ipsum: "IPsum", geoip: "GeoIP"};
+
+/** Feed timestamps arrive as epoch seconds (updated_at, existing
+ *  contract) or ISO strings (last_attempt_at / next_update_at, added
+ *  2026-12-15). Accept both — and epoch ms — so an older or newer
+ *  backend never renders "Invalid Date"; null when absent/unparsable. */
+function parseFeedTime(value) {
+    if (value == null || value === "") return null;
+    if (typeof value === "number" || /^\d+(\.\d+)?$/.test(String(value).trim())) {
+        const num = Number(value);
+        if (!Number.isFinite(num) || num <= 0) return null;
+        const date = new Date(num > 1e12 ? num : num * 1000);
+        return Number.isNaN(date.getTime()) ? null : date;
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Short friendly reason for a failed feed download (last_error is a
+ *  raw backend/network message); the raw text is shown small under it
+ *  at the call site. Unknown shapes fall back to the generic line. */
+function feedErrorLabel(error, t) {
+    const raw = String(error || "");
+    const http = raw.match(/\bHTTP(?:\/[\d.]+)?\s+(\d{3})\b/i) || raw.match(/\bstatus(?:_code)?[=:\s]+(\d{3})\b/i);
+    if (http) return t("waf.challengeFeedErrorHttp").replace("{code}", http[1]);
+    if (/timed?\s?out|timeout|deadline/i.test(raw)) return t("waf.challengeFeedErrorTimeout");
+    if (/getaddrinfo|name or service not known|nodename|dns|name resolution|resolve/i.test(raw)) {
+        return t("waf.challengeFeedErrorDns");
+    }
+    if (/ssl|tls|certificate|handshake/i.test(raw)) return t("waf.challengeFeedErrorSsl");
+    if (/empty|invalid|parse|no entries|not a list|unexpected/i.test(raw)) {
+        return t("waf.challengeFeedErrorEmpty");
+    }
+    if (/connect|unreachable|refused|reset|network|eof|broken pipe/i.test(raw)) {
+        return t("waf.challengeFeedErrorConnect");
+    }
+    return t("waf.challengeFeedErrorGeneric");
+}
 
 export default function Global() {
     const {t, lang, isMainAdmin, status, settings, saveSettings, saving, reportApply,
@@ -57,6 +94,7 @@ export default function Global() {
     const [wordsText, setWordsText] = useState("");
     const [challengeOpen, setChallengeOpen] = useState(false);
     const [challengeDraft, setChallengeDraft] = useState({});
+    const [feedsUpdating, setFeedsUpdating] = useState(false);
     const [busy, setBusy] = useState(false);
 
     if (!settings) return null;
@@ -166,6 +204,43 @@ export default function Global() {
     const challengeStats = status && status.challenge ? status.challenge.stats : null;
     const challengeFeeds = status && status.challenge && Array.isArray(status.challenge.feeds)
         ? status.challenge.feeds : [];
+    // Daily 08:00 auto-update (2026-12-15): next_update_at may sit at
+    // the status top level or inside challenge, and is absent on an
+    // older backend — the fixed "every day at 8 AM" line still shows.
+    const nextFeedUpdate = parseFeedTime(
+        (status && status.next_update_at)
+        || (status && status.challenge && status.challenge.next_update_at));
+
+    const updateFeeds = async () => {
+        setFeedsUpdating(true);
+        try {
+            const res = await post("/waf/threat-feeds/update", {});
+            const resultFeeds = res && Array.isArray(res.feeds) ? res.feeds
+                : res && res.challenge && Array.isArray(res.challenge.feeds) ? res.challenge.feeds
+                : res && Array.isArray(res.results) ? res.results : null;
+            const failed = resultFeeds
+                ? resultFeeds.filter((feed) => feed
+                    && (feed.last_error || feed.error || feed.ok === false
+                        || feed.success === false)).length
+                : 0;
+            if (failed > 0) {
+                toast.error(t("waf.challengeFeedUpdatePartial")
+                    .replace("{n}", fmtNum(failed, lang))
+                    .replace("{total}", fmtNum(resultFeeds.length, lang)));
+            } else {
+                toast.success(t("waf.challengeFeedUpdateSuccess"));
+            }
+        } catch (err) {
+            toast.error(err.message
+                ? `${t("waf.challengeFeedUpdateFailed")} (${err.message})`
+                : t("waf.challengeFeedUpdateFailed"));
+        } finally {
+            setFeedsUpdating(false);
+            // Refresh either way: a failed attempt still records
+            // last_attempt_at / last_error per feed on the backend.
+            await refreshStatus();
+        }
+    };
 
     const openChallengeSettings = () => {
         setChallengeDraft({
@@ -280,40 +355,93 @@ export default function Global() {
                         </div>
                     </>
                 )}
-                {challengeFeeds.length > 0 && (
+                {status && status.challenge && (
                     <>
-                        <h4 className="waf-challenge-subhead">{t("waf.challengeFeedStatus")}</h4>
+                        <div className="waf-challenge-feed-head">
+                            <h4 className="waf-challenge-subhead">{t("waf.challengeFeedStatus")}</h4>
+                            {isMainAdmin && (
+                                <button type="button" className="btn-ghost"
+                                    disabled={feedsUpdating || busy} onClick={updateFeeds}>
+                                    {feedsUpdating
+                                        ? t("waf.challengeFeedUpdating")
+                                        : t("waf.challengeFeedUpdateNow")}
+                                </button>
+                            )}
+                        </div>
+                        <p className="waf-hint" style={{margin: 0}}>
+                            {t("waf.challengeFeedNextAuto")}
+                            {nextFeedUpdate ? (
+                                <> ({formatDateTimeInSystem(
+                                    nextFeedUpdate, calendarSystem, lang)})</>
+                            ) : null}
+                        </p>
                         <div>
-                            {challengeFeeds.map((feed) => (
-                                <div key={feed.name} className="waf-challenge-feed">
-                                    <span className="waf-challenge-feed-name" dir="ltr">
-                                        {FEED_NAMES[feed.name] || feed.name}
-                                    </span>
-                                    {feed.available ? (
-                                        <>
-                                            <span className="waf-hint" style={{margin: 0}}>
-                                                {t("waf.challengeFeedEntries")
-                                                    .replace("{n}", fmtNum(feed.entries, lang))}
+                            {challengeFeeds.map((feed) => {
+                                const updatedAt = parseFeedTime(feed.updated_at);
+                                const lastAttemptAt = parseFeedTime(feed.last_attempt_at);
+                                const lastError = feed.last_error
+                                    ? String(feed.last_error) : null;
+                                return (
+                                    <div key={feed.name} className="waf-challenge-feed">
+                                        <div className="waf-challenge-feed-main">
+                                            <span className="waf-challenge-feed-name" dir="ltr">
+                                                {FEED_NAMES[feed.name] || feed.name}
                                             </span>
-                                            {feed.updated_at ? (
-                                                <span className="waf-hint" style={{margin: 0}}>
-                                                    {t("common.lastUpdated")}:{" "}
-                                                    {formatDateTimeInSystem(
-                                                        new Date(feed.updated_at * 1000),
-                                                        calendarSystem, lang)}
+                                            {feed.available ? (
+                                                <>
+                                                    <span className="waf-hint" style={{margin: 0}}>
+                                                        {t("waf.challengeFeedEntries")
+                                                            .replace("{n}", fmtNum(feed.entries, lang))}
+                                                    </span>
+                                                    {updatedAt ? (
+                                                        <span className="waf-hint" style={{margin: 0}}>
+                                                            {t("common.lastUpdated")}:{" "}
+                                                            {formatDateTimeInSystem(
+                                                                updatedAt, calendarSystem, lang)}
+                                                        </span>
+                                                    ) : null}
+                                                    {lastError ? (
+                                                        <span className="badge badge-warning">
+                                                            {t("waf.challengeFeedStale")}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="badge badge-success">
+                                                            {t("waf.challengeFeedReady")}
+                                                        </span>
+                                                    )}
+                                                </>
+                                            ) : (
+                                                <span className="badge badge-warning">
+                                                    {t("waf.challengeFeedMissing")}
                                                 </span>
-                                            ) : null}
-                                            <span className="badge badge-success">
-                                                {t("waf.challengeFeedReady")}
-                                            </span>
-                                        </>
-                                    ) : (
-                                        <span className="badge badge-warning">
-                                            {t("waf.challengeFeedMissing")}
-                                        </span>
-                                    )}
-                                </div>
-                            ))}
+                                            )}
+                                        </div>
+                                        {lastAttemptAt && (
+                                            <p className="waf-challenge-feed-meta">
+                                                {t("waf.challengeFeedLastAttempt")}:{" "}
+                                                {formatDateTimeInSystem(
+                                                    lastAttemptAt, calendarSystem, lang)}
+                                                {" — "}
+                                                {lastError
+                                                    ? t("waf.challengeFeedAttemptFailed")
+                                                    : t("waf.challengeFeedAttemptOk")}
+                                            </p>
+                                        )}
+                                        {lastError && (
+                                            <p className="waf-challenge-feed-meta waf-challenge-feed-error">
+                                                {feedErrorLabel(lastError, t)}{" "}
+                                                {t("waf.challengeFeedErrorDetail")}:{" "}
+                                                <span className="waf-challenge-feed-error-raw"
+                                                    dir="ltr" title={lastError}>
+                                                    {lastError.length > 300
+                                                        ? `${lastError.slice(0, 300)}…`
+                                                        : lastError}
+                                                </span>
+                                            </p>
+                                        )}
+                                    </div>
+                                );
+                            })}
                         </div>
                         {challengeFeeds.some((feed) => !feed.available) && (
                             <p className="waf-hint">{t("waf.challengeFeedUnavailableHint")}</p>

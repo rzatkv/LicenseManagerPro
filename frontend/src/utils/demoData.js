@@ -412,13 +412,21 @@ function seed() {
             {id: 34, actor_email: "demo@demo.com", action: "terminal.session.open", entity: "terminal", entity_id: null, details: {gate_mode: "password"}, result: "success", created_at: isoDaysAgo(1)},
             {id: 35, actor_email: "demo@demo.com", action: "terminal.command", entity: "terminal", entity_id: null, details: {command: "systemctl status license-manager"}, result: "success", created_at: isoDaysAgo(1)},
             {id: 36, actor_email: "manager@demo.com", action: "terminal.command.blocked", entity: "terminal", entity_id: null, details: {command: "reboot"}, result: "failure", created_at: isoDaysAgo(2)},
+            // FTP round: scoped ftp seed rows for the FTP page's log tab.
+            {id: 37, actor_email: "demo@demo.com", action: "ftp.account.create", entity: "ftp_account", entity_id: "shopfiles", details: {before: null, after: {username: "shopfiles", home_dir: "/home/ftp/shopfiles", quota_mb: 5120, enabled: true}}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 38, actor_email: "demo@demo.com", action: "ftp.service.restart", entity: "ftp_service", entity_id: null, details: {before: {running: true}, after: {running: true}}, result: "success", created_at: isoDaysAgo(2)},
+            {id: 39, actor_email: "manager@demo.com", action: "ftp.settings.update", entity: "ftp_settings", entity_id: null, details: {before: {max_clients: 50}, after: {max_clients: 100}}, result: "success", created_at: isoDaysAgo(3)},
+            {id: 40, actor_email: "demo@demo.com", action: "ftp.ssl.letsencrypt", entity: "ftp_ssl", entity_id: null, details: {before: {source: "none"}, after: {source: "letsencrypt"}}, result: "success", created_at: isoDaysAgo(4)},
+            // SSL round: scoped ssl seed rows for the SSL page's log tab.
+            {id: 41, actor_email: "demo@demo.com", action: "ssl.letsencrypt", entity: "ssl_certificate", entity_id: "panel.example.com", details: {domain: "panel.example.com", type: "letsencrypt"}, result: "success", created_at: isoDaysAgo(30)},
+            {id: 42, actor_email: "manager@demo.com", action: "ssl.settings.update", entity: "ssl_settings", entity_id: null, details: {before: {force_https: false}, after: {force_https: true}}, result: "success", created_at: isoDaysAgo(2)},
         ],
         nextLicenseId: 9,
         nextApiKeyId: 4,
         nextUserId: 5,
         nextProductId: 4,
         nextDeliveryId: 3,
-        nextAuditLogId: 37,
+        nextAuditLogId: 43,
         nextGroupId: 3,
         nextNotificationId: 4,
         nextBlacklistId: 1,
@@ -587,6 +595,53 @@ function seed() {
                 ],
             },
             nextTaskId: 8, nextScriptId: 4, nextLogId: 6,
+        },
+        // FTP demo state (FTP + FTPS round): service status, accounts,
+        // server settings, the FTPS certificate status and the
+        // login/transfer log persist; CRUD is stateful like cron.
+        ftp: {
+            running: true,
+            version: "vsftpd 3.0.5",
+            accounts: [
+                {username: "shopfiles", home_dir: "/home/ftp/shopfiles", quota_mb: 5120,
+                 bandwidth_kbps: 1024, enabled: true, created_at: isoDaysAgo(24)},
+                {username: "backups", home_dir: "/home/ftp/backups", quota_mb: null,
+                 bandwidth_kbps: null, enabled: true, created_at: isoDaysAgo(18)},
+                {username: "designer", home_dir: "/home/ftp/designer", quota_mb: 1024,
+                 bandwidth_kbps: 512, enabled: false, created_at: isoDaysAgo(6)},
+            ],
+            settings: {
+                port: 21, passive_min_port: 39000, passive_max_port: 40000,
+                max_clients: 100, ftps_enabled: true, force_tls: false,
+            },
+            ssl: {
+                source: "letsencrypt", issuer: "Let's Encrypt",
+                subject: "panel.example.com", not_after: isoDaysFromNow(60),
+                letsencrypt_available: true,
+            },
+            logs: [
+                {id: 1, created_at: hoursAgo(1), username: "shopfiles", ip: "203.0.113.10", action: "login", path: null, result: "success"},
+                {id: 2, created_at: hoursAgo(1), username: "shopfiles", ip: "203.0.113.10", action: "upload", path: "/public_html/index.html", result: "success"},
+                {id: 3, created_at: hoursAgo(3), username: "backups", ip: "198.51.100.7", action: "download", path: "/backup-2026-12-14.tar.gz", result: "success"},
+                {id: 4, created_at: hoursAgo(5), username: "admin", ip: "192.0.2.99", action: "login_failed", path: null, result: "failure"},
+                {id: 5, created_at: isoDaysAgo(1), username: "designer", ip: "203.0.113.44", action: "delete", path: "/old-banner.png", result: "success"},
+                {id: 6, created_at: isoDaysAgo(1), username: "shopfiles", ip: "203.0.113.10", action: "logout", path: null, result: "success"},
+            ],
+            nextLogId: 7,
+        },
+        // SSL demo state (SSL round): the panel's own HTTPS
+        // certificate — a Let's Encrypt cert with a future expiry —
+        // plus the auto-renew / force-HTTPS / HSTS toggles.
+        ssl: {
+            domain: "panel.example.com",
+            sans: ["panel.example.com", "www.panel.example.com"],
+            issuer: "Let's Encrypt",
+            not_before: isoDaysAgo(30),
+            not_after: isoDaysFromNow(60),
+            type: "letsencrypt",
+            auto_renew: true,
+            force_https: true,
+            hsts: false,
         },
         firewall: {
             enabled: true,
@@ -857,6 +912,20 @@ function loadDb() {
                     parsed.waf.settings.challenge = fresh.waf.settings.challenge;
                 }
                 if (!parsed.cron) parsed.cron = fresh.cron;
+                // FTP round: same backfill for the FTP demo state +
+                // scoped log rows.
+                if (!parsed.ftp) parsed.ftp = fresh.ftp;
+                // SSL round: same backfill for the SSL demo state +
+                // scoped log rows.
+                if (!parsed.ssl) parsed.ssl = fresh.ssl;
+                if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^ssl\./.test(l.action || ""))) {
+                    const scoped = fresh.audit_logs.filter((l) => /^ssl\./.test(l.action || ""));
+                    scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
+                }
+                if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^ftp\./.test(l.action || ""))) {
+                    const scoped = fresh.audit_logs.filter((l) => /^ftp\./.test(l.action || ""));
+                    scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
+                }
                 if (!parsed.firewall) parsed.firewall = fresh.firewall;
                 if (!parsed.network) parsed.network = fresh.network;
                 if (!parsed.database) parsed.database = fresh.database;
@@ -2858,7 +2927,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "cron:read", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
+            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "cron:read", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -3295,7 +3364,7 @@ export async function mockRequest(method, endpoint, body) {
         // the legacy admin/manager gate of the unscoped history page.
         const scope = query.get("scope");
         if (scope) {
-            if (!["firewall", "network", "database", "terminal"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
+            if (!["firewall", "network", "database", "terminal", "ftp", "ssl"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
             requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
             requirePermission("audit:read");
         } else {
@@ -3312,7 +3381,7 @@ export async function mockRequest(method, endpoint, body) {
     // (minus pagination), aggregated per admin / action / day.
     if (parts[0] === "audit-logs" && method === "GET" && parts.length === 2 && parts[1] === "summary") {
         const scope = query.get("scope");
-        if (!scope || !["firewall", "network", "database", "terminal"].includes(scope)) fail(400, "summary requires scope=firewall|network|database|terminal");
+        if (!scope || !["firewall", "network", "database", "terminal", "ftp", "ssl"].includes(scope)) fail(400, "summary requires scope=firewall|network|database|terminal|ftp|ssl");
         requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
         requirePermission("audit:read");
         const list = filterAuditLogs(query);
@@ -4738,6 +4807,36 @@ export async function mockRequest(method, endpoint, body) {
         const wafRead = () => requirePermission("waf:read");
         const wafAdmin = () => requireRole(["admin"]);
 
+        // Threat feeds (challenge): daily 08:00 auto-update + manual
+        // "update now" (2026-12-15). updated_at stays epoch seconds,
+        // last_attempt_at / next_update_at are ISO, mirroring the
+        // backend contract; a manual update stamps feeds_updated_at
+        // so the refreshed status shows the new attempt time.
+        const wafNextFeedUpdate = () => {
+            const next = new Date();
+            next.setHours(8, 0, 0, 0);
+            if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+            return next.toISOString();
+        };
+        const wafFeedStatus = () => {
+            const now = Math.floor(Date.now() / 1000);
+            const stamped = waf.feeds_updated_at || null;
+            const feed = (name, entries, offsetSeconds) => {
+                const updatedAt = stamped || now - offsetSeconds;
+                return {
+                    name, available: true, entries, updated_at: updatedAt,
+                    last_attempt_at: new Date(updatedAt * 1000).toISOString(),
+                    last_error: null,
+                };
+            };
+            return [
+                feed("firehol", 125430, 6 * 3600),
+                feed("spamhaus", 1427, 26 * 3600),
+                feed("tor", 1328, 3 * 3600),
+                feed("ipsum", 152340, 50 * 3600),
+            ];
+        };
+
         // Deterministic PRNG (mulberry32) seeded per day.
         const rngFor = (seedValue) => {
             let a = seedValue >>> 0;
@@ -4824,21 +4923,14 @@ export async function mockRequest(method, endpoint, body) {
                 requests_today: wafRequestsForDay(0),
                 last_apply: waf.last_apply,
                 settings: waf.settings,
+                next_update_at: wafNextFeedUpdate(),
                 challenge: {
                     stats: {
                         challenged_today: 37, passed_today: 29, failed_today: 8,
                         challenged_total: 4123, passed_total: 3560, failed_total: 563,
                     },
-                    feeds: [
-                        {name: "firehol", available: true, entries: 125430,
-                         updated_at: Math.floor(Date.now() / 1000) - 6 * 3600},
-                        {name: "spamhaus", available: true, entries: 1427,
-                         updated_at: Math.floor(Date.now() / 1000) - 26 * 3600},
-                        {name: "tor", available: true, entries: 1328,
-                         updated_at: Math.floor(Date.now() / 1000) - 3 * 3600},
-                        {name: "ipsum", available: true, entries: 152340,
-                         updated_at: Math.floor(Date.now() / 1000) - 50 * 3600},
-                    ],
+                    feeds: wafFeedStatus(),
+                    next_update_at: wafNextFeedUpdate(),
                 },
             };
         }
@@ -5284,6 +5376,21 @@ export async function mockRequest(method, endpoint, body) {
             };
         }
 
+        if (method === "POST" && barePath === "/waf/threat-feeds/update") {
+            // Manual threat-feed refresh: main-admin only, like the
+            // other WAF mutations. Demo always succeeds (Tor included)
+            // and stamps the attempt so status reflects it.
+            wafAdmin();
+            waf.feeds_updated_at = Math.floor(Date.now() / 1000);
+            logAudit("waf.threat_feeds.update", "waf", null, {});
+            save();
+            return {
+                ok: true,
+                feeds: wafFeedStatus(),
+                next_update_at: wafNextFeedUpdate(),
+            };
+        }
+
         if (method === "POST" && barePath === "/waf/simulate") {
             // Read-only evaluation: waf:read, matching the backend.
             wafRead();
@@ -5616,6 +5723,316 @@ export async function mockRequest(method, endpoint, body) {
                 save();
                 return {ok: true};
             }
+        }
+    }
+
+    // ---- FTP (FTP + FTPS round) -----------------------------------------
+    // Service status, accounts, settings, FTPS certificate and the
+    // login/transfer log persist in db.ftp. Permission checks mirror
+    // the contract: ftp:read opens the page, ftp:create/update/delete
+    // gate account mutations, ftp:service the service + settings +
+    // SSL, ftp:logs the log. Passwords and private keys are accepted
+    // and discarded — never stored, never returned, never audited.
+    if (parts[0] === "ftp") {
+        if (!db.ftp) db.ftp = seed().ftp;
+        const ftp = db.ftp;
+        const ftpStatus = () => ({
+            installed: true,
+            running: !!ftp.running,
+            status: ftp.running ? "running" : "stopped",
+            version: ftp.version,
+            port: ftp.settings.port,
+            accounts_count: ftp.accounts.length,
+        });
+        const ftpSslStatus = () => {
+            const notAfter = ftp.ssl.not_after ? new Date(ftp.ssl.not_after).getTime() : null;
+            const daysLeft = notAfter == null ? null
+                : Math.floor((notAfter - Date.now()) / 86400000);
+            return {
+                enabled: !!ftp.settings.ftps_enabled,
+                force_tls: !!ftp.settings.force_tls,
+                source: ftp.ssl.source,
+                issuer: ftp.ssl.issuer,
+                subject: ftp.ssl.subject,
+                not_after: ftp.ssl.not_after,
+                days_left: daysLeft,
+                expired: daysLeft != null && daysLeft < 0,
+                letsencrypt_available: !!ftp.ssl.letsencrypt_available,
+            };
+        };
+        const findAccount = (username) => {
+            const account = ftp.accounts.find((a) => a.username === username);
+            if (!account) fail(404, "FTP account not found");
+            return account;
+        };
+        const optionalPositiveInt = (value, label) => {
+            if (value == null || value === "") return null;
+            const n = Number(value);
+            if (!Number.isInteger(n) || n <= 0) fail(400, `${label} must be a positive whole number`);
+            return n;
+        };
+        const accountFields = (input) => {
+            const home = input && input.home_dir ? String(input.home_dir).trim() : null;
+            if (home && !home.startsWith("/")) fail(400, "Home directory must be an absolute path");
+            return {
+                home_dir: home,
+                quota_mb: optionalPositiveInt(input && input.quota_mb, "Quota"),
+                bandwidth_kbps: optionalPositiveInt(input && input.bandwidth_kbps, "Bandwidth"),
+                enabled: !input || input.enabled !== false,
+            };
+        };
+
+        if (method === "GET" && barePath === "/ftp/status") {
+            requirePermission("ftp:read");
+            return ftpStatus();
+        }
+        if (method === "POST" && parts[1] === "service" && parts.length === 3) {
+            requirePermission("ftp:service");
+            const action = parts[2];
+            if (!["start", "stop", "restart"].includes(action)) fail(404, "Unknown service action");
+            ftp.running = action !== "stop";
+            logAudit(`ftp.service.${action}`, "ftp_service", null, {running: ftp.running});
+            save();
+            return {ok: true, ...ftpStatus()};
+        }
+        if (method === "GET" && barePath === "/ftp/accounts") {
+            requirePermission("ftp:read");
+            return {accounts: ftp.accounts};
+        }
+        if (method === "POST" && barePath === "/ftp/accounts") {
+            requirePermission("ftp:create");
+            const username = String((body && body.username) || "").trim();
+            if (!/^[A-Za-z0-9._-]+$/.test(username)) fail(400, "Invalid username");
+            if (ftp.accounts.some((a) => a.username === username)) fail(400, "FTP account already exists");
+            if (!body || String(body.password || "").length < 8) fail(400, "Password must be at least 8 characters");
+            const account = {
+                username,
+                ...accountFields(body),
+                created_at: new Date().toISOString(),
+            };
+            if (!account.home_dir) account.home_dir = `/home/ftp/${username}`;
+            ftp.accounts.push(account);
+            logAudit("ftp.account.create", "ftp_account", username,
+                {username, home_dir: account.home_dir, quota_mb: account.quota_mb, enabled: account.enabled});
+            save();
+            return {ok: true, account};
+        }
+        if (parts[1] === "accounts" && parts.length === 3) {
+            const username = decodeURIComponent(parts[2]);
+            if (method === "PUT") {
+                requirePermission("ftp:update");
+                const account = findAccount(username);
+                const before = {home_dir: account.home_dir, quota_mb: account.quota_mb,
+                    bandwidth_kbps: account.bandwidth_kbps, enabled: account.enabled};
+                Object.assign(account, accountFields(body));
+                if (!account.home_dir) account.home_dir = `/home/ftp/${username}`;
+                logAudit("ftp.account.update", "ftp_account", username,
+                    {before, after: {home_dir: account.home_dir, quota_mb: account.quota_mb,
+                        bandwidth_kbps: account.bandwidth_kbps, enabled: account.enabled}});
+                save();
+                return {ok: true, account};
+            }
+            if (method === "DELETE") {
+                requirePermission("ftp:delete");
+                findAccount(username);
+                ftp.accounts = ftp.accounts.filter((a) => a.username !== username);
+                logAudit("ftp.account.delete", "ftp_account", username, {username});
+                save();
+                return {ok: true};
+            }
+        }
+        if (method === "POST" && parts[1] === "accounts" && parts.length === 4 && parts[3] === "password") {
+            requirePermission("ftp:update");
+            const username = decodeURIComponent(parts[2]);
+            findAccount(username);
+            if (!body || String(body.password || "").length < 8) fail(400, "Password must be at least 8 characters");
+            logAudit("ftp.account.password", "ftp_account", username, {username});
+            save();
+            return {ok: true};
+        }
+        if (method === "GET" && barePath === "/ftp/settings") {
+            requirePermission("ftp:service");
+            return {...ftp.settings};
+        }
+        if (method === "PUT" && barePath === "/ftp/settings") {
+            requirePermission("ftp:service");
+            const port = Number(body && body.port);
+            const min = Number(body && body.passive_min_port);
+            const max = Number(body && body.passive_max_port);
+            const maxClients = Number(body && body.max_clients);
+            if (!Number.isInteger(port) || port < 1 || port > 65535) fail(400, "Invalid port");
+            if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 65535 || min > max) {
+                fail(400, "Invalid passive port range");
+            }
+            if (!Number.isInteger(maxClients) || maxClients < 1) fail(400, "Invalid maximum clients");
+            const before = {...ftp.settings};
+            ftp.settings = {
+                port, passive_min_port: min, passive_max_port: max,
+                max_clients: maxClients,
+                ftps_enabled: !!(body && body.ftps_enabled),
+                force_tls: !!(body && body.ftps_enabled && body.force_tls),
+            };
+            logAudit("ftp.settings.update", "ftp_settings", null, {before, after: {...ftp.settings}});
+            save();
+            return {ok: true, settings: {...ftp.settings}};
+        }
+        if (method === "GET" && barePath === "/ftp/logs") {
+            requirePermission("ftp:logs");
+            const search = (query.get("search") || "").trim().toLowerCase();
+            let list = [...ftp.logs].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+            if (search) {
+                list = list.filter((log) => [log.username, log.ip, log.action, log.path || ""]
+                    .join(" ").toLowerCase().includes(search));
+            }
+            const page = Math.max(1, Number(query.get("page")) || 1);
+            const perPage = Math.max(1, Number(query.get("per_page")) || 20);
+            return {
+                items: list.slice((page - 1) * perPage, page * perPage),
+                total: list.length, page, per_page: perPage,
+            };
+        }
+        if (method === "GET" && barePath === "/ftp/ssl") {
+            requirePermission("ftp:read");
+            return ftpSslStatus();
+        }
+        if (method === "POST" && barePath === "/ftp/ssl/custom") {
+            requirePermission("ftp:service");
+            const certPem = String((body && body.cert_pem) || "");
+            const keyPem = String((body && body.key_pem) || "");
+            if (!certPem.includes("-----BEGIN CERTIFICATE-----")) {
+                fail(400, "Invalid certificate PEM");
+            }
+            if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(keyPem)) {
+                fail(400, "Invalid private key PEM");
+            }
+            ftp.ssl = {
+                source: "custom", issuer: "Custom CA (demo)",
+                subject: "panel.example.com", not_after: isoDaysFromNow(365),
+                letsencrypt_available: ftp.ssl.letsencrypt_available,
+            };
+            logAudit("ftp.ssl.custom_upload", "ftp_ssl", null, {source: "custom"});
+            save();
+            return {ok: true, ...ftpSslStatus()};
+        }
+        if (method === "POST" && barePath === "/ftp/ssl/use-letsencrypt") {
+            requirePermission("ftp:service");
+            if (!ftp.ssl.letsencrypt_available) fail(400, "No Let's Encrypt certificate is available for the panel");
+            ftp.ssl = {
+                source: "letsencrypt", issuer: "Let's Encrypt",
+                subject: "panel.example.com", not_after: isoDaysFromNow(60),
+                letsencrypt_available: true,
+            };
+            logAudit("ftp.ssl.letsencrypt", "ftp_ssl", null, {source: "letsencrypt"});
+            save();
+            return {ok: true, ...ftpSslStatus()};
+        }
+        if (method === "DELETE" && barePath === "/ftp/ssl/custom") {
+            requirePermission("ftp:service");
+            if (ftp.ssl.source !== "custom") fail(400, "No custom certificate is in use");
+            ftp.ssl = {
+                source: "none", issuer: null, subject: null, not_after: null,
+                letsencrypt_available: ftp.ssl.letsencrypt_available,
+            };
+            ftp.settings.ftps_enabled = false;
+            ftp.settings.force_tls = false;
+            logAudit("ftp.ssl.custom_delete", "ftp_ssl", null, {source: "none"});
+            save();
+            return {ok: true, ...ftpSslStatus()};
+        }
+    }
+
+    // ---- SSL (SSL round) -------------------------------------------------
+    // The panel's own HTTPS certificate. ssl:read opens the page,
+    // ssl:apply requests / renews / uploads a certificate,
+    // ssl:settings owns the toggles. The private key is accepted and
+    // discarded — never stored, never returned, never audited.
+    if (parts[0] === "ssl") {
+        if (!db.ssl) db.ssl = seed().ssl;
+        const ssl = db.ssl;
+        const sslStatus = () => {
+            const notAfter = ssl.not_after ? new Date(ssl.not_after).getTime() : null;
+            const daysLeft = notAfter == null ? null
+                : Math.floor((notAfter - Date.now()) / 86400000);
+            return {
+                domain: ssl.domain, sans: ssl.sans, issuer: ssl.issuer,
+                not_before: ssl.not_before, not_after: ssl.not_after,
+                days_left: daysLeft,
+                expired: daysLeft != null && daysLeft < 0,
+                type: ssl.type,
+                auto_renew: !!ssl.auto_renew,
+                force_https: !!ssl.force_https,
+                hsts: !!ssl.hsts,
+            };
+        };
+        const issueLetsEncrypt = () => {
+            ssl.type = "letsencrypt";
+            ssl.issuer = "Let's Encrypt";
+            ssl.not_before = new Date().toISOString();
+            ssl.not_after = isoDaysFromNow(90);
+        };
+
+        if (method === "GET" && barePath === "/ssl/status") {
+            requirePermission("ssl:read");
+            return sslStatus();
+        }
+        if (method === "POST" && barePath === "/ssl/letsencrypt") {
+            requirePermission("ssl:apply");
+            const email = body && body.email ? String(body.email).trim() : "";
+            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                fail(400, "Invalid email address");
+            }
+            issueLetsEncrypt();
+            logAudit("ssl.letsencrypt", "ssl_certificate", ssl.domain,
+                {domain: ssl.domain, type: "letsencrypt"});
+            save();
+            return {ok: true, ...sslStatus()};
+        }
+        if (method === "POST" && barePath === "/ssl/renew") {
+            requirePermission("ssl:apply");
+            if (ssl.type === "none") fail(400, "No certificate to renew");
+            if (ssl.type === "letsencrypt") issueLetsEncrypt();
+            else {
+                ssl.not_before = new Date().toISOString();
+                ssl.not_after = isoDaysFromNow(365);
+            }
+            logAudit("ssl.renew", "ssl_certificate", ssl.domain,
+                {domain: ssl.domain, type: ssl.type});
+            save();
+            return {ok: true, ...sslStatus()};
+        }
+        if (method === "POST" && barePath === "/ssl/custom") {
+            requirePermission("ssl:apply");
+            const certPem = String((body && body.cert_pem) || "");
+            const keyPem = String((body && body.key_pem) || "");
+            const chainPem = String((body && body.chain_pem) || "");
+            if (!certPem.includes("-----BEGIN CERTIFICATE-----")) {
+                fail(400, "Invalid certificate PEM");
+            }
+            if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(keyPem)) {
+                fail(400, "Invalid private key PEM");
+            }
+            if (chainPem.trim() && !chainPem.includes("-----BEGIN CERTIFICATE-----")) {
+                fail(400, "Invalid certificate chain PEM");
+            }
+            ssl.type = "custom";
+            ssl.issuer = "Custom CA (demo)";
+            ssl.not_before = new Date().toISOString();
+            ssl.not_after = isoDaysFromNow(365);
+            logAudit("ssl.custom_upload", "ssl_certificate", ssl.domain,
+                {domain: ssl.domain, type: "custom"});
+            save();
+            return {ok: true, ...sslStatus()};
+        }
+        if (method === "PUT" && barePath === "/ssl/settings") {
+            requirePermission("ssl:settings");
+            const before = {auto_renew: !!ssl.auto_renew, force_https: !!ssl.force_https, hsts: !!ssl.hsts};
+            ssl.auto_renew = !!(body && body.auto_renew);
+            ssl.force_https = !!(body && body.force_https);
+            ssl.hsts = !!(body && body.hsts);
+            logAudit("ssl.settings.update", "ssl_settings", null,
+                {before, after: {auto_renew: ssl.auto_renew, force_https: ssl.force_https, hsts: ssl.hsts}});
+            save();
+            return {ok: true, ...sslStatus()};
         }
     }
 

@@ -16,7 +16,8 @@
 #     the backend runs (via sudo -n), /bin/bash -l for the web terminal,
 #     `nginx -t` + `systemctl reload nginx` for WAF config applies, and
 #     the pinned crontab read/write + cron_runner entries for the Cron
-#     page; validated with visudo before install
+#     page, and the pinned ftp_helper.py / ssl_helper.py lines for the
+#     FTP (Pure-FTPd) and SSL pages; validated with visudo before install
 #   - WAF (web application firewall) at the nginx layer: http/server
 #     includes under $INSTALL_DIR/waf/, JSON access log, GeoIP country
 #     database; initial config is pass-through, the backend applies
@@ -38,7 +39,7 @@
 set -euo pipefail
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-    sed -n '2,32p' "$0"
+    sed -n '2,38p' "$0"
     printf '\nUsage: sudo ./install.sh [options]\n'
     printf '       sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/installation/install.sh)"\n'
     printf '\nOptions:\n'
@@ -1031,23 +1032,33 @@ download_geoip() {
 # download_threat_feeds - Step 8, beside download_geoip. Free,
 # no-account threat-IP databases for the WAF suspicious-IP
 # challenge (2026-12-14): FireHOL level1, Spamhaus DROP(+v6), Tor
-# bulk exit list, IPsum. Files land in $INSTALL_DIR/waf/threat/;
-# the backend parses them (services.threat_feeds) and refreshes
-# them daily itself. Each file is validated (size + line count)
-# before an atomic replace; any failure is warn-only and keeps the
-# previous file - a feed problem must never break the install.
+# exit list, IPsum. Files land in $INSTALL_DIR/waf/threat/; the
+# backend parses them (services.threat_feeds). Daily refresh at
+# 08:00 server local time runs via the license-manager-feed-update
+# systemd timer (ensure_feed_update_timer below); this installer
+# download is the install/repair seed. Each file is validated
+# (size + line count) before an atomic replace; any failure is
+# warn-only and keeps the previous file - a feed problem must never
+# break the install.
+# Tor (2026-12-15): check.torproject.org is unreachable from the
+# panel's Iran server (Tor showed "not downloaded" while the other
+# feeds succeeded), so dan.me.uk is primary with the Tor Project
+# bulk list and a GitHub mirror as fallbacks, tried in order until
+# one validates. Spec format: name|file|min_lines|alternatives,
+# alternatives space-separated, '+' joins URLs to concatenate
+# (Spamhaus v4+v6).
 download_threat_feeds() {
     local threat_dir="$INSTALL_DIR/waf/threat"
-    local name="" file="" min_lines="" tmp_file="" size="" lines=""
-    # name|file|min_lines|url[|url2]  (spamhaus v4+v6 concatenate)
+    local name="" file="" min_lines="" alternatives="" alt="" url=""
+    local tmp_file="" size="" lines="" ok=""
     local feeds="firehol|firehol_level1.netset|1000|https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
-spamhaus|spamhaus_drop.txt|500|https://www.spamhaus.org/drop/drop.txt|https://www.spamhaus.org/drop/dropv6.txt
-tor|tor_exits.txt|500|https://check.torproject.org/torbulkexitlist
+spamhaus|spamhaus_drop.txt|500|https://www.spamhaus.org/drop/drop.txt+https://www.spamhaus.org/drop/dropv6.txt
+tor|tor_exits.txt|500|https://www.dan.me.uk/torlist/?exit https://check.torproject.org/torbulkexitlist https://raw.githubusercontent.com/SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst
 ipsum|ipsum.txt|10000|https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt"
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would download the WAF threat-IP databases (FireHOL level1, Spamhaus DROP, Tor exit list, IPsum) to $threat_dir - validated before install, warn-only on failure (the backend also refreshes them daily):"
-        printf '%s\n' "$feeds" | while IFS='|' read -r name file min_lines url url2; do
-            info "  $name -> $threat_dir/$file from $url${url2:+ and $url2}"
+        info "Would download the WAF threat-IP databases (FireHOL level1, Spamhaus DROP, Tor exit list with fallbacks, IPsum) to $threat_dir - validated before install, warn-only on failure (daily 08:00 refresh via the license-manager-feed-update timer):"
+        printf '%s\n' "$feeds" | while IFS='|' read -r name file min_lines alternatives; do
+            info "  $name -> $threat_dir/$file from $alternatives"
         done
         return 0
     fi
@@ -1056,33 +1067,48 @@ ipsum|ipsum.txt|10000|https://raw.githubusercontent.com/stamparm/ipsum/master/ip
         return 0
     }
     chown "$SERVICE_USER":"$SERVICE_USER" "$threat_dir" 2>/dev/null || true
-    printf '%s\n' "$feeds" | while IFS='|' read -r name file min_lines url url2; do
-        tmp_file="$(mktemp "$threat_dir/.feed-XXXXXX" 2>/dev/null)" || tmp_file=""
-        if [ -z "$tmp_file" ]; then
-            warn "WAF: could not create a temp file in $threat_dir for the $name threat feed; skipping it."
-            continue
-        fi
-        if curl -fsSL --connect-timeout 15 --max-time 120 \
-                -A "LicenseManagerPro-WAF/1.0" -o "$tmp_file" "$url" \
-            && { [ -z "$url2" ] || curl -fsSL --connect-timeout 15 --max-time 120 \
-                -A "LicenseManagerPro-WAF/1.0" "$url2" >> "$tmp_file"; }; then
-            size="$(stat -c %s "$tmp_file" 2>/dev/null || echo 0)"
-            lines="$(wc -l < "$tmp_file" 2>/dev/null || echo 0)"
-            if [ "$size" -gt 10240 ] && [ "$lines" -ge "$min_lines" ]; then
-                chmod 644 "$tmp_file" || true
-                chown "$SERVICE_USER":"$SERVICE_USER" "$tmp_file" 2>/dev/null || true
-                if mv "$tmp_file" "$threat_dir/$file"; then
-                    info "Threat-IP database installed: $threat_dir/$file ($name, $lines lines)."
-                    continue
-                fi
-                warn "WAF: $name threat feed validated but could not be moved into $threat_dir/$file."
-            else
-                warn "WAF: $name threat feed failed validation (size $size bytes, $lines lines, need >= $min_lines); discarding it."
+    printf '%s\n' "$feeds" | while IFS='|' read -r name file min_lines alternatives; do
+        ok=""
+        for alt in $alternatives; do
+            tmp_file="$(mktemp "$threat_dir/.feed-XXXXXX" 2>/dev/null)" || tmp_file=""
+            if [ -z "$tmp_file" ]; then
+                warn "WAF: could not create a temp file in $threat_dir for the $name threat feed; skipping it."
+                break
             fi
-        else
-            warn "WAF: could not download the $name threat-IP database; keeping any existing $threat_dir/$file. The backend retries daily; re-run --repair to retry now."
+            ok=1
+            # '+'-joined URLs concatenate into the one file.
+            local IFS='+'
+            for url in $alt; do
+                if ! curl -fsSL --connect-timeout 15 --max-time 120 \
+                        -A "LicenseManagerPro-WAF/1.0" "$url" >> "$tmp_file"; then
+                    ok=""
+                    break
+                fi
+            done
+            unset IFS
+            if [ -n "$ok" ]; then
+                size="$(stat -c %s "$tmp_file" 2>/dev/null || echo 0)"
+                lines="$(wc -l < "$tmp_file" 2>/dev/null || echo 0)"
+                if [ "$size" -gt 10240 ] && [ "$lines" -ge "$min_lines" ]; then
+                    chmod 644 "$tmp_file" || true
+                    chown "$SERVICE_USER":"$SERVICE_USER" "$tmp_file" 2>/dev/null || true
+                    if mv "$tmp_file" "$threat_dir/$file"; then
+                        info "Threat-IP database installed: $threat_dir/$file ($name, $lines lines, from $alt)."
+                        break
+                    fi
+                    warn "WAF: $name threat feed validated but could not be moved into $threat_dir/$file."
+                else
+                    warn "WAF: $name threat feed from $alt failed validation (size $size bytes, $lines lines, need >= $min_lines); trying the next source."
+                fi
+            else
+                warn "WAF: could not download the $name threat-IP database from $alt; trying the next source."
+            fi
+            rm -f "$tmp_file"
+            ok=""
+        done
+        if [ -z "$ok" ]; then
+            warn "WAF: all sources for the $name threat-IP database failed; keeping any existing $threat_dir/$file. The daily 08:00 update retries; re-run --repair to retry now."
         fi
-        rm -f "$tmp_file"
     done
     return 0
 }
@@ -1629,7 +1655,8 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
     printf '# in the panel: terminal:use + password/TOTP gate + audit log),\n'
     printf '# plus nginx -t and systemctl reload nginx for WAF config applies\n'
     printf '# (exact arguments, no wildcards), plus the pinned crontab\n'
-    printf '# read/write entries and the cron_runner line for the Cron page.\n'
+    printf '# read/write entries and the cron_runner line for the Cron page,\n'
+    printf '# plus the pinned ftp_helper.py / ssl_helper.py lines (FTP/SSL pages).\n'
     printf '# Each entry pins the binary + fixed subcommand; the trailing * covers\n'
     printf '# only validated trailing arguments (ports, IPs, interface names).\n'
 
@@ -1739,12 +1766,29 @@ render_sudoers_dropin() { # prints the drop-in content to stdout
     for args in "*"; do
         printf '%s ALL=(root) NOPASSWD: %s/backend/venv/bin/python %s/backend/cron_runner.py %s\n' "$SERVICE_USER" "$INSTALL_DIR" "$INSTALL_DIR" "$args"
     done
+    # FTP page: the backend spawns exactly
+    # `sudo -n <venv python> <install>/backend/ftp_helper.py` and
+    # passes one JSON request on stdin (passwords/keys never in argv).
+    # The helper re-validates everything and runs only exact pure-pw /
+    # systemctl pure-ftpd / config-write operations — granting
+    # `pure-pw *` directly would be root-equivalent (any uid/home),
+    # so the pinned helper is the least-privilege grant, exactly like
+    # cron_runner above. Sole final wildcard: sudo-rs compliant.
+    for args in "*"; do
+        printf '%s ALL=(root) NOPASSWD: %s/backend/venv/bin/python %s/backend/ftp_helper.py %s\n' "$SERVICE_USER" "$INSTALL_DIR" "$INSTALL_DIR" "$args"
+    done
+    # SSL page: same pinned-helper pattern for certbot runs,
+    # certificate placement, nginx vhost patching and the auto-renew
+    # timer/cron toggle (backend/ssl_helper.py, JSON on stdin).
+    for args in "*"; do
+        printf '%s ALL=(root) NOPASSWD: %s/backend/venv/bin/python %s/backend/ssl_helper.py %s\n' "$SERVICE_USER" "$INSTALL_DIR" "$INSTALL_DIR" "$args"
+    done
 }
 
 install_sudoers_dropin() { # install/refresh $SUDOERS_FILE (root:root, 0440)
     local tmp_file=""
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would install sudoers drop-in $SUDOERS_FILE (root:root, mode 0440) granting $SERVICE_USER NOPASSWD for only the firewall/ip commands the backend runs, plus bash -l for the web terminal, nginx -t / systemctl reload nginx for WAF config applies, and the pinned crontab + cron_runner entries for the Cron page:"
+        info "Would install sudoers drop-in $SUDOERS_FILE (root:root, mode 0440) granting $SERVICE_USER NOPASSWD for only the firewall/ip commands the backend runs, plus bash -l for the web terminal, nginx -t / systemctl reload nginx for WAF config applies, the pinned crontab + cron_runner entries for the Cron page, and the pinned ftp_helper.py / ssl_helper.py lines for the FTP/SSL pages:"
         render_sudoers_dropin
         if [ -n "$SUDOERS_SKIPPED" ]; then
             info "Skipped (binary absent on this host, entries omitted):${SUDOERS_SKIPPED}"
@@ -1839,6 +1883,203 @@ ensure_cron_runtime() {
 }
 
 # ---------------------------------------------------------------------------
+# FTP page runtime (best effort, warn-only): Pure-FTPd + the lmpftp
+# system user virtual FTP accounts map to. A failure here warns but
+# never fails the install/repair (the FTP page reports installed=false
+# until it is fixed; re-run --repair to retry) — the GeoIP warn-only
+# pattern. Idempotent: package install is skipped when pure-pw is
+# already present. The service is enabled but only STARTED on first
+# setup (no /etc/pure-ftpd/.lmp-managed marker yet), through the
+# backend helper so it comes up with the hardened panel config
+# (anonymous off, chroot on, PureDB-only auth), never distro defaults;
+# on repair the admin's chosen running/stopped state and settings are
+# left exactly as they are.
+# ---------------------------------------------------------------------------
+ensure_ftp_runtime() {
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would ensure Pure-FTPd is present (best effort, warn-only): install pure-ftpd if pure-pw is missing, create the lmpftp system user, systemctl enable pure-ftpd, and on first setup apply the hardened default config + start it via backend/ftp_helper.py."
+        return 0
+    fi
+    if ! command -v pure-pw >/dev/null 2>&1; then
+        info "Pure-FTPd is not installed; installing pure-ftpd (FTP page)."
+        if [ "$OS_FAMILY" = "debian" ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y pure-ftpd \
+                || warn "Could not install pure-ftpd; the FTP page will report it missing until it is installed (re-run --repair to retry)."
+        else
+            dnf install -y pure-ftpd \
+                || warn "Could not install pure-ftpd (RHEL family: it ships in EPEL); the FTP page will report it missing until it is installed (re-run --repair to retry)."
+        fi
+    fi
+    if ! id -u lmpftp >/dev/null 2>&1; then
+        useradd --system --home-dir /home/ftp --shell /usr/sbin/nologin lmpftp 2>/dev/null \
+            || useradd --system --home-dir /home/ftp --shell /sbin/nologin lmpftp 2>/dev/null \
+            || warn "Could not create the lmpftp system user; FTP account creation will fail until it exists."
+    fi
+    mkdir -p /etc/pure-ftpd /home/ftp 2>/dev/null \
+        || warn "Could not create /etc/pure-ftpd and /home/ftp."
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl enable pure-ftpd >/dev/null 2>&1 \
+            || warn "Could not enable the pure-ftpd service."
+    fi
+    if command -v pure-pw >/dev/null 2>&1 \
+            && [ ! -f /etc/pure-ftpd/.lmp-managed ] \
+            && [ -f "$INSTALL_DIR/backend/ftp_helper.py" ]; then
+        # First setup: hardened defaults (port 21, passive
+        # 39000-40000, FTPS off until the admin enables it) + start.
+        if printf '{"command":"service","action":"start","settings":{"port":21,"passive_min":39000,"passive_max":40000,"max_clients":50,"ftps_enabled":false,"force_tls":false},"domain_hint":"%s"}' "${SITE_HOST:-}" \
+                | python3 "$INSTALL_DIR/backend/ftp_helper.py" >/dev/null 2>&1; then
+            info "Pure-FTPd configured (anonymous off, chroot on, PureDB auth) and started."
+        else
+            warn "Pure-FTPd is installed but the first hardened-config start did not succeed; start it from the panel FTP page (it applies the config first)."
+        fi
+    fi
+    # FTPS combined-PEM refresh on certbot renewal: when FTPS uses the
+    # panel's Let's Encrypt cert, a renewal must rebuild
+    # /etc/pure-ftpd/pure-ftpd.pem or FTPS keeps serving the old cert.
+    if [ -d /etc/letsencrypt/renewal-hooks/deploy ]; then
+        cat > /etc/letsencrypt/renewal-hooks/deploy/license-manager-ftp.sh <<'HOOK' 2>/dev/null || warn "Could not write the certbot deploy hook for the FTPS certificate refresh."
+#!/bin/sh
+# LicenseManagerPro: refresh Pure-FTPd's combined PEM after a
+# Let's Encrypt renewal (only when FTPS uses the LE certificate).
+[ "$(cat /etc/pure-ftpd/.lmp-ssl-source 2>/dev/null)" = "letsencrypt" ] || exit 0
+for d in /etc/letsencrypt/live/*/; do
+    if [ -f "$d/fullchain.pem" ] && [ -f "$d/privkey.pem" ]; then
+        umask 077
+        cat "$d/fullchain.pem" "$d/privkey.pem" > /etc/pure-ftpd/pure-ftpd.pem.tmp \
+            && mv /etc/pure-ftpd/pure-ftpd.pem.tmp /etc/pure-ftpd/pure-ftpd.pem
+        break
+    fi
+done
+systemctl is-active --quiet pure-ftpd && systemctl restart pure-ftpd
+exit 0
+HOOK
+        chmod 755 /etc/letsencrypt/renewal-hooks/deploy/license-manager-ftp.sh 2>/dev/null || true
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# SSL page runtime (best effort, warn-only): certbot (Step 1 installs
+# it as a hard requirement; this heals a repair host where it was
+# removed), the custom-certificate directory, and the auto-renew
+# timer. Never fails the install/repair.
+# ---------------------------------------------------------------------------
+ensure_ssl_runtime() {
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would ensure certbot is present (best effort, warn-only), create /etc/license-manager/ssl, and enable certbot.timer when the unit exists."
+        return 0
+    fi
+    if ! command -v certbot >/dev/null 2>&1; then
+        info "certbot is not installed; installing it (SSL page)."
+        if [ "$OS_FAMILY" = "debian" ]; then
+            apt-get install -y certbot python3-certbot-nginx \
+                || warn "Could not install certbot; Let's Encrypt apply/renew from the SSL page will fail until it is installed."
+        else
+            dnf install -y certbot python3-certbot-nginx \
+                || warn "Could not install certbot; Let's Encrypt apply/renew from the SSL page will fail until it is installed."
+        fi
+    fi
+    mkdir -p /etc/license-manager/ssl 2>/dev/null \
+        || warn "Could not create /etc/license-manager/ssl (custom certificate storage)."
+    chmod 755 /etc/license-manager /etc/license-manager/ssl 2>/dev/null || true
+    if command -v systemctl >/dev/null 2>&1 \
+            && systemctl cat certbot.timer >/dev/null 2>&1; then
+        systemctl enable --now certbot.timer >/dev/null 2>&1 \
+            || warn "Could not enable certbot.timer; certificate auto-renew may be off (toggle it on the SSL page)."
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Daily WAF database update (2026-12-15, Reza: "every day at 8 in the
+# morning check and update them"): systemd timer + oneshot service
+# refreshing ALL threat feeds (FireHOL, Spamhaus DROP v4+v6, Tor,
+# IPsum) and the GeoIP country database at 08:00 server local time.
+# The service runs backend/feed_updater.py as the panel user (the
+# files live in $INSTALL_DIR/waf, owned by $SERVICE_USER; no root or
+# sudo needed). Idempotent on repair (units rewritten only when
+# changed), warn-only: a timer problem never breaks the install, the
+# WAF worker's stale-feed safety net and the manual panel update
+# still cover refreshes.
+# ---------------------------------------------------------------------------
+render_feed_update_service() {
+    cat <<EOF
+[Unit]
+Description=LicenseManagerPro WAF threat-feed + GeoIP database update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=$SERVICE_USER
+WorkingDirectory=$INSTALL_DIR/backend
+ExecStart=$INSTALL_DIR/backend/venv/bin/python $INSTALL_DIR/backend/feed_updater.py
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+render_feed_update_timer() {
+    cat <<EOF
+[Unit]
+Description=Daily 08:00 LicenseManagerPro WAF database update
+
+[Timer]
+OnCalendar=*-*-* 08:00:00
+Persistent=true
+Unit=license-manager-feed-update.service
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+ensure_feed_update_timer() {
+    local service_file="/etc/systemd/system/license-manager-feed-update.service"
+    local timer_file="/etc/systemd/system/license-manager-feed-update.timer"
+    local tmp_file=""
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would install the daily 08:00 WAF database update timer (best effort, warn-only): $service_file + $timer_file (OnCalendar=*-*-* 08:00:00, Persistent=true), then systemctl daemon-reload && systemctl enable --now license-manager-feed-update.timer:"
+        render_feed_update_service
+        render_feed_update_timer
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "systemctl not found; the daily 08:00 WAF database update timer was not installed (the WAF worker safety net still refreshes stale feeds)."
+        return 0
+    fi
+    for pair in "service:$service_file" "timer:$timer_file"; do
+        tmp_file="$(mktemp 2>/dev/null)" || tmp_file=""
+        if [ -z "$tmp_file" ]; then
+            warn "Could not create a temp file for the feed-update ${pair%%:*} unit; daily 08:00 update timer skipped."
+            return 0
+        fi
+        if [ "${pair%%:*}" = "service" ]; then
+            render_feed_update_service > "$tmp_file"
+        else
+            render_feed_update_timer > "$tmp_file"
+        fi
+        if [ -f "${pair#*:}" ] && cmp -s "$tmp_file" "${pair#*:}"; then
+            rm -f "$tmp_file"
+            continue
+        fi
+        chmod 644 "$tmp_file" || true
+        if ! mv "$tmp_file" "${pair#*:}"; then
+            rm -f "$tmp_file"
+            warn "Could not install ${pair#*:}; daily 08:00 WAF database update timer skipped (re-run --repair to retry)."
+            return 0
+        fi
+    done
+    systemctl daemon-reload >/dev/null 2>&1 \
+        || warn "systemctl daemon-reload failed after installing the feed-update units."
+    if systemctl enable --now license-manager-feed-update.timer >/dev/null 2>&1; then
+        info "Daily WAF database update timer enabled (08:00 server local time)."
+    else
+        warn "Could not enable license-manager-feed-update.timer; WAF databases will not auto-update at 08:00 until it is enabled."
+    fi
+    return 0
+}
+
+# ---------------------------------------------------------------------------
 # Step 3 - service user + ownership
 # ---------------------------------------------------------------------------
 step "Step 3/10 - Creating the service user '$SERVICE_USER' + sudoers drop-in"
@@ -1863,6 +2104,11 @@ fi
 # Cron runtime first (installs the cron package when missing), so
 # the sudoers render below can resolve the crontab binary path.
 ensure_cron_runtime
+
+# FTP + SSL page runtimes (warn-only, see the function comments).
+ensure_ftp_runtime
+ensure_ssl_runtime
+ensure_feed_update_timer
 
 # Sudoers drop-in (firewall / network / web terminal / WAF apply /
 # Cron page): fresh installs AND on --repair, so a repaired panel
@@ -2508,7 +2754,25 @@ fi
 step "Step 10/10 - HTTPS, first admin account, summary"
 
 HTTPS_OK=0
-if [ "$USE_HTTPS" = "yes" ]; then
+# SSL page: a custom certificate applied from the panel must survive
+# repair — Step 8 rewrote the vhost (plain HTTP) and certbot would
+# switch it back to Let's Encrypt. When the recorded source is
+# custom, skip certbot and re-apply the stored custom cert instead
+# (warn-only; the helper gates on nginx -t and rolls back on failure).
+SSL_SOURCE=""
+[ -f /etc/license-manager/ssl/source ] && SSL_SOURCE="$(cat /etc/license-manager/ssl/source 2>/dev/null || true)"
+if [ "$SSL_SOURCE" = "custom" ] && [ -f "$INSTALL_DIR/backend/ssl_helper.py" ]; then
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would skip certbot (panel SSL source is a custom certificate) and re-apply it via backend/ssl_helper.py (reapply)."
+        HTTPS_OK=1
+    elif printf '{"command":"reapply","domain_hint":"%s"}' "${SITE_HOST:-}" \
+            | python3 "$INSTALL_DIR/backend/ssl_helper.py" >/dev/null 2>&1; then
+        HTTPS_OK=1
+        info "Custom SSL certificate re-applied (certbot skipped)."
+    else
+        warn "Could not re-apply the custom SSL certificate; the site may be on plain HTTP. Re-apply it from the panel SSL page."
+    fi
+elif [ "$USE_HTTPS" = "yes" ]; then
     if [ "$DRY_RUN" = "1" ]; then
         info "Would run: certbot --nginx -d $SITE_HOST --non-interactive --agree-tos --email $ADMIN_EMAIL --redirect"
         info "(Requires the domain to already resolve to this server; certbot rewrites the Nginx vhost for SSL.)"
@@ -2523,6 +2787,15 @@ if [ "$USE_HTTPS" = "yes" ]; then
             # re-insert (nginx -t gated, revert + warn on failure)
             # if not. Never fails the install.
             ensure_waf_include_after_certbot
+            # SSL page choices (force-HTTPS / HSTS) recorded by the
+            # panel survive repair: re-apply them over the
+            # certbot-rewritten vhost (warn-only, rollback-gated).
+            if [ -f "$INSTALL_DIR/backend/ssl_helper.py" ] \
+                    && [ -f /etc/license-manager/ssl/settings.json ]; then
+                printf '{"command":"reapply","domain_hint":"%s"}' "${SITE_HOST:-}" \
+                    | python3 "$INSTALL_DIR/backend/ssl_helper.py" >/dev/null 2>&1 \
+                    || warn "Could not re-apply the panel SSL settings (force-HTTPS/HSTS); check them on the SSL page."
+            fi
         else
             warn "certbot did not succeed. The site stays on plain HTTP for now."
             warn "Check that $SITE_HOST resolves to this server, then run: sudo certbot --nginx -d $SITE_HOST"

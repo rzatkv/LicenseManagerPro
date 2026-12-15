@@ -47,6 +47,8 @@ from routers import (
     waf,
     waf_challenge,
     cron,
+    ftp,
+    ssl,
     terminal,
     users,
     webhooks,
@@ -380,6 +382,8 @@ app.include_router(waf.router, prefix="/api/waf", tags=["WAF"])
 app.include_router(waf_challenge.router, prefix="/api/waf/challenge",
                    tags=["WAF Challenge"])
 app.include_router(cron.router, prefix="/api/cron", tags=["Cron"])
+app.include_router(ftp.router, prefix="/api/ftp", tags=["FTP"])
+app.include_router(ssl.router, prefix="/api/ssl", tags=["SSL"])
 
 
 @app.get("/", tags=["Health Check"])

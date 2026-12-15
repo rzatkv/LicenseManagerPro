@@ -181,6 +181,26 @@ ALL_PERMISSIONS: list[str] = sorted(
         # cron mutation + Execute now stays main-admin-only
         # regardless of cron:read.
         "cron:read",
+        # FTP round: categorized permissions for the Pure-FTPd page.
+        # Same pattern as cron:read — NO built-in role gets any of
+        # them by default; only the admin role holds them via "*";
+        # the main admin grants them per role in Roles. Each key
+        # grants only its slice (read / create / update+reset /
+        # delete / service+settings+SSL / logs), server-enforced on
+        # every /api/ftp endpoint.
+        "ftp:read",
+        "ftp:create",
+        "ftp:update",
+        "ftp:delete",
+        "ftp:service",
+        "ftp:logs",
+        # SSL page round (panel HTTPS certificate, aaPanel-style):
+        # same pattern — default none, main admin via "*". ssl:read
+        # = status, ssl:apply = Let's Encrypt apply/renew + custom
+        # upload, ssl:settings = auto-renew / force-HTTPS / HSTS.
+        "ssl:read",
+        "ssl:apply",
+        "ssl:settings",
     }
 )
 

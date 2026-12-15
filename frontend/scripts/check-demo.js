@@ -111,12 +111,13 @@ function check(name, cond, extra) {
   // 9. Audit logs seeded with the full contract shape: 5 legacy rows +
   // 11 per-channel send rows (v3.0 per-channel logs) + 17 scoped
   // firewall/network/database rows (audit-logs round) + 3 scoped
-  // terminal rows (terminal round), 36 total.
+  // terminal rows (terminal round) + 4 scoped ftp rows (FTP round)
+  // + 2 scoped ssl rows (SSL round), 42 total.
   const a1 = await mockRequest("GET", "/audit-logs?skip=0&limit=10");
   const row = a1.items && a1.items[0];
   const shapeOk = row && ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in row);
   const allShapeOk = (a1.items || []).every((r) => ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in r));
-  check("audit logs seeded (36 rows: 5 legacy + 11 channel + 20 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 36 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
+  check("audit logs seeded (42 rows: 5 legacy + 11 channel + 26 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 42 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
   // 9b. Channel filter separates the streams (v3.0 per-channel logs).
   const aEmail = await mockRequest("GET", "/audit-logs?channel=email&skip=0&limit=50");
   check("audit logs channel=email returns only email rows", aEmail.items && aEmail.items.length > 0 && aEmail.items.every((r) => (r.action || "").startsWith("notify.email_")), JSON.stringify(aEmail && aEmail.total));
@@ -126,9 +127,9 @@ function check(name, cond, extra) {
   const aLic = await mockRequest("GET", "/audit-logs?entity=license&skip=0&limit=10");
   check("audit logs entity=license filters", aLic.items && aLic.items.length > 0 && aLic.items.every((r) => r.entity === "license"), JSON.stringify(aLic && aLic.total));
   // 11. Audit logs: actor filter (1 legacy + 2 scoped firewall rows +
-  // 1 scoped terminal row).
+  // 1 scoped terminal row + 1 ftp settings row + 1 ssl settings row).
   const aMgr = await mockRequest("GET", "/audit-logs?actor=manager@demo.com&skip=0&limit=10");
-  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 4 && aMgr.items.every((r) => r.actor_email === "manager@demo.com"), JSON.stringify(aMgr && aMgr.total));
+  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 6 && aMgr.items.every((r) => r.actor_email === "manager@demo.com"), JSON.stringify(aMgr && aMgr.total));
 
   // 12. Mutation appends product.create
   const before = (await mockRequest("GET", "/audit-logs?skip=0&limit=1")).total;
@@ -1181,7 +1182,7 @@ function check(name, cond, extra) {
   const monitorPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "monitor", "page.js"), "utf8");
   const monitorViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Monitor.js"), "utf8");
   check("monitor route is PermissionRoute monitor:read", monitorPageSrc.includes('permission="monitor:read"') && monitorPageSrc.includes('from "../../../views/Monitor"'));
-  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
+  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/ftp", "/ssl", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
   check("monitor i18n keys exist in en + fa", translationsSrc.includes('"nav.monitor": "System Monitor"') && translationsSrc.includes('"nav.monitor": "مانیتورینگ سیستم"') && translationsSrc.includes('"roles.perm.monitorRead": "View system monitor"') && translationsSrc.includes('"roles.perm.monitorRead": "مشاهده مانیتورینگ سیستم"') && translationsSrc.includes('"monitor.loadAverage": "Load Average"') && translationsSrc.includes('"monitor.loadAverage": "میانگین بار"') && translationsSrc.includes('"monitor.daysToSave": "Days to save"') && translationsSrc.includes('"monitor.daysToSave": "روزهای نگهداری داده"'));
   check("monitor view wires the four endpoints and never imports demoData", monitorViewSrc.includes('get("/monitor/status")') && monitorViewSrc.includes("/monitor/history?from=") && monitorViewSrc.includes('put("/monitor/settings"') && monitorViewSrc.includes('post("/monitor/clear"') && !monitorViewSrc.includes("demoData"));
   const monPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1229,7 +1230,7 @@ function check(name, cond, extra) {
   const wafPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "waf", "page.js"), "utf8");
   const wafViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Waf.js"), "utf8");
   check("waf route is PermissionRoute waf:read", wafPageSrc.includes('permission="waf:read"') && wafPageSrc.includes('from "../../../views/Waf"'));
-  check("menu: WAF sits after System Monitor in Control Center", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/waf"') && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/firewall"') && layoutSrc.includes('hasPermission("waf:read")') && layoutSrc.includes('t("nav.waf")'));
+  check("menu: WAF sits after System Monitor in Control Center", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/waf"') && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/ftp", "/ssl", "/firewall"') && layoutSrc.includes('hasPermission("waf:read")') && layoutSrc.includes('t("nav.waf")'));
   check("waf i18n keys exist in en + fa", translationsSrc.includes('"nav.waf": "WAF"') && translationsSrc.includes('"roles.perm.wafRead": "View WAF"') && translationsSrc.includes('"roles.perm.wafRead": "مشاهده WAF"') && translationsSrc.includes('"waf.tabOverview": "Overview"') && translationsSrc.includes('"waf.tabOverview": "نمای کلی"') && translationsSrc.includes('"waf.tabAttackMap": "Attack Map"') && translationsSrc.includes('"waf.tabAttackMap": "نقشه حمله"') && translationsSrc.includes('"waf.tabGlobal": "سراسری"'));
   check("waf view wires status/settings and never imports demoData", wafViewSrc.includes('get("/waf/status")') && wafViewSrc.includes('put("/waf/settings"') && !wafViewSrc.includes("demoData"));
   const wafPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1244,6 +1245,12 @@ function check(name, cond, extra) {
   const wafChallengeSaved = await mockRequest("PUT", "/waf/settings", {challenge: wafChallenge});
   check("waf challenge settings persist nested object", wafChallengeSaved.settings.challenge.cookie_hours === 48 && wafChallengeSaved.settings.challenge.sources.tor === false && wafChallengeSaved.settings.challenge.sources.threat_feeds === true && wafChallengeSaved.apply.ok === true);
   await mockRequest("PUT", "/waf/settings", {challenge: wafStatus.settings.challenge});
+  check("waf threat feeds carry last_attempt_at/last_error + next_update_at (daily 08:00)", !!wafStatus.next_update_at && !Number.isNaN(Date.parse(wafStatus.next_update_at)) && !!wafStatus.challenge.next_update_at && !Number.isNaN(Date.parse(wafStatus.challenge.next_update_at)), JSON.stringify(wafStatus.next_update_at));
+  check("waf threat feed attempts simulated (Tor downloaded, no error)", wafStatus.challenge.feeds.every((f) => f.last_attempt_at && !Number.isNaN(Date.parse(f.last_attempt_at)) && f.last_error === null) && wafStatus.challenge.feeds.some((f) => f.name === "tor" && f.available === true), JSON.stringify(wafStatus.challenge.feeds));
+  const wafFeedsUpdated = await mockRequest("POST", "/waf/threat-feeds/update", {});
+  check("waf threat-feeds update-now mock succeeds with feeds + next_update_at", wafFeedsUpdated.ok === true && Array.isArray(wafFeedsUpdated.feeds) && wafFeedsUpdated.feeds.length === 4 && wafFeedsUpdated.feeds.every((f) => f.available === true && f.last_error === null && f.last_attempt_at) && !!wafFeedsUpdated.next_update_at, JSON.stringify(wafFeedsUpdated));
+  const wafStatusAfterFeedUpdate = await mockRequest("GET", "/waf/status");
+  check("waf status reflects manual feed update attempt", wafStatusAfterFeedUpdate.challenge.feeds.every((f) => Math.abs(Date.parse(f.last_attempt_at) - Date.now()) < 60000), JSON.stringify(wafStatusAfterFeedUpdate.challenge.feeds));
   const wafLists = await mockRequest("GET", "/waf/lists/ip-blacklist");
   check("waf ip-blacklist seeds entries", Array.isArray(wafLists.items) && wafLists.items.length >= 2 && wafLists.items[0].value && "end_value" in wafLists.items[0]);
   const wafAdded = await mockRequest("POST", "/waf/lists/ip-blacklist", {value: "203.0.113.99", remarks: "check-demo"});
@@ -1327,7 +1334,7 @@ function check(name, cond, extra) {
   const cronViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Cron.js"), "utf8");
   const cronTasksSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "cron", "Tasks.js"), "utf8");
   check("cron route is PermissionRoute cron:read", cronPageSrc.includes('permission="cron:read"') && cronPageSrc.includes('from "../../../views/Cron"'));
-  check("menu: Cron sits after WAF in Control Center", layoutSrc.indexOf('to: "/waf"') !== -1 && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/cron"') && layoutSrc.indexOf('to: "/cron"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/firewall"') && layoutSrc.includes('hasPermission("cron:read")') && layoutSrc.includes('t("nav.cron")') && layoutSrc.includes("Clock"));
+  check("menu: Cron sits after WAF in Control Center", layoutSrc.indexOf('to: "/waf"') !== -1 && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/cron"') && layoutSrc.indexOf('to: "/cron"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/ftp", "/ssl", "/firewall"') && layoutSrc.includes('hasPermission("cron:read")') && layoutSrc.includes('t("nav.cron")') && layoutSrc.includes("Clock"));
   check("cron i18n keys exist in en + fa", translationsSrc.includes('"nav.cron": "Cron"') && translationsSrc.includes('"nav.cron": "کرون"') && translationsSrc.includes('"roles.perm.cronRead": "View cron tasks"') && translationsSrc.includes('"roles.perm.cronRead": "مشاهده تسک‌های کرون"') && translationsSrc.includes('"cron.tabTasks": "Cron Tasks"') && translationsSrc.includes('"cron.tabTasks": "تسک‌های کرون"') && translationsSrc.includes('"cron.tabScheduling": "زمان‌بندی تسک"') && translationsSrc.includes('"cron.tabScripts": "کتابخانه اسکریپت"') && translationsSrc.includes('"cron.summary.daily": "هر روز ساعت {time}"'));
   check("cron views wire the endpoints and never import demoData", cronTasksSrc.includes('get("/cron/tasks")') && cronTasksSrc.includes('post("/cron/tasks"') && cronTasksSrc.includes("/toggle") && cronTasksSrc.includes("/execute") && cronTasksSrc.includes("/logs") && !cronViewSrc.includes("demoData") && !cronTasksSrc.includes("demoData"));
   const cronPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1383,6 +1390,73 @@ function check(name, cond, extra) {
   let cronMgrCreate403 = false;
   try { await mockRequest("POST", "/cron/tasks", {name: "x", type: "shell", cycle: {kind: "daily", minute: 0, hour: 1}, execute_user: "root", script: "echo"}); } catch (e) { cronMgrCreate403 = e.status === 403; }
   check("manager cannot create cron tasks (403)", cronMgrCreate403);
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+
+  // ---- FTP + FTPS (FTP round) -------------------------------------------
+  const ftpStatus = await mockRequest("GET", "/ftp/status");
+  check("ftp status running with accounts", ftpStatus.running === true && ftpStatus.accounts_count >= 3);
+  const ftpAccounts = await mockRequest("GET", "/ftp/accounts");
+  check("ftp accounts seeded", Array.isArray(ftpAccounts.accounts) && ftpAccounts.accounts.length >= 3);
+  const ftpCreated = await mockRequest("POST", "/ftp/accounts", {username: "checkftp", password: "check-password-1", home_dir: null, quota_mb: 100, bandwidth_kbps: null, enabled: true});
+  check("ftp account create + default home", ftpCreated.account.username === "checkftp" && ftpCreated.account.home_dir === "/home/ftp/checkftp");
+  let ftpDup400 = false;
+  try { await mockRequest("POST", "/ftp/accounts", {username: "checkftp", password: "check-password-1"}); } catch (e) { ftpDup400 = e.status === 400; }
+  check("ftp duplicate username 400", ftpDup400);
+  const ftpUpdated = await mockRequest("PUT", "/ftp/accounts/checkftp", {home_dir: "/home/ftp/checkftp", quota_mb: null, bandwidth_kbps: 256, enabled: false});
+  check("ftp account update", ftpUpdated.account.quota_mb === null && ftpUpdated.account.enabled === false);
+  const ftpPw = await mockRequest("POST", "/ftp/accounts/checkftp/password", {password: "new-password-2"});
+  check("ftp password reset ok, no password echoed", ftpPw.ok === true && !JSON.stringify(ftpPw).includes("new-password-2"));
+  const ftpStopped = await mockRequest("POST", "/ftp/service/stop", {});
+  check("ftp service stop", ftpStopped.running === false);
+  const ftpStarted = await mockRequest("POST", "/ftp/service/start", {});
+  check("ftp service start", ftpStarted.running === true);
+  const ftpSettings = await mockRequest("PUT", "/ftp/settings", {port: 21, passive_min_port: 39000, passive_max_port: 40000, max_clients: 50, ftps_enabled: true, force_tls: true});
+  check("ftp settings save incl. FTPS", ftpSettings.settings.force_tls === true);
+  const ftpSsl = await mockRequest("GET", "/ftp/ssl");
+  check("ftp ssl letsencrypt status", ftpSsl.source === "letsencrypt" && ftpSsl.enabled === true && ftpSsl.days_left > 0 && ftpSsl.expired === false);
+  let ftpSslBad400 = false;
+  try { await mockRequest("POST", "/ftp/ssl/custom", {cert_pem: "nope", key_pem: "nope"}); } catch (e) { ftpSslBad400 = e.status === 400; }
+  check("ftp ssl custom invalid PEM 400", ftpSslBad400);
+  const ftpSslCustom = await mockRequest("POST", "/ftp/ssl/custom", {cert_pem: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----", key_pem: "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----"});
+  check("ftp ssl custom upload", ftpSslCustom.source === "custom" && !JSON.stringify(ftpSslCustom).includes("PRIVATE KEY"));
+  const ftpSslDeleted = await mockRequest("DELETE", "/ftp/ssl/custom");
+  check("ftp ssl custom delete clears FTPS", ftpSslDeleted.source === "none" && ftpSslDeleted.enabled === false);
+  const ftpSslLe = await mockRequest("POST", "/ftp/ssl/use-letsencrypt", {});
+  check("ftp ssl back to letsencrypt", ftpSslLe.source === "letsencrypt");
+  const ftpLogs = await mockRequest("GET", "/ftp/logs?page=1&per_page=2&search=shopfiles");
+  check("ftp logs paged + searched", ftpLogs.total >= 2 && ftpLogs.items.length === 2);
+  const ftpAudit = await mockRequest("GET", "/audit-logs?scope=ftp&skip=0&limit=5");
+  check("ftp audit scope rows", ftpAudit.total >= 4 && ftpAudit.items.every((l) => l.action.startsWith("ftp.")));
+  const ftpDeleted = await mockRequest("DELETE", "/ftp/accounts/checkftp");
+  check("ftp account delete", ftpDeleted.ok === true);
+  const permList = await mockRequest("GET", "/roles/permissions");
+  const permArr = Array.isArray(permList) ? permList : permList.permissions;
+  check("ftp+ssl permissions catalogued", ["ftp:read", "ftp:create", "ftp:update", "ftp:delete", "ftp:service", "ftp:logs", "ssl:read", "ssl:apply", "ssl:settings"].every((p) => permArr.includes(p)));
+
+  // ---- SSL (SSL round) ----------------------------------------------------
+  const sslStatus = await mockRequest("GET", "/ssl/status");
+  check("ssl status letsencrypt, future expiry", sslStatus.type === "letsencrypt" && sslStatus.days_left > 0 && sslStatus.expired === false && sslStatus.domain);
+  const sslSettings = await mockRequest("PUT", "/ssl/settings", {auto_renew: true, force_https: true, hsts: true});
+  check("ssl settings toggles", sslSettings.hsts === true && sslSettings.force_https === true);
+  let sslBad400 = false;
+  try { await mockRequest("POST", "/ssl/custom", {cert_pem: "nope", key_pem: "nope"}); } catch (e) { sslBad400 = e.status === 400; }
+  check("ssl custom invalid PEM 400", sslBad400);
+  const sslCustom = await mockRequest("POST", "/ssl/custom", {cert_pem: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----", key_pem: "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----", chain_pem: null});
+  check("ssl custom upload, key never echoed", sslCustom.type === "custom" && !JSON.stringify(sslCustom).includes("PRIVATE KEY"));
+  const sslRenewed = await mockRequest("POST", "/ssl/renew", {});
+  check("ssl renew", sslRenewed.ok === true && sslRenewed.days_left > 300);
+  const sslLe = await mockRequest("POST", "/ssl/letsencrypt", {email: "admin@example.com"});
+  check("ssl letsencrypt request", sslLe.type === "letsencrypt" && sslLe.days_left > 80);
+  const sslAudit = await mockRequest("GET", "/audit-logs?scope=ssl&skip=0&limit=5");
+  check("ssl audit scope rows", sslAudit.total >= 2 && sslAudit.items.every((l) => l.action.startsWith("ssl.")));
+  // Manager holds neither ftp:read nor ssl:read.
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  let ftpMgr403 = false;
+  try { await mockRequest("GET", "/ftp/status"); } catch (e) { ftpMgr403 = e.status === 403; }
+  check("manager without ftp:read gets 403", ftpMgr403);
+  let sslMgr403 = false;
+  try { await mockRequest("GET", "/ssl/status"); } catch (e) { sslMgr403 = e.status === 403; }
+  check("manager without ssl:read gets 403", sslMgr403);
   await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
 
   console.log(`\n${passed} passed, ${failed} failed.`);

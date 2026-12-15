@@ -2007,10 +2007,12 @@ def _challenge_status() -> dict:
         return {
             "stats": waf_challenge.stats(),
             "feeds": threat_feeds.feed_status(),
+            # Next daily 08:00 (server local) timer run, epoch.
+            "next_update_at": threat_feeds.next_scheduled_update(),
         }
     except Exception:  # noqa: BLE001 - status must not 500 on this
         logger.exception("WAF challenge status failed")
-        return {"stats": {}, "feeds": []}
+        return {"stats": {}, "feeds": [], "next_update_at": None}
 
 
 # ---------------------------------------------------------------------------

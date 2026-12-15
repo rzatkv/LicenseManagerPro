@@ -45,8 +45,11 @@ def test_sudoers_entry_count_is_locked():
     # for both /bin/bash and /usr/bin/bash — see below) + 2 WAF specs
     # (systemctl "reload nginx", nginx "-t" — see below) + 5 Cron
     # specs (4 pinned crontab read/write + the runner "*" — see
-    # test_cron_entries below).
-    assert len(_sudoers_arg_specs()) == 57
+    # test_cron_entries below) + 2 pinned-helper specs (ftp_helper.py
+    # and ssl_helper.py "*", FTP/SSL pages — same pattern as the cron
+    # runner; granting pure-pw/certbot directly would be
+    # root-equivalent).
+    assert len(_sudoers_arg_specs()) == 59
 
 
 def test_waf_nginx_entries():

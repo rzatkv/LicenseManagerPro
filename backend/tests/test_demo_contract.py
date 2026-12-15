@@ -106,7 +106,7 @@ def test_permissions_match_demo_mock():
     assert m, "demo permission list not found"
     demo_perms = {"api_keys:create"} | set(re.findall(r'"([^"]+)"', m.group(1)))
     assert sorted(demo_perms) == ALL_PERMISSIONS
-    assert len(demo_perms) == 34  # + cron:read (Cron round)
+    assert len(demo_perms) == 43  # + ftp:* (6) + ssl:* (3)
 
 
 def test_manager_seed_matches_demo():

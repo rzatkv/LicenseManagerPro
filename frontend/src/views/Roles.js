@@ -42,6 +42,30 @@ function permLabelKey(perm) {
     return camel(resource) + actionCamel.charAt(0).toUpperCase() + actionCamel.slice(1);
 }
 
+/** Permission categories for the role editor (FTP round): the flat
+ * chip wall grouped by area, Control Center permissions together.
+ * Grouping is by the resource half of "resource:action"; anything
+ * unlisted lands in "other" so a new backend permission is never
+ * hidden from the checklist. Labels: roles.permGroup.* i18n keys. */
+const PERM_GROUPS = [
+    ["licenses", ["licenses", "products"]],
+    ["access", ["users", "roles", "api_keys", "blacklist", "audit"]],
+    ["settings", ["settings", "security", "sms", "email", "telegram", "notifications", "languages"]],
+    ["system", ["system", "dashboard", "downloads"]],
+    ["control", ["monitor", "waf", "cron", "ftp", "ssl", "firewall", "network", "database", "terminal"]],
+];
+
+function groupPermissions(permissions) {
+    const grouped = PERM_GROUPS.map(([id, resources]) => ({
+        id,
+        perms: permissions.filter((perm) => resources.includes(String(perm).split(":")[0])),
+    }));
+    const known = new Set(PERM_GROUPS.flatMap(([, resources]) => resources));
+    const other = permissions.filter((perm) => !known.has(String(perm).split(":")[0]));
+    if (other.length) grouped.push({id: "other", perms: other});
+    return grouped.filter((group) => group.perms.length > 0);
+}
+
 /** Admin-only page: list, create, edit and delete roles. */
 function Roles() {
     const {t} = useLanguage();
@@ -277,15 +301,20 @@ function Roles() {
                         <div className="field-label">{t("roles.permissions")}</div>
                         <p className="hint">{t("roles.selectPermissions")}</p>
                         {permissionsEditable ? (
-                            <ChipSelect
-                                ariaLabel={t("roles.permissions")}
-                                options={allPermissions.map((perm) => ({
-                                    value: perm,
-                                    label: permLabel(perm),
-                                }))}
-                                selected={formPermissions}
-                                onToggle={togglePermission}
-                            />
+                            groupPermissions(allPermissions).map((group) => (
+                                <div className="perm-group" key={group.id}>
+                                    <div className="perm-group-title">{t(`roles.permGroup.${group.id}`)}</div>
+                                    <ChipSelect
+                                        ariaLabel={t(`roles.permGroup.${group.id}`)}
+                                        options={group.perms.map((perm) => ({
+                                            value: perm,
+                                            label: permLabel(perm),
+                                        }))}
+                                        selected={formPermissions}
+                                        onToggle={togglePermission}
+                                    />
+                                </div>
+                            ))
                         ) : (
                             <div className="perm-pills">
                                 {formPermissions.map((perm) => (

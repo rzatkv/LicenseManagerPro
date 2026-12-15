@@ -195,9 +195,15 @@
 .waf-challenge-source-label { font-size: 14px; font-weight: 600; }
 .waf-challenge-subhead { margin: 16px 0 8px; font-size: 14px; }
 .waf-challenge-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.waf-challenge-feed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.waf-challenge-feed-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 0 8px; }
+.waf-challenge-feed-head .waf-challenge-subhead { margin: 0; }
+.waf-challenge-feed { padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; min-width: 0; }
 .waf-challenge-feed:last-child { border-bottom: none; }
+.waf-challenge-feed-main { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
 .waf-challenge-feed-name { margin-inline-end: auto; font-weight: 600; }
+.waf-challenge-feed-meta { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
+.waf-challenge-feed-error { color: var(--warning); }
+.waf-challenge-feed-error-raw { font-size: 12px; opacity: 0.85; word-break: break-all; unicode-bidi: isolate; }
 @media (max-width: 640px) {
     .waf-challenge-stats { grid-template-columns: 1fr; }
 }

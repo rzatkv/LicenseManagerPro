@@ -49,6 +49,8 @@ SCOPE_PREFIXES = {
     "network": "network.",
     "database": "database.",
     "terminal": "terminal.",
+    "ftp": "ftp.",
+    "ssl": "ssl.",
 }
 
 # Per-page scope -> the page's view permission. The terminal page is
@@ -59,6 +61,10 @@ SCOPE_PERMISSIONS = {
     "network": "network:read",
     "database": "database:read",
     "terminal": "terminal:use",
+    # FTP page: the audit-log tab follows the page view permission.
+    "ftp": "ftp:read",
+    # SSL page: same pattern.
+    "ssl": "ssl:read",
 }
 
 

@@ -429,5 +429,8 @@ def test_status_includes_challenge(waf_env, client, auth_headers):
         "challenged_today", "passed_today", "failed_today",
         "challenged_total", "passed_total", "failed_total"}
     assert {f["name"] for f in challenge["feeds"]} == {
-        "firehol", "spamhaus", "tor", "ipsum"}
+        "firehol", "spamhaus", "tor", "ipsum", "geoip"}
+    assert challenge["next_update_at"] > 0
+    assert all("last_attempt_at" in f and "last_error" in f
+               for f in challenge["feeds"])
     assert resp.json()["settings"]["challenge"]["enabled"] is False

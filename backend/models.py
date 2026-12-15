@@ -706,3 +706,34 @@ class CronLog(Base):
     output_tail: Mapped[str | None] = mapped_column(
         Text(16777215), nullable=True
     )
+
+
+class FtpAccount(Base):
+    """One Pure-FTPd virtual account (FTP page round).
+
+    Metadata only: the password lives exclusively in pure-ftpd's own
+    userdb (/etc/pure-ftpd/pureftpd.passwd, hashed by pure-pw) and is
+    NEVER stored here, returned by the API, or audit-logged.
+    ``quota_mb`` / ``bandwidth_kbps`` of 0 mean unlimited. New table,
+    so create_all() creates it on existing installs too (no Alembic —
+    see MonitorSample)."""
+
+    __tablename__ = "ftp_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(
+        String(32), unique=True, index=True, nullable=False
+    )
+    home_directory: Mapped[str] = mapped_column(String(1024), nullable=False)
+    quota_mb: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    bandwidth_kbps: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
+    )

@@ -1,0 +1,147 @@
+/* FTP page (FTP + FTPS round): aaPanel-style tab bar + glass cards,
+   theme variables only, RTL-safe (logical properties / flex). Mobile
+   standard (waf.css fixes): minmax(0, 1fr) grids and min-width: 0
+   children everywhere, so nothing overflows at 390px / 360px; wide
+   tables scroll inside their own wrap, never the page. */
+.ftp-container { padding: 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; min-width: 0; }
+.ftp-container h1 { flex-shrink: 0; margin: 0; }
+.ftp-container h2 { margin: 0 0 12px; font-size: 17px; }
+
+/* Main tab bar (scrolls horizontally on narrow screens). */
+.ftp-tabs {
+    display: flex; gap: 2px; padding: 6px; overflow-x: auto;
+    scrollbar-width: thin; min-width: 0;
+}
+.ftp-tabs button {
+    padding: 9px 16px; border: none; border-radius: 12px;
+    background: transparent; color: var(--muted);
+    font-family: inherit; font-size: 14px; font-weight: 600;
+    cursor: pointer; box-shadow: none; white-space: nowrap;
+    border-bottom: 2px solid transparent;
+}
+.ftp-tabs button:hover:not(:disabled) { box-shadow: none; filter: none; color: var(--text); }
+.ftp-tabs button.active { background: var(--accent-soft); color: var(--accent); border-bottom-color: var(--accent); }
+
+.ftp-card { padding: 16px 20px; min-width: 0; }
+.ftp-card-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px; min-width: 0;
+}
+.ftp-card-head h2 { margin: 0; }
+.ftp-card-head > button { margin-inline-start: auto; }
+.ftp-hint { color: var(--muted); font-size: 13px; margin: 4px 0 0; line-height: 1.8; }
+.ftp-not-installed { color: var(--warning); font-size: 14px; }
+.ftp-ssl-expired { color: var(--danger); }
+.ftp-ftps-hint { color: var(--accent); }
+
+/* Service / SSL status facts. */
+.ftp-status-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+    gap: 12px; min-width: 0;
+}
+.ftp-status-grid > div {
+    display: flex; flex-direction: column; gap: 4px; min-width: 0;
+    padding: 12px 14px; border: 1px solid var(--border);
+    border-radius: 14px; background: var(--surface-2);
+}
+.ftp-stat-label { color: var(--muted); font-size: 13px; font-weight: 600; }
+.ftp-stat-value { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+.ftp-service-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+/* Toolbar / search. */
+.ftp-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; min-width: 0; }
+.ftp-search {
+    flex: 1 1 200px; min-width: 0; padding: 9px 12px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 14px; box-sizing: border-box;
+}
+
+/* Tables scroll inside their wrap; the page itself never does. */
+.ftp-table-wrap { overflow-x: auto; min-width: 0; }
+.ftp-table { width: 100%; min-width: 760px; }
+.ftp-username { font-weight: 600; }
+.ftp-nowrap { white-space: nowrap; }
+.ftp-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+    direction: ltr; unicode-bidi: embed; display: inline-block;
+    max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; vertical-align: middle;
+}
+.ftp-status-cell { display: inline-flex; align-items: center; gap: 8px; }
+.ftp-row-actions { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.ftp-link-btn {
+    padding: 3px 8px; border: none; background: transparent; color: var(--accent);
+    font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    box-shadow: none; white-space: nowrap;
+}
+.ftp-link-btn:hover:not(:disabled) { box-shadow: none; filter: none; text-decoration: underline; }
+.ftp-link-btn.danger { color: var(--danger); }
+
+/* On/off switch (same shape as cron/WAF). */
+.ftp-switch {
+    width: 52px; height: 28px; padding: 3px; flex-shrink: 0;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface-2); cursor: pointer;
+    display: inline-flex; align-items: center;
+    transition: background 0.2s ease; box-shadow: none;
+}
+.ftp-switch:hover:not(:disabled) { box-shadow: none; filter: none; }
+.ftp-switch:disabled { opacity: 0.55; cursor: not-allowed; }
+.ftp-switch-knob {
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--muted-2); transition: transform 0.2s ease, background 0.2s ease;
+}
+.ftp-switch.on { background: var(--success); border-color: var(--success); }
+.ftp-switch.on .ftp-switch-knob { background: var(--on-accent); transform: translateX(24px); }
+[dir="rtl"] .ftp-switch.on .ftp-switch-knob { transform: translateX(-24px); }
+
+.ftp-toggle-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; min-width: 0; }
+.ftp-enabled-row { display: flex; align-items: center; gap: 10px; }
+
+/* Forms / popups. */
+.ftp-form { padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ftp-card .ftp-form { padding: 0; }
+.ftp-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); min-width: 0; }
+.ftp-form input, .ftp-form select, .ftp-form textarea {
+    padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px;
+    width: 100%; box-sizing: border-box; min-width: 0;
+}
+.ftp-form-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    gap: 12px; min-width: 0;
+}
+.ftp-form-grid > label { min-width: 0; }
+.ftp-password-row { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.ftp-password-row input { flex: 1 1 auto; min-width: 0; }
+.ftp-password-row button { flex-shrink: 0; }
+.ftp-icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 10px; }
+.ftp-pem {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    line-height: 1.6; resize: vertical; text-align: left;
+}
+[dir="rtl"] .ftp-pem::placeholder { direction: rtl; text-align: right; }
+.ftp-file-label { align-items: flex-start; }
+.ftp-file-btn { cursor: pointer; display: inline-flex; padding: 8px 14px; }
+.ftp-form-error { color: var(--danger); font-size: 14px; margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
+
+/* Connection-info popup rows. */
+.ftp-connection { padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ftp-connection-row {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;
+    padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: 12px; background: var(--surface-2);
+}
+.ftp-connection-value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+    flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+    .ftp-container { padding: 14px; }
+    .ftp-card { padding: 14px; }
+    .ftp-form { padding: 12px; }
+    .ftp-connection { padding: 12px; }
+    .ftp-mono { max-width: 150px; }
+}

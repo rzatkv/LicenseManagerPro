@@ -254,3 +254,112 @@ def ranges_for_country(code: str) -> list[tuple[str, str]]:
     if data is None:
         return []
     return list(data.by_country.get((code or "").upper(), []))
+
+
+# ---------------------------------------------------------------------------
+# Refresh (daily 08:00 timer / manual update; installer does the same
+# download at install/repair). Primary: MaxMind GeoLite2 country CSVs
+# via sapics/ip-location-db. Validated + atomic; failure keeps the
+# old file. DB-IP fallback stays installer-only (it mis-mapped
+# datacenter ranges; never downgrade a good GeoLite2 file to it).
+# ---------------------------------------------------------------------------
+
+GEOIP_BASE_URL = (
+    "https://github.com/sapics/ip-location-db/releases/download/latest")
+GEOIP_MIN_ROWS = 50000
+GEOIP_MAX_BYTES = 64 * 1024 * 1024
+GEOIP_TIMEOUT_SECONDS = 180
+
+
+def entry_count() -> int:
+    data = _data()
+    if data is None:
+        return 0
+    return sum(len(ranges) for ranges in data.by_country.values())
+
+
+def _download_bytes(url: str) -> bytes:
+    import urllib.request
+
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "LicenseManagerPro-WAF/1.0"})
+    with urllib.request.urlopen(
+            request, timeout=GEOIP_TIMEOUT_SECONDS) as response:
+        body = response.read(GEOIP_MAX_BYTES + 1)
+    if len(body) > GEOIP_MAX_BYTES:
+        raise ValueError(f"GeoIP file too large: {url}")
+    return body
+
+
+def _validate_country_csv(text: str, label: str) -> int:
+    """Row count of a start_ip,end_ip,CC CSV; ValueError with a short
+    reason for empty/HTML/truncated/malformed bodies."""
+    if not text or not text.strip():
+        raise ValueError(f"{label}: empty response")
+    head = text[:512].lstrip().lower()
+    if head.startswith("<") or "<html" in head:
+        raise ValueError(f"{label}: HTML error page instead of CSV")
+    rows = 0
+    for row in csv.reader(text.splitlines()):
+        if len(row) != 3:
+            raise ValueError(f"{label}: malformed row {row!r:.80}")
+        start_s, end_s, code = (c.strip() for c in row)
+        if len(code) != 2 or not code.isalpha() or not code.isupper():
+            raise ValueError(f"{label}: bad country code {code!r}")
+        try:
+            start = ipaddress.ip_address(start_s)
+            end = ipaddress.ip_address(end_s)
+        except ValueError:
+            raise ValueError(
+                f"{label}: bad IP range {start_s}-{end_s}") from None
+        if start.version != end.version or int(end) < int(start):
+            raise ValueError(f"{label}: inverted range {start_s}-{end_s}")
+        rows += 1
+    if rows < GEOIP_MIN_ROWS:
+        raise ValueError(
+            f"{label}: only {rows} rows (need >= {GEOIP_MIN_ROWS})")
+    return rows
+
+
+def refresh(downloader=None) -> dict:
+    """Download GeoLite2 v4+v6, validate, merge+gzip, atomically
+    replace geoip-country.csv.gz. Returns {ok, entries, error}; on
+    failure the old file stays. The parsed cache keys on mtime/size,
+    so the running panel picks the new data up without a restart
+    (nginx region rules regenerate on the next WAF apply; the timer
+    CLI and manual endpoint trigger one)."""
+    fetch = downloader or _download_bytes
+    current = entry_count()
+    try:
+        texts = []
+        total = 0
+        for label in ("ipv4", "ipv6"):
+            body = fetch(f"{GEOIP_BASE_URL}/geolite2-country-{label}.csv")
+            text = body.decode("utf-8", errors="replace") \
+                if isinstance(body, bytes) else body
+            total += _validate_country_csv(text, label)
+            texts.append(text)
+        if current and total < current * 0.5:
+            raise ValueError(
+                f"row count dropped from {current} to {total} "
+                "(truncated download?)")
+    except Exception as exc:  # noqa: BLE001 - warn-only by contract
+        logger.warning("GeoIP refresh failed: %s", exc)
+        return {"ok": False, "entries": current,
+                "error": str(exc)[:200]}
+    try:
+        directory = waf_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        path = geoip_path()
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        with gzip.open(tmp, "wt", encoding="utf-8") as fh:
+            for text in texts:
+                fh.write(text if text.endswith("\n") else text + "\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except OSError as exc:
+        logger.warning("GeoIP refresh write failed: %s", exc)
+        return {"ok": False, "entries": current,
+                "error": f"write failed: {exc}"[:200]}
+    logger.info("GeoIP refreshed: %d rows", total)
+    return {"ok": True, "entries": total, "error": None}

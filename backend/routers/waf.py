@@ -23,7 +23,7 @@ from models import (
     WafRegionRule,
     WafTrafficRule,
 )
-from services import geoip
+from services import geoip, threat_feeds
 from services import waf as waf_service
 from services.audit import log_audit
 from services.waf import WafValidationError
@@ -587,6 +587,23 @@ def import_config(body: dict = Body(...), db: Session = Depends(get_db),
         _bad(exc)
     return _mutate(db, current_user, "waf.import_config", None, {},
                    {"ok": True})
+
+
+@router.post("/threat-feeds/update")
+def update_threat_feeds(db: Session = Depends(get_db),
+                        current_user: User = Depends(require_admin)):
+    """Manual refresh of every threat feed + GeoIP (main-admin, like
+    every WAF mutation). Failures keep the previous data and are
+    reported per feed, never as a wholesale error."""
+    results = threat_feeds.refresh_all()
+    # Regenerate nginx region rules from the fresh GeoIP data; the
+    # lookup caches already picked the new files up via mtime.
+    return _mutate(
+        db, current_user, "waf.threat_feeds.update", None,
+        {"results": {name: r["ok"] for name, r in results.items()}},
+        {"results": results,
+         "feeds": threat_feeds.feed_status(),
+         "next_update_at": threat_feeds.next_scheduled_update()})
 
 
 @router.post("/restore-defaults")

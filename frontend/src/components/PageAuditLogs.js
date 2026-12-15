@@ -55,6 +55,21 @@ const ACTION_LABEL_KEYS = {
     "terminal.command": "audit.action.terminalCommand",
     "terminal.command.blocked": "audit.action.terminalCommandBlocked",
     "terminal.gate.verify": "audit.action.terminalVerify",
+    "ftp.account.create": "audit.action.ftpAccountCreate",
+    "ftp.account.update": "audit.action.ftpAccountUpdate",
+    "ftp.account.delete": "audit.action.ftpAccountDelete",
+    "ftp.account.password": "audit.action.ftpAccountPassword",
+    "ftp.service.start": "audit.action.ftpServiceStart",
+    "ftp.service.stop": "audit.action.ftpServiceStop",
+    "ftp.service.restart": "audit.action.ftpServiceRestart",
+    "ftp.settings.update": "audit.action.ftpSettingsUpdate",
+    "ftp.ssl.custom_upload": "audit.action.ftpSslCustomUpload",
+    "ftp.ssl.custom_delete": "audit.action.ftpSslCustomDelete",
+    "ftp.ssl.letsencrypt": "audit.action.ftpSslLetsEncrypt",
+    "ssl.letsencrypt": "audit.action.sslLetsEncrypt",
+    "ssl.renew": "audit.action.sslRenew",
+    "ssl.custom_upload": "audit.action.sslCustomUpload",
+    "ssl.settings.update": "audit.action.sslSettingsUpdate",
 };
 
 const EMPTY_FILTERS = {q: "", actor: "", action: "", fromDate: "", toDate: "", result: "", entityId: ""};

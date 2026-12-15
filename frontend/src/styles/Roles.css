@@ -128,3 +128,19 @@
         max-width: 180px;
     }
 }
+
+/* Permission categories in the role editor (FTP round). */
+.perm-group {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface-2);
+}
+
+.perm-group-title {
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 8px;
+}
