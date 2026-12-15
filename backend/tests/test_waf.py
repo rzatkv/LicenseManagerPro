@@ -151,11 +151,21 @@ def test_keyword_exempt_on_auth_paths_but_threats_are_not(
         outcome = waf_service.evaluate(
             db, "198.51.100.1", "POST", "/api/auth/admin-login", "Mozilla")
         assert outcome["blocked"] is False
-        # Same word elsewhere: keyword block.
-        outcome = waf_service.evaluate(
-            db, "198.51.100.1", "GET", "/admin/panel", "Mozilla")
-        assert outcome == {"blocked": True, "reason": "keyword",
-                           "action": "403"}
+        # Admin move (2026-12-15): the panel lives under /admin, so
+        # the leading /admin segment alone never keyword-blocks —
+        # every panel page passes with the word "admin" configured.
+        for uri in ("/admin", "/admin/login", "/admin/dashboard",
+                    "/admin/settings?tab=languages"):
+            outcome = waf_service.evaluate(
+                db, "198.51.100.1", "GET", uri, "Mozilla")
+            assert outcome["blocked"] is False, uri
+        # The word elsewhere in the URI still blocks (rest of path,
+        # query, and non-segment /administrator).
+        for uri in ("/admin/settings?next=admin", "/administrator"):
+            outcome = waf_service.evaluate(
+                db, "198.51.100.1", "GET", uri, "Mozilla")
+            assert outcome == {"blocked": True, "reason": "keyword",
+                               "action": "403"}, uri
         # A real attack pattern on an auth path still blocks.
         outcome = waf_service.evaluate(
             db, "198.51.100.1", "GET",

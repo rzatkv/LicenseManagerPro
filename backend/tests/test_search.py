@@ -32,7 +32,7 @@ def test_search_finds_license_by_key(client, auth_headers, seeded):
     assert response.status_code == 200, response.text
     assert len(response.json()["licenses"]) == 1
     assert response.json()["licenses"][0]["title"] == "SRCH-KEY-0001"
-    assert response.json()["licenses"][0]["link"] == "/licenses"
+    assert response.json()["licenses"][0]["link"] == "/admin/licenses"
 
 
 def test_search_finds_product_and_user(client, auth_headers, seeded):

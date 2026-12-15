@@ -1012,13 +1012,23 @@ def _generate(settings, lists, region, traffic, custom,
                 waf_patterns.THREAT_PATTERNS[category] if active else []))
 
     # Sensitive words (keyword), exempt on /api/auth/* (see above).
+    # Admin move (2026-12-15): the panel itself now lives under
+    # /admin, so the leading /admin segment is stripped before the
+    # keyword match — otherwise a sensitive word like "admin" (the
+    # documented example) would block every panel page. The rest
+    # of the URI (path + query) is still matched, and /administrator
+    # is not stripped (segment boundary required).
     blocks.append(_flag_map(
         "$request_uri", "$lmp_waf_auth_uri", [r"^/api/auth/"]))
+    blocks.append(
+        "map $request_uri $lmp_waf_keyword_uri {\n"
+        '    "~^/admin(?=/|\\?|$)(.*)$" $1;\n'
+        "    default $request_uri;\n}")
     words = settings["sensitive_words"]
     if words:
         combined = waf_patterns.combined_pattern([_esc(w) for w in words])
         blocks.append(
-            'map "$lmp_waf_auth_uri:$request_uri" $lmp_waf_keyword {\n'
+            'map "$lmp_waf_auth_uri:$lmp_waf_keyword_uri" $lmp_waf_keyword {\n'
             f'    "~*^0:.*{combined}" 1;\n'
             "    default 0;\n}")
     else:
@@ -1835,9 +1845,11 @@ def evaluate(db: Session, ip: str, method: str, uri: str, ua: str,
         elif waf_patterns.threat_matches(category, uri):
             return blocked(category)
     # Sensitive words: exempt on /api/auth/* exactly like the
-    # generated config (see _generate).
+    # generated config (see _generate), and the leading /admin
+    # panel segment is stripped before matching (admin move).
     if not uri.startswith("/api/auth/"):
-        if any(word.lower() in uri_lower
+        keyword_uri = re.sub(r"^/admin(?=/|\?|$)", "", uri_lower)
+        if any(word.lower() in keyword_uri
                for word in settings["sensitive_words"]):
             return blocked("keyword")
     if settings["crawl_protection"] and waf_patterns.crawl_ua_matches(ua):

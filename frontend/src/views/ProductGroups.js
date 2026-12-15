@@ -105,7 +105,7 @@ function ProductGroups() {
                 <button onClick={() => { setEditingGroupId(null); setGroupForm(emptyGroupForm); setGroupStep(0); setShowGroupWizard(true); }}>
                     <Plus size={16} />{t("groups.create")}
                 </button>
-                <Link className="btn-ghost" href="/products">{t("nav.products")}</Link>
+                <Link className="btn-ghost" href="/admin/products">{t("nav.products")}</Link>
             </div>
 
             {/* v3.0.1: the group wizard (create AND edit) opens in the

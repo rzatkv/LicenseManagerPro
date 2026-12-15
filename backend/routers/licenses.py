@@ -103,7 +103,7 @@ def create_license(
         "License created",
         f"License {license_.key} for {license_.product} was created.",
         type_="success",
-        link="/licenses",
+        link="/admin/licenses",
         context={
             "license_key": license_.key,
             "product_name": license_.product,
@@ -265,7 +265,7 @@ def reissue_license(
         "License reissued",
         f"License for {license_.product} was reissued (new key {license_.key}).",
         type_="info",
-        link="/licenses",
+        link="/admin/licenses",
         context={
             "license_key": license_.key,
             "product_name": license_.product,

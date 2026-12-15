@@ -3,6 +3,7 @@ import React, {useState, useEffect, useRef, useCallback} from "react";
 import {useRouter} from "next/navigation";
 import {useLanguage} from "../i18n";
 import {get} from "../utils/api";
+import {toAdminPath} from "../utils/adminPath";
 import {useAnimatedOpen} from "../utils/useAnimatedOpen";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
 import "./GlobalSearch.css";
@@ -67,7 +68,7 @@ function GlobalSearch() {
   const go = (item) => {
     setOpen(false);
     setQuery("");
-    router.push(item.link);
+    router.push(toAdminPath(item.link));
   };
 
   const onKeyDown = (e) => {

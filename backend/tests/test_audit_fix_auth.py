@@ -401,6 +401,20 @@ def test_F3_password_reset_revokes_old_token(client, monkeypatch):
     assert _login(client, password="ResetPass1234").status_code == 200
 
 
+def test_reset_email_link_points_to_admin_reset_password(client, monkeypatch):
+    """Admin move (2026-12-15): the emailed reset link targets
+    /admin/reset-password (legacy /reset-password still redirects)."""
+    sent = {}
+    monkeypatch.setattr(
+        "services.mail.send_mail",
+        lambda db, to, subject, body: sent.update(body=body) or True)
+    _register(client)
+    reset_rate_limits()
+    assert client.post(f"{BASE}/forgot-password",
+                       json={"email": "admin@example.com"}).status_code == 200
+    assert "/admin/reset-password?token=" in sent["body"]
+
+
 def test_F3_logout_revokes_token(client):
     """POST /auth/logout invalidates the calling token."""
     _register(client)

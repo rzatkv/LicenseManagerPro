@@ -8,6 +8,8 @@ export const en = {
   "notFound.title": "Page not found",
   "notFound.body": "This page does not exist or was moved.",
   "notFound.backHome": "Back to login",
+  "landing.welcome": "Welcome",
+  "landing.adminLogin": "Sign in to the admin panel",
   "common.cancel": "Cancel",
   "common.delete": "Delete",
   "common.edit": "Edit",
@@ -2609,6 +2611,8 @@ export const fa = {
   "notFound.title": "صفحه یافت نشد",
   "notFound.body": "این صفحه وجود ندارد یا جابه‌جا شده است.",
   "notFound.backHome": "بازگشت به ورود",
+  "landing.welcome": "خوش آمدید",
+  "landing.adminLogin": "ورود به پنل مدیریت",
   "common.cancel": "لغو",
   "common.delete": "حذف",
   "common.edit": "ویرایش",
@@ -5205,4 +5209,4 @@ export const fa = {
 };
 
 export const BUILTIN = {en, fa};
-export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "licenses", "apikeys", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "downloads", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar", "displayCalendar", "displayCalendarHint", "firewall", "network", "database", "terminal", "monitor", "waf", "cron", "ftp", "ssl", "jibit", "notFound"];
+export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "licenses", "apikeys", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "downloads", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar", "displayCalendar", "displayCalendarHint", "firewall", "network", "database", "terminal", "monitor", "waf", "cron", "ftp", "ssl", "jibit", "notFound", "landing"];

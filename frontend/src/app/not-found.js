@@ -17,7 +17,7 @@ export default function NotFound() {
                     <h1>{t("notFound.title")}</h1>
                     <p className="login-subtitle">{t("notFound.body")}</p>
                     <p className="login-subtitle">
-                        <Link href="/">{t("notFound.backHome")}</Link>
+                        <Link href="/admin/login">{t("notFound.backHome")}</Link>
                     </p>
                 </div>
             </div>

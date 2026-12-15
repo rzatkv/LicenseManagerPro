@@ -80,8 +80,8 @@ describe("SocialCallback", () => {
         await act(async () => {});
     };
 
-    test("login intent exchanges the code and navigates to /dashboard", async () => {
-        window.history.pushState({}, "", "/auth/callback?code=authcode123&state=google:login:nonce1");
+    test("login intent exchanges the code and navigates to /admin/dashboard", async () => {
+        window.history.pushState({}, "", "/admin/auth/callback?code=authcode123&state=google:login:nonce1");
         sessionStorage.setItem("lmp-oauth-state", "google:login:nonce1");
         mockPost.mockResolvedValue({access_token: "jwt-1"});
         mockGet.mockResolvedValue({id: 1, email: "admin@example.com", role: "admin", display_name: "Admin"});
@@ -93,11 +93,11 @@ describe("SocialCallback", () => {
             redirect_uri: "https://panel.example/auth/callback",
         });
         expect(localStorage.getItem("token")).toBe("jwt-1");
-        expect(mockPush).toHaveBeenCalledWith("/dashboard");
+        expect(mockPush).toHaveBeenCalledWith("/admin/dashboard");
     });
 
-    test("link intent sends the step-up password and navigates to /profile", async () => {
-        window.history.pushState({}, "", "/auth/callback?code=authcode456&state=github:link:nonce2");
+    test("link intent sends the step-up password and navigates to /admin/profile", async () => {
+        window.history.pushState({}, "", "/admin/auth/callback?code=authcode456&state=github:link:nonce2");
         sessionStorage.setItem("lmp-oauth-state", "github:link:nonce2");
         // Audit fix F2: Profile stores the confirmed current password
         // here before the OAuth redirect; the callback sends it with
@@ -113,11 +113,11 @@ describe("SocialCallback", () => {
             current_password: "current-pw",
         });
         expect(sessionStorage.getItem("lmp-oauth-link-password")).toBeNull();
-        expect(mockPush).toHaveBeenCalledWith("/profile");
+        expect(mockPush).toHaveBeenCalledWith("/admin/profile");
     });
 
     test("login intent with 2FA step-up stashes temp token, stores no empty token", async () => {
-        window.history.pushState({}, "", "/auth/callback?code=authcode789&state=google:login:nonce3");
+        window.history.pushState({}, "", "/admin/auth/callback?code=authcode789&state=google:login:nonce3");
         sessionStorage.setItem("lmp-oauth-state", "google:login:nonce3");
         mockPost.mockResolvedValue({access_token: "", requires_2fa: true, temp_token: "temp-1", twofa_channel: "totp"});
 
@@ -125,14 +125,14 @@ describe("SocialCallback", () => {
 
         expect(localStorage.getItem("token")).toBeNull();
         expect(mockPush).not.toHaveBeenCalled();
-        expect(mockReplace).toHaveBeenCalledWith("/");
+        expect(mockReplace).toHaveBeenCalledWith("/admin/login");
         expect(JSON.parse(sessionStorage.getItem("lmp-pending-2fa"))).toEqual({
             temp_token: "temp-1", twofa_channel: "totp",
         });
     });
 
     test("missing code shows an error instead of crashing", async () => {
-        window.history.pushState({}, "", "/auth/callback");
+        window.history.pushState({}, "", "/admin/auth/callback");
 
         await renderCallback();
 

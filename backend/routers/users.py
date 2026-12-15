@@ -301,7 +301,7 @@ def create_user(
         "New user created",
         f"User {user.email} was created with role {user.role}.",
         type_="info",
-        link="/users",
+        link="/admin/users",
         context={"user_email": user.email, "role": user.role},
     )
     return _user_response(user)

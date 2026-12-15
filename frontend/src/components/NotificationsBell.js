@@ -4,6 +4,7 @@ import {createPortal} from "react-dom";
 import {useRouter} from "next/navigation";
 import {Bell} from "lucide-react";
 import {get, post} from "../utils/api";
+import {toAdminPath} from "../utils/adminPath";
 import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
@@ -111,7 +112,7 @@ function NotificationsBell() {
             // Navigation still works even if the read call fails.
         }
         setOpen(false);
-        if (n.link) router.push(n.link);
+        if (n.link) router.push(toAdminPath(n.link));
     };
 
     return (
@@ -157,7 +158,7 @@ function NotificationsBell() {
                             ))}
                         </ul>
                     )}
-                    <button type="button" className="notif-view-all" onClick={() => { setOpen(false); router.push("/notifications"); }}>
+                    <button type="button" className="notif-view-all" onClick={() => { setOpen(false); router.push("/admin/notifications"); }}>
                         {t("notifications.viewAll")}
                     </button>
                 </div>,

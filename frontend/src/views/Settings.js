@@ -2569,7 +2569,7 @@ function Settings() {
                                             <div className="sms-provider-head">
                                                 <strong>{t("settings.smsProviders.ippanel")}</strong>
                                                 <span className="badge">{sms.providers.ippanel && sms.providers.ippanel.configured ? t("settings.configured") : t("settings.notConfigured")}</span>
-                                                <Link className="btn-ghost" href="/ippanel">{t("ippanel.openSettings")}</Link>
+                                                <Link className="btn-ghost" href="/admin/ippanel">{t("ippanel.openSettings")}</Link>
                                             </div>
                                             {SMS_PROVIDER_FIELDS.ippanel.map((field) => (
                                                 <label key={field} className="settings-field">

@@ -287,7 +287,7 @@ def _warn_key_expiring(db: Session, entry: ApiKey) -> None:
         "Module API key expiring soon",
         f"Module API key {entry.key}… expires in {remaining} day(s). Rotate it from the API Keys page.",
         type_="warning",
-        link="/api-keys",
+        link="/admin/api-keys",
     )
     entry.expiry_warned_at = utcnow()
     db.commit()

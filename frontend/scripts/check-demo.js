@@ -810,7 +810,7 @@ function check(name, cond, extra) {
   check("forgot popup closes and resets its form", loginSrc.includes("closeForgotModal") && loginSrc.includes("onClose={closeForgotModal}"));
   // Next.js migration (2026-12-13): routes live in src/app/ now —
   // the calendar-events route file re-exports the page component.
-  const appSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "calendar-events", "page.js"), "utf8");
+  const appSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "admin", "(protected)", "calendar-events", "page.js"), "utf8");
   const loginCss = fs.readFileSync(path.join(__dirname, "..", "src", "styles", "Login.css"), "utf8");
   check("forgot popup has its own form styles", loginCss.includes(".forgot-modal-body"));
   // v3.0.17 (follow-up #5): the social buttons live in their own panel
@@ -911,8 +911,8 @@ function check(name, cond, extra) {
   const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8");
   check("Layout reads branding from the public endpoint", layoutSrc.includes('get("/auth/branding")'));
   check("menu: Jibit sits in Add-ons next to IPPanel, permission+feature gated",
-        layoutSrc.includes('routes: ["/calendar-events", "/ippanel", "/jibit"]') &&
-        layoutSrc.indexOf('to: "/ippanel"') < layoutSrc.indexOf('to: "/jibit"') &&
+        layoutSrc.includes('routes: ["/admin/calendar-events", "/admin/ippanel", "/admin/jibit"]') &&
+        layoutSrc.indexOf('to: "/admin/ippanel"') < layoutSrc.indexOf('to: "/admin/jibit"') &&
         layoutSrc.includes('hasPermission("jibit:read") && features.jibit') &&
         layoutSrc.includes("canManage && features.ippanel") &&
         layoutSrc.includes('get("/settings/features")'));
@@ -1109,9 +1109,9 @@ function check(name, cond, extra) {
   check("calendar popover clamps max-height to the visual viewport, floor 240", calendarCompSrc.includes("Math.max(240, viewH - (top - viewTop) - 8)"));
   check("calendar popover anchors the system switch on the selected day", calendarCompSrc.includes("setView(fromJdn(next, selectedJdn))"));
   check("calendar popover wires custom-event CRUD to /calendar-events", calendarCompSrc.includes('get(`/calendar-events?from=') && calendarCompSrc.includes('post("/calendar-events"') && calendarCompSrc.includes("put(`/calendar-events/") && calendarCompSrc.includes("del(`/calendar-events/"));
-  check("calendar events page is routed at /calendar-events", appSrc.includes("CalendarEvents") && appSrc.includes('from "../../../views/CalendarEvents"'));
-  check("Add-ons group holds Calendar Events + IPPanel (IPPanel not a top-level link)", layoutSrc.includes('id: "addons"') && layoutSrc.includes('t("nav.groupAddons")') && layoutSrc.includes('to: "/calendar-events"') && layoutSrc.includes('to: "/ippanel"') && !layoutSrc.includes('<Link href="/ippanel"'));
-  check("menu: no Overview group; Dashboard+Notifications top-level; Control Center holds firewall/network/database/terminal", !layoutSrc.includes('id: "overview"') && layoutSrc.includes('<Link href="/dashboard"') && layoutSrc.includes('<Link href="/notifications"') && layoutSrc.includes('id: "control"') && layoutSrc.includes('t("nav.groupControl")') && translationsSrc.includes('"nav.groupControl": "Control Center"') && translationsSrc.includes('"nav.groupControl": "مرکز کنترل"'));
+  check("calendar events page is routed at /admin/calendar-events", appSrc.includes("CalendarEvents") && appSrc.includes('from "../../../../views/CalendarEvents"'));
+  check("Add-ons group holds Calendar Events + IPPanel (IPPanel not a top-level link)", layoutSrc.includes('id: "addons"') && layoutSrc.includes('t("nav.groupAddons")') && layoutSrc.includes('to: "/admin/calendar-events"') && layoutSrc.includes('to: "/admin/ippanel"') && !layoutSrc.includes('<Link href="/admin/ippanel"'));
+  check("menu: no Overview group; Dashboard+Notifications top-level; Control Center holds firewall/network/database/terminal", !layoutSrc.includes('id: "overview"') && layoutSrc.includes('<Link href="/admin/dashboard"') && layoutSrc.includes('<Link href="/admin/notifications"') && layoutSrc.includes('id: "control"') && layoutSrc.includes('t("nav.groupControl")') && translationsSrc.includes('"nav.groupControl": "Control Center"') && translationsSrc.includes('"nav.groupControl": "مرکز کنترل"'));
   const svgAccepts = (settingsPageSrc.match(/accept="image\/png,image\/jpeg,image\/webp,image\/svg\+xml"/g) || []).length;
   check("all three logo inputs accept SVG", svgAccepts === 3, `found ${svgAccepts}`);
   check("logo type check accepts SVG markup", settingsPageSrc.includes('file.type === "image/svg+xml"') && settingsPageSrc.includes('head.startsWith("<svg")'));
@@ -1186,10 +1186,10 @@ function check(name, cond, extra) {
   // System Monitor (monitor round) — at the very end on purpose: the
   // clear check empties the demo series. Source guards first (route,
   // menu-first-in-Control-Center, i18n), then the mock contract.
-  const monitorPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "monitor", "page.js"), "utf8");
+  const monitorPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "admin", "(protected)", "monitor", "page.js"), "utf8");
   const monitorViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Monitor.js"), "utf8");
-  check("monitor route is PermissionRoute monitor:read", monitorPageSrc.includes('permission="monitor:read"') && monitorPageSrc.includes('from "../../../views/Monitor"'));
-  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/ftp", "/ssl", "/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
+  check("monitor route is PermissionRoute monitor:read", monitorPageSrc.includes('permission="monitor:read"') && monitorPageSrc.includes('from "../../../../views/Monitor"'));
+  check("menu: System Monitor is the first Control Center item", layoutSrc.indexOf('to: "/admin/monitor"') !== -1 && layoutSrc.indexOf('to: "/admin/monitor"') < layoutSrc.indexOf('to: "/admin/firewall"') && layoutSrc.includes('routes: ["/admin/monitor", "/admin/waf", "/admin/cron", "/admin/ftp", "/admin/ssl", "/admin/firewall"') && layoutSrc.includes('hasPermission("monitor:read")') && layoutSrc.includes('t("nav.monitor")') && layoutSrc.includes("Activity"));
   check("monitor i18n keys exist in en + fa", translationsSrc.includes('"nav.monitor": "System Monitor"') && translationsSrc.includes('"nav.monitor": "مانیتورینگ سیستم"') && translationsSrc.includes('"roles.perm.monitorRead": "View system monitor"') && translationsSrc.includes('"roles.perm.monitorRead": "مشاهده مانیتورینگ سیستم"') && translationsSrc.includes('"monitor.loadAverage": "Load Average"') && translationsSrc.includes('"monitor.loadAverage": "میانگین بار"') && translationsSrc.includes('"monitor.daysToSave": "Days to save"') && translationsSrc.includes('"monitor.daysToSave": "روزهای نگهداری داده"'));
   check("monitor view wires the four endpoints and never imports demoData", monitorViewSrc.includes('get("/monitor/status")') && monitorViewSrc.includes("/monitor/history?from=") && monitorViewSrc.includes('put("/monitor/settings"') && monitorViewSrc.includes('post("/monitor/clear"') && !monitorViewSrc.includes("demoData"));
   const monPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1234,10 +1234,10 @@ function check(name, cond, extra) {
   // then the full mock contract: status/settings, lists CRUD +
   // import/export/clear, region, traffic, custom (+copy), blockade,
   // overview/realtime/attack-map/report, simulate, config round-trip.
-  const wafPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "waf", "page.js"), "utf8");
+  const wafPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "admin", "(protected)", "waf", "page.js"), "utf8");
   const wafViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Waf.js"), "utf8");
-  check("waf route is PermissionRoute waf:read", wafPageSrc.includes('permission="waf:read"') && wafPageSrc.includes('from "../../../views/Waf"'));
-  check("menu: WAF sits after System Monitor in Control Center", layoutSrc.indexOf('to: "/monitor"') !== -1 && layoutSrc.indexOf('to: "/monitor"') < layoutSrc.indexOf('to: "/waf"') && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/ftp", "/ssl", "/firewall"') && layoutSrc.includes('hasPermission("waf:read")') && layoutSrc.includes('t("nav.waf")'));
+  check("waf route is PermissionRoute waf:read", wafPageSrc.includes('permission="waf:read"') && wafPageSrc.includes('from "../../../../views/Waf"'));
+  check("menu: WAF sits after System Monitor in Control Center", layoutSrc.indexOf('to: "/admin/monitor"') !== -1 && layoutSrc.indexOf('to: "/admin/monitor"') < layoutSrc.indexOf('to: "/admin/waf"') && layoutSrc.indexOf('to: "/admin/waf"') < layoutSrc.indexOf('to: "/admin/firewall"') && layoutSrc.includes('routes: ["/admin/monitor", "/admin/waf", "/admin/cron", "/admin/ftp", "/admin/ssl", "/admin/firewall"') && layoutSrc.includes('hasPermission("waf:read")') && layoutSrc.includes('t("nav.waf")'));
   check("waf i18n keys exist in en + fa", translationsSrc.includes('"nav.waf": "WAF"') && translationsSrc.includes('"roles.perm.wafRead": "View WAF"') && translationsSrc.includes('"roles.perm.wafRead": "مشاهده WAF"') && translationsSrc.includes('"waf.tabOverview": "Overview"') && translationsSrc.includes('"waf.tabOverview": "نمای کلی"') && translationsSrc.includes('"waf.tabAttackMap": "Attack Map"') && translationsSrc.includes('"waf.tabAttackMap": "نقشه حمله"') && translationsSrc.includes('"waf.tabGlobal": "سراسری"'));
   check("waf view wires status/settings and never imports demoData", wafViewSrc.includes('get("/waf/status")') && wafViewSrc.includes('put("/waf/settings"') && !wafViewSrc.includes("demoData"));
   const wafPermCatalog = await mockRequest("GET", "/roles/permissions");
@@ -1337,11 +1337,11 @@ function check(name, cond, extra) {
   // Cron (cron round) — source guards (route, menu after WAF, i18n),
   // then the full mock contract: tasks CRUD + toggle + execute, logs,
   // schedule, script library, validation, manager 403s.
-  const cronPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(protected)", "cron", "page.js"), "utf8");
+  const cronPageSrc = fs.readFileSync(path.join(__dirname, "..", "src", "app", "admin", "(protected)", "cron", "page.js"), "utf8");
   const cronViewSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "Cron.js"), "utf8");
   const cronTasksSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "cron", "Tasks.js"), "utf8");
-  check("cron route is PermissionRoute cron:read", cronPageSrc.includes('permission="cron:read"') && cronPageSrc.includes('from "../../../views/Cron"'));
-  check("menu: Cron sits after WAF in Control Center", layoutSrc.indexOf('to: "/waf"') !== -1 && layoutSrc.indexOf('to: "/waf"') < layoutSrc.indexOf('to: "/cron"') && layoutSrc.indexOf('to: "/cron"') < layoutSrc.indexOf('to: "/firewall"') && layoutSrc.includes('routes: ["/monitor", "/waf", "/cron", "/ftp", "/ssl", "/firewall"') && layoutSrc.includes('hasPermission("cron:read")') && layoutSrc.includes('t("nav.cron")') && layoutSrc.includes("Clock"));
+  check("cron route is PermissionRoute cron:read", cronPageSrc.includes('permission="cron:read"') && cronPageSrc.includes('from "../../../../views/Cron"'));
+  check("menu: Cron sits after WAF in Control Center", layoutSrc.indexOf('to: "/admin/waf"') !== -1 && layoutSrc.indexOf('to: "/admin/waf"') < layoutSrc.indexOf('to: "/admin/cron"') && layoutSrc.indexOf('to: "/admin/cron"') < layoutSrc.indexOf('to: "/admin/firewall"') && layoutSrc.includes('routes: ["/admin/monitor", "/admin/waf", "/admin/cron", "/admin/ftp", "/admin/ssl", "/admin/firewall"') && layoutSrc.includes('hasPermission("cron:read")') && layoutSrc.includes('t("nav.cron")') && layoutSrc.includes("Clock"));
   check("cron i18n keys exist in en + fa", translationsSrc.includes('"nav.cron": "Cron"') && translationsSrc.includes('"nav.cron": "کرون"') && translationsSrc.includes('"roles.perm.cronRead": "View cron tasks"') && translationsSrc.includes('"roles.perm.cronRead": "مشاهده تسک‌های کرون"') && translationsSrc.includes('"cron.tabTasks": "Cron Tasks"') && translationsSrc.includes('"cron.tabTasks": "تسک‌های کرون"') && translationsSrc.includes('"cron.tabScheduling": "زمان‌بندی تسک"') && translationsSrc.includes('"cron.tabScripts": "کتابخانه اسکریپت"') && translationsSrc.includes('"cron.summary.daily": "هر روز ساعت {time}"'));
   check("cron views wire the endpoints and never import demoData", cronTasksSrc.includes('get("/cron/tasks")') && cronTasksSrc.includes('post("/cron/tasks"') && cronTasksSrc.includes("/toggle") && cronTasksSrc.includes("/execute") && cronTasksSrc.includes("/logs") && !cronViewSrc.includes("demoData") && !cronTasksSrc.includes("demoData"));
   const cronPermCatalog = await mockRequest("GET", "/roles/permissions");

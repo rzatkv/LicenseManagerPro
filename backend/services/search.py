@@ -62,7 +62,7 @@ def search_all(db: Session, q: str, current_user: User) -> dict:
                 "id": lic.id,
                 "title": lic.key if show_keys else lic.product,
                 "subtitle": lic.product,
-                "link": "/licenses",
+                "link": "/admin/licenses",
             }
             for lic in licenses
         ],
@@ -72,7 +72,7 @@ def search_all(db: Session, q: str, current_user: User) -> dict:
                 "id": p.id,
                 "title": p.name,
                 "subtitle": p.slug,
-                "link": "/products",
+                "link": "/admin/products",
             }
             for p in products
         ],
@@ -82,7 +82,7 @@ def search_all(db: Session, q: str, current_user: User) -> dict:
                 "id": u.id,
                 "title": u.email,
                 "subtitle": u.role,
-                "link": "/users",
+                "link": "/admin/users",
             }
             for u in users
         ],

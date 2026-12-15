@@ -2799,7 +2799,7 @@ function Ippanel() {
                 ) : (
                     <span>…</span>
                 )}
-                <Link className="btn-ghost" href="/settings?tab=sms">{t("ippanel.openSettings")}</Link>
+                <Link className="btn-ghost" href="/admin/settings?tab=sms">{t("ippanel.openSettings")}</Link>
             </div>
             <div className="ippanel-tabs">
                 <OverflowTabs

@@ -30,7 +30,7 @@ def test_license_create_creates_notification(client, auth_headers):
     note = data["notifications"][0]
     assert note["type"] == "success"
     assert key in note["message"]
-    assert note["link"] == "/licenses"
+    assert note["link"] == "/admin/licenses"
     assert note["is_read"] is False
 
 

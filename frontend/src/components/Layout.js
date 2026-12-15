@@ -60,11 +60,11 @@ const ICONS = {
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
 const BOTTOM_NAV = [
-  {to: "/dashboard", labelKey: "nav.dashboard", icon: ICONS.dashboard},
-  {to: "/products", labelKey: "nav.products", icon: ICONS.products},
-  {to: "/licenses", labelKey: "nav.licenses", icon: ICONS.licenses},
-  {to: "/notifications", labelKey: "nav.notifications", icon: ICONS.notifications},
-  {to: "/settings", labelKey: "nav.settings", icon: ICONS.settings},
+  {to: "/admin/dashboard", labelKey: "nav.dashboard", icon: ICONS.dashboard},
+  {to: "/admin/products", labelKey: "nav.products", icon: ICONS.products},
+  {to: "/admin/licenses", labelKey: "nav.licenses", icon: ICONS.licenses},
+  {to: "/admin/notifications", labelKey: "nav.notifications", icon: ICONS.notifications},
+  {to: "/admin/settings", labelKey: "nav.settings", icon: ICONS.settings},
 ];
 
 function Layout({children}) {
@@ -298,41 +298,41 @@ function Layout({children}) {
      History is a record of what happened, not a setting. */
   const [openGroups, setOpenGroups] = useState({});
   const GROUPS = [
-    {id: "licenses", label: t("nav.groupLicenses"), icon: ICONS.licenses, routes: ["/licenses", "/products", "/product-groups"], items: [
-      {to: "/licenses", label: t("nav.licenses"), icon: ICONS.licenses, show: true},
-      {to: "/products", label: t("nav.products"), icon: ICONS.products, show: true},
-      {to: "/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
+    {id: "licenses", label: t("nav.groupLicenses"), icon: ICONS.licenses, routes: ["/admin/licenses", "/admin/products", "/admin/product-groups"], items: [
+      {to: "/admin/licenses", label: t("nav.licenses"), icon: ICONS.licenses, show: true},
+      {to: "/admin/products", label: t("nav.products"), icon: ICONS.products, show: true},
+      {to: "/admin/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
     ]},
-    {id: "access", label: t("nav.groupAccess"), icon: ICONS.apikeys, routes: ["/api-keys", "/users", "/roles", "/blacklist"], items: [
-      {to: "/api-keys", label: t("nav.apiKeys"), icon: ICONS.apikeys, show: true},
-      {to: "/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
-      {to: "/roles", label: t("nav.roles"), icon: ICONS.roles, show: canManageUsers},
-      {to: "/blacklist", label: t("nav.blacklist"), icon: ICONS.blacklist, show: canManageUsers},
+    {id: "access", label: t("nav.groupAccess"), icon: ICONS.apikeys, routes: ["/admin/api-keys", "/admin/users", "/admin/roles", "/admin/blacklist"], items: [
+      {to: "/admin/api-keys", label: t("nav.apiKeys"), icon: ICONS.apikeys, show: true},
+      {to: "/admin/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
+      {to: "/admin/roles", label: t("nav.roles"), icon: ICONS.roles, show: canManageUsers},
+      {to: "/admin/blacklist", label: t("nav.blacklist"), icon: ICONS.blacklist, show: canManageUsers},
     ]},
-    {id: "resources", label: t("nav.groupResources"), icon: ICONS.downloads, routes: ["/downloads", "/docs"], items: [
-      {to: "/downloads", label: t("nav.downloads"), icon: ICONS.downloads, show: true},
-      {to: "/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
+    {id: "resources", label: t("nav.groupResources"), icon: ICONS.downloads, routes: ["/admin/downloads", "/admin/docs"], items: [
+      {to: "/admin/downloads", label: t("nav.downloads"), icon: ICONS.downloads, show: true},
+      {to: "/admin/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
     ]},
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
     // nav; the /ippanel route and page are unchanged).
-    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/calendar-events", "/ippanel", "/jibit"], items: [
-      {to: "/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
-      {to: "/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage && features.ippanel},
-      {to: "/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
+    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/admin/calendar-events", "/admin/ippanel", "/admin/jibit"], items: [
+      {to: "/admin/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
+      {to: "/admin/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage && features.ippanel},
+      {to: "/admin/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
     // their own dropdown directly above Settings.
-    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/monitor", "/waf", "/cron", "/ftp", "/ssl", "/firewall", "/network", "/database", "/terminal"], items: [
-      {to: "/monitor", label: t("nav.monitor"), icon: ICONS.monitor, show: hasPermission("monitor:read")},
-      {to: "/waf", label: t("nav.waf"), icon: ICONS.waf, show: hasPermission("waf:read")},
-      {to: "/cron", label: t("nav.cron"), icon: ICONS.cron, show: hasPermission("cron:read")},
-      {to: "/ftp", label: t("nav.ftp"), icon: ICONS.ftp, show: hasPermission("ftp:read")},
-      {to: "/ssl", label: t("nav.ssl"), icon: ICONS.ssl, show: hasPermission("ssl:read")},
-      {to: "/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: hasPermission("firewall:read")},
-      {to: "/network", label: t("nav.network"), icon: ICONS.network, show: hasPermission("network:read")},
-      {to: "/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},
-      {to: "/terminal", label: t("nav.terminal"), icon: ICONS.terminal, show: hasPermission("terminal:use")},
+    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/admin/monitor", "/admin/waf", "/admin/cron", "/admin/ftp", "/admin/ssl", "/admin/firewall", "/admin/network", "/admin/database", "/admin/terminal"], items: [
+      {to: "/admin/monitor", label: t("nav.monitor"), icon: ICONS.monitor, show: hasPermission("monitor:read")},
+      {to: "/admin/waf", label: t("nav.waf"), icon: ICONS.waf, show: hasPermission("waf:read")},
+      {to: "/admin/cron", label: t("nav.cron"), icon: ICONS.cron, show: hasPermission("cron:read")},
+      {to: "/admin/ftp", label: t("nav.ftp"), icon: ICONS.ftp, show: hasPermission("ftp:read")},
+      {to: "/admin/ssl", label: t("nav.ssl"), icon: ICONS.ssl, show: hasPermission("ssl:read")},
+      {to: "/admin/firewall", label: t("nav.firewall"), icon: ICONS.firewall, show: hasPermission("firewall:read")},
+      {to: "/admin/network", label: t("nav.network"), icon: ICONS.network, show: hasPermission("network:read")},
+      {to: "/admin/database", label: t("nav.database"), icon: ICONS.database, show: hasPermission("database:read")},
+      {to: "/admin/terminal", label: t("nav.terminal"), icon: ICONS.terminal, show: hasPermission("terminal:use")},
     ]},
   ];
   const groupActive = (group) => group.routes.includes(pathname);
@@ -429,11 +429,11 @@ function Layout({children}) {
         <nav>
           {/* Dashboard + Notifications are plain top-level links, no
               group (Reza, 2026-12-14: «نمای کلی» group removed). */}
-          <Link href="/dashboard" className={`layout-nav-link${pathname === "/dashboard" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.dashboard") : undefined} onClick={() => setSidebarOpen(false)}>
+          <Link href="/admin/dashboard" className={`layout-nav-link${pathname === "/admin/dashboard" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.dashboard") : undefined} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.dashboard}</span>
             <span>{t("nav.dashboard")}</span>
           </Link>
-          <Link href="/notifications" className={`layout-nav-link${pathname === "/notifications" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.notifications") : undefined} onClick={() => setSidebarOpen(false)}>
+          <Link href="/admin/notifications" className={`layout-nav-link${pathname === "/admin/notifications" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.notifications") : undefined} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.notifications}</span>
             <span>{t("nav.notifications")}</span>
           </Link>
@@ -443,17 +443,17 @@ function Layout({children}) {
               every group. IPPanel used to sit next to it; v3.0.23 moved
               it into the Add-ons group. Activity History and About sit
               under Settings (Reza, 2026-12-14). */}
-          <Link href="/settings" className={`layout-nav-link${pathname === "/settings" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.settings") : undefined} onClick={() => setSidebarOpen(false)}>
+          <Link href="/admin/settings" className={`layout-nav-link${pathname === "/admin/settings" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.settings") : undefined} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.settings}</span>
             <span>{t("nav.settings")}</span>
           </Link>
           {canManage && (
-            <Link href="/audit-logs" className={`layout-nav-link${pathname === "/audit-logs" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.auditLogs") : undefined} onClick={() => setSidebarOpen(false)}>
+            <Link href="/admin/audit-logs" className={`layout-nav-link${pathname === "/admin/audit-logs" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.auditLogs") : undefined} onClick={() => setSidebarOpen(false)}>
               <span className="layout-nav-icon">{ICONS.audit}</span>
               <span>{t("nav.auditLogs")}</span>
             </Link>
           )}
-          <Link href="/about" className={`layout-nav-link${pathname === "/about" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.about") : undefined} onClick={() => setSidebarOpen(false)}>
+          <Link href="/admin/about" className={`layout-nav-link${pathname === "/admin/about" ? " active" : ""}`} title={sidebarCollapsed ? t("nav.about") : undefined} onClick={() => setSidebarOpen(false)}>
             <span className="layout-nav-icon">{ICONS.about}</span>
             <span>{t("nav.about")}</span>
           </Link>

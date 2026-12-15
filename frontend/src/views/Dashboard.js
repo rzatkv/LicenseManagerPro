@@ -847,7 +847,7 @@ function Dashboard() {
             setError("");
             setLastUpdated(new Date());
         } catch (err) {
-            if (err.status === 401) { router.push("/"); return; }
+            if (err.status === 401) { router.push("/admin/login"); return; }
             if (quiet) throw err;
             setError(err.message || t("common.failedFetch"));
             toast.error(err.message || t("common.failedFetch"));
@@ -1854,12 +1854,12 @@ function Dashboard() {
                 {sectionDensityControl(id)}
                 {id === "actions" && (
                     <div className="action-buttons">
-                        <Link className="action-btn" href="/licenses"><Plus size={16} />{t("dashboard.createLicense")}</Link>
-                        <Link className="action-btn" href="/api-keys"><KeyRound size={16} />{t("dashboard.createApiKey")}</Link>
-                        <Link className="action-btn" href="/users"><UserPlus size={16} />{t("dashboard.addUser")}</Link>
-                        <Link className="action-btn" href="/products"><Boxes size={16} />{t("nav.products")}</Link>
-                        <Link className="action-btn" href="/docs"><BookOpen size={16} />{t("nav.apiDocs")}</Link>
-                        <Link className="action-btn" href="/settings"><SettingsIcon size={16} />{t("dashboard.settings")}</Link>
+                        <Link className="action-btn" href="/admin/licenses"><Plus size={16} />{t("dashboard.createLicense")}</Link>
+                        <Link className="action-btn" href="/admin/api-keys"><KeyRound size={16} />{t("dashboard.createApiKey")}</Link>
+                        <Link className="action-btn" href="/admin/users"><UserPlus size={16} />{t("dashboard.addUser")}</Link>
+                        <Link className="action-btn" href="/admin/products"><Boxes size={16} />{t("nav.products")}</Link>
+                        <Link className="action-btn" href="/admin/docs"><BookOpen size={16} />{t("nav.apiDocs")}</Link>
+                        <Link className="action-btn" href="/admin/settings"><SettingsIcon size={16} />{t("dashboard.settings")}</Link>
                     </div>
                 )}
                 {id === "highlights" && (
@@ -1925,7 +1925,7 @@ function Dashboard() {
                         </table>
                         </div>
                     )}
-                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/licenses">{t("dashboard.viewAll")} {t("nav.licenses")}</Link></p>
+                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/admin/licenses">{t("dashboard.viewAll")} {t("nav.licenses")}</Link></p>
                     </>
                 )}
                 {id === "recentLicenses" && (
@@ -1947,7 +1947,7 @@ function Dashboard() {
                         </table>
                         </div>
                     )}
-                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/licenses">{t("dashboard.viewAll")} {t("nav.licenses")}</Link></p>
+                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/admin/licenses">{t("dashboard.viewAll")} {t("nav.licenses")}</Link></p>
                     </>
                 )}
                 {id === "recentApiKeys" && (
@@ -1967,7 +1967,7 @@ function Dashboard() {
                         </table>
                         </div>
                     )}
-                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/api-keys">{t("dashboard.viewAll")} {t("nav.apiKeys")}</Link></p>
+                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/admin/api-keys">{t("dashboard.viewAll")} {t("nav.apiKeys")}</Link></p>
                     </>
                 )}
                 {id === "recentUsers" && (
@@ -1987,7 +1987,7 @@ function Dashboard() {
                         </table>
                         </div>
                     )}
-                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/users">{t("dashboard.viewAll")} {t("nav.users")}</Link></p>
+                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/admin/users">{t("dashboard.viewAll")} {t("nav.users")}</Link></p>
                     </>
                 )}
                 </div>
@@ -2054,10 +2054,10 @@ function Dashboard() {
             </div>
             <div className={`dashboard-summary ${sectionDensityClass("summary")}`}>
                 {[
-                    {label: t("dashboard.apiKeys"), value: summary.apiKeysCount, variant: "violet", to: "/api-keys", card: "apiKeys"},
-                    {label: t("dashboard.users"), value: summary.usersCount, variant: "blue", to: "/users", card: "users"},
-                    {label: t("dashboard.activeLicenses"), value: summary.activeLicenses, variant: "green", to: "/licenses", card: "active"},
-                    {label: t("dashboard.inactiveLicenses"), value: summary.inactiveLicenses, variant: "rose", to: "/licenses", card: "inactive"},
+                    {label: t("dashboard.apiKeys"), value: summary.apiKeysCount, variant: "violet", to: "/admin/api-keys", card: "apiKeys"},
+                    {label: t("dashboard.users"), value: summary.usersCount, variant: "blue", to: "/admin/users", card: "users"},
+                    {label: t("dashboard.activeLicenses"), value: summary.activeLicenses, variant: "green", to: "/admin/licenses", card: "active"},
+                    {label: t("dashboard.inactiveLicenses"), value: summary.inactiveLicenses, variant: "rose", to: "/admin/licenses", card: "inactive"},
                 ].map((box, i) => (
                     <Link key={box.label} href={box.to} className="summary-box-link" data-summary-card={box.card} aria-label={`${box.label}: ${box.value}`}>
                         <motion.div className={`summary-box glass-card summary-box--${box.variant}`} {...cardMotion(i * 0.07)}>

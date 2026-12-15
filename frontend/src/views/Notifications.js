@@ -2,6 +2,7 @@
 import React, {useState} from "react";
 import {useRouter} from "next/navigation";
 import {get, post} from "../utils/api";
+import {toAdminPath} from "../utils/adminPath";
 import {formatDateTimeInSystem} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useCalendarSystem} from "../calendarSystem";
@@ -146,7 +147,7 @@ function Notifications() {
                     {selected.type && <div className="detail-row"><strong>{t("blacklist.type")}</strong><span>{selected.type}</span></div>}
                     <div className="row-actions modal-actions">
                         {selected.link && (
-                            <button type="button" onClick={() => { const link = selected.link; setSelected(null); router.push(link); }}>
+                            <button type="button" onClick={() => { const link = selected.link; setSelected(null); router.push(toAdminPath(link)); }}>
                                 {t("notifications.openLink")}
                             </button>
                         )}

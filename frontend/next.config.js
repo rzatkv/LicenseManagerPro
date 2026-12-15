@@ -11,10 +11,12 @@
 //
 // trailingSlash: false (decided 2026-12-13, see below). The OAuth
 // redirect URI registered in the Google/GitHub apps is
-// https://<panel>/auth/callback (no trailing slash); trailingSlash:
-// true would move it to /auth/callback/ and require re-registering
-// both OAuth apps. GitHub Pages serves /dashboard.html for a
-// /dashboard request, and the live nginx uses
+// https://<panel>/auth/callback (no trailing slash) — since the
+// admin move (2026-12-15) that legacy route redirects to
+// /admin/auth/callback; trailingSlash: true would move it to
+// /auth/callback/ and require re-registering both OAuth apps.
+// GitHub Pages serves /admin/dashboard.html for a
+// /admin/dashboard request, and the live nginx uses
 // `try_files $uri $uri.html $uri/ /index.html`, so extensionless
 // deep links and hard refreshes work without trailing slashes.
 const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === "true";

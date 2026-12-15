@@ -5,6 +5,13 @@
 // shape check cannot drift apart between the three pages.
 import {BASE_PATH} from "../config";
 
+// Admin move (2026-12-15): the callback PAGE lives at
+// /admin/auth/callback, but this path is the redirect URI
+// REGISTERED in the Google/GitHub OAuth apps and must stay
+// /auth/callback — that legacy route client-redirects to
+// /admin/auth/callback preserving code/state, and the code
+// exchange sends this original redirect_uri, so existing OAuth
+// apps keep working with no re-registration.
 export const SOCIAL_CALLBACK_PATH = "/auth/callback";
 
 /** The redirect URI registered in the Google/GitHub OAuth app. It is

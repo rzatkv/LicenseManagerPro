@@ -23,7 +23,7 @@ function redirectToLogin(router) {
     let hasToken = false;
     try { hasToken = !!localStorage.getItem("token"); } catch (e) {}
     if (hasToken) handleSessionExpired();
-    else router.replace("/");
+    else router.replace("/admin/login");
 }
 
 export function ProtectedRoute({children}) {
@@ -41,7 +41,7 @@ export function AdminRoute({children}) {
     const isAdmin = getCurrentRole() === "admin";
     useEffect(() => {
         if (!authed) redirectToLogin(router);
-        else if (!isAdmin) router.replace("/dashboard");
+        else if (!isAdmin) router.replace("/admin/dashboard");
     }, [authed, isAdmin, router]);
     if (!authed || !isAdmin) return null;
     return children;

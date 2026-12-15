@@ -227,7 +227,7 @@ export function handleSessionExpired() {
         const here = window.location.pathname.startsWith(BASE_PATH)
             ? window.location.pathname.slice(BASE_PATH.length) || "/"
             : window.location.pathname;
-        if (here !== "/" && !here.startsWith("/auth")) {
+        if (here.startsWith("/admin/") && !here.startsWith("/admin/auth") && here !== "/admin/login" && here !== "/admin/reset-password") {
             sessionStorage.setItem(
                 RETURN_TO_KEY,
                 here + window.location.search
@@ -237,7 +237,7 @@ export function handleSessionExpired() {
     localStorage.removeItem("token");
     localStorage.removeItem(USER_KEY);
     notifyAuthChange();
-    window.location.replace(`${BASE_PATH}/`);
+    window.location.replace(`${BASE_PATH}/admin/login`);
 }
 
 /** For the direct-fetch call sites that bypass utils/api.js
@@ -266,14 +266,15 @@ export function consumeReturnPath() {
         sessionStorage.removeItem(RETURN_TO_KEY);
         if (
             target &&
-            target.startsWith("/") &&
-            !target.startsWith("//") &&
-            !target.startsWith("/auth")
+            target.startsWith("/admin/") &&
+            !target.startsWith("/admin/auth") &&
+            target !== "/admin/login" &&
+            target !== "/admin/reset-password"
         ) {
             return target;
         }
     } catch (e) {}
-    return "/dashboard";
+    return "/admin/dashboard";
 }
 
 /** Decode a JWT's exp (seconds) without verifying — client-side

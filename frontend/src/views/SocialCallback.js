@@ -10,7 +10,8 @@ import {useToast} from "../components/Toast";
 import "../styles/Login.css";
 import {LogIn} from "lucide-react";
 
-// OAuth callback (/auth/callback, v3.0.14): the provider redirects here
+// OAuth callback (/admin/auth/callback; the registered
+// redirect URI /auth/callback legacy-redirects here, v3.0.14): the provider redirects here
 // with ?code= and ?state=provider:intent:nonce. The nonce is verified
 // against the state stored in sessionStorage before the redirect; a
 // mismatch means the round-trip is not ours and the login is refused.
@@ -109,7 +110,7 @@ function SocialCallback() {
                                 twofa_channel: data.twofa_channel || "totp",
                             }));
                         } catch (e) {}
-                        router.replace("/");
+                        router.replace("/admin/login");
                         return;
                     }
                     localStorage.setItem("token", data.access_token);
@@ -128,7 +129,7 @@ function SocialCallback() {
                         ...(linkPassword ? {current_password: linkPassword} : {}),
                     });
                     toast.success(t("social.linkedToast"));
-                    router.push("/profile");
+                    router.push("/admin/profile");
                 }
             } catch (err) {
                 if (err && err.status === 404) setError(t("social.noAccountLinked"));
@@ -153,7 +154,7 @@ function SocialCallback() {
                         <>
                             <div className="error-message">{error}</div>
                             <p className="login-subtitle">
-                                <Link href="/"><LogIn size={16} /> {t("login.title")}</Link>
+                                <Link href="/admin/login"><LogIn size={16} /> {t("login.title")}</Link>
                             </p>
                         </>
                     ) : (

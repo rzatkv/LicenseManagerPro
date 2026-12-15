@@ -144,7 +144,7 @@ def dispatch_webhook(
             "Webhook delivery blocked",
             f"{event} to {product.webhook_url} was blocked ({reason}).",
             type_="error",
-            link="/products",
+            link="/admin/products",
         )
         return delivery
 
@@ -203,7 +203,7 @@ def dispatch_webhook(
             f"{event} to {product.webhook_url} failed"
             + (f" (HTTP {status_code})" if status_code else ""),
             type_="error",
-            link="/products",
+            link="/admin/products",
         )
     return delivery
 
@@ -266,7 +266,7 @@ def check_expiring_licenses(db: Session, days: int = 7) -> dict:
                 "License expired",
                 f"License {license_.key} for {license_.product} has expired.",
                 type_="warning",
-                link="/licenses",
+                link="/admin/licenses",
                 context={
                     "license_key": license_.key,
                     "product_name": license_.product,
@@ -287,7 +287,7 @@ def check_expiring_licenses(db: Session, days: int = 7) -> dict:
                 "License expiring soon",
                 f"License {license_.key} for {license_.product} expires in {days_left} day(s).",
                 type_="warning",
-                link="/licenses",
+                link="/admin/licenses",
                 context={
                     "license_key": license_.key,
                     "product_name": license_.product,

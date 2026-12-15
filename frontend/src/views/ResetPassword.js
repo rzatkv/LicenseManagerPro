@@ -59,7 +59,7 @@ function ResetPassword() {
                     ) : done ? (
                         <>
                             <p className="login-subtitle">{t("resetPassword.done")}</p>
-                            <Link href="/" style={{marginTop: 10, display: "block", textAlign: "center"}}>{t("resetPassword.backToLogin")}</Link>
+                            <Link href="/admin/login" style={{marginTop: 10, display: "block", textAlign: "center"}}>{t("resetPassword.backToLogin")}</Link>
                         </>
                     ) : (
                         <>
@@ -74,7 +74,7 @@ function ResetPassword() {
                                 <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
                             </div>
                             <button type="submit" disabled={busy}>{t("resetPassword.button")}</button>
-                            <Link href="/" style={{marginTop: 10, display: "block", textAlign: "center"}}>{t("resetPassword.backToLogin")}</Link>
+                            <Link href="/admin/login" style={{marginTop: 10, display: "block", textAlign: "center"}}>{t("resetPassword.backToLogin")}</Link>
                         </>
                     )}
                 </form>

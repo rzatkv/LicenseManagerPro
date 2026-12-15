@@ -1,7 +1,8 @@
-// Route: /languages — redirect, not a page (the CRA route was
-// <Navigate to="/settings?tab=languages" replace />).
-import {redirect} from "next/navigation";
+"use client";
+// Route: /languages — legacy redirect (admin move, 2026-12-15):
+// the languages tab lives at /admin/settings?tab=languages.
+import LegacyRedirect from "../../components/LegacyRedirect";
 
 export default function Page() {
-    redirect("/settings?tab=languages");
+    return <LegacyRedirect to="/admin/settings?tab=languages" />;
 }

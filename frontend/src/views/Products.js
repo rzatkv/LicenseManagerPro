@@ -257,7 +257,7 @@ function Products() {
 
       <div className="toolbar">
         <button onClick={() => { setShowProductWizard(true); setWizardStep(0); }}><Plus size={16} />{t("products.create")}</button>
-        <Link className="btn-ghost" href="/product-groups">{t("groups.manage")}</Link>
+        <Link className="btn-ghost" href="/admin/product-groups">{t("groups.manage")}</Link>
       </div>
 
       {/* v3.0.1: the create wizard opens in the animated Modal (same
@@ -448,7 +448,7 @@ function Products() {
                     <button className="view-btn icon-btn" title={t("common.view")} aria-label={t("common.view")} onClick={() => setDetailsId(p.id)}>{ICONS.view}</button>
                     <button className="edit-btn icon-btn row-action-extra" title={t("common.edit")} aria-label={t("common.edit")} onClick={() => handleEdit(p)}>{ICONS.edit}</button>
                     {p.webhook_url && <button className="icon-btn row-action-extra" title={t("products.testWebhook")} aria-label={t("products.testWebhook")} onClick={() => handleTestWebhook(p.id)}>{ICONS.test}</button>}
-                    <Link className="icon-btn row-action-extra" title={t("products.viewLicenses")} aria-label={t("products.viewLicenses")} href={`/licenses?product=${p.id}`}>{ICONS.licenses}</Link>
+                    <Link className="icon-btn row-action-extra" title={t("products.viewLicenses")} aria-label={t("products.viewLicenses")} href={`/admin/licenses?product=${p.id}`}>{ICONS.licenses}</Link>
                     <button className="delete-btn icon-btn row-action-extra" title={t("common.delete")} aria-label={t("common.delete")} onClick={() => setPendingDelete(p.id)}>{ICONS.delete}</button>
                   </div>
                 </td>
@@ -485,7 +485,7 @@ function Products() {
           <div className="row-actions modal-actions">
             <button onClick={() => { setDetailsId(null); handleEdit(detailsProduct); }}>{t("common.edit")}</button>
             {detailsProduct.webhook_url && <button onClick={() => handleTestWebhook(detailsProduct.id)}>{t("products.testWebhook")}</button>}
-            <Link className="btn-ghost" href={`/licenses?product=${detailsProduct.id}`}>{t("products.viewLicenses")}</Link>
+            <Link className="btn-ghost" href={`/admin/licenses?product=${detailsProduct.id}`}>{t("products.viewLicenses")}</Link>
             <button className="btn-danger" onClick={() => { setDetailsId(null); setPendingDelete(detailsProduct.id); }}>{t("common.delete")}</button>
           </div>
           {testResult && testResult.id === detailsProduct.id && (

@@ -66,7 +66,7 @@ def _setup(client, auth_headers):
                 title="License expiring soon",
                 message=f"License {KEY} for M8 Product expires in 15 days.",
                 type="warning",
-                link="/licenses",
+                link="/admin/licenses",
             )
         )
         db.add(
@@ -75,7 +75,7 @@ def _setup(client, auth_headers):
                 title="License created",
                 message=f"License {KEY} for M8 Product was created.",
                 type="success",
-                link="/licenses",
+                link="/admin/licenses",
             )
         )
         # An audit row whose details carry the key both as a structured

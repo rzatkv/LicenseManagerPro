@@ -274,7 +274,7 @@ def register(
 
 def _reset_link(http_request: Request, db: Session, token: str) -> str:
     """Reset URL for the emailed link (login audit 2026-12-14): the
-    Next.js route is /reset-password?token=... — the old hash route
+    Next.js route is /admin/reset-password?token=... — the old hash route
     (/#/reset-password) landed on the login page. Only the
     admin-configured panel domain is trusted for the host; the
     request Origin is attacker-controlled and must never decide
@@ -283,8 +283,8 @@ def _reset_link(http_request: Request, db: Session, token: str) -> str:
 
     domain = (get_setting_default(db, "panel_domain", "") or "").strip()
     if domain:
-        return f"https://{domain}/reset-password?token={token}"
-    return f"/reset-password?token={token}"
+        return f"https://{domain}/admin/reset-password?token={token}"
+    return f"/admin/reset-password?token={token}"
 
 
 @router.post("/change-password")
@@ -922,8 +922,8 @@ def branding_manifest(db: Session = Depends(get_db)):
         "description": get_setting_default(
             db, "site_meta_description", DEFAULT_META_DESCRIPTION
         ) or DEFAULT_META_DESCRIPTION,
-        "start_url": "/",
-        "scope": "/",
+        "start_url": "/admin",
+        "scope": "/admin/",
         "display": "standalone",
         "orientation": "portrait-primary",
         "background_color": "#ffffff",

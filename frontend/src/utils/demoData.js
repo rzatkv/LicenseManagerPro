@@ -357,9 +357,9 @@ function seed() {
         },
         product_groups: productGroups,
         notifications: [
-            {id: 1, user_id: null, title: "Welcome to v3.0.13", message: "The login page fits on phones without scrolling now — the login box sits higher on short screens.", type: "info", link: "/downloads", is_read: false, created_at: isoDaysAgo(1)},
-            {id: 2, user_id: null, title: "License expiring soon", message: "License LIC-XXXX-XXXX-XXXX (HelpDesk) expires in 15 days.", type: "warning", link: "/licenses", is_read: false, created_at: isoDaysAgo(1)},
-            {id: 3, user_id: null, title: "License created", message: "A new CRM Suite license was created for sales@example.com.", type: "success", link: "/licenses", is_read: true, created_at: isoDaysAgo(2)},
+            {id: 1, user_id: null, title: "Welcome to v3.0.13", message: "The login page fits on phones without scrolling now — the login box sits higher on short screens.", type: "info", link: "/admin/downloads", is_read: false, created_at: isoDaysAgo(1)},
+            {id: 2, user_id: null, title: "License expiring soon", message: "License LIC-XXXX-XXXX-XXXX (HelpDesk) expires in 15 days.", type: "warning", link: "/admin/licenses", is_read: false, created_at: isoDaysAgo(1)},
+            {id: 3, user_id: null, title: "License created", message: "A new CRM Suite license was created for sales@example.com.", type: "success", link: "/admin/licenses", is_read: true, created_at: isoDaysAgo(2)},
         ],
         blacklist: [],
         // v3.0.23: custom calendar events (see nextCalendarEventId below).
@@ -2527,7 +2527,7 @@ export async function mockRequest(method, endpoint, body) {
             // v3.0.7: pass the same context the backend sends, so the
             // editable SMS/Telegram texts (and pattern params) render
             // the real values in the demo too.
-            notifyEvent("license_created", "License created", `License ${created.key} (${created.product}) was created.`, "success", "/licenses", {license_key: created.key, product_name: created.product, expiry_date: created.expires_at, user_email: created.owner_email});
+            notifyEvent("license_created", "License created", `License ${created.key} (${created.product}) was created.`, "success", "/admin/licenses", {license_key: created.key, product_name: created.product, expiry_date: created.expires_at, user_email: created.owner_email});
             if (product && product.webhook_url) recordDelivery(product.id, "license.created", product.webhook_url);
             save();
             return {...created};
@@ -2621,7 +2621,7 @@ export async function mockRequest(method, endpoint, body) {
             license.reissue_count = (license.reissue_count || 0) + 1;
             license.updated_at = new Date().toISOString();
             logAudit("license.reissue", "license", id, {product: license.product});
-            notifyEvent("license_reissued", "License reissued", `License ${license.key} (${license.product}) was reissued.`, "info", "/licenses");
+            notifyEvent("license_reissued", "License reissued", `License ${license.key} (${license.product}) was reissued.`, "info", "/admin/licenses");
             save();
             return withEffectiveStatus(license);
         }
@@ -2899,7 +2899,7 @@ export async function mockRequest(method, endpoint, body) {
             db.users.push(created);
             logAudit("user.create", "user", created.id, {email: created.email, role: created.role});
             // v3.0.7: same context the backend sends for user_created.
-            notifyEvent("user_created", "User created", `User ${created.email} (${created.role}) was created.`, "info", "/users", {user_email: created.email, role: created.role});
+            notifyEvent("user_created", "User created", `User ${created.email} (${created.role}) was created.`, "info", "/admin/users", {user_email: created.email, role: created.role});
             save();
             return {...created};
         }
@@ -2989,13 +2989,13 @@ export async function mockRequest(method, endpoint, body) {
             .slice(0, 5)
             // M8 (v3.0.37): the search title is the license key — a
             // viewer sees the product name instead, never the key.
-            .map((l) => ({type: "license", id: l.id, title: currentUser().role === "viewer" ? l.product : l.key, subtitle: l.product, link: "/licenses"}));
+            .map((l) => ({type: "license", id: l.id, title: currentUser().role === "viewer" ? l.product : l.key, subtitle: l.product, link: "/admin/licenses"}));
         const products = db.products
             .filter((p) => matches(p.name) || matches(p.slug))
             .slice(0, 5)
-            .map((p) => ({type: "product", id: p.id, title: p.name, subtitle: p.slug, link: "/products"}));
+            .map((p) => ({type: "product", id: p.id, title: p.name, subtitle: p.slug, link: "/admin/products"}));
         const users = (currentUser().role === "admin" || currentUser().role === "manager")
-            ? db.users.filter((u) => matches(u.email)).slice(0, 5).map((u) => ({type: "user", id: u.id, title: u.email, subtitle: u.role, link: "/users"}))
+            ? db.users.filter((u) => matches(u.email)).slice(0, 5).map((u) => ({type: "user", id: u.id, title: u.email, subtitle: u.role, link: "/admin/users"}))
             : [];
         return {licenses, products, users};
     }

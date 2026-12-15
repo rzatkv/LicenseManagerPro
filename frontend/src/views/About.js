@@ -434,9 +434,9 @@ function About() {
                     <section className="about-card glass-card">
                         <h2>{t("about.links")}</h2>
                         <ul className="about-links">
-                            <li><Link href="/docs">{t("nav.apiDocs")}</Link></li>
-                            <li><Link href="/downloads">{t("nav.downloads")}</Link></li>
-                            <li><Link href="/settings">{t("nav.settings")}</Link></li>
+                            <li><Link href="/admin/docs">{t("nav.apiDocs")}</Link></li>
+                            <li><Link href="/admin/downloads">{t("nav.downloads")}</Link></li>
+                            <li><Link href="/admin/settings">{t("nav.settings")}</Link></li>
                             <li><a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">GitHub</a></li>
                             <li><a href={`${GITHUB_URL}/releases`} target="_blank" rel="noopener noreferrer">{t("about.changelog")}</a></li>
                         </ul>

@@ -1193,7 +1193,7 @@ api-key: lmp_...
             <h2>{t("docs.modulesTitle")}</h2>
             <p>
               {t("docs.modulesPointer")}{" "}
-              <Link href="/downloads">{t("nav.downloads")}</Link>
+              <Link href="/admin/downloads">{t("nav.downloads")}</Link>
             </p>
           </section>
           )}

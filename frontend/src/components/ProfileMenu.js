@@ -41,7 +41,7 @@ function ProfileMenu() {
     .join("");
   const roleLabel = t(`roles.${user.role}`);
   const go = (to) => { setOpen(false); router.push(to); };
-  const handleLogout = () => { setOpen(false); logout(); router.push("/"); };
+  const handleLogout = () => { setOpen(false); logout(); router.push("/admin/login"); };
 
   return (
     <div className="profile-menu" ref={rootRef}>
@@ -74,10 +74,10 @@ function ProfileMenu() {
               <span className="profile-menu-role">{roleLabel === `roles.${user.role}` ? user.role : roleLabel}</span>
             </div>
           </div>
-          <button type="button" role="menuitem" onClick={() => go("/profile")}>
+          <button type="button" role="menuitem" onClick={() => go("/admin/profile")}>
             <span aria-hidden="true">👤</span> {t("profileMenu.profile")}
           </button>
-          <button type="button" role="menuitem" onClick={() => go("/settings")}>
+          <button type="button" role="menuitem" onClick={() => go("/admin/settings")}>
             <span aria-hidden="true">⚙️</span> {t("profileMenu.settings")}
           </button>
           <button type="button" role="menuitem" className="profile-menu-logout" onClick={handleLogout}>

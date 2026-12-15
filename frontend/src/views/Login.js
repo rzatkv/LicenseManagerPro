@@ -1066,7 +1066,7 @@ function Login() {
                                     dead under App Router. It is now a
                                     real route (next/link also applies
                                     the demo basePath). */}
-                                {t("login.demoResetToken")}: <Link href={`/reset-password?token=${encodeURIComponent(forgotDemoToken)}`}>{forgotDemoToken}</Link>
+                                {t("login.demoResetToken")}: <Link href={`/admin/reset-password?token=${encodeURIComponent(forgotDemoToken)}`}>{forgotDemoToken}</Link>
                             </p>
                         )}
                     </form>

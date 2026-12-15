@@ -1,14 +1,9 @@
 "use client";
-// Route: /reset-password — reads ?token= via useSearchParams, so the
-// inner page renders inside a Suspense boundary (static export
-// requires it — without one `next build` fails).
-import {Suspense} from "react";
-import ResetPassword from "../../views/ResetPassword";
+// Legacy route: /reset-password — reset links emailed before the
+// admin move (2026-12-15) point here; redirect to
+// /admin/reset-password preserving ?token= (and hash).
+import LegacyRedirect from "../../components/LegacyRedirect";
 
 export default function Page() {
-    return (
-        <Suspense>
-            <ResetPassword />
-        </Suspense>
-    );
+    return <LegacyRedirect to="/admin/reset-password" />;
 }

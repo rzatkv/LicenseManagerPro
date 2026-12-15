@@ -29,7 +29,8 @@ def test_manifest_defaults(client):
     data = resp.json()
     assert data["name"] == "License Manager Pro"
     assert data["short_name"] == "License Manager Pro"
-    assert data["start_url"] == "/"
+    assert data["start_url"] == "/admin"
+    assert data["scope"] == "/admin/"
     assert data["display"] == "standalone"
     assert any(i["src"] == "/icons/icon-512.png" for i in data["icons"])
 
