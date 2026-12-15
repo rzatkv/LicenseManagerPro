@@ -300,6 +300,38 @@ describe("min/max bounds", () => {
     });
 });
 
+describe("month/year jump (Reza 2026-12-15)", () => {
+    test("year then month jump reaches Shamsi 1370 Mehr in 3 clicks", () => {
+        const h = renderPicker({value: ANCHOR_ISO, initialSystem: "jalali", lang: "fa"});
+        openPopup(h.container);
+        click(q('[data-testid="dp-year-btn"]'));
+        expect(q('[data-testid="dp-year-1370"]')).not.toBeNull();
+        click(q('[data-testid="dp-year-1370"]'));
+        // Year pick lands on the month grid.
+        expect(q('[data-testid="dp-month-7"]')).not.toBeNull();
+        click(q('[data-testid="dp-month-7"]'));
+        expect(q('[data-testid="dp-title"]').textContent).toBe("مهر ۱۳۷۰");
+        // 1370-07-01 Jalali = 1991-09-23 Gregorian.
+        click(q('[data-testid="dp-day-1991-09-23"]'));
+        expect(h.onChange).toHaveBeenCalledWith("1991-09-23");
+        unmountPicker(h);
+    });
+
+    test("month button jumps within the viewed year, all systems", () => {
+        const h = renderPicker({value: ANCHOR_ISO, initialSystem: "gregorian", lang: "en"});
+        openPopup(h.container);
+        click(q('[data-testid="dp-month-btn"]'));
+        click(q('[data-testid="dp-month-1"]'));
+        expect(q('[data-testid="dp-title"]').textContent).toBe("ژانویه 2026");
+        click(q('[data-testid="dp-system-hijri"]'));
+        click(q('[data-testid="dp-year-btn"]'));
+        click(q('[data-testid="dp-year-1400"]'));
+        click(q('[data-testid="dp-month-9"]'));
+        expect(q('[data-testid="dp-title"]').textContent).toContain("1400");
+        unmountPicker(h);
+    });
+});
+
 describe("z-index above modals (AutoDS lesson)", () => {
     test("popup z-index is above the modal backdrop (900) and toasts (1000)", () => {
         const css = fs.readFileSync(path.join(__dirname, "DatePicker.css"), "utf8");

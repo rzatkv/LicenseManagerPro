@@ -91,8 +91,8 @@ ERROR_MESSAGES_FA = {
     "refreshToken.not_valid": "توکن بازیابی جیبیت معتبر نیست.",
     "invalid.tokens_pair": "جفت توکن جیبیت معتبر نیست.",
     "client.not_found": "سرویس جیبیت یافت نشد.",
-    "forbidden": "دسترسی به این سرویس جیبیت مجاز نیست؛ اشتراک سرویس یا IP مجاز سرور را در پنل جیبیت بررسی کنید.",
-    "daily_limit.reached": "محدودیت روزانه فراخوانی این سرویس جیبیت تمام شده است.",
+    "forbidden": "دسترسی به این سرویس جیبیت مجاز نیست؛ اشتراک API همین سرویس و IP مجاز سرور را در پنل جیبیت بررسی کنید. تست داخل پنل جیبیت جدا از اشتراک API است.",
+    "daily_limit.reached": "سقف روزانه فراخوانی این سرویس در اشتراک API جیبیت تمام شده یا برای این سرویس سقفی فعال نیست. تست داخل پنل جیبیت جدا از اشتراک API است؛ در پنل جیبیت فعال بودن اشتراک همین سرویس و سقف روزانه‌اش را بررسی کنید.",
     "providers.not_available": "در حال حاضر هیچ ارائه‌دهنده‌ای برای این سرویس در دسترس نیست.",
     "server.error": "خطای داخلی سرور جیبیت رخ داده است.",
     "handler.not_found": "کاربر یافت نشد.",
@@ -140,16 +140,22 @@ class JibitError(Exception):
     """A Jibit failure with a Persian, display-ready message."""
 
     def __init__(self, code: str, message: str | None = None,
-                 status_code: int | None = None, track_id: str | None = None):
+                 status_code: int | None = None, track_id: str | None = None,
+                 jibit_message: str | None = None):
         self.code = code
         self.message = message or ERROR_MESSAGES_FA.get(
             code, "استعلام جیبیت انجام نشد.")
         self.status_code = status_code or _status_for_code(code)
         self.track_id = track_id
+        # Jibit's own raw Persian message, kept verbatim so the UI
+        # can show exactly what Jibit said next to our guidance.
+        self.jibit_message = (jibit_message or "").strip() or None
         super().__init__(self.message)
 
     def detail(self) -> dict:
         out = {"code": self.code, "message": self.message}
+        if self.jibit_message and self.jibit_message != self.message:
+            out["jibit_message"] = self.jibit_message
         if self.track_id:
             out["track_id"] = self.track_id
         return out
@@ -414,13 +420,17 @@ class JibitClient:
                 code = "forbidden"
             if not code:
                 code = "server.error"
-            # Prefer our Persian mapping; fall back to Jibit's message.
-            message = ERROR_MESSAGES_FA.get(code) or payload.get("message")
+            # Prefer our Persian mapping; fall back to Jibit's
+            # message, and always keep Jibit's raw message too.
+            raw_message = payload.get("message")
+            message = ERROR_MESSAGES_FA.get(code) or raw_message
             raise JibitError(
                 code, message=message,
                 status_code=(401 if response.status_code == 401
                              else _status_for_code(code)),
-                track_id=resp_track or track_id)
+                track_id=resp_track or track_id,
+                jibit_message=raw_message if isinstance(
+                    raw_message, str) else None)
         return payload, (resp_track or track_id)
 
     # -- tokens ----------------------------------------------------------

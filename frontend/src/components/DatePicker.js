@@ -107,6 +107,11 @@ function DatePicker({
         isValidSystem(initialSystem) ? initialSystem : readSavedSystem()
     );
     const [open, setOpen] = useState(false);
+    // Popup sub-view: day grid, month jump grid, or year jump list
+    // (Reza 2026-12-15: arrows alone made birth dates decades away
+    // unreachable — month/year in the title are clickable jumps).
+    const [mode, setMode] = useState("days");
+    const yearsRef = useRef(null);
     const {visible: panelVisible, closing: panelClosing} = useAnimatedOpen(open);
     const [error, setError] = useState(false);
     const wrapRef = useRef(null);
@@ -179,11 +184,13 @@ function DatePicker({
     const openPopup = useCallback(() => {
         if (disabled) return;
         anchorView(selectedJdn != null ? selectedJdn : todayJdn(), system);
+        setMode("days");
         setOpen(true);
     }, [disabled, selectedJdn, system, anchorView]);
 
     const closePopup = useCallback(() => {
         setOpen(false);
+        setMode("days");
         // A half-typed invalid value never sticks: closing reverts the
         // text to the stored value and clears the error.
         if (error) {
@@ -269,6 +276,7 @@ function DatePicker({
         setError(false);
         if (iso !== valueDay) onChange(iso);
         setText(formatIsoInSystem(iso, system, uiLang));
+        setMode("days");
         setOpen(false);
     }, [inRange, valueDay, onChange, system, uiLang]);
 
@@ -278,6 +286,7 @@ function DatePicker({
         // this switch must never persist the admin's display setting.
         const anchor = selectedJdn != null ? selectedJdn : todayJdn();
         setSystem(next);
+        setMode("days");
         setView(fromJdn(next, anchor));
     }, [system, selectedJdn]);
 
@@ -325,6 +334,21 @@ function DatePicker({
     }
     const monthTitle = `${t(`calendar.month.${system}.${view.month}`)} ${localizeDigits(view.year, uiLang)}`;
     const errorId = id ? `${id}-error` : undefined;
+
+    // Year jump list: ±100 years around the current year in this
+    // system (birth dates decades back in 2 taps), always including
+    // the viewed year. Scrolls the viewed year into the middle.
+    const currentYear = fromJdn(system, today).year;
+    const yearFrom = Math.min(currentYear - 100, view.year);
+    const yearTo = Math.max(currentYear + 100, view.year);
+    const years = [];
+    for (let y = yearFrom; y <= yearTo; y++) years.push(y);
+    useEffect(() => {
+        if (mode !== "years" || !yearsRef.current) return;
+        const el = yearsRef.current.querySelector(
+            `[data-year="${view.year}"]`);
+        if (el && el.scrollIntoView) el.scrollIntoView({block: "center"});
+    }, [mode, view.year]);
 
     return (
         <div className="date-picker" ref={wrapRef}>
@@ -395,7 +419,29 @@ function DatePicker({
                         <button type="button" className="date-picker-nav-btn" aria-label={t("calendar.prevMonth")} data-testid={`${testId}-prev`} onClick={() => stepMonth(-1)}>
                             <ChevronRight size={18} />
                         </button>
-                        <span className="date-picker-title" data-testid={`${testId}-title`}>{monthTitle}</span>
+                        <span className="date-picker-title" data-testid={`${testId}-title`}>
+                            <button
+                                type="button"
+                                className={`date-picker-title-btn${mode === "months" ? " active" : ""}`}
+                                aria-label={t("calendar.selectMonth")}
+                                aria-expanded={mode === "months"}
+                                data-testid={`${testId}-month-btn`}
+                                onClick={() => setMode(mode === "months" ? "days" : "months")}
+                            >
+                                {t(`calendar.month.${system}.${view.month}`)}
+                            </button>
+                            {" "}
+                            <button
+                                type="button"
+                                className={`date-picker-title-btn${mode === "years" ? " active" : ""}`}
+                                aria-label={t("calendar.selectYear")}
+                                aria-expanded={mode === "years"}
+                                data-testid={`${testId}-year-btn`}
+                                onClick={() => setMode(mode === "years" ? "days" : "years")}
+                            >
+                                {localizeDigits(view.year, uiLang)}
+                            </button>
+                        </span>
                         <button type="button" className="date-picker-nav-btn" aria-label={t("calendar.nextMonth")} data-testid={`${testId}-next`} onClick={() => stepMonth(1)}>
                             <ChevronLeft size={18} />
                         </button>
@@ -418,6 +464,51 @@ function DatePicker({
                             </button>
                         ))}
                     </div>
+                    {mode === "months" && (
+                        <div className="date-picker-months" role="grid"
+                             aria-label={t("calendar.selectMonth")}>
+                            {Array.from({length: 12}, (_, i) => i + 1).map((m) => (
+                                <button
+                                    key={m}
+                                    type="button"
+                                    role="gridcell"
+                                    aria-pressed={m === view.month}
+                                    data-testid={`${testId}-month-${m}`}
+                                    className={`date-picker-month${m === view.month ? " selected" : ""}${m === fromJdn(system, today).month && view.year === currentYear ? " current" : ""}`}
+                                    onClick={() => {
+                                        setView((v) => ({...v, month: m}));
+                                        setMode("days");
+                                    }}
+                                >
+                                    {t(`calendar.month.${system}.${m}`)}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {mode === "years" && (
+                        <div className="date-picker-years" role="grid"
+                             aria-label={t("calendar.selectYear")}
+                             ref={yearsRef}>
+                            {years.map((y) => (
+                                <button
+                                    key={y}
+                                    type="button"
+                                    role="gridcell"
+                                    data-year={y}
+                                    aria-pressed={y === view.year}
+                                    data-testid={`${testId}-year-${y}`}
+                                    className={`date-picker-year${y === view.year ? " selected" : ""}${y === currentYear ? " current" : ""}`}
+                                    onClick={() => {
+                                        setView((v) => ({...v, year: y}));
+                                        setMode("months");
+                                    }}
+                                >
+                                    {localizeDigits(y, uiLang)}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {mode === "days" && (<>
                     <div className="date-picker-weekdays" aria-hidden="true">
                         {WEEKDAYS.map((w) => (
                             <span key={w} className="date-picker-weekday">{t(`calendar.weekday.${w}`)}</span>
@@ -449,6 +540,7 @@ function DatePicker({
                             );
                         })}
                     </div>
+                    </>)}
                 </div>,
                 document.body
             )}

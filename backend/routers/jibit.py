@@ -130,11 +130,16 @@ def run_query(body: dict = Body(...),
     except jibit_service.JibitError as exc:
         log_audit(db, current_user.email, "jibit.query", "jibit", operation,
                   {"operation": operation, "inputs": masked,
-                   "code": exc.code, "track_id": exc.track_id},
+                   "code": exc.code, "track_id": exc.track_id,
+                   "jibit_message": exc.jibit_message},
                   result="failure")
+        history_message = exc.message
+        if exc.jibit_message and exc.jibit_message != exc.message:
+            history_message = (
+                f"{exc.message} (پیام جیبیت: {exc.jibit_message})")
         jibit_service.record_history(
             db, current_user.email, operation, masked, "failure",
-            error_code=exc.code, error_message=exc.message,
+            error_code=exc.code, error_message=history_message,
             track_id=exc.track_id)
         raise HTTPException(status_code=exc.status_code,
                             detail=exc.detail()) from exc

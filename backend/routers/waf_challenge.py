@@ -17,7 +17,10 @@ import hmac
 import html
 import json
 import logging
+import re
+import secrets
 from datetime import timedelta
+from functools import lru_cache
 
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -40,9 +43,34 @@ router = APIRouter()
 _PAGE_CSP = (
     "default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src 'self' data:; "
-    "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
-    "form-action 'self'"
+    "font-src data:; connect-src 'self'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'self'"
 )
+
+
+@lru_cache(maxsize=1)
+def _font_css() -> str:
+    """Vazirmatn (OFL) subset, embedded so the challenge page is
+    fully self-contained — no external font request. The subset
+    fonts live base64-encoded in backend/assets/vazirmatn_fonts.py
+    (see Vazirmatn-OFL.txt); if the import fails the page falls
+    back to Tahoma/system."""
+    try:
+        from assets.vazirmatn_fonts import (
+            VAZIRMATN_400_B64,
+            VAZIRMATN_700_B64,
+        )
+    except ImportError:
+        return ""
+    parts = []
+    for weight, encoded in ((400, VAZIRMATN_400_B64),
+                            (700, VAZIRMATN_700_B64)):
+        parts.append(
+            "@font-face{font-family:'Vazirmatn';font-style:normal;"
+            f"font-weight:{weight};font-display:swap;"
+            f"src:url(data:font/woff2;base64,{encoded}) "
+            "format('woff2');}")
+    return "".join(parts)
 
 
 def _client_ip(request: Request) -> str:
@@ -136,35 +164,67 @@ def challenge_check(request: Request, db: Session = Depends(get_db)):
 _STRINGS = {
     "fa": {
         "title": "بررسی امنیتی",
-        "heading": "یک لحظه صبر کنید…",
-        "body": "برای ادامه، لطفاً تأیید کنید که ربات نیستید.",
+        "heading": "بررسی امنیتی",
+        "body": "{domain} در حال بررسی امن بودن اتصال شماست. "
+                "برای ادامه، تأیید کنید که ربات نیستید.",
         "checkbox": "من ربات نیستم",
         "checking": "در حال بررسی…",
         "success": "تأیید شد",
-        "stage2_hint": "برای اطمینان بیشتر، یک بررسی تصویری هم لازم است.",
         "select_all": "همه عکس‌هایی که {label} دارند را انتخاب کنید",
         "verify": "تأیید",
+        "attempts_left": "تلاش باقی‌مانده: {n}",
         "retry": "درست نبود؛ دوباره تلاش کنید.",
         "locked": "تلاش‌های شما تمام شد. دسترسی این آی‌پی موقتاً مسدود شد.",
         "error": "خطایی رخ داد؛ صفحه را دوباره بارگذاری کنید.",
         "footer": "این بررسی برای محافظت از سایت در برابر ربات‌ها انجام می‌شود.",
+        "check_id": "شناسه بررسی",
     },
     "en": {
         "title": "Security check",
-        "heading": "Just a moment…",
-        "body": "Please confirm you are not a robot to continue.",
+        "heading": "Security check",
+        "body": "{domain} is checking that your connection is secure. "
+                "Please confirm you are not a robot to continue.",
         "checkbox": "I am not a robot",
         "checking": "Checking…",
         "success": "Verified",
-        "stage2_hint": "One more visual check is needed to be sure.",
         "select_all": "Select all images with {label}",
         "verify": "Verify",
+        "attempts_left": "Attempts left: {n}",
         "retry": "That was not correct; please try again.",
         "locked": "Too many attempts. This IP has been temporarily blocked.",
         "error": "Something went wrong; please reload the page.",
         "footer": "This check protects the site against bots.",
+        "check_id": "Check ID",
     },
 }
+
+
+def _logo_html(db: Session) -> str:
+    """Branding logo for light + dark schemes. Only data: or
+    root-relative URLs — the page must make no external request
+    (CSP img-src 'self' data: would block anything else anyway)."""
+    def clean(key: str) -> str:
+        value = (get_setting_default(db, key, "") or "").strip()
+        if value.startswith("data:image/"):
+            return value
+        if value.startswith("/") and not value.startswith("//"):
+            return value
+        return ""
+
+    light = clean("logo_url_light") or clean("logo_url") \
+        or clean("logo_url_dark")
+    dark = clean("logo_url_dark") or clean("logo_url") \
+        or clean("logo_url_light")
+    if not light:
+        return ""
+    if light == dark:
+        return (f'<img class="logo" '
+                f'src="{html.escape(light, quote=True)}" alt="">')
+    return (
+        f'<img class="logo logo-light" '
+        f'src="{html.escape(light, quote=True)}" alt="">'
+        f'<img class="logo logo-dark" '
+        f'src="{html.escape(dark, quote=True)}" alt="">')
 
 
 def _page_lang(request: Request) -> str:
@@ -200,12 +260,10 @@ def challenge_page(request: Request, db: Session = Depends(get_db)):
         get_setting_default(
             db, "site_name_fa" if lang == "fa" else "site_name_en", "")
         or get_setting_default(db, "site_name", "License Manager Pro"))
-    logo = ""
-    for key in ("logo_url_light", "logo_url", "logo_url_dark"):
-        logo = (get_setting_default(db, key, "") or "").strip()
-        if logo and logo != "./logo.svg":
-            break
-        logo = ""
+    logo_html = _logo_html(db)
+    host = (request.headers.get("host") or "").split(":")[0].strip()
+    domain = host if re.fullmatch(r"[A-Za-z0-9.\-]{1,253}", host) \
+        else site_name
     stage1 = challenge.issue_stage1_token(
         ip, ua, int(cfg.get("pow_difficulty", 17)))
     config = {
@@ -213,19 +271,20 @@ def challenge_page(request: Request, db: Session = Depends(get_db)):
         "difficulty": stage1["difficulty"], "next": next_url,
         "lang": lang, "strings": strings,
     }
-    logo_html = (
-        f'<img class="logo" src="{html.escape(logo, quote=True)}" alt="">'
-        if logo else "")
     direction = "rtl" if lang == "fa" else "ltr"
     page = _PAGE_TEMPLATE.format(
         lang=lang, dir=direction,
+        font_css=_font_css(),
         title=html.escape(strings["title"]),
         site_name=html.escape(site_name),
+        domain=html.escape(domain),
         logo_html=logo_html,
         heading=html.escape(strings["heading"]),
-        body=html.escape(strings["body"]),
+        body=html.escape(strings["body"].replace("{domain}", domain)),
         checkbox=html.escape(strings["checkbox"]),
         footer=html.escape(strings["footer"]),
+        check_id=html.escape(strings["check_id"]),
+        ray_id=secrets.token_hex(8),
         config_json=json.dumps(config).replace("</", "<\\/"),
     )
     return HTMLResponse(page, headers={
@@ -331,90 +390,191 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
 <title>{title} — {site_name}</title>
 <style>
+{font_css}
   * {{ box-sizing: border-box; }}
+  :root {{
+    --bg: #f7f7f8; --card: #ffffff; --text: #1a1a1a;
+    --muted: #5f6368; --border: #e3e3e6; --widget: #fafafa;
+    --widget-border: #d9d9de; --box-border: #8a8a93;
+    --accent: #f6821f; --accent-hover: #e06f10;
+    --ok: #1a9e54; --err: #c5221f; --ring: #1a73e8;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 8px 32px rgba(0,0,0,.07);
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --bg: #111113; --card: #1c1c1f; --text: #f2f2f3;
+      --muted: #a7a7ad; --border: #2e2e33; --widget: #232327;
+      --widget-border: #3a3a41; --box-border: #7c7c86;
+      --err: #f28b82; --shadow: 0 8px 32px rgba(0,0,0,.45);
+    }}
+  }}
   body {{
-    margin: 0; min-height: 100vh; display: flex; align-items: center;
-    justify-content: center; padding: 20px;
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px 16px;
     font-family: Vazirmatn, Tahoma, "Segoe UI", system-ui, sans-serif;
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #312e81 100%);
-    color: #f1f5f9;
+    background: var(--bg); color: var(--text);
+    -webkit-font-smoothing: antialiased;
   }}
+  .wrap {{ width: 100%; max-width: 520px; }}
+  .brand {{
+    display: flex; align-items: center; gap: 12px; margin-bottom: 28px;
+  }}
+  .logo {{ width: 52px; height: 52px; object-fit: contain; }}
+  .logo-dark {{ display: none; }}
+  @media (prefers-color-scheme: dark) {{
+    .logo-light {{ display: none; }}
+    .logo-dark {{ display: block; }}
+  }}
+  .site {{ font-size: 20px; font-weight: 700; line-height: 1.4; }}
+  .domain {{ font-size: 14px; color: var(--muted); direction: ltr;
+    text-align: start; unicode-bidi: embed; }}
   .card {{
-    width: 100%; max-width: 420px; padding: 32px 28px; text-align: center;
-    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18);
-    border-radius: 20px; backdrop-filter: blur(14px);
-    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--shadow);
+    padding: 32px 32px 26px;
   }}
-  .logo {{ width: 72px; height: 72px; object-fit: contain; margin-bottom: 8px; }}
-  .site {{ font-size: 15px; opacity: .85; margin-bottom: 18px; }}
-  h1 {{ font-size: 24px; margin: 0 0 8px; }}
-  p {{ margin: 0 0 22px; opacity: .9; line-height: 1.9; font-size: 15px; }}
-  .check {{
+  h1 {{ font-size: 26px; font-weight: 700; margin: 0 0 10px; }}
+  p.lead {{ margin: 0 0 24px; color: var(--muted);
+    line-height: 2; font-size: 15.5px; }}
+  .widget {{
     display: flex; align-items: center; gap: 14px; cursor: pointer;
-    background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25);
-    border-radius: 14px; padding: 16px 18px; font-size: 17px;
-    user-select: none; transition: background .2s;
+    background: var(--widget); border: 1px solid var(--widget-border);
+    border-radius: 8px; padding: 18px 18px; user-select: none;
+    transition: border-color .15s, box-shadow .15s;
   }}
-  .check:hover {{ background: rgba(255,255,255,.16); }}
+  .widget:hover {{ border-color: var(--box-border); }}
+  .widget:focus-visible {{ outline: 2px solid var(--ring);
+    outline-offset: 2px; }}
+  .widget.done {{ cursor: default; }}
   .box {{
-    width: 30px; height: 30px; flex: 0 0 30px; border-radius: 8px;
-    border: 2px solid rgba(255,255,255,.6); display: flex;
-    align-items: center; justify-content: center; font-size: 20px;
-    color: #4ade80; background: rgba(0,0,0,.2);
+    width: 28px; height: 28px; flex: 0 0 28px; border-radius: 4px;
+    border: 2px solid var(--box-border); background: var(--card);
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color .15s, background .15s;
   }}
+  .widget:hover .box {{ border-color: var(--accent); }}
+  .box svg {{ width: 20px; height: 20px; display: block; }}
+  .box .tick {{ stroke: var(--ok); stroke-width: 3.2; fill: none;
+    stroke-linecap: round; stroke-linejoin: round;
+    stroke-dasharray: 24; stroke-dashoffset: 24;
+    animation: draw .45s ease forwards; }}
+  @keyframes draw {{ to {{ stroke-dashoffset: 0; }} }}
   .spinner {{
-    width: 22px; height: 22px; border-radius: 50%;
-    border: 3px solid rgba(255,255,255,.25); border-top-color: #fff;
-    animation: spin .8s linear infinite;
+    width: 20px; height: 20px; border-radius: 50%;
+    border: 3px solid var(--border); border-top-color: var(--accent);
+    animation: spin .7s linear infinite;
   }}
   @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
-  .msg {{ min-height: 24px; margin-top: 16px; font-size: 14px; }}
-  .msg.error {{ color: #fca5a5; }}
+  .check-label {{ font-size: 16.5px; }}
+  .widget-brand {{ margin-inline-start: auto; text-align: center;
+    color: var(--muted); font-size: 11px; line-height: 1.5;
+    flex: 0 0 auto; }}
+  .widget-brand svg {{ width: 26px; height: 26px; display: block;
+    margin: 0 auto 2px; }}
+  .msg {{ min-height: 26px; margin-top: 14px; font-size: 14.5px;
+    line-height: 1.9; }}
+  .msg.error {{ color: var(--err); }}
   .grid {{
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-    margin: 6px 0 16px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    margin: 4px 0 16px;
   }}
   .tile {{
-    padding: 0; border: 3px solid transparent; border-radius: 12px;
-    overflow: hidden; cursor: pointer; background: none; line-height: 0;
+    position: relative; padding: 0; border: 0; border-radius: 8px;
+    overflow: hidden; cursor: pointer; background: var(--widget);
+    line-height: 0; outline: 3px solid transparent;
+    outline-offset: -3px; transition: outline-color .12s;
   }}
-  .tile img {{ width: 100%; height: auto; display: block; }}
-  .tile.selected {{ border-color: #38bdf8; }}
-  .tile.selected img {{ opacity: .75; }}
+  .tile img {{ width: 100%; height: auto; display: block;
+    transition: transform .15s, opacity .15s; }}
+  .tile:hover img {{ opacity: .88; }}
+  .tile.selected {{ outline-color: var(--ring); }}
+  .tile.selected img {{ transform: scale(.92); border-radius: 6px; }}
+  .tile .badge {{
+    position: absolute; top: 6px; inset-inline-start: 6px;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--ring); color: #fff; display: none;
+    align-items: center; justify-content: center;
+    font-size: 14px; line-height: 1; font-weight: 700;
+  }}
+  .tile.selected .badge {{ display: flex; }}
   .verify {{
-    width: 100%; padding: 14px; border: 0; border-radius: 14px;
-    background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff;
-    font-size: 16px; font-family: inherit; cursor: pointer;
+    width: 100%; padding: 13px; border: 0; border-radius: 8px;
+    background: var(--accent); color: #fff; font-size: 16px;
+    font-weight: 700; font-family: inherit; cursor: pointer;
+    transition: background .15s, opacity .15s;
   }}
-  .verify:disabled {{ opacity: .5; cursor: default; }}
-  .footer {{ margin-top: 22px; font-size: 12px; opacity: .65; line-height: 1.8; }}
-  .hidden {{ display: none; }}
+  .verify:hover:not(:disabled) {{ background: var(--accent-hover); }}
+  .verify:disabled {{ opacity: .45; cursor: default; }}
+  .attempts {{ margin-top: 10px; font-size: 13.5px;
+    color: var(--muted); text-align: center; }}
+  .shake {{ animation: shake .4s ease; }}
+  @keyframes shake {{
+    0%, 100% {{ transform: translateX(0); }}
+    25% {{ transform: translateX(-7px); }}
+    50% {{ transform: translateX(7px); }}
+    75% {{ transform: translateX(-4px); }}
+  }}
+  .footer {{ margin-top: 26px; text-align: center; font-size: 12.5px;
+    color: var(--muted); line-height: 2; }}
+  .footer .ray {{ direction: ltr; unicode-bidi: embed;
+    font-variant-numeric: tabular-nums; }}
+  .hidden {{ display: none !important; }}
+  @media (max-width: 480px) {{
+    .card {{ padding: 24px 18px 20px; }}
+    h1 {{ font-size: 22px; }}
+    .brand {{ margin-bottom: 20px; }}
+  }}
 </style>
 </head>
 <body>
-<main class="card">
-  {logo_html}
-  <div class="site">{site_name}</div>
-  <h1>{heading}</h1>
-  <p id="body-text">{body}</p>
-
-  <div id="stage1">
-    <div class="check" id="check" role="checkbox" aria-checked="false" tabindex="0">
-      <span class="box" id="box"></span>
-      <span id="check-label">{checkbox}</span>
+<div class="wrap">
+  <div class="brand">
+    {logo_html}
+    <div>
+      <div class="site">{site_name}</div>
+      <div class="domain">{domain}</div>
     </div>
   </div>
 
-  <div id="stage2" class="hidden">
-    <div class="grid" id="grid"></div>
-    <button class="verify" id="verify" type="button"></button>
-  </div>
+  <main class="card">
+    <h1>{heading}</h1>
+    <p class="lead" id="body-text">{body}</p>
 
-  <div class="msg" id="msg" role="status"></div>
-  <div class="footer">{footer}</div>
-</main>
+    <div id="stage1">
+      <div class="widget" id="check" role="checkbox"
+           aria-checked="false" tabindex="0">
+        <span class="box" id="box"></span>
+        <span class="check-label" id="check-label">{checkbox}</span>
+        <span class="widget-brand" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5 4.5 5v6c0 4.9 3.2 8.4 7.5 10.5C16.3 19.4 19.5 15.9 19.5 11V5L12 2.5Z"
+                  fill="#f6821f" opacity=".92"/>
+            <path d="m8.8 11.8 2.2 2.2 4.2-4.4" stroke="#fff"
+                  stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round"/>
+          </svg>
+          {site_name}
+        </span>
+      </div>
+    </div>
+
+    <div id="stage2" class="hidden">
+      <div class="grid" id="grid"></div>
+      <button class="verify" id="verify" type="button"></button>
+      <div class="attempts" id="attempts"></div>
+    </div>
+
+    <div class="msg" id="msg" role="status"></div>
+  </main>
+
+  <div class="footer">
+    {footer}<br>
+    <span class="ray">{check_id}: {ray_id} &middot; {domain}</span>
+  </div>
+</div>
 <script>
 (function () {{
   var CFG = {config_json};
@@ -432,6 +592,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   var box = document.getElementById("box");
   var label = document.getElementById("check-label");
   var msg = document.getElementById("msg");
+  var check = document.getElementById("check");
 
   function setMsg(text, isError) {{
     msg.textContent = text || "";
@@ -498,10 +659,21 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   }}
 
   function passed(next) {{
-    box.innerHTML = "&#10003;";
+    box.innerHTML =
+      '<svg viewBox="0 0 24 24"><path class="tick" d="m4.5 12.5 5 5 10-11"/></svg>';
     label.textContent = S.success;
+    document.getElementById("body-text").classList.add("hidden");
+    check.classList.add("done");
+    check.setAttribute("aria-checked", "true");
     setMsg("");
-    setTimeout(function () {{ window.location.replace(next || CFG.next); }}, 450);
+    setTimeout(function () {{ window.location.replace(next || CFG.next); }}, 650);
+  }}
+
+  function resetCheck() {{
+    busy = false;
+    box.innerHTML = "";
+    label.textContent = S.checkbox;
+    check.setAttribute("aria-checked", "false");
   }}
 
   function showStage2(data) {{
@@ -514,7 +686,11 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       S.select_all.replace("{{label}}", labelText);
     var verify = document.getElementById("verify");
     verify.textContent = S.verify;
-    verify.disabled = false;
+    verify.disabled = true;
+    document.getElementById("attempts").textContent =
+      S.attempts_left.replace("{{n}}",
+        Number(data.attempts_left || 0).toLocaleString(
+          CFG.lang === "fa" ? "fa-IR" : "en-US"));
     var grid = document.getElementById("grid");
     grid.innerHTML = "";
     data.tiles.forEach(function (url, index) {{
@@ -525,7 +701,11 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       var img = document.createElement("img");
       img.src = url;
       img.alt = "";
+      var badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "✓";
       btn.appendChild(img);
+      btn.appendChild(badge);
       btn.addEventListener("click", function () {{
         if (selected[index]) {{
           delete selected[index];
@@ -536,6 +716,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
           btn.classList.add("selected");
           btn.setAttribute("aria-pressed", "true");
         }}
+        verify.disabled = Object.keys(selected).length === 0;
       }});
       grid.appendChild(btn);
     }});
@@ -546,6 +727,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     busy = true;
     box.innerHTML = '<span class="spinner"></span>';
     label.textContent = S.checking;
+    check.setAttribute("aria-checked", "true");
     solvePow().then(function (counter) {{
       return postJson("/api/waf/challenge/stage1", {{
         token: CFG.token, counter: counter,
@@ -555,30 +737,25 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       if (res.data.status === "passed") {{
         passed(res.data.next);
       }} else if (res.data.status === "stage2") {{
-        setMsg(S.stage2_hint, false);
+        setMsg("");
         showStage2(res.data);
       }} else {{
         setMsg(S.error, true);
-        busy = false;
-        box.innerHTML = "";
-        label.textContent = S.checkbox;
+        resetCheck();
       }}
     }}).catch(function () {{
       setMsg(S.error, true);
-      busy = false;
-      box.innerHTML = "";
-      label.textContent = S.checkbox;
+      resetCheck();
     }});
   }}
 
-  var check = document.getElementById("check");
   check.addEventListener("click", onCheck);
   check.addEventListener("keydown", function (e) {{
     if (e.key === " " || e.key === "Enter") {{ e.preventDefault(); onCheck(); }}
   }});
 
   document.getElementById("verify").addEventListener("click", function () {{
-    if (!stage2 || busy && false) return;
+    if (!stage2) return;
     var verify = document.getElementById("verify");
     verify.disabled = true;
     setMsg(S.checking, false);
@@ -594,6 +771,10 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       }} else if (res.data.status === "retry") {{
         setMsg(S.retry, true);
         showStage2(res.data);
+        var grid = document.getElementById("grid");
+        grid.classList.remove("shake");
+        void grid.offsetWidth;
+        grid.classList.add("shake");
       }} else if (res.data.status === "locked") {{
         document.getElementById("stage2").classList.add("hidden");
         setMsg(S.locked, true);

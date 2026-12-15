@@ -373,7 +373,16 @@ def test_page_and_stage_flow(waf_env, client, monkeypatch):
                       headers={"Accept-Language": "fa"})
     assert resp.status_code == 200
     assert "من ربات نیستم" in resp.text
-    assert "default-src 'none'" in resp.headers["content-security-policy"]
+    assert "بررسی امنیتی" in resp.text
+    # Vazirmatn embedded self-contained (no external font request).
+    assert "@font-face" in resp.text
+    assert "font-family:'Vazirmatn'" in resp.text
+    assert "url(data:font/woff2;base64," in resp.text
+    assert "fonts.googleapis" not in resp.text
+    assert "شناسه بررسی" in resp.text
+    csp = resp.headers["content-security-policy"]
+    assert "default-src 'none'" in csp
+    assert "font-src data:" in csp
     config = json.loads(resp.text.split("var CFG = ")[1].split(";\n")[0])
     assert config["next"] == "/dashboard"
     # Stage 1 with good signals passes and sets the cookie.

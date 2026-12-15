@@ -330,6 +330,12 @@ function JibitHistory({t, lang, renderResult}) {
                                 {t("jibit.historyError")}: {detail.error_message}
                             </p>
                         )}
+                        {detail.status === "failure" && detail.error_code && (
+                            <p className="jibit-hint">
+                                {t("jibit.errorCode")}:{" "}
+                                <span dir="ltr">{detail.error_code}</span>
+                            </p>
+                        )}
                         {detail.result && renderResult(detail.result)}
                     </>
                 )}
@@ -357,6 +363,10 @@ function Jibit() {
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState(null); // {operation, result, track_id}
     const [error, setError] = useState("");
+    // Upstream failure detail for the error popup: our Persian
+    // guidance + Jibit's raw code/message + tracking ID, so exactly
+    // what Jibit said is visible (Reza, 2026-12-15 daily-limit case).
+    const [queryError, setQueryError] = useState(null);
 
     const op = useMemo(() => ALL_OPS.find((o) => o.id === opId) || ALL_OPS[0], [opId]);
 
@@ -436,7 +446,13 @@ function Jibit() {
             if (err && err.detail && err.detail.code === "feature_disabled") {
                 setDisabled(true);
             }
-            setError(err.message || t("common.error"));
+            const detail = (err && err.detail) || {};
+            setQueryError({
+                message: err.message || t("common.error"),
+                code: detail.code || "",
+                jibitMessage: detail.jibit_message || "",
+                trackId: detail.track_id || "",
+            });
         } finally {
             setBusy(false);
         }
@@ -690,6 +706,34 @@ function Jibit() {
                     </section>
                 </>
             )}
+
+            <Modal open={queryError !== null} title={t("jibit.historyError")}
+                onClose={() => setQueryError(null)}>
+                {queryError && (
+                    <>
+                        <p className="jibit-error" role="alert">
+                            {queryError.message}
+                        </p>
+                        {queryError.jibitMessage && (
+                            <p className="jibit-hint">
+                                {t("jibit.jibitMessage")}: {queryError.jibitMessage}
+                            </p>
+                        )}
+                        {queryError.code && (
+                            <p className="jibit-hint">
+                                {t("jibit.errorCode")}:{" "}
+                                <span dir="ltr">{queryError.code}</span>
+                            </p>
+                        )}
+                        {queryError.trackId && (
+                            <p className="jibit-hint">
+                                {t("jibit.trackId")}:{" "}
+                                <span dir="ltr">{queryError.trackId}</span>
+                            </p>
+                        )}
+                    </>
+                )}
+            </Modal>
 
             <Modal open={result !== null} title={t("jibit.result")}
                 onClose={() => setResult(null)}>

@@ -298,8 +298,51 @@ def test_error_mapping(client, auth_headers, transport, code, status):
     assert resp.status_code == status, resp.text
     detail = resp.json()["detail"]
     assert detail["code"] == code
-    # Our Persian mapping wins over the upstream message.
+    # Our Persian mapping wins over the upstream message, and
+    # Jibit's raw code/message + tracking ID ride along verbatim.
     assert detail["message"] == jibit_service.ERROR_MESSAGES_FA[code]
+    assert detail["jibit_message"] == "پیام جیبیت"
+    assert detail["track_id"]
+
+
+def test_corporation_daily_limit_surfaces_raw_jibit_detail(
+        client, auth_headers, transport):
+    """Reza live 2026-12-15: legal inquiry works in Jibit's own
+    panel but the panel API call returns daily_limit.reached — the
+    per-service API subscription cap, not our request. The error
+    must show Jibit's raw code/message/track ID plus guidance to
+    check the API subscription (panel test != API subscription),
+    and history must keep all of it."""
+    _configure(client, auth_headers)
+    transport.queue_response(
+        "/v1/services/corporation/identity", FakeResponse(
+            429, {"code": "daily_limit.reached",
+                  "message": "محدودیت روزانه تمام شده است"}))
+    resp = client.post(
+        "/api/jibit/query",
+        json={"operation": "corporation.identity",
+              "params": {"code": "14012463917"}},
+        headers=auth_headers)
+    assert resp.status_code == 429, resp.text
+    detail = resp.json()["detail"]
+    assert detail["code"] == "daily_limit.reached"
+    assert detail["jibit_message"] == "محدودیت روزانه تمام شده است"
+    assert "اشتراک API" in detail["message"]
+    assert "پنل جیبیت" in detail["message"]
+    assert detail["track_id"]
+    # The upstream request itself is byte-exact vs the doc.
+    call = [c for c in transport.calls
+            if c["url"].endswith("/v1/services/corporation/identity")][-1]
+    assert call["method"] == "GET"
+    assert call["params"] == {"code": "14012463917"}
+    assert call["headers"]["Authorization"].startswith("Bearer ")
+    # History keeps code + guidance + raw Jibit message + track ID.
+    hist = client.get("/api/jibit/history", headers=auth_headers).json()
+    row = hist["items"][0]
+    assert row["status"] == "failure"
+    assert row["error_code"] == "daily_limit.reached"
+    assert "محدودیت روزانه تمام شده است" in row["error_message"]
+    assert row["track_id"] == detail["track_id"]
 
 
 def test_unknown_error_code_falls_back_to_jibit_message(
