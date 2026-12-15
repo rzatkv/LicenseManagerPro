@@ -684,6 +684,7 @@ function seed() {
                      postalCode: "123••••90", province: "تهران",
                      address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲"}},
                  error_code: null, error_message: null,
+                 note: "نشانی مشتری نمونه",
                  track_id: "lmp-demo-hist4", created_at: isoDaysAgo(0)},
             ],
         },
@@ -5897,7 +5898,7 @@ export async function mockRequest(method, endpoint, body) {
                 (h) => String(h.created_at).slice(0, 10) <= dateTo.slice(0, 10));
             if (search) list = list.filter((h) => [
                 h.operation, h.actor_email, h.track_id || "",
-                h.error_code || "", h.error_message || "",
+                h.error_code || "", h.error_message || "", h.note || "",
                 JSON.stringify(h.inputs || {}),
             ].join(" ").toLowerCase().includes(search));
             const page = Math.max(1, Number(query.get("page")) || 1);
@@ -5918,6 +5919,47 @@ export async function mockRequest(method, endpoint, body) {
                 (h) => h.id === Number(parts[2]));
             if (!row) fail(404, "History entry not found");
             return row;
+        }
+        // Edit = admin note only; delete one = jibit:query;
+        // delete all = main admin (backend parity, Reza 2026-12-15).
+        if (method === "PATCH" && parts[1] === "history" && parts.length === 3) {
+            requireJibitEnabled();
+            requirePermission("jibit:query");
+            if (Object.keys(body || {}).some((k) => k !== "note")) {
+                fail(400, "Only the note of a history entry can be edited");
+            }
+            const note = body && body.note != null ? String(body.note).trim() : "";
+            if (note.length > 1000) fail(400, "note is too long");
+            const row = db.jibit.history.find(
+                (h) => h.id === Number(parts[2]));
+            if (!row) fail(404, "History entry not found");
+            row.note = note || null;
+            logAudit("jibit.history.update", "jibit", row.operation,
+                     {history_id: row.id, note_length: note.length});
+            save();
+            return row;
+        }
+        if (method === "DELETE" && parts[1] === "history" && parts.length === 3) {
+            requireJibitEnabled();
+            requirePermission("jibit:query");
+            const idx = db.jibit.history.findIndex(
+                (h) => h.id === Number(parts[2]));
+            if (idx < 0) fail(404, "History entry not found");
+            const [row] = db.jibit.history.splice(idx, 1);
+            logAudit("jibit.history.delete", "jibit", row.operation,
+                     {history_id: row.id, status: row.status,
+                      actor_email: row.actor_email});
+            save();
+            return {ok: true, deleted: 1, id: row.id};
+        }
+        if (method === "DELETE" && barePath === "/jibit/history") {
+            requireJibitEnabled();
+            requireMainAdmin();
+            const deleted = db.jibit.history.length;
+            db.jibit.history = [];
+            logAudit("jibit.history.delete_all", "jibit", null, {deleted});
+            save();
+            return {ok: true, deleted};
         }
         if (method === "POST" && barePath === "/jibit/query") {
             requireJibitEnabled();

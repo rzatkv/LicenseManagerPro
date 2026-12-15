@@ -1,17 +1,21 @@
 "use client";
 import React, {useCallback, useEffect, useMemo, useState} from "react";
-import {get, post} from "../utils/api";
-import {hasPermission} from "../utils/auth";
+import {get, post, patch, del} from "../utils/api";
+import {getCurrentRole, hasPermission} from "../utils/auth";
 import {formatDateTime, formatNumber} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
 import Modal from "../components/Modal";
+import ConfirmModal from "../components/ConfirmModal";
 import EmptyState from "../components/EmptyState";
 import PageAuditLogs from "../components/PageAuditLogs";
 import DatePicker from "../components/DatePicker";
 import {useCalendarSystem} from "../calendarSystem";
 import {gregorianToJdn, jdnToJalali, parseGregorianIso} from "../utils/calendar";
-import {SearchCheck, Wallet, BarChart3, History} from "lucide-react";
+import {SearchCheck, Wallet, BarChart3, History, Fingerprint,
+    Building2, Smartphone, MapPin, Eye, Pencil, Trash2, Copy,
+    Check, CircleCheck, CircleX, Clock, User, Hash,
+    StickyNote} from "lucide-react";
 import "./jibit/jibit.css";
 import "../styles/PageAuditLogs.css";
 
@@ -81,11 +85,43 @@ function todayIso() {
  * «استعلام‌های انجام‌شده» tab (Reza, 2026-12-15) — placed before
  * the «لاگ‌ها» tab. Lists every performed inquiry (success and
  * failure) with masked inputs; filters by operation / status /
- * admin / date range / search; click opens the detail popup with
- * the categorized stored result (never raw JSON).
+ * admin / date range / search. Each row carries explicit
+ * «جزئیات» / «ویرایش» / «حذف» action buttons (Reza: no need to
+ * click the row itself); ویرایش edits only the admin note
+ * («یادداشت») — the inquiry record is immutable. Edit + single
+ * delete need jibit:query; «حذف همه» is main-admin only.
  */
+const OP_ICONS = {
+    "identity.similarity": Fingerprint,
+    "corporation.identity": Building2,
+    "matching.nationalcode_mobile": Smartphone,
+    "postal.address": MapPin,
+};
+
+function CopyButton({t, value}) {
+    const [copied, setCopied] = useState(false);
+    if (!value) return null;
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(String(value));
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1600);
+        } catch (e) { /* clipboard unavailable: value stays selectable */ }
+    };
+    return (
+        <button type="button" className="jibit-copy-btn" onClick={copy}
+            aria-label={t("common.copy")} title={t("common.copy")}>
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            <span>{copied ? t("common.copied") : t("common.copy")}</span>
+        </button>
+    );
+}
+
 function JibitHistory({t, lang, renderResult}) {
     const {calendarSystem} = useCalendarSystem();
+    const {toast} = useToast();
+    const canManage = hasPermission("jibit:query");
+    const isMainAdmin = getCurrentRole() === "admin";
     const [items, setItems] = useState(null);
     const [total, setTotal] = useState(0);
     const [pages, setPages] = useState(1);
@@ -94,6 +130,10 @@ function JibitHistory({t, lang, renderResult}) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [detail, setDetail] = useState(null);
+    const [editing, setEditing] = useState(null); // {id, operation, note}
+    const [noteDraft, setNoteDraft] = useState("");
+    const [savingNote, setSavingNote] = useState(false);
+    const [deleting, setDeleting] = useState(null); // item | "all"
     const [filters, setFilters] = useState({
         operation: "", status: "", admin: "",
         date_from: "", date_to: "", search: "",
@@ -135,33 +175,96 @@ function JibitHistory({t, lang, renderResult}) {
     };
     const hasFilters = Object.values(applied).some(Boolean);
 
-    const inputSummary = (inputs, operation) => {
-        const entries = Object.entries(inputs || {});
-        if (entries.length === 0) return "—";
-        return entries.map(([key, value]) => {
+    const inputEntries = (inputs, operation) =>
+        Object.entries(inputs || {}).map(([key, value]) => {
             const labelKey = key === "code"
                 ? (operation === "corporation.identity"
                     ? "legalNationalCode" : "postalCode")
                 : key;
             const label = t(`jibit.field.${labelKey}`);
-            const name = label === `jibit.field.${labelKey}` ? key : label;
-            return `${name}: ${value}`;
-        }).join("، ");
+            return {
+                key,
+                name: label === `jibit.field.${labelKey}` ? key : label,
+                value,
+            };
+        });
+    const inputSummary = (inputs, operation) => {
+        const entries = inputEntries(inputs, operation);
+        if (entries.length === 0) return "—";
+        return entries.map((e) => `${e.name}: ${e.value}`).join("، ");
     };
 
     const openDetail = async (item) => {
         try {
             setDetail(await get(`/jibit/history/${item.id}`));
         } catch (err) {
-            setError(err.message || t("common.error"));
+            toast.error(err.message || t("common.error"));
         }
     };
+    const openEdit = (item) => {
+        setEditing(item);
+        setNoteDraft(item.note || "");
+    };
+    const saveNote = async () => {
+        if (!editing) return;
+        setSavingNote(true);
+        try {
+            const updated = await patch(
+                `/jibit/history/${editing.id}`, {note: noteDraft});
+            setItems((rows) => (rows || []).map((row) =>
+                row.id === updated.id ? {...row, note: updated.note} : row));
+            if (detail && detail.id === updated.id) {
+                setDetail({...detail, note: updated.note});
+            }
+            setEditing(null);
+            toast.success(t("jibit.historyNoteSaved"));
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        } finally {
+            setSavingNote(false);
+        }
+    };
+    const confirmDelete = async () => {
+        const target = deleting;
+        setDeleting(null);
+        if (!target) return;
+        try {
+            if (target === "all") {
+                await del("/jibit/history");
+                toast.success(t("jibit.historyAllDeleted"));
+            } else {
+                await del(`/jibit/history/${target.id}`);
+                toast.success(t("jibit.historyDeleted"));
+                if (detail && detail.id === target.id) setDetail(null);
+            }
+            load(1, applied);
+        } catch (err) {
+            toast.error(err.message || t("common.error"));
+        }
+    };
+
+    const statusChip = (status) => (
+        <span className={`jibit-status-chip ${status}`}>
+            {status === "success"
+                ? <CircleCheck size={13} /> : <CircleX size={13} />}
+            {status === "success"
+                ? t("jibit.historySuccess") : t("jibit.historyFailure")}
+        </span>
+    );
 
     return (
         <section className="glass-card jibit-card">
             <div className="jibit-card-head">
                 <History size={18} />
                 <h2>{t("jibit.tabHistory")}</h2>
+                {isMainAdmin && items && items.length > 0 && (
+                    <button type="button"
+                        className="jibit-history-delete-all"
+                        onClick={() => setDeleting("all")}>
+                        <Trash2 size={15} />
+                        {t("jibit.historyDeleteAll")}
+                    </button>
+                )}
             </div>
             <div className="jibit-history-filters">
                 <label className="jibit-field">
@@ -241,30 +344,67 @@ function JibitHistory({t, lang, renderResult}) {
             ) : (
                 <>
                     <div className="jibit-history-list">
-                        {items.map((item) => (
-                            <button key={item.id} type="button"
-                                className="jibit-history-row"
-                                data-jibit-history={item.id}
-                                onClick={() => openDetail(item)}>
-                                <span className="jibit-history-main">
-                                    <span className="jibit-history-op">
-                                        {opLabel(t, item.operation)}
+                        {items.map((item) => {
+                            const OpIcon = OP_ICONS[item.operation]
+                                || SearchCheck;
+                            return (
+                                <article key={item.id}
+                                    className={`jibit-history-row ${item.status}`}
+                                    data-jibit-history={item.id}>
+                                    <span className="jibit-history-icon"
+                                        aria-hidden="true">
+                                        <OpIcon size={20} />
                                     </span>
-                                    <span className="jibit-history-inputs" dir="auto">
-                                        {inputSummary(item.inputs, item.operation)}
+                                    <span className="jibit-history-main">
+                                        <span className="jibit-history-op">
+                                            {opLabel(t, item.operation)}
+                                            {statusChip(item.status)}
+                                        </span>
+                                        <span className="jibit-history-inputs" dir="auto">
+                                            {inputSummary(item.inputs, item.operation)}
+                                        </span>
+                                        {item.note && (
+                                            <span className="jibit-history-note">
+                                                <StickyNote size={13} />
+                                                {item.note}
+                                            </span>
+                                        )}
+                                        <span className="jibit-history-meta">
+                                            <Clock size={12} />
+                                            {formatDateTime(item.created_at, lang)}
+                                            {" · "}{item.actor_email}
+                                        </span>
                                     </span>
-                                    <span className="jibit-history-meta">
-                                        {formatDateTime(item.created_at, lang)}
-                                        {" · "}{item.actor_email}
+                                    <span className="jibit-history-row-actions">
+                                        <button type="button"
+                                            className="jibit-row-btn view"
+                                            data-jibit-history-view={item.id}
+                                            onClick={() => openDetail(item)}>
+                                            <Eye size={15} />
+                                            {t("jibit.historyDetail")}
+                                        </button>
+                                        {canManage && (
+                                            <>
+                                                <button type="button"
+                                                    className="jibit-row-btn edit"
+                                                    data-jibit-history-edit={item.id}
+                                                    onClick={() => openEdit(item)}>
+                                                    <Pencil size={15} />
+                                                    {t("common.edit")}
+                                                </button>
+                                                <button type="button"
+                                                    className="jibit-row-btn delete"
+                                                    data-jibit-history-delete={item.id}
+                                                    onClick={() => setDeleting(item)}>
+                                                    <Trash2 size={15} />
+                                                    {t("common.delete")}
+                                                </button>
+                                            </>
+                                        )}
                                     </span>
-                                </span>
-                                <span className={`jibit-status-chip ${item.status}`}>
-                                    {item.status === "success"
-                                        ? t("jibit.historySuccess")
-                                        : t("jibit.historyFailure")}
-                                </span>
-                            </button>
-                        ))}
+                                </article>
+                            );
+                        })}
                     </div>
                     <div className="jibit-history-pager">
                         <button type="button" disabled={page <= 1 || busy}
@@ -284,62 +424,162 @@ function JibitHistory({t, lang, renderResult}) {
                     </div>
                 </>
             )}
-            <Modal open={detail !== null} title={t("jibit.historyDetail")}
+
+            <Modal open={detail !== null} wide
+                title={t("jibit.historyDetail")}
                 onClose={() => setDetail(null)}>
-                {detail && (
-                    <>
-                        <h3 className="jibit-result-title">
-                            {opLabel(t, detail.operation)}
-                        </h3>
-                        <div className="jibit-result-rows">
-                            <div className="jibit-result-row">
-                                <span className="jibit-result-label">{t("common.status")}</span>
-                                <span className="jibit-result-value">
-                                    {detail.status === "success"
-                                        ? t("jibit.historySuccess")
-                                        : t("jibit.historyFailure")}
+                {detail && (() => {
+                    const OpIcon = OP_ICONS[detail.operation] || SearchCheck;
+                    return (
+                        <div className="jibit-detail">
+                            <div className={`jibit-detail-head ${detail.status}`}>
+                                <span className="jibit-history-icon" aria-hidden="true">
+                                    <OpIcon size={24} />
                                 </span>
+                                <div className="jibit-detail-head-main">
+                                    <h3>{opLabel(t, detail.operation)}</h3>
+                                    <span className="jibit-history-meta">
+                                        <Clock size={12} />
+                                        {formatDateTime(detail.created_at, lang)}
+                                        {" · "}{detail.actor_email}
+                                    </span>
+                                </div>
+                                {statusChip(detail.status)}
                             </div>
-                            <div className="jibit-result-row">
-                                <span className="jibit-result-label">{t("jibit.historyTime")}</span>
-                                <span className="jibit-result-value">
-                                    {formatDateTime(detail.created_at, lang)}
-                                </span>
-                            </div>
-                            <div className="jibit-result-row">
-                                <span className="jibit-result-label">{t("jibit.historyAdmin")}</span>
-                                <span className="jibit-result-value">{detail.actor_email}</span>
-                            </div>
-                            <div className="jibit-result-row">
-                                <span className="jibit-result-label">{t("jibit.historyInputs")}</span>
-                                <span className="jibit-result-value" dir="auto">
-                                    {inputSummary(detail.inputs, detail.operation)}
-                                </span>
-                            </div>
+
+                            <section className="jibit-detail-section">
+                                <h4><User size={15} />{t("jibit.historyInputs")}</h4>
+                                <div className="jibit-result-rows">
+                                    {inputEntries(detail.inputs, detail.operation)
+                                        .map((entry) => (
+                                            <div className="jibit-result-row"
+                                                key={entry.key}>
+                                                <span className="jibit-result-label">
+                                                    {entry.name}
+                                                </span>
+                                                <span className="jibit-result-value" dir="auto">
+                                                    {String(entry.value)}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    {inputEntries(detail.inputs, detail.operation)
+                                        .length === 0 && (
+                                        <p className="jibit-hint">—</p>
+                                    )}
+                                </div>
+                            </section>
+
+                            {detail.status === "failure" && (
+                                <section className="jibit-detail-section error">
+                                    <h4><CircleX size={15} />{t("jibit.historyError")}</h4>
+                                    {detail.error_message && (
+                                        <p className="jibit-error">
+                                            {detail.error_message}
+                                        </p>
+                                    )}
+                                    {detail.error_code && (
+                                        <div className="jibit-result-row">
+                                            <span className="jibit-result-label">
+                                                {t("jibit.errorCode")}
+                                            </span>
+                                            <span className="jibit-result-value jibit-with-copy">
+                                                <span dir="ltr">{detail.error_code}</span>
+                                                <CopyButton t={t}
+                                                    value={detail.error_code} />
+                                            </span>
+                                        </div>
+                                    )}
+                                </section>
+                            )}
+
+                            {detail.result && (
+                                <section className="jibit-detail-section">
+                                    <h4><CircleCheck size={15} />{t("jibit.historyResult")}</h4>
+                                    {renderResult(detail.result)}
+                                </section>
+                            )}
+
+                            <section className="jibit-detail-section">
+                                <h4><StickyNote size={15} />{t("jibit.historyNote")}</h4>
+                                <p className={detail.note
+                                    ? "jibit-detail-note" : "jibit-hint"}>
+                                    {detail.note || t("jibit.historyNoNote")}
+                                </p>
+                            </section>
+
                             {detail.track_id && (
-                                <div className="jibit-result-row">
-                                    <span className="jibit-result-label">{t("jibit.trackId")}</span>
-                                    <span className="jibit-result-value" dir="ltr">
-                                        {detail.track_id}
+                                <div className="jibit-detail-track">
+                                    <span className="jibit-result-label">
+                                        <Hash size={13} />{t("jibit.trackId")}
+                                    </span>
+                                    <span className="jibit-with-copy">
+                                        <span dir="ltr">{detail.track_id}</span>
+                                        <CopyButton t={t} value={detail.track_id} />
                                     </span>
                                 </div>
                             )}
+
+                            {canManage && (
+                                <div className="jibit-detail-actions">
+                                    <button type="button"
+                                        className="jibit-row-btn edit"
+                                        onClick={() => openEdit(detail)}>
+                                        <Pencil size={15} />
+                                        {t("common.edit")}
+                                    </button>
+                                    <button type="button"
+                                        className="jibit-row-btn delete"
+                                        onClick={() => setDeleting(detail)}>
+                                        <Trash2 size={15} />
+                                        {t("common.delete")}
+                                    </button>
+                                </div>
+                            )}
                         </div>
-                        {detail.status === "failure" && detail.error_message && (
-                            <p className="jibit-error">
-                                {t("jibit.historyError")}: {detail.error_message}
-                            </p>
-                        )}
-                        {detail.status === "failure" && detail.error_code && (
-                            <p className="jibit-hint">
-                                {t("jibit.errorCode")}:{" "}
-                                <span dir="ltr">{detail.error_code}</span>
-                            </p>
-                        )}
-                        {detail.result && renderResult(detail.result)}
-                    </>
+                    );
+                })()}
+            </Modal>
+
+            <Modal open={editing !== null} title={t("jibit.historyEditTitle")}
+                onClose={() => setEditing(null)}>
+                {editing && (
+                    <div className="jibit-edit-note">
+                        <p className="jibit-hint">
+                            {opLabel(t, editing.operation)}
+                            {" · "}
+                            {formatDateTime(editing.created_at, lang)}
+                        </p>
+                        <label className="jibit-field">
+                            <span className="jibit-field-label">
+                                {t("jibit.historyNote")}
+                            </span>
+                            <textarea value={noteDraft} rows={4} maxLength={1000}
+                                placeholder={t("jibit.historyNotePlaceholder")}
+                                onChange={(e) => setNoteDraft(e.target.value)} />
+                        </label>
+                        <div className="jibit-detail-actions">
+                            <button type="button" className="jibit-ghost-btn"
+                                onClick={() => setEditing(null)}
+                                disabled={savingNote}>
+                                {t("common.cancel")}
+                            </button>
+                            <button type="button" onClick={saveNote}
+                                disabled={savingNote}>
+                                {t("common.save")}
+                            </button>
+                        </div>
+                    </div>
                 )}
             </Modal>
+
+            <ConfirmModal open={deleting !== null}
+                title={t("common.delete")}
+                message={deleting === "all"
+                    ? t("jibit.historyDeleteAllConfirm")
+                    : t("jibit.historyDeleteConfirm")}
+                confirmLabel={t("common.delete")}
+                onConfirm={confirmDelete}
+                onCancel={() => setDeleting(null)} />
         </section>
     );
 }

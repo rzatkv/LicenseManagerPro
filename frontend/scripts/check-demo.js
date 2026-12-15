@@ -1526,6 +1526,26 @@ function check(name, cond, extra) {
   check("jibit history detail masked snapshot",
         jibitHistoryDetail.result &&
         !JSON.stringify(jibitHistoryDetail).includes("1234567890"));
+  // History edit (note only) + delete + delete-all (Reza 2026-12-15).
+  const jibitNote = await mockRequest(
+      "PATCH", `/jibit/history/${jibitHistoryDetail.id}`,
+      {note: "یادداشت آزمایشی"});
+  check("jibit history note edit", jibitNote.note === "یادداشت آزمایشی");
+  const jibitNoteSearch = await mockRequest(
+      "GET", "/jibit/history?search=" + encodeURIComponent("آزمایشی"));
+  check("jibit history search finds note", jibitNoteSearch.total === 1);
+  let jibitEditRecordRejected = false;
+  try { await mockRequest("PATCH", `/jibit/history/${jibitHistoryDetail.id}`,
+        {inputs: {code: "9999999999"}}); }
+  catch (e) { jibitEditRecordRejected = e.status === 400; }
+  check("jibit history record itself not editable", jibitEditRecordRejected);
+  const jibitDeleted = await mockRequest(
+      "DELETE", `/jibit/history/${jibitHistoryDetail.id}`);
+  check("jibit history delete one", jibitDeleted.deleted === 1);
+  let jibitDeletedGone = false;
+  try { await mockRequest("GET", `/jibit/history/${jibitHistoryDetail.id}`); }
+  catch (e) { jibitDeletedGone = e.status === 404; }
+  check("jibit history deleted row gone", jibitDeletedGone);
   const jibitAudit = await mockRequest("GET", "/audit-logs?scope=jibit&skip=0&limit=5");
   check("jibit audit scope rows", jibitAudit.total >= 2 && jibitAudit.items.every((l) => l.action.startsWith("jibit.")));
   check("jibit permissions catalogued", ["jibit:read", "jibit:query"].every((p) => permArr.includes(p)));
@@ -1545,6 +1565,10 @@ function check(name, cond, extra) {
   await mockRequest("PUT", "/settings/features/jibit", {enabled: true});
   const jibitBack = await mockRequest("GET", "/jibit/balances");
   check("jibit re-enabled restores balances", jibitBack.balances.length === 2);
+  const jibitDeleteAll = await mockRequest("DELETE", "/jibit/history");
+  const jibitHistoryAfterClear = await mockRequest("GET", "/jibit/history");
+  check("jibit history delete all (main admin)",
+        jibitDeleteAll.deleted >= 1 && jibitHistoryAfterClear.total === 0);
   // IPPanel off: addon APIs refuse, internal SMS balance does not.
   await mockRequest("PUT", "/settings/features/ippanel", {enabled: false});
   let ipOff403 = false;

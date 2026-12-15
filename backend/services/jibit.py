@@ -629,6 +629,7 @@ def _history_row(row, include_result: bool = False) -> dict:
         "error_code": row.error_code,
         "error_message": row.error_message,
         "track_id": row.track_id,
+        "note": getattr(row, "note", None),
         "created_at": (row.created_at.isoformat() + "Z"
                        if row.created_at else None),
     }
@@ -673,6 +674,7 @@ def list_history(db: Session, page: int = 1, per_page: int = 20,
             H.error_code.ilike(term),
             H.error_message.ilike(term),
             H.inputs_json.ilike(term),
+            H.note.ilike(term),
         ))
     total = query.count()
     page = max(1, page)
@@ -696,3 +698,53 @@ def get_history(db: Session, history_id: int) -> dict | None:
 
     row = db.get(JibitInquiryHistory, history_id)
     return _history_row(row, include_result=True) if row else None
+
+
+NOTE_MAX_LENGTH = 1000
+
+
+def update_history_note(db: Session, history_id: int, note) -> dict | None:
+    """Set/clear the admin note («یادداشت») on one history row.
+
+    Only the note is editable — inputs/result/error are the record
+    and never change. Empty/whitespace clears the note. Returns the
+    updated row (with result) or None when the row does not exist.
+    Raises ValueError for a non-string or over-long note."""
+    from models import JibitInquiryHistory
+
+    if note is not None and not isinstance(note, str):
+        raise ValueError("note must be a string")
+    text = (note or "").strip()
+    if len(text) > NOTE_MAX_LENGTH:
+        raise ValueError("note is too long")
+    row = db.get(JibitInquiryHistory, history_id)
+    if row is None:
+        return None
+    row.note = text or None
+    db.commit()
+    db.refresh(row)
+    return _history_row(row, include_result=True)
+
+
+def delete_history(db: Session, history_id: int) -> dict | None:
+    """Delete one history row; returns a small summary for audit."""
+    from models import JibitInquiryHistory
+
+    row = db.get(JibitInquiryHistory, history_id)
+    if row is None:
+        return None
+    summary = {"id": row.id, "operation": row.operation,
+               "status": row.status, "actor_email": row.actor_email}
+    db.delete(row)
+    db.commit()
+    return summary
+
+
+def delete_all_history(db: Session) -> int:
+    """Delete every history row (main-admin bulk clear)."""
+    from models import JibitInquiryHistory
+
+    count = db.query(JibitInquiryHistory).delete(
+        synchronize_session=False)
+    db.commit()
+    return int(count or 0)

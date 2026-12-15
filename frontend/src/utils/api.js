@@ -96,7 +96,7 @@ async function request(method, endpoint, body) {
             throw error;
         }
     }
-    const hasBody = method === "POST" || method === "PUT" || (method === "DELETE" && body !== undefined);
+    const hasBody = method === "POST" || method === "PUT" || method === "PATCH" || (method === "DELETE" && body !== undefined);
     try {
         const response = await fetch(`${API_BASE_URL}${endpoint}`, {
             method,
@@ -135,6 +135,15 @@ export const post = (endpoint, body) => request("POST", endpoint, body);
  * @returns {Promise<any>}
  */
 export const put = (endpoint, body) => request("PUT", endpoint, body);
+
+/**
+ * Send a PATCH request to the API (partial update, e.g. the Jibit
+ * history note)
+ * @param {string} endpoint
+ * @param {object} body
+ * @returns {Promise<any>}
+ */
+export const patch = (endpoint, body) => request("PATCH", endpoint, body);
 
 /**
  * Send a DELETE request to the API

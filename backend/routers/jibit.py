@@ -203,3 +203,62 @@ def get_history_detail(history_id: int,
     if row is None:
         raise HTTPException(status_code=404, detail="History entry not found")
     return row
+
+
+# --- History edit/delete (Reza, 2026-12-15) --------------------------------
+# Explicit per-row actions instead of row-click only. Editing means
+# the admin note («یادداشت») only — the inquiry record itself is
+# immutable. Edit + single delete need jibit:query (the admins who
+# run inquiries manage their history); bulk clear is main-admin.
+# All audit-logged; note content itself never reaches the audit log.
+
+@router.patch("/history/{history_id}",
+              dependencies=[Depends(require_feature("jibit"))])
+def update_history_note(history_id: int,
+                        body: dict = Body(...),
+                        db: Session = Depends(get_db),
+                        current_user: User = Depends(
+                            require_permission("jibit:query"))):
+    body = body or {}
+    if set(body) - {"note"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Only the note of a history entry can be edited")
+    try:
+        row = jibit_service.update_history_note(
+            db, history_id, body.get("note"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="History entry not found")
+    log_audit(db, current_user.email, "jibit.history.update", "jibit",
+              row["operation"],
+              {"history_id": history_id,
+               "note_length": len(row.get("note") or "")})
+    return row
+
+
+@router.delete("/history/{history_id}",
+               dependencies=[Depends(require_feature("jibit"))])
+def delete_history(history_id: int,
+                   db: Session = Depends(get_db),
+                   current_user: User = Depends(
+                       require_permission("jibit:query"))):
+    summary = jibit_service.delete_history(db, history_id)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="History entry not found")
+    log_audit(db, current_user.email, "jibit.history.delete", "jibit",
+              summary["operation"],
+              {"history_id": history_id, "status": summary["status"],
+               "actor_email": summary["actor_email"]})
+    return {"ok": True, "deleted": 1, "id": history_id}
+
+
+@router.delete("/history",
+               dependencies=[Depends(require_feature("jibit"))])
+def delete_all_history(db: Session = Depends(get_db),
+                       current_user: User = Depends(require_main_admin)):
+    deleted = jibit_service.delete_all_history(db)
+    log_audit(db, current_user.email, "jibit.history.delete_all",
+              "jibit", None, {"deleted": deleted})
+    return {"ok": True, "deleted": deleted}

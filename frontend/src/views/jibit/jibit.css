@@ -117,26 +117,71 @@
     background: var(--surface-2); color: var(--text);
     border: 1px solid var(--border); box-shadow: none;
 }
-.jibit-history-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.jibit-history-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .jibit-history-row {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; width: 100%; box-sizing: border-box; min-width: 0;
-    padding: 12px 14px; border: 1px solid var(--border);
-    border-radius: 14px; background: var(--surface-2); color: var(--text);
-    font-family: inherit; text-align: start; cursor: pointer; box-shadow: none;
+    display: flex; align-items: center; gap: 12px;
+    width: 100%; box-sizing: border-box; min-width: 0;
+    padding: 14px; border: 1px solid var(--border);
+    border-inline-start: 4px solid var(--border);
+    border-radius: 16px; background: var(--surface-2); color: var(--text);
+    font-family: inherit; text-align: start;
+}
+.jibit-history-row.success { border-inline-start-color: var(--success, var(--accent)); }
+.jibit-history-row.failure { border-inline-start-color: var(--danger); }
+.jibit-history-icon {
+    flex-shrink: 0; width: 44px; height: 44px; border-radius: 14px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--accent-soft); color: var(--accent);
+}
+.jibit-history-row.failure .jibit-history-icon {
+    background: var(--danger-soft, var(--surface)); color: var(--danger);
 }
 .jibit-history-main {
     display: flex; flex-direction: column; gap: 3px;
     min-width: 0; flex: 1;
 }
-.jibit-history-op { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+.jibit-history-op {
+    font-weight: 700; font-size: 14px; overflow-wrap: anywhere;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
 .jibit-history-inputs {
     color: var(--muted); font-size: 13px; overflow-wrap: anywhere;
 }
-.jibit-history-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.jibit-history-note {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--accent); font-size: 13px; font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.jibit-history-meta {
+    color: var(--muted); font-size: 12px; overflow-wrap: anywhere;
+    display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;
+}
+.jibit-history-row-actions {
+    display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.jibit-row-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 12px; border-radius: 11px; min-height: 38px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); font-family: inherit; font-size: 13px;
+    font-weight: 700; cursor: pointer; box-shadow: none;
+}
+.jibit-row-btn.view { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.jibit-row-btn.edit { color: var(--text); }
+.jibit-row-btn.delete { color: var(--danger); }
+.jibit-row-btn.delete:hover { background: var(--danger-soft, var(--surface-2)); }
+.jibit-history-delete-all {
+    margin-inline-start: auto; display: inline-flex; align-items: center;
+    gap: 6px; padding: 8px 12px; border-radius: 11px; min-height: 38px;
+    border: 1px solid var(--danger); background: transparent;
+    color: var(--danger); font-family: inherit; font-size: 13px;
+    font-weight: 700; cursor: pointer; box-shadow: none;
+}
 .jibit-status-chip {
     flex-shrink: 0; padding: 4px 12px; border-radius: 999px;
     font-size: 12px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 5px;
 }
 .jibit-status-chip.success {
     background: var(--success-soft, var(--accent-soft));
@@ -145,6 +190,56 @@
 .jibit-status-chip.failure {
     background: var(--danger-soft, var(--surface-2));
     color: var(--danger);
+}
+
+/* Detail popup: categorized sections, scrollable body (Modal),
+   full-width-ish on phones via the modal card rules. */
+.jibit-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.jibit-detail-head {
+    display: flex; align-items: center; gap: 12px; min-width: 0;
+    padding: 14px; border-radius: 16px;
+    border: 1px solid var(--border); background: var(--surface-2);
+}
+.jibit-detail-head-main { flex: 1; min-width: 0; }
+.jibit-detail-head-main h3 { margin: 0 0 3px; font-size: 16px; overflow-wrap: anywhere; }
+.jibit-detail-section {
+    border: 1px solid var(--border); border-radius: 16px;
+    background: var(--surface-2); padding: 12px 14px; min-width: 0;
+}
+.jibit-detail-section.error { border-color: var(--danger); }
+.jibit-detail-section h4 {
+    margin: 0 0 8px; font-size: 14px;
+    display: flex; align-items: center; gap: 7px; color: var(--accent);
+}
+.jibit-detail-section.error h4 { color: var(--danger); }
+.jibit-detail-note { margin: 0; line-height: 1.9; overflow-wrap: anywhere; white-space: pre-wrap; }
+.jibit-detail-track {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; min-width: 0;
+}
+.jibit-detail-track .jibit-result-label {
+    display: inline-flex; align-items: center; gap: 5px;
+}
+.jibit-with-copy {
+    display: inline-flex; align-items: center; gap: 8px;
+    overflow-wrap: anywhere; min-width: 0;
+}
+.jibit-copy-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 10px; border-radius: 9px; min-height: 32px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--accent); font-family: inherit; font-size: 12px;
+    font-weight: 700; cursor: pointer; box-shadow: none; flex-shrink: 0;
+}
+.jibit-detail-actions {
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+}
+.jibit-edit-note { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.jibit-edit-note textarea {
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 14px; line-height: 1.9;
+    box-sizing: border-box; width: 100%; min-width: 0; resize: vertical;
 }
 .jibit-history-pager {
     display: flex; align-items: center; justify-content: space-between;
@@ -166,4 +261,9 @@
         grid-template-columns: minmax(0, 1fr);
     }
     .jibit-form-grid--n1 { max-width: none; }
+    .jibit-history-row { flex-wrap: wrap; }
+    .jibit-history-row-actions { width: 100%; }
+    .jibit-history-row-actions .jibit-row-btn { flex: 1; justify-content: center; }
+    .jibit-detail-actions .jibit-row-btn,
+    .jibit-detail-actions button { flex: 1; justify-content: center; }
 }

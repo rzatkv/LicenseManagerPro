@@ -783,3 +783,108 @@ def test_mask_result_unit():
     assert masked["owners"][0]["mobileNumber"] == "091••••89"
     assert masked["accessToken"] == "[redacted]"
     assert masked["note"] == "603••••90"
+
+
+def test_history_note_edit_and_delete(client, auth_headers, transport):
+    """Reza 2026-12-15: per-row ویرایش (note only) + حذف."""
+    _configure(client, auth_headers)
+    assert _query(client, auth_headers, "postal.address",
+                  {"code": "1234567890"}).status_code == 200
+    item = client.get("/api/jibit/history",
+                      headers=auth_headers).json()["items"][0]
+    assert item["note"] is None
+
+    resp = client.patch(f"/api/jibit/history/{item['id']}",
+                        json={"note": "  برای مشتری نمونه  "},
+                        headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["note"] == "برای مشتری نمونه"
+    # Record itself untouched.
+    assert resp.json()["inputs"]["code"] == "123••••90"
+    listed = client.get("/api/jibit/history?search=مشتری",
+                        headers=auth_headers).json()
+    assert listed["total"] == 1
+    assert listed["items"][0]["note"] == "برای مشتری نمونه"
+
+    # Editing anything but the note is refused.
+    resp = client.patch(f"/api/jibit/history/{item['id']}",
+                        json={"inputs": {"code": "9999999999"}},
+                        headers=auth_headers)
+    assert resp.status_code == 400
+    resp = client.patch(f"/api/jibit/history/{item['id']}",
+                        json={"note": "x" * 1001}, headers=auth_headers)
+    assert resp.status_code == 400
+    resp = client.patch("/api/jibit/history/999999",
+                        json={"note": "x"}, headers=auth_headers)
+    assert resp.status_code == 404
+
+    # Clear the note, then delete the row.
+    resp = client.patch(f"/api/jibit/history/{item['id']}",
+                        json={"note": ""}, headers=auth_headers)
+    assert resp.json()["note"] is None
+    resp = client.delete(f"/api/jibit/history/{item['id']}",
+                         headers=auth_headers)
+    assert resp.status_code == 200 and resp.json()["deleted"] == 1
+    assert client.get("/api/jibit/history",
+                      headers=auth_headers).json()["total"] == 0
+    resp = client.delete(f"/api/jibit/history/{item['id']}",
+                         headers=auth_headers)
+    assert resp.status_code == 404
+
+    actions = [a for a, _, _ in _audit_rows()]
+    assert "jibit.history.update" in actions
+    assert "jibit.history.delete" in actions
+    # Note content never reaches the audit log.
+    assert all("مشتری نمونه" not in d for _, d, _ in _audit_rows())
+
+
+def test_history_edit_delete_permissions_and_delete_all(
+        client, auth_headers, transport):
+    _configure(client, auth_headers)
+    for _ in range(2):
+        assert _query(client, auth_headers, "postal.address",
+                      {"code": "1234567890"}).status_code == 200
+    item = client.get("/api/jibit/history",
+                      headers=auth_headers).json()["items"][0]
+
+    # jibit:read alone cannot edit or delete.
+    reader = _user_with_permissions(client, auth_headers,
+                                    "jibit-hist-reader@example.com",
+                                    ["jibit:read"])
+    assert client.patch(f"/api/jibit/history/{item['id']}",
+                        json={"note": "x"},
+                        headers=reader).status_code == 403
+    assert client.delete(f"/api/jibit/history/{item['id']}",
+                         headers=reader).status_code == 403
+    assert client.delete("/api/jibit/history",
+                         headers=reader).status_code == 403
+
+    # jibit:query can edit + delete one, but bulk clear is main-admin.
+    querier = _user_with_permissions(client, auth_headers,
+                                     "jibit-hist-querier@example.com",
+                                     ["jibit:read", "jibit:query"])
+    assert client.patch(f"/api/jibit/history/{item['id']}",
+                        json={"note": "یادداشت"},
+                        headers=querier).status_code == 200
+    assert client.delete("/api/jibit/history",
+                         headers=querier).status_code == 403
+
+    # Feature off blocks edit/delete too.
+    client.put("/api/settings/features/jibit", json={"enabled": False},
+               headers=auth_headers)
+    resp = client.patch(f"/api/jibit/history/{item['id']}",
+                        json={"note": "y"}, headers=auth_headers)
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "feature_disabled"
+    assert client.delete(f"/api/jibit/history/{item['id']}",
+                         headers=auth_headers).status_code == 403
+    assert client.delete("/api/jibit/history",
+                         headers=auth_headers).status_code == 403
+    client.put("/api/settings/features/jibit", json={"enabled": True},
+               headers=auth_headers)
+
+    resp = client.delete("/api/jibit/history", headers=auth_headers)
+    assert resp.status_code == 200 and resp.json()["deleted"] == 2
+    assert client.get("/api/jibit/history",
+                      headers=auth_headers).json()["total"] == 0
+    assert "jibit.history.delete_all" in [a for a, _, _ in _audit_rows()]

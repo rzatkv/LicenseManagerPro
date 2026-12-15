@@ -774,6 +774,11 @@ class JibitInquiryHistory(Base):
     error_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     track_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Admin-editable note («یادداشت», Reza 2026-12-15). The inquiry
+    # record itself (inputs/result) is never editable; only this
+    # label is. Additive column: database.py auto-adds it on
+    # existing installs.
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False, index=True
     )
