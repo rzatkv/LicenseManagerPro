@@ -488,6 +488,19 @@ sync_runtime_from_clone() {
     prune_production_tree "$INSTALL_DIR"
 }
 
+# remove_stale_frontend_routes - belt-and-braces before build: if the
+# new /admin structure exists, the pre-/admin tree
+# frontend/src/app/(protected) must not remain beside the legacy
+# redirect pages (Next.js parallel-page build failure, 2026-12-15 x2).
+remove_stale_frontend_routes() {
+    local dir="$1"
+    if [ -d "$dir/frontend/src/app/admin" ] && [ -d "$dir/frontend/src/app/(protected)" ]; then
+        info "Removing stale pre-/admin route tree: $dir/frontend/src/app/(protected)"
+        rm -rf -- "$dir/frontend/src/app/(protected)" \
+            || die "Could not remove stale route tree $dir/frontend/src/app/(protected)."
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # WAF (web application firewall) at the nginx layer (2026-12-14)
 # ---------------------------------------------------------------------------
@@ -1213,6 +1226,7 @@ WAF_HTTP_INCLUDE_FILE=""
 WAF_VHOST_INCLUDE_FILE=""
 SYNC_TREE_SRC=""
 SYNC_TREE_DST=""
+REMOVE_STALE_FRONTEND=""
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
@@ -1229,6 +1243,7 @@ for arg in "$@"; do
         --waf-vhost-include=*) WAF_VHOST_INCLUDE_FILE="${arg#--waf-vhost-include=}" ;;
         --sync-tree-src=*) SYNC_TREE_SRC="${arg#--sync-tree-src=}" ;;
         --sync-tree-dst=*) SYNC_TREE_DST="${arg#--sync-tree-dst=}" ;;
+        --remove-stale-frontend=*) REMOVE_STALE_FRONTEND="${arg#--remove-stale-frontend=}" ;;
         --help|-h) ;; # handled above
         --admin-password=*|--db-password=*)
             die "Option '${arg%%=*}' was removed (security): a password on the command line is visible in 'ps' output and shell history. Set LMP_ADMIN_PASSWORD / LMP_DB_PASSWORD in the environment instead, or let the wizard ask for it with hidden input." ;;
@@ -1251,6 +1266,10 @@ if [ -n "$SYNC_TREE_SRC" ] || [ -n "$SYNC_TREE_DST" ]; then
     [ -n "$SYNC_TREE_SRC" ] && [ -n "$SYNC_TREE_DST" ] \
         || die "--sync-tree needs both --sync-tree-src=DIR and --sync-tree-dst=DIR."
     sync_tree_delete "$SYNC_TREE_SRC" "$SYNC_TREE_DST"
+    exit 0
+fi
+if [ -n "$REMOVE_STALE_FRONTEND" ]; then
+    remove_stale_frontend_routes "$REMOVE_STALE_FRONTEND"
     exit 0
 fi
 if [ -n "$WAF_HTTP_INCLUDE_FILE" ]; then
@@ -1663,7 +1682,7 @@ if [ -d "$INSTALL_DIR/.git" ]; then
         # dirs only - runtime state (backend/uploads, waf/, backups/,
         # cron/, updates/, .env, venv, node_modules, out) is outside
         # these paths and untouched.
-        run git -C "$INSTALL_DIR" clean -fd -- frontend/src frontend/public \
+        run git -C "$INSTALL_DIR" clean -fdx -- frontend/src frontend/public \
             backend/routers backend/services backend/utils backend/assets \
             installation scripts modules docs \
             || die "Step 2 failed: could not remove stale untracked code files."
@@ -1684,6 +1703,16 @@ if [ "$DRY_RUN" = "1" ]; then
     info "Would prune the production tree ($INSTALL_DIR): remove .git, backend/tests, test/skill/AI files and dev/CI configs (lists: PRODUCTION_PRUNE_* in install.sh). A final verification runs at the end of the install."
 else
     prune_production_tree "$INSTALL_DIR"
+fi
+[ "$DRY_RUN" = "1" ] || remove_stale_frontend_routes "$INSTALL_DIR"
+# If the running script differs from the freshly synced installer
+# (e.g. a CDN-cached download), re-exec the new one once so repair
+# logic is never stale. Guard env prevents loops.
+if [ "$REPAIR" -eq 1 ] && [ "$DRY_RUN" != "1" ] && [ "${LMP_INSTALLER_REEXEC:-0}" != "1" ] \
+   && [ -f "$0" ] && [ -f "$INSTALL_DIR/installation/install.sh" ] \
+   && ! cmp -s "$0" "$INSTALL_DIR/installation/install.sh"; then
+    info "Installer script updated during sync; re-running the new installer..."
+    exec env LMP_INSTALLER_REEXEC=1 bash "$INSTALL_DIR/installation/install.sh" "$@"
 fi
 PROJECT_OWNER="$(stat -c %U "$INSTALL_DIR" 2>/dev/null || echo root)"
 info "Project directory: $INSTALL_DIR"
@@ -2682,6 +2711,7 @@ EOF
 # Step 7 - frontend build
 # ---------------------------------------------------------------------------
 step "Step 7/10 - Frontend build (npm ci && npm run build)"
+[ "$DRY_RUN" = "1" ] || remove_stale_frontend_routes "$INSTALL_DIR"
 
 if [ "$DRY_RUN" = "1" ]; then
     info "Would write frontend/.env with: NEXT_PUBLIC_API_URL=$API_URL"
