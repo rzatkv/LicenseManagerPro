@@ -408,12 +408,6 @@ function SendSection() {
     const [cancelResult, setCancelResult] = useState(null);
     const [priceForm, setPriceForm] = useState({number: "", message: ""});
     const [priceResult, setPriceResult] = useState(null);
-    const [lookups, setLookups] = useState({provinces: [], counties: [], cities: [], genders: [], v2Provinces: [], v2Counties: [], v2Cities: [], jobCategories: [], jobSubs: []});
-    const [lookupSel, setLookupSel] = useState({province: "", county: "", v2Province: "", v2County: "", jobMain: ""});
-    const [v2Form, setV2Form] = useState({province_id: "", from_age: "", to_age: "", county_id: "", city_id: "", gender: "", pre: ""});
-    const [jobsForm, setJobsForm] = useState({main_category_id: "", sub_category_id: "", operator_id: ""});
-    const [lookupResult, setLookupResult] = useState(null);
-    const [lookupError, setLookupError] = useState(null);
 
     const set = (key, value) => setForm((prev) => ({...prev, [key]: value}));
     const fail = (err) => {
@@ -517,40 +511,6 @@ function SendSection() {
             setPriceResult(data);
         } catch (err) {
             fail(err);
-        }
-    };
-
-    const loadLookup = async (key, url) => {
-        setLookupError(null);
-        try {
-            const data = await get(url);
-            setLookups((prev) => ({...prev, [key]: asList(data)}));
-        } catch (err) {
-            setLookupError(err.message || t("common.error"));
-        }
-    };
-
-    const loadCounts = async (kind) => {
-        setLookupError(null);
-        setLookupResult(null);
-        try {
-            let data;
-            if (kind === "v2") {
-                const q = new URLSearchParams({province_id: v2Form.province_id});
-                for (const k of ["from_age", "to_age", "county_id", "city_id", "gender", "pre"]) {
-                    if (v2Form[k]) q.set(k, v2Form[k]);
-                }
-                data = await get(`/ippanel/send/v2/counts?${q.toString()}`);
-            } else {
-                const q = new URLSearchParams({main_category_id: jobsForm.main_category_id});
-                for (const k of ["sub_category_id", "operator_id"]) {
-                    if (jobsForm[k]) q.set(k, jobsForm[k]);
-                }
-                data = await get(`/ippanel/send/jobs/number-count?${q.toString()}`);
-            }
-            setLookupResult(data);
-        } catch (err) {
-            setLookupError(err.message || t("common.error"));
         }
     };
 
@@ -705,95 +665,6 @@ function SendSection() {
                 <ResultBox title={t("ippanel.result")} data={priceResult} />
             </div>
 
-            <div className="glass-card settings-section">
-                <h3>{t("ippanel.lookups")}</h3>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.provinces")}>
-                        <select value={lookupSel.province} onChange={async (e) => {
-                            const id = e.target.value;
-                            setLookupSel((p) => ({...p, province: id, county: ""}));
-                            setLookups((p) => ({...p, cities: []}));
-                            if (id) await loadLookup("counties", `/ippanel/send/counties?province_id=${id}`);
-                        }}>
-                            <option value="">—</option>
-                            {lookups.provinces.map((p) => (
-                                <option key={p.id} value={p.id}>{p.title || p.name}</option>
-                            ))}
-                        </select>
-                    </Field>
-                    <Field label={t("ippanel.counties")}>
-                        <select value={lookupSel.county} onChange={async (e) => {
-                            const id = e.target.value;
-                            setLookupSel((p) => ({...p, county: id}));
-                            if (id) await loadLookup("cities", `/ippanel/send/cities?county_id=${id}`);
-                        }}>
-                            <option value="">—</option>
-                            {lookups.counties.map((c) => (
-                                <option key={c.id} value={c.id}>{c.title || c.name}</option>
-                            ))}
-                        </select>
-                    </Field>
-                    <Field label={t("ippanel.cities")}>
-                        <select>
-                            <option value="">—</option>
-                            {lookups.cities.map((c) => (
-                                <option key={c.id} value={c.id}>{c.title || c.name}</option>
-                            ))}
-                        </select>
-                    </Field>
-                    <Field label={t("ippanel.genders")}>
-                        <select>
-                            <option value="">—</option>
-                            {lookups.genders.map((g) => (
-                                <option key={g.id} value={g.id}>{g.title || g.name}</option>
-                            ))}
-                        </select>
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" className="btn-ghost" onClick={() => loadLookup("provinces", "/ippanel/send/provinces")}>{t("ippanel.load")} — {t("ippanel.provinces")}</button>
-                    <button type="button" className="btn-ghost" onClick={() => loadLookup("genders", "/ippanel/send/genders")}>{t("ippanel.load")} — {t("ippanel.genders")}</button>
-                    <button type="button" className="btn-ghost" onClick={() => loadLookup("v2Provinces", "/ippanel/send/v2/provinces")}>{t("ippanel.load")} — {t("ippanel.v2Counts")}</button>
-                    <button type="button" className="btn-ghost" onClick={() => loadLookup("jobCategories", "/ippanel/send/jobs/categories")}>{t("ippanel.load")} — {t("ippanel.jobCategories")}</button>
-                </div>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.v2Counts")}>
-                        <input type="number" value={v2Form.province_id} onChange={(e) => setV2Form((p) => ({...p, province_id: e.target.value}))} placeholder={t("ippanel.provinces")} />
-                    </Field>
-                    <Field label={t("ippanel.fromAge")}>
-                        <input type="number" value={v2Form.from_age} onChange={(e) => setV2Form((p) => ({...p, from_age: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.toAge")}>
-                        <input type="number" value={v2Form.to_age} onChange={(e) => setV2Form((p) => ({...p, to_age: e.target.value}))} />
-                    </Field>
-                    <Field label={t("ippanel.pre")}>
-                        <input type="text" value={v2Form.pre} onChange={(e) => setV2Form((p) => ({...p, pre: e.target.value}))} placeholder="912" />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" className="btn-ghost" onClick={() => loadCounts("v2")} disabled={!v2Form.province_id}>{t("ippanel.count")}</button>
-                </div>
-                <div className="ippanel-form-grid">
-                    <Field label={t("ippanel.jobsNumberCount")}>
-                        <input type="number" value={jobsForm.main_category_id} onChange={(e) => setJobsForm((p) => ({...p, main_category_id: e.target.value}))} placeholder={t("ippanel.jobMainCategory")} />
-                    </Field>
-                    <Field label={t("ippanel.jobSubCategory")}>
-                        <input type="number" value={jobsForm.sub_category_id} onChange={(e) => setJobsForm((p) => ({...p, sub_category_id: e.target.value}))} />
-                    </Field>
-                </div>
-                <div className="row-actions">
-                    <button type="button" className="btn-ghost" onClick={() => loadCounts("jobs")} disabled={!jobsForm.main_category_id}>{t("ippanel.count")}</button>
-                    <button type="button" className="btn-ghost" onClick={async () => {
-                        if (!lookupSel.jobMain) return;
-                        await loadLookup("jobSubs", `/ippanel/send/jobs/sub-categories?main_category_id=${lookupSel.jobMain}`);
-                    }}>{t("ippanel.load")} — {t("ippanel.jobSubCategories")}</button>
-                </div>
-                <ErrorLine error={lookupError} />
-                <ResultBox title={t("ippanel.result")} data={lookupResult} />
-                {(lookups.v2Provinces.length > 0 || lookups.jobCategories.length > 0 || lookups.jobSubs.length > 0) && (
-                    <ResultBox title={t("ippanel.lookups")} data={{v2Provinces: lookups.v2Provinces, jobCategories: lookups.jobCategories, jobSubs: lookups.jobSubs}} />
-                )}
-            </div>
         </div>
     );
 }

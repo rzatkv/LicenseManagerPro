@@ -555,14 +555,6 @@ function check(name, cond, extra) {
   check("ippanel cancel marks the message cancelled", cancelled && cancelled.cancelled === true, JSON.stringify(cancelled));
   const inbox = await mockRequest("POST", "/ippanel/inbox", {page: 1, per_page: 10});
   check("ippanel inbox seeded (2)", inbox.items && inbox.items.length === 2 && inbox.total === 2, JSON.stringify(inbox && inbox.total));
-  const provinces = await mockRequest("GET", "/ippanel/send/provinces");
-  check("ippanel provinces lookup returns 5", Array.isArray(provinces) && provinces.length === 5, JSON.stringify(provinces && provinces.length));
-  const counties = await mockRequest("GET", "/ippanel/send/counties?province_id=1");
-  check("ippanel counties lookup follows province", Array.isArray(counties) && counties.length === 2, JSON.stringify(counties && counties.length));
-  const v2counts = await mockRequest("GET", "/ippanel/send/v2/counts?province_id=1");
-  check("ippanel v2 counts returns a count", v2counts && typeof v2counts.count === "number", JSON.stringify(v2counts));
-  const jobCats = await mockRequest("GET", "/ippanel/send/jobs/categories");
-  check("ippanel job categories seeded (3)", Array.isArray(jobCats) && jobCats.length === 3, JSON.stringify(jobCats && jobCats.length));
 
   const books = await mockRequest("GET", "/ippanel/phonebooks?page=1&per_page=10");
   check("ippanel phonebooks seeded (2) with counts", books.items && books.items.length === 2 && books.items[0].numbers_count === 3, JSON.stringify(books.items && books.items[0]));
@@ -1489,55 +1481,43 @@ function check(name, cond, extra) {
   const jibitUsage = await mockRequest("GET", "/jibit/reports/daily?yearMonthDay=040915");
   check("jibit daily usage report", jibitUsage.report[0].services.length >= 3);
   const jibitOps = {
-    "cards.info": {number: "6037991234567890"},
-    "ibans.info": {value: "IR123456789101234567891012"},
-    "cards.to_deposit": {number: "6037991234567890"},
-    "cards.to_iban": {number: "6037991234567890"},
-    "availability.card_to_iban": {},
-    "deposits.to_iban": {bank: "MELLI", number: "1234567890"},
-    "matching.card_nationalcode_birthdate": {cardNumber: "6037991234567890", nationalCode: "0012345678", birthDate: "13600331"},
-    "matching.deposit_nationalcode_birthdate": {bank: "MELLAT", depositNumber: "1234567890", nationalCode: "0012345678", birthDate: "13600331"},
-    "matching.iban_nationalcode_birthdate": {iban: "IR123456789101234567891012", nationalCode: "0012345678", birthDate: "13600331"},
-    "matching.card_name": {cardNumber: "6037991234567890", name: "علی رضایی"},
-    "matching.deposit_name": {bank: "MELLAT", depositNumber: "1234567890", name: "علی رضایی"},
-    "matching.iban_name": {iban: "IR123456789101234567891012", name: "علی رضایی"},
+    "identity.similarity": {nationalCode: "0012345678", birthDate: "13600331", firstName: "علی"},
+    "corporation.identity": {code: "0123456789"},
     "matching.nationalcode_mobile": {nationalCode: "0012345678", mobileNumber: "09123456789"},
     "postal.address": {code: "1234567890"},
-    "postal.wgs": {code: "1234567890"},
-    "identity.similarity": {nationalCode: "0012345678", birthDate: "13600331", firstName: "علی"},
-    "foreigners.identity": {fida: "0123456789"},
-    "corporation.identity": {code: "0123456789"},
-    "social.msq": {nationalCode: "0012345678"},
-    "social.sana": {nationalCode: "0012345678", mobileNumber: "09123456789"},
   };
   let jibitOpsOk = 0;
   for (const [operation, params] of Object.entries(jibitOps)) {
     const r = await mockRequest("POST", "/jibit/query", {operation, params});
     if (r.operation === operation && r.result && r.track_id) jibitOpsOk += 1;
   }
-  check("jibit all 20 inquiry operations answer", jibitOpsOk === 20, String(jibitOpsOk));
-  // Performed-inquiries history: seeded rows + the 20 queries above
-  // were recorded; list is masked, detail carries the snapshot.
+  check("jibit only the 4 kept inquiry operations answer", jibitOpsOk === 4, String(jibitOpsOk));
+  let jibitRemovedRejected = false;
+  try { await mockRequest("POST", "/jibit/query", {operation: "cards.info", params: {number: "6037991234567890"}}); }
+  catch (e) { jibitRemovedRejected = e.status === 400 && e.detail && e.detail.code === "invalid.operation"; }
+  check("jibit removed operation rejected", jibitRemovedRejected);
+  // Performed-inquiries history: seeded rows + the 4 queries above
+  // (+1 rejected) were recorded; list masked, detail snapshot.
   const jibitHistory = await mockRequest("GET", "/jibit/history?per_page=5&page=1");
   check("jibit history lists performed inquiries paginated",
-        jibitHistory.total >= 24 && jibitHistory.items.length === 5 &&
-        jibitHistory.pages >= 5 && jibitHistory.admins.includes("demo@demo.com") &&
+        jibitHistory.total >= 9 && jibitHistory.items.length === 5 &&
+        jibitHistory.pages >= 2 && jibitHistory.admins.includes("demo@demo.com") &&
         !("result" in jibitHistory.items[0]));
   check("jibit history inputs masked",
-        !JSON.stringify(jibitHistory).includes("6037991234567890"));
+        !JSON.stringify(jibitHistory).includes("0012345678"));
   const jibitHistoryFail = await mockRequest("GET", "/jibit/history?status=failure");
   check("jibit history failure filter",
         jibitHistoryFail.total >= 1 &&
         jibitHistoryFail.items.every((h) => h.status === "failure"));
-  const jibitHistoryOp = await mockRequest("GET", "/jibit/history?operation=cards.info");
+  const jibitHistoryOp = await mockRequest("GET", "/jibit/history?operation=postal.address");
   check("jibit history operation filter",
         jibitHistoryOp.total >= 2 &&
-        jibitHistoryOp.items.every((h) => h.operation === "cards.info"));
+        jibitHistoryOp.items.every((h) => h.operation === "postal.address"));
   const jibitHistoryDetail = await mockRequest(
       "GET", `/jibit/history/${jibitHistoryOp.items[0].id}`);
   check("jibit history detail masked snapshot",
         jibitHistoryDetail.result &&
-        !JSON.stringify(jibitHistoryDetail).includes("6037991234567890"));
+        !JSON.stringify(jibitHistoryDetail).includes("1234567890"));
   const jibitAudit = await mockRequest("GET", "/audit-logs?scope=jibit&skip=0&limit=5");
   check("jibit audit scope rows", jibitAudit.total >= 2 && jibitAudit.items.every((l) => l.action.startsWith("jibit.")));
   check("jibit permissions catalogued", ["jibit:read", "jibit:query"].every((p) => permArr.includes(p)));
@@ -1547,7 +1527,7 @@ function check(name, cond, extra) {
   try { await mockRequest("GET", "/jibit/balances"); } catch (e) { jibitOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
   check("jibit off blocks balances 403 feature_disabled", jibitOff403);
   let jibitQueryOff403 = false;
-  try { await mockRequest("POST", "/jibit/query", {operation: "social.msq", params: {nationalCode: "0012345678"}}); } catch (e) { jibitQueryOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
+  try { await mockRequest("POST", "/jibit/query", {operation: "postal.address", params: {code: "1234567890"}}); } catch (e) { jibitQueryOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
   check("jibit off blocks query 403 feature_disabled", jibitQueryOff403);
   let jibitHistoryOff403 = false;
   try { await mockRequest("GET", "/jibit/history"); } catch (e) { jibitHistoryOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }

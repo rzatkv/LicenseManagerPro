@@ -8,6 +8,9 @@ import {useToast} from "../components/Toast";
 import Modal from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import PageAuditLogs from "../components/PageAuditLogs";
+import DatePicker from "../components/DatePicker";
+import {useCalendarSystem} from "../calendarSystem";
+import {gregorianToJdn, jdnToJalali, parseGregorianIso} from "../utils/calendar";
 import {SearchCheck, Wallet, BarChart3, History} from "lucide-react";
 import "./jibit/jibit.css";
 import "../styles/PageAuditLogs.css";
@@ -20,68 +23,50 @@ import "../styles/PageAuditLogs.css";
  * blocked message and the APIs refuse with feature_disabled.
  * jibit:read opens the page (balance + daily usage); jibit:query
  * runs inquiries. Results render as categorized cards/popups —
- * never raw JSON. All 20 documented inquiry operations are offered,
- * grouped: card / IBAN / conversions / identity matching / postal /
- * civil registry / foreign nationals / guild / military / Sana.
+ * never raw JSON. Only the 4 inquiries Reza kept (2026-12-15) are
+ * offered: استعلام اطلاعات هویتی (identity.similarity), استعلام
+ * اطلاعات حقوقی (corporation.identity), تطابق کد ملی با شماره
+ * موبایل / شاهکار (matching.nationalcode_mobile) and استعلام کد
+ * پستی (postal.address). Old history rows of removed operations
+ * display with a generic label.
  */
 
-const BANKS = [
-    "MARKAZI", "SANAT_VA_MADAN", "MELLAT", "REFAH", "MASKAN", "SEPAH",
-    "KESHAVARZI", "MELLI", "TEJARAT", "SADERAT", "TOSEAH_SADERAT", "POST",
-    "TOSEAH_TAAVON", "KARAFARIN", "PARSIAN", "EGHTESAD_NOVIN", "SAMAN",
-    "PASARGAD", "SARMAYEH", "SINA", "MEHR_IRAN", "SHAHR", "AYANDEH",
-    "GARDESHGARI", "DAY", "IRANZAMIN", "RESALAT", "MELAL", "KHAVARMIANEH",
-    "NOOR", "IRAN_VENEZUELA",
-];
-
 // Field kinds drive input direction/type only; the backend validates.
-const F = (name, kind, required = true) => ({name, kind, required});
-const GROUPS = [
-    {id: "card", ops: [{id: "cards.info", fields: [F("number", "card")]}]},
-    {id: "iban", ops: [{id: "ibans.info", fields: [F("value", "iban")]}]},
-    {id: "convert", ops: [
-        {id: "cards.to_deposit", fields: [F("number", "card")]},
-        {id: "cards.to_iban", fields: [F("number", "card")]},
-        {id: "deposits.to_iban", fields: [F("bank", "bank"), F("number", "deposit")]},
-        {id: "availability.card_to_iban", fields: []},
-    ]},
-    {id: "matching", ops: [
-        {id: "matching.card_nationalcode_birthdate", fields: [F("cardNumber", "card"), F("nationalCode", "national"), F("birthDate", "birth")]},
-        {id: "matching.deposit_nationalcode_birthdate", fields: [F("bank", "bank"), F("depositNumber", "deposit"), F("nationalCode", "national"), F("birthDate", "birth")]},
-        {id: "matching.iban_nationalcode_birthdate", fields: [F("iban", "iban"), F("nationalCode", "national"), F("birthDate", "birth")]},
-        {id: "matching.card_name", fields: [F("cardNumber", "card"), F("name", "name")]},
-        {id: "matching.deposit_name", fields: [F("bank", "bank"), F("depositNumber", "deposit"), F("name", "name")]},
-        {id: "matching.iban_name", fields: [F("iban", "iban"), F("name", "name")]},
-        {id: "matching.nationalcode_mobile", fields: [F("nationalCode", "national"), F("mobileNumber", "mobile")]},
-    ]},
-    {id: "postal", ops: [
-        {id: "postal.address", fields: [F("code", "postal")]},
-        {id: "postal.wgs", fields: [F("code", "postal")]},
-    ]},
-    {id: "identity", ops: [
-        {id: "identity.similarity", fields: [
-            F("nationalCode", "national"), F("birthDate", "birth"),
-            F("firstName", "name", false), F("lastName", "name", false),
-            F("fullName", "name", false), F("fatherName", "name", false)]},
-    ]},
-    {id: "foreigners", ops: [{id: "foreigners.identity", fields: [F("fida", "fida")]}]},
-    {id: "corporation", ops: [{id: "corporation.identity", fields: [F("code", "corp")]}]},
-    {id: "military", ops: [{id: "social.msq", fields: [F("nationalCode", "national")]}]},
-    {id: "sana", ops: [{id: "social.sana", fields: [F("nationalCode", "national"), F("mobileNumber", "mobile")]}]},
+// labelKey overrides the field label (the corporation «code» is the
+// legal national ID, the postal «code» is the postal code).
+const F = (name, kind, required = true, labelKey = null) =>
+    ({name, kind, required, labelKey});
+const ALL_OPS = [
+    {id: "identity.similarity", fields: [
+        F("nationalCode", "national"), F("birthDate", "birth"),
+        F("firstName", "name", false), F("lastName", "name", false),
+        F("fullName", "name", false), F("fatherName", "name", false)]},
+    {id: "corporation.identity",
+     fields: [F("code", "corp", true, "legalNationalCode")]},
+    {id: "matching.nationalcode_mobile", fields: [
+        F("nationalCode", "national"), F("mobileNumber", "mobile")]},
+    {id: "postal.address", fields: [F("code", "postal", true, "postalCode")]},
 ];
-const ALL_OPS = GROUPS.flatMap((g) => g.ops.map((op) => ({...op, group: g.id})));
+const opLabel = (t, operation) => {
+    const label = t(`jibit.op.${operation}`);
+    return label === `jibit.op.${operation}`
+        ? t("jibit.opRemoved") : label;
+};
 
-// Today as Jalali yyMMdd for the daily-usage report default.
-function todayJalaliYyMmDd() {
-    try {
-        const parts = new Intl.DateTimeFormat("fa-IR-u-nu-latn", {
-            year: "2-digit", month: "2-digit", day: "2-digit",
-        }).formatToParts(new Date());
-        const get = (type) => (parts.find((p) => p.type === type) || {}).value || "";
-        return `${get("year")}${get("month")}${get("day")}`;
-    } catch (e) {
-        return "";
-    }
+// The daily-usage report takes a Jalali yyMMdd (doc: 000708 = 8 Mehr
+// 1400). The picker edits a Gregorian ISO day (panel convention,
+// displayed Shamsi by default); convert here, at the API boundary.
+function isoToJalaliYyMmDd(iso) {
+    const g = parseGregorianIso(iso);
+    if (!g) return "";
+    const j = jdnToJalali(gregorianToJdn(g));
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(j.year % 100)}${pad(j.month)}${pad(j.day)}`;
+}
+function todayIso() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 
@@ -93,6 +78,7 @@ function todayJalaliYyMmDd() {
  * the categorized stored result (never raw JSON).
  */
 function JibitHistory({t, lang, renderResult}) {
+    const {calendarSystem} = useCalendarSystem();
     const [items, setItems] = useState(null);
     const [total, setTotal] = useState(0);
     const [pages, setPages] = useState(1);
@@ -142,17 +128,17 @@ function JibitHistory({t, lang, renderResult}) {
     };
     const hasFilters = Object.values(applied).some(Boolean);
 
-    const inputSummary = (inputs) => {
+    const inputSummary = (inputs, operation) => {
         const entries = Object.entries(inputs || {});
         if (entries.length === 0) return "—";
         return entries.map(([key, value]) => {
-            const label = t(`jibit.field.${key}`);
-            const name = label === `jibit.field.${key}` ? key : label;
-            const text = key === "bank"
-                ? (t(`jibit.bank.${value}`) === `jibit.bank.${value}`
-                    ? value : t(`jibit.bank.${value}`))
-                : value;
-            return `${name}: ${text}`;
+            const labelKey = key === "code"
+                ? (operation === "corporation.identity"
+                    ? "legalNationalCode" : "postalCode")
+                : key;
+            const label = t(`jibit.field.${labelKey}`);
+            const name = label === `jibit.field.${labelKey}` ? key : label;
+            return `${name}: ${value}`;
         }).join("، ");
     };
 
@@ -204,13 +190,19 @@ function JibitHistory({t, lang, renderResult}) {
                 </label>
                 <label className="jibit-field">
                     {t("jibit.historyFrom")}
-                    <input type="date" dir="ltr" value={filters.date_from}
-                        onChange={(e) => setFilter("date_from", e.target.value)} />
+                    <DatePicker value={filters.date_from}
+                        onChange={(iso) => setFilter("date_from", iso)}
+                        lang={lang} testId="jibit-history-from"
+                        initialSystem={calendarSystem}
+                        ariaLabel={t("jibit.historyFrom")} />
                 </label>
                 <label className="jibit-field">
                     {t("jibit.historyTo")}
-                    <input type="date" dir="ltr" value={filters.date_to}
-                        onChange={(e) => setFilter("date_to", e.target.value)} />
+                    <DatePicker value={filters.date_to}
+                        onChange={(iso) => setFilter("date_to", iso)}
+                        lang={lang} testId="jibit-history-to"
+                        initialSystem={calendarSystem}
+                        ariaLabel={t("jibit.historyTo")} />
                 </label>
                 <label className="jibit-field">
                     {t("common.search")}
@@ -249,12 +241,10 @@ function JibitHistory({t, lang, renderResult}) {
                                 onClick={() => openDetail(item)}>
                                 <span className="jibit-history-main">
                                     <span className="jibit-history-op">
-                                        {t(`jibit.op.${item.operation}`) === `jibit.op.${item.operation}`
-                                            ? item.operation
-                                            : t(`jibit.op.${item.operation}`)}
+                                        {opLabel(t, item.operation)}
                                     </span>
                                     <span className="jibit-history-inputs" dir="auto">
-                                        {inputSummary(item.inputs)}
+                                        {inputSummary(item.inputs, item.operation)}
                                     </span>
                                     <span className="jibit-history-meta">
                                         {formatDateTime(item.created_at, lang)}
@@ -292,9 +282,7 @@ function JibitHistory({t, lang, renderResult}) {
                 {detail && (
                     <>
                         <h3 className="jibit-result-title">
-                            {t(`jibit.op.${detail.operation}`) === `jibit.op.${detail.operation}`
-                                ? detail.operation
-                                : t(`jibit.op.${detail.operation}`)}
+                            {opLabel(t, detail.operation)}
                         </h3>
                         <div className="jibit-result-rows">
                             <div className="jibit-result-row">
@@ -318,7 +306,7 @@ function JibitHistory({t, lang, renderResult}) {
                             <div className="jibit-result-row">
                                 <span className="jibit-result-label">{t("jibit.historyInputs")}</span>
                                 <span className="jibit-result-value" dir="auto">
-                                    {inputSummary(detail.inputs)}
+                                    {inputSummary(detail.inputs, detail.operation)}
                                 </span>
                             </div>
                             {detail.track_id && (
@@ -345,6 +333,7 @@ function JibitHistory({t, lang, renderResult}) {
 
 function Jibit() {
     const {t, lang} = useLanguage();
+    const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const canQuery = hasPermission("jibit:query");
 
@@ -353,19 +342,16 @@ function Jibit() {
     const [forbidden, setForbidden] = useState(false);
     const [balances, setBalances] = useState(null);
     const [balanceError, setBalanceError] = useState("");
-    const [usageDate, setUsageDate] = useState(todayJalaliYyMmDd());
+    const [usageDate, setUsageDate] = useState(todayIso());
     const [usage, setUsage] = useState(null);
     const [usageBusy, setUsageBusy] = useState(false);
-    const [group, setGroup] = useState("card");
-    const [opId, setOpId] = useState("cards.info");
+    const [opId, setOpId] = useState("identity.similarity");
     const [values, setValues] = useState({});
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState(null); // {operation, result, track_id}
     const [error, setError] = useState("");
 
     const op = useMemo(() => ALL_OPS.find((o) => o.id === opId) || ALL_OPS[0], [opId]);
-    const groupOps = useMemo(
-        () => (GROUPS.find((g) => g.id === group) || GROUPS[0]).ops, [group]);
 
     const loadBalances = useCallback(async () => {
         try {
@@ -404,7 +390,7 @@ function Jibit() {
         setUsageBusy(true);
         try {
             const data = await get(
-                `/jibit/reports/daily?yearMonthDay=${encodeURIComponent(usageDate.trim())}`);
+                `/jibit/reports/daily?yearMonthDay=${encodeURIComponent(isoToJalaliYyMmDd(usageDate))}`);
             const rows = [];
             (data.report || []).forEach((entry) => {
                 ((entry && entry.services) || []).forEach((s) => rows.push(s));
@@ -416,14 +402,6 @@ function Jibit() {
         } finally {
             setUsageBusy(false);
         }
-    };
-
-    const selectGroup = (id) => {
-        setGroup(id);
-        const first = (GROUPS.find((g) => g.id === id) || GROUPS[0]).ops[0];
-        setOpId(first.id);
-        setValues({});
-        setError("");
     };
 
     const runQuery = async (e) => {
@@ -457,16 +435,10 @@ function Jibit() {
         if (value === null || value === undefined || value === "") return "—";
         if (typeof value === "boolean") {
             if (key === "matched") return value ? t("jibit.matched") : t("jibit.notMatched");
-            if (key === "qualified") return value ? t("jibit.qualified") : t("jibit.notQualified");
-            if (key === "registered") return value ? t("jibit.registered") : t("jibit.notRegistered");
             return value ? t("common.yes") : t("common.no");
         }
         const text = String(value);
-        if (key === "bank" || key === "bankIdentifier") {
-            const label = t(`jibit.bank.${text}`);
-            return label === `jibit.bank.${text}` ? text : label;
-        }
-        if (["type", "status", "gender", "availability"].includes(key)) {
+        if (["type", "status", "gender"].includes(key)) {
             const label = t(`jibit.enum.${text}`);
             return label === `jibit.enum.${text}` ? text : label;
         }
@@ -506,34 +478,14 @@ function Jibit() {
             );
         }
         if (value && typeof value === "object") {
-            // availabilityReport may arrive as a bank->status map.
             const entries = Object.entries(value);
-            const isStatusMap = entries.length > 0 && entries.every(
-                ([, v]) => typeof v === "string");
             return (
                 <div className="jibit-result-section" key={key}>
                     <h4>{fieldLabel(key)}</h4>
-                    {isStatusMap && key === "availabilityReport" ? (
-                        <div className="jibit-result-rows">
-                            {entries.map(([bank, status]) => (
-                                <div className="jibit-result-row" key={bank}>
-                                    <span className="jibit-result-label">
-                                        {scalarText("bankIdentifier", bank)}
-                                    </span>
-                                    <span className="jibit-result-value">
-                                        {scalarText("availability", status)}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
-                    ) : (
-                        <>
-                            {renderRows(value)}
-                            {entries.map(([k, v]) =>
-                                v !== null && typeof v === "object"
-                                    ? renderValue(k, v) : null)}
-                        </>
-                    )}
+                    {renderRows(value)}
+                    {entries.map(([k, v]) =>
+                        v !== null && typeof v === "object"
+                            ? renderValue(k, v) : null)}
                 </div>
             );
         }
@@ -634,9 +586,11 @@ function Jibit() {
                             <div className="jibit-usage-form">
                                 <label className="jibit-field">
                                     {t("jibit.usageDate")}
-                                    <input dir="ltr" inputMode="numeric" maxLength={6}
-                                        value={usageDate}
-                                        onChange={(e) => setUsageDate(e.target.value)} />
+                                    <DatePicker value={usageDate}
+                                        onChange={setUsageDate} lang={lang}
+                                        testId="jibit-usage-date"
+                                        initialSystem={calendarSystem}
+                                        ariaLabel={t("jibit.usageDate")} />
                                 </label>
                                 <button type="button" onClick={loadUsage} disabled={usageBusy}>
                                     {t("jibit.usageLoad")}
@@ -667,19 +621,8 @@ function Jibit() {
                             <h2>{t("jibit.tabInquiry")}</h2>
                         </div>
                         {!canQuery && <p className="jibit-hint">{t("jibit.noQueryPerm")}</p>}
-                        <div className="jibit-chips" role="group" aria-label={t("jibit.tabInquiry")}>
-                            {GROUPS.map((g) => (
-                                <button key={g.id} type="button"
-                                    data-jibit-group={g.id}
-                                    className={`jibit-chip${group === g.id ? " active" : ""}`}
-                                    aria-pressed={group === g.id}
-                                    onClick={() => selectGroup(g.id)}>
-                                    {t(`jibit.group.${g.id}`)}
-                                </button>
-                            ))}
-                        </div>
                         <div className="jibit-ops">
-                            {groupOps.map((o) => (
+                            {ALL_OPS.map((o) => (
                                 <button key={o.id} type="button"
                                     data-jibit-op={o.id}
                                     className={`jibit-op${opId === o.id ? " active" : ""}`}
@@ -693,33 +636,16 @@ function Jibit() {
                             {op.id === "identity.similarity" && (
                                 <p className="jibit-hint">{t("jibit.similarityHint")}</p>
                             )}
-                            {op.id === "availability.card_to_iban" && (
-                                <p className="jibit-hint">{t("jibit.availabilityHint")}</p>
-                            )}
                             <div className="jibit-form-grid">
                                 {op.fields.map((field) => (
                                     <label className="jibit-field" key={field.name}>
-                                        {t(`jibit.field.${field.name}`)}
+                                        {t(`jibit.field.${field.labelKey || field.name}`)}
                                         {!field.required && (
                                             <span className="jibit-optional">
                                                 {` (${t("jibit.optional")})`}
                                             </span>
                                         )}
-                                        {field.kind === "bank" ? (
-                                            <select
-                                                value={values[field.name] || ""}
-                                                required={field.required}
-                                                onChange={(e) => setValues(
-                                                    (v) => ({...v, [field.name]: e.target.value}))}>
-                                                <option value="">{t("jibit.field.bank")}</option>
-                                                {BANKS.map((bank) => (
-                                                    <option key={bank} value={bank}>
-                                                        {t(`jibit.bank.${bank}`)}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        ) : (
-                                            <input
+                                        <input
                                                 type={field.kind === "name" ? "text" : "tel"}
                                                 dir={field.kind === "name" ? undefined : "ltr"}
                                                 inputMode={field.kind === "name" ? undefined : "numeric"}
@@ -728,7 +654,6 @@ function Jibit() {
                                                 onChange={(e) => setValues(
                                                     (v) => ({...v, [field.name]: e.target.value}))}
                                             />
-                                        )}
                                     </label>
                                 ))}
                             </div>
@@ -748,7 +673,7 @@ function Jibit() {
                 {result && (
                     <>
                         <h3 className="jibit-result-title">
-                            {t(`jibit.op.${result.operation}`)}
+                            {opLabel(t, result.operation)}
                         </h3>
                         {renderResult(result.result)}
                         {result.track_id && (

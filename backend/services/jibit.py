@@ -14,11 +14,19 @@ Rules honoured here:
 - The access token is cached in memory until shortly before expiry,
   refreshed with the refresh token, and regenerated once on a
   401/forbidden answer to a cached token (then the call retries once).
-- Only the 20 allowlisted inquiry operations can run, each with
-  per-operation input validation — never a raw proxy. Balances and
-  the daily usage report are separate read calls. (24 documented
-  operations total: 20 inquiries + balances + daily report + the 2
-  token calls, which are internal.)
+- Only the 4 inquiries Reza kept (2026-12-15) can run, each with
+  per-operation input validation — never a raw proxy:
+  identity.similarity (استعلام اطلاعات هویتی), corporation.identity
+  (استعلام اطلاعات حقوقی), matching.nationalcode_mobile (تطابق کد
+  ملی با شماره موبایل / شاهکار) and postal.address (استعلام کد
+  پستی). Balances and the daily usage report are separate read
+  calls; the 2 token calls are internal. NOTE: the doc has no
+  exact «اطلاعات هویتی» (national code + birth date returning
+  identity info) or «اطلاعات حقوقی» (legal national ID) operation —
+  identity.similarity is the civil-registry similarity check (needs
+  at least one name part, returns similarity percentages) and
+  corporation.identity takes the 10-digit guild/corporation code;
+  they are the closest documented endpoints, flagged to Reza.
 - Errors map to Persian messages by Jibit error code, falling back
   to Jibit's own Persian ``message``. No sandbox/pricing/rate-limit
   numbers exist in the doc; none are invented here.
@@ -49,102 +57,25 @@ EXPIRY_BUFFER_SECONDS = 300
 CLEAR_SENTINEL = "__CLEAR__"
 MAX_KEY_LENGTH = 512
 
-BANKS = {
-    "MARKAZI": "بانک مرکزی جمهوری اسلامی ایران",
-    "SANAT_VA_MADAN": "بانک صنعت و معدن",
-    "MELLAT": "بانک ملت",
-    "REFAH": "بانک رفاه کارگران",
-    "MASKAN": "بانک مسکن",
-    "SEPAH": "بانک سپه",
-    "KESHAVARZI": "بانک کشاورزی",
-    "MELLI": "بانک ملی ایران",
-    "TEJARAT": "بانک تجارت",
-    "SADERAT": "بانک صادرات ایران",
-    "TOSEAH_SADERAT": "بانک توسعه صادرات ایران",
-    "POST": "پست بانک ایران",
-    "TOSEAH_TAAVON": "بانک توسعه تعاون",
-    "KARAFARIN": "بانک کارآفرین",
-    "PARSIAN": "بانک پارسیان",
-    "EGHTESAD_NOVIN": "بانک اقتصاد نوین",
-    "SAMAN": "بانک سامان",
-    "PASARGAD": "بانک پاسارگاد",
-    "SARMAYEH": "بانک سرمایه",
-    "SINA": "بانک سینا",
-    "MEHR_IRAN": "بانک قرض‌الحسنه مهر ایران",
-    "SHAHR": "بانک شهر",
-    "AYANDEH": "بانک آینده",
-    "GARDESHGARI": "بانک گردشگری",
-    "DAY": "بانک دی",
-    "IRANZAMIN": "بانک ایران‌زمین",
-    "RESALAT": "بانک قرض‌الحسنه رسالت",
-    "MELAL": "مؤسسه اعتباری ملل",
-    "KHAVARMIANEH": "بانک خاورمیانه",
-    "NOOR": "مؤسسه اعتباری نور",
-    "IRAN_VENEZUELA": "بانک مشترک ایران و ونزوئلا",
-    "UNKNOWN": "نامشخص",
-}
-
 # Inquiry operation catalog: id -> (group, path, fixed query, params).
 # Param spec: (name, kind, required). Kinds are validated/normalized
 # by _validate_param. This is the server-side allowlist — an operation
 # or parameter not listed here can never reach Jibit.
 OPERATIONS = {
-    "cards.info": ("card", "/v1/cards", {}, [("number", "card", True)]),
-    "ibans.info": ("iban", "/v1/ibans", {}, [("value", "iban", True)]),
-    "cards.to_deposit": ("convert", "/v1/cards", {"deposit": "true"},
-                         [("number", "card", True)]),
-    "cards.to_iban": ("convert", "/v1/cards", {"iban": "true"},
-                      [("number", "card", True)]),
-    "availability.card_to_iban": ("convert", "/v1/services/availability",
-                                  {"cardToIBAN": "true"}, []),
-    "deposits.to_iban": ("convert", "/v1/deposits", {"iban": "true"},
-                         [("bank", "bank", True), ("number", "deposit", True)]),
-    "matching.card_nationalcode_birthdate": (
-        "matching", "/v1/services/matching", {},
-        [("cardNumber", "card", True), ("nationalCode", "national_code", True),
-         ("birthDate", "birth_date", True)]),
-    "matching.deposit_nationalcode_birthdate": (
-        "matching", "/v1/services/matching", {},
-        [("bank", "bank", True), ("depositNumber", "deposit", True),
-         ("nationalCode", "national_code", True),
-         ("birthDate", "birth_date", True)]),
-    "matching.iban_nationalcode_birthdate": (
-        "matching", "/v1/services/matching", {},
-        [("iban", "iban", True), ("nationalCode", "national_code", True),
-         ("birthDate", "birth_date", True)]),
-    "matching.card_name": (
-        "matching", "/v1/services/matching", {},
-        [("cardNumber", "card", True), ("name", "name", True)]),
-    "matching.deposit_name": (
-        "matching", "/v1/services/matching", {},
-        [("bank", "bank", True), ("depositNumber", "deposit", True),
-         ("name", "name", True)]),
-    "matching.iban_name": (
-        "matching", "/v1/services/matching", {},
-        [("iban", "iban", True), ("name", "name", True)]),
-    "matching.nationalcode_mobile": (
-        "matching", "/v1/services/matching", {},
-        [("nationalCode", "national_code", True),
-         ("mobileNumber", "mobile", True)]),
-    "postal.address": ("postal", "/v1/services/postal", {},
-                       [("code", "postal_code", True)]),
-    "postal.wgs": ("postal", "/v1/services/postal/wgs", {},
-                   [("code", "postal_code", True)]),
     "identity.similarity": (
         "identity", "/v1/services/identity/similarity", {},
         [("nationalCode", "national_code", True),
          ("birthDate", "birth_date", True),
          ("firstName", "name", False), ("lastName", "name", False),
          ("fullName", "name", False), ("fatherName", "name", False)]),
-    "foreigners.identity": ("foreigners", "/v1/services/foreigners/identity",
-                            {}, [("fida", "fida", True)]),
     "corporation.identity": ("corporation", "/v1/services/corporation/identity",
                              {}, [("code", "corporation_code", True)]),
-    "social.msq": ("military", "/v1/services/social/msq", {},
-                   [("nationalCode", "national_code", True)]),
-    "social.sana": ("sana", "/v1/services/social/sana", {},
-                    [("nationalCode", "national_code", True),
-                     ("mobileNumber", "mobile", True)]),
+    "matching.nationalcode_mobile": (
+        "matching", "/v1/services/matching", {},
+        [("nationalCode", "national_code", True),
+         ("mobileNumber", "mobile", True)]),
+    "postal.address": ("postal", "/v1/services/postal", {},
+                       [("code", "postal_code", True)]),
 }
 
 # Persian message per Jibit error code (doc v1.5.2). Unknown codes
@@ -171,28 +102,6 @@ ERROR_MESSAGES_FA = {
     "parameters.not_acceptable": "پارامترهای درخواست درست تنظیم نشده‌اند.",
     "query_parameters.not_provided": "پارامترهای درخواست مناسب نیست؛ دست‌کم یکی از نام، نام خانوادگی، نام کامل یا نام پدر را وارد کنید.",
     "token.is_required": "توکن دسترسی جیبیت الزامی است.",
-    "card.is_required": "شماره کارت الزامی است.",
-    "card.not_valid": "شماره کارت معتبر نیست.",
-    "card.not_active": "کارت غیرفعال است.",
-    "card.is_expired": "کارت منقضی شده است.",
-    "card.account_number_not_valid": "شماره حساب مرتبط با کارت معتبر نیست.",
-    "card.owner_not_authorized": "هویت دارنده کارت معتبر یا مجاز نیست.",
-    "card.registered_as_lost": "کارت به‌عنوان مفقودی ثبت شده است.",
-    "card.registered_as_stolen": "کارت به‌عنوان سرقتی ثبت شده است.",
-    "card.source_bank_is_not_active": "بانک مرتبط با کارت غیرفعال است.",
-    "card.provider_is_not_active": "ارائه‌دهنده مرتبط با کارت غیرفعال است.",
-    "card.black_listed": "امکان استعلام این کارت وجود ندارد.",
-    "card_type.not_supported": "نوع کارت ورودی پشتیبانی نمی‌شود.",
-    "conversion.failed": "امکان تبدیل به شبا وجود ندارد.",
-    "iban.is_required": "شبا الزامی است.",
-    "iban.not_valid": "شبا معتبر نیست.",
-    "iban.not_found": "شبا یافت نشد.",
-    "iban.owner_not_found": "صاحب شبا یافت نشد.",
-    "iban.provided": "به‌جای شماره حساب، شبا وارد شده است.",
-    "card_number.provided": "به‌جای شماره حساب، شماره کارت وارد شده است.",
-    "bank.not_valid": "بانک انتخاب‌شده معتبر نیست.",
-    "deposit.is_required": "شماره حساب الزامی است.",
-    "deposit.not_valid": "شماره حساب معتبر نیست.",
     "nationalCode.is_required": "کدملی الزامی است.",
     "nationalCode.not_valid": "کدملی معتبر نیست.",
     "nationalCode.black_listed": "امکان استعلام این کدملی وجود ندارد.",
@@ -203,12 +112,9 @@ ERROR_MESSAGES_FA = {
     "mobileNumber.black_listed": "شماره موبایل مسدود است.",
     "postalCode.not_valid": "کدپستی معتبر نیست.",
     "postalCode.not_found": "اطلاعات کدپستی یافت نشد.",
-    "fida.is_required": "شناسه فراگیر اتباع الزامی است.",
-    "fida.not_valid": "شناسه فراگیر اتباع معتبر نیست.",
-    "fida.black_listed": "امکان استعلام این شناسه وجود ندارد.",
-    "corporation_code.is_required": "شناسه صنفی الزامی است.",
-    "corporation_code.not_valid": "شناسه صنفی معتبر نیست.",
-    "corporation_identity_info.not_found": "اطلاعات صنفی یافت نشد.",
+    "corporation_code.is_required": "شناسه ملی حقوقی الزامی است.",
+    "corporation_code.not_valid": "شناسه ملی حقوقی معتبر نیست.",
+    "corporation_identity_info.not_found": "اطلاعات حقوقی یافت نشد.",
     "not_configured": "کلیدهای جیبیت هنوز تنظیم نشده‌اند؛ مدیر اصلی باید آن‌ها را در تنظیمات ← امنیت وارد کند.",
     "network.error": "ارتباط با سرور جیبیت برقرار نشد.",
     "invalid.operation": "عملیات استعلام انتخاب‌شده معتبر نیست.",
@@ -332,18 +238,6 @@ def _invalid(field_fa: str) -> JibitError:
 
 
 def _validate_param(kind: str, value) -> str:
-    if kind == "card":
-        v = _digits(value)
-        if not re.fullmatch(r"\d{16}", v):
-            raise _invalid("شماره کارت (۱۶ رقم)")
-        return v
-    if kind == "iban":
-        v = re.sub(r"\s", "", str(value).translate(_FA_DIGITS).strip()).upper()
-        if re.fullmatch(r"\d{24}", v):
-            v = "IR" + v
-        if not re.fullmatch(r"IR\d{24}", v):
-            raise _invalid("شبا (IR و ۲۴ رقم)")
-        return v
     if kind == "national_code":
         v = _digits(value)
         if not re.fullmatch(r"\d{10}", v) or len(set(v)) == 1:
@@ -376,22 +270,7 @@ def _validate_param(kind: str, value) -> str:
     if kind == "corporation_code":
         v = _digits(value)
         if not re.fullmatch(r"\d{10}", v):
-            raise _invalid("شناسه صنفی (۱۰ رقم)")
-        return v
-    if kind == "fida":
-        v = _digits(value)
-        if not re.fullmatch(r"\d{5,15}", v):
-            raise _invalid("شناسه فراگیر اتباع")
-        return v
-    if kind == "bank":
-        v = str(value).strip().upper()
-        if v not in BANKS or v == "UNKNOWN":
-            raise _invalid("بانک")
-        return v
-    if kind == "deposit":
-        v = str(value).translate(_FA_DIGITS).strip()
-        if not re.fullmatch(r"[0-9A-Za-z\-]{3,30}", v):
-            raise _invalid("شماره حساب")
+            raise _invalid("شناسه ملی حقوقی (۱۰ رقم)")
         return v
     if kind == "name":
         v = " ".join(str(value).strip().split())
@@ -444,15 +323,11 @@ def validate_year_month_day(value) -> str:
 
 def mask_inputs(query: dict) -> dict:
     """Audit-safe view of inquiry inputs: sensitive identifiers are
-    partially masked, names/banks kept, fixed flags dropped."""
+    partially masked, name parts partially masked."""
     masked = {}
     for key, value in query.items():
-        if key in ("deposit", "iban", "cardToIBAN") and value == "true":
-            continue
         text = str(value)
-        if key in ("bank",):
-            masked[key] = text
-        elif key in ("name", "firstName", "lastName", "fullName", "fatherName"):
+        if key in ("firstName", "lastName", "fullName", "fatherName"):
             masked[key] = (text[:1] + "•••") if text else text
         elif len(text) > 6:
             masked[key] = f"{text[:3]}••••{text[-2:]}"

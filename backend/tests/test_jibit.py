@@ -123,8 +123,10 @@ def test_permissions_registered_default_none():
                 assert perm not in perms, (perm, role)
 
 
-def test_all_20_inquiry_operations_allowlisted():
-    assert len(jibit_service.OPERATIONS) == 20
+def test_only_4_kept_inquiry_operations_allowlisted():
+    assert set(jibit_service.OPERATIONS) == {
+        "identity.similarity", "corporation.identity",
+        "matching.nationalcode_mobile", "postal.address"}
 
 
 # ---------------------------------------------------------------------------
@@ -282,8 +284,8 @@ def test_connection_test_generates_and_reads_balance(client, auth_headers,
     ("daily_limit.reached", 429),
     ("providers.not_available", 503),
     ("server.error", 502),
-    ("card.not_valid", 400),
-    ("iban.not_found", 404),
+    ("nationalCode.not_valid", 400),
+    ("postalCode.not_found", 404),
     ("invalid.credentials", 400),
 ])
 def test_error_mapping(client, auth_headers, transport, code, status):
@@ -327,22 +329,22 @@ def test_permission_slices(client, auth_headers, transport):
     assert client.get("/api/jibit/reports/daily?yearMonthDay=040915",
                       headers=reader).status_code == 200
     assert client.post("/api/jibit/query",
-                       json={"operation": "social.msq",
-                             "params": {"nationalCode": "0012345678"}},
+                       json={"operation": "postal.address",
+                             "params": {"code": "1234567890"}},
                        headers=reader).status_code == 403
 
     assert client.get("/api/jibit/balances",
                       headers=querier).status_code == 403
     assert client.post("/api/jibit/query",
-                       json={"operation": "social.msq",
-                             "params": {"nationalCode": "0012345678"}},
+                       json={"operation": "postal.address",
+                             "params": {"code": "1234567890"}},
                        headers=querier).status_code == 200
 
     assert client.get("/api/jibit/balances",
                       headers=nobody).status_code == 403
     assert client.post("/api/jibit/query",
-                       json={"operation": "social.msq",
-                             "params": {"nationalCode": "0012345678"}},
+                       json={"operation": "postal.address",
+                             "params": {"code": "1234567890"}},
                        headers=nobody).status_code == 403
     # Main admin: everything.
     assert client.get("/api/jibit/balances",
@@ -354,39 +356,12 @@ def test_permission_slices(client, auth_headers, transport):
 # ---------------------------------------------------------------------------
 
 VALID = {
-    "cards.info": {"number": "6037991234567890"},
-    "ibans.info": {"value": "IR123456789101234567891012"},
-    "cards.to_deposit": {"number": "6037991234567890"},
-    "cards.to_iban": {"number": "6037991234567890"},
-    "availability.card_to_iban": {},
-    "deposits.to_iban": {"bank": "MELLI", "number": "1234567890"},
-    "matching.card_nationalcode_birthdate": {
-        "cardNumber": "6037991234567890", "nationalCode": "0012345678",
-        "birthDate": "13600331"},
-    "matching.deposit_nationalcode_birthdate": {
-        "bank": "MELLAT", "depositNumber": "1234567890",
-        "nationalCode": "0012345678", "birthDate": "13600331"},
-    "matching.iban_nationalcode_birthdate": {
-        "iban": "IR123456789101234567891012",
-        "nationalCode": "0012345678", "birthDate": "13600331"},
-    "matching.card_name": {"cardNumber": "6037991234567890",
-                           "name": "علی رضایی"},
-    "matching.deposit_name": {"bank": "MELLAT",
-                              "depositNumber": "1234567890",
-                              "name": "علی رضایی"},
-    "matching.iban_name": {"iban": "IR123456789101234567891012",
-                           "name": "علی رضایی"},
+    "identity.similarity": {"nationalCode": "0012345678",
+                            "birthDate": "13600331", "firstName": "علی"},
+    "corporation.identity": {"code": "0123456789"},
     "matching.nationalcode_mobile": {"nationalCode": "0012345678",
                                      "mobileNumber": "09123456789"},
     "postal.address": {"code": "1234567890"},
-    "postal.wgs": {"code": "1234567890"},
-    "identity.similarity": {"nationalCode": "0012345678",
-                            "birthDate": "13600331", "firstName": "علی"},
-    "foreigners.identity": {"fida": "0123456789"},
-    "corporation.identity": {"code": "0123456789"},
-    "social.msq": {"nationalCode": "0012345678"},
-    "social.sana": {"nationalCode": "0012345678",
-                    "mobileNumber": "09123456789"},
 }
 
 
@@ -400,33 +375,32 @@ def test_every_operation_validates_and_calls(client, auth_headers, transport):
         assert resp.status_code == 200, (operation, resp.text)
         assert resp.json()["operation"] == operation
         assert resp.json()["track_id"]
-    # Fixed flags are added server-side, never by the caller.
-    card_calls = [c for c in transport.calls if c["url"].endswith("/v1/cards")]
-    assert any(c["params"].get("deposit") == "true" for c in card_calls)
-    assert any(c["params"].get("iban") == "true" for c in card_calls)
+    # Removed operations are rejected by the allowlist.
+    for removed in ("cards.info", "ibans.info", "postal.wgs",
+                    "foreigners.identity", "social.msq", "social.sana",
+                    "matching.card_name", "availability.card_to_iban"):
+        resp = client.post("/api/jibit/query",
+                           json={"operation": removed, "params": {}},
+                           headers=auth_headers)
+        assert resp.status_code == 400, (removed, resp.text)
 
 
 @pytest.mark.parametrize("operation,params", [
-    ("cards.info", {"number": "1234"}),
-    ("cards.info", {"number": "6037991234567890", "deposit": "true"}),
-    ("ibans.info", {"value": "IR123"}),
-    ("deposits.to_iban", {"bank": "NOPE", "number": "1234567890"}),
-    ("deposits.to_iban", {"bank": "UNKNOWN", "number": "1234567890"}),
+    ("postal.address", {"code": "12345"}),
+    ("postal.address", {"code": "1234567890", "wgs": "true"}),
     ("matching.nationalcode_mobile",
      {"nationalCode": "1111111111", "mobileNumber": "09123456789"}),
     ("matching.nationalcode_mobile",
      {"nationalCode": "0012345678", "mobileNumber": "08123456789"}),
-    ("matching.card_nationalcode_birthdate",
-     {"cardNumber": "6037991234567890", "nationalCode": "0012345678",
-      "birthDate": "13601331"}),
-    ("postal.address", {"code": "12345"}),
+    ("identity.similarity",
+     {"nationalCode": "0012345678", "birthDate": "13601331",
+      "firstName": "علی"}),
     ("identity.similarity",
      {"nationalCode": "0012345678", "birthDate": "13600331"}),
-    ("foreigners.identity", {"fida": "abc"}),
     ("corporation.identity", {"code": "123"}),
-    ("social.sana", {"nationalCode": "0012345678"}),
+    ("matching.nationalcode_mobile", {"nationalCode": "0012345678"}),
     ("unknown.operation", {}),
-    ("cards.info", {}),
+    ("postal.address", {}),
 ])
 def test_invalid_inputs_rejected_before_upstream(
         client, auth_headers, transport, operation, params):
@@ -462,16 +436,15 @@ def test_query_audit_masks_sensitive_inputs(client, auth_headers, transport):
     _configure(client, auth_headers)
     resp = client.post(
         "/api/jibit/query",
-        json={"operation": "matching.card_nationalcode_birthdate",
-              "params": VALID["matching.card_nationalcode_birthdate"]},
+        json={"operation": "identity.similarity",
+              "params": VALID["identity.similarity"]},
         headers=auth_headers)
     assert resp.status_code == 200
     rows = [d for a, d, _r in _audit_rows() if a == "jibit.query"]
     assert rows
-    assert "6037991234567890" not in rows[-1]
     assert "0012345678" not in rows[-1]
     assert "13600331" not in rows[-1]
-    assert "matching.card_nationalcode_birthdate" in rows[-1]
+    assert "identity.similarity" in rows[-1]
 
 
 # ---------------------------------------------------------------------------
@@ -498,8 +471,8 @@ def test_jibit_off_blocks_apis_but_settings_stay(client, auth_headers,
             ("get", "/api/jibit/balances", {}),
             ("get", "/api/jibit/reports/daily?yearMonthDay=040915", {}),
             ("post", "/api/jibit/query",
-             {"json": {"operation": "social.msq",
-                       "params": {"nationalCode": "0012345678"}}})]:
+             {"json": {"operation": "postal.address",
+                       "params": {"code": "1234567890"}}})]:
         resp = getattr(client, method)(url, headers=auth_headers, **kwargs)
         assert resp.status_code == 403, (url, resp.text)
         assert resp.json()["detail"]["code"] == "feature_disabled"
@@ -591,13 +564,12 @@ def _query(client, headers, operation, params):
 
 def test_history_written_on_success_masked(client, auth_headers, transport):
     _configure(client, auth_headers)
-    transport.queue_response("/v1/cards", FakeResponse(200, {
-        "number": "6037991234567890",
-        "cardInfo": {"bank": "MELLI", "ownerName": "علی رضایی",
-                     "depositNumber": "1234567890",
-                     "iban": "IR123456789101234567891012"}}))
-    resp = _query(client, auth_headers, "cards.info",
-                  {"number": "6037991234567890"})
+    transport.queue_response("/v1/services/postal", FakeResponse(200, {
+        "code": "1234567890",
+        "addressInfo": {"postalCode": "1234567890", "province": "تهران",
+                        "address": "تهران، خیابان ولیعصر، پلاک ۱۲"}}))
+    resp = _query(client, auth_headers, "postal.address",
+                  {"code": "1234567890"})
     assert resp.status_code == 200, resp.text
 
     resp = client.get("/api/jibit/history", headers=auth_headers)
@@ -605,14 +577,14 @@ def test_history_written_on_success_masked(client, auth_headers, transport):
     body = resp.json()
     assert body["total"] == 1 and body["page"] == 1
     item = body["items"][0]
-    assert item["operation"] == "cards.info"
+    assert item["operation"] == "postal.address"
     assert item["status"] == "success"
     assert item["actor_email"]
     assert item["track_id"]
     assert item["created_at"].endswith("Z")
-    # Inputs masked, full card nowhere in the list payload.
-    assert "6037991234567890" not in resp.text
-    assert item["inputs"]["number"] == "603••••90"
+    # Inputs masked, full postal code nowhere in the list payload.
+    assert "1234567890" not in resp.text
+    assert item["inputs"]["code"] == "123••••90"
     assert item["actor_email"] in body["admins"]
 
     detail = client.get(f"/api/jibit/history/{item['id']}",
@@ -620,41 +592,39 @@ def test_history_written_on_success_masked(client, auth_headers, transport):
     assert detail.status_code == 200, detail.text
     result = detail.json()["result"]
     # Result snapshot: identifiers masked, answer readable.
-    assert result["number"] == "603••••90"
-    assert result["cardInfo"]["depositNumber"] == "123••••90"
-    assert result["cardInfo"]["iban"].startswith("IR1••••")
-    assert result["cardInfo"]["ownerName"] == "علی رضایی"
-    assert "6037991234567890" not in detail.text
-    assert "IR123456789101234567891012" not in detail.text
+    assert result["code"] == "123••••90"
+    assert result["addressInfo"]["postalCode"] == "123••••90"
+    assert result["addressInfo"]["province"] == "تهران"
+    assert "1234567890" not in detail.text
 
 
 def test_history_written_on_failure(client, auth_headers, transport):
     _configure(client, auth_headers)
-    transport.queue_response("/v1/cards", FakeResponse(
-        400, {"code": "card.not_active",
-              "message": "کارت غیرفعال است."},
-        headers={"X-TRACK-ID": "track-fail-1"}))
-    resp = _query(client, auth_headers, "cards.info",
-                  {"number": "6037991234567890"})
-    assert resp.status_code == 400
+    transport.queue_response("/v1/services/corporation/identity",
+        FakeResponse(400, {"code": "corporation_identity_info.not_found",
+                           "message": "اطلاعات حقوقی یافت نشد."},
+                     headers={"X-TRACK-ID": "track-fail-1"}))
+    resp = _query(client, auth_headers, "corporation.identity",
+                  {"code": "0123456789"})
+    assert resp.status_code == 404
 
     # Validation failure is recorded too, without raw invalid input.
-    resp = _query(client, auth_headers, "social.msq",
-                  {"nationalCode": "123"})
+    resp = _query(client, auth_headers, "matching.nationalcode_mobile",
+                  {"nationalCode": "123", "mobileNumber": "09123456789"})
     assert resp.status_code == 400
 
     body = client.get("/api/jibit/history?status=failure",
                       headers=auth_headers).json()
     assert body["total"] == 2
     by_op = {i["operation"]: i for i in body["items"]}
-    assert by_op["cards.info"]["error_code"] == "card.not_active"
-    assert by_op["cards.info"]["error_message"]
-    assert by_op["cards.info"]["track_id"] == "track-fail-1"
-    assert by_op["cards.info"]["inputs"]["number"] == "603••••90"
-    assert by_op["social.msq"]["error_code"] == "invalid.input"
-    assert by_op["social.msq"]["inputs"] == {}
+    assert by_op["corporation.identity"]["error_code"] == "corporation_identity_info.not_found"
+    assert by_op["corporation.identity"]["error_message"]
+    assert by_op["corporation.identity"]["track_id"] == "track-fail-1"
+    assert by_op["corporation.identity"]["inputs"]["code"] == "012••••89"
+    assert by_op["matching.nationalcode_mobile"]["error_code"] == "invalid.input"
+    assert by_op["matching.nationalcode_mobile"]["inputs"] == {}
     detail = client.get(
-        f"/api/jibit/history/{by_op['cards.info']['id']}",
+        f"/api/jibit/history/{by_op['corporation.identity']['id']}",
         headers=auth_headers).json()
     assert detail["result"] is None
 
@@ -662,10 +632,11 @@ def test_history_written_on_failure(client, auth_headers, transport):
 def test_history_filters_pagination_search(client, auth_headers, transport):
     _configure(client, auth_headers)
     for _ in range(3):
-        assert _query(client, auth_headers, "cards.info",
-                      {"number": "6037991234567890"}).status_code == 200
-    assert _query(client, auth_headers, "social.msq",
-                  {"nationalCode": "0012345678"}).status_code == 200
+        assert _query(client, auth_headers, "postal.address",
+                      {"code": "1234567890"}).status_code == 200
+    assert _query(client, auth_headers, "matching.nationalcode_mobile",
+                  {"nationalCode": "0012345678",
+                   "mobileNumber": "09123456789"}).status_code == 200
 
     page1 = client.get("/api/jibit/history?per_page=2&page=1",
                        headers=auth_headers).json()
@@ -676,12 +647,12 @@ def test_history_filters_pagination_search(client, auth_headers, transport):
     assert len(page2["items"]) == 2
     assert page1["items"][0]["id"] > page2["items"][0]["id"]  # newest first
 
-    by_op = client.get("/api/jibit/history?operation=social.msq",
+    by_op = client.get("/api/jibit/history?operation=matching.nationalcode_mobile",
                        headers=auth_headers).json()
     assert by_op["total"] == 1
     assert by_op["items"][0]["inputs"]["nationalCode"] == "001••••78"
 
-    by_search = client.get("/api/jibit/history?search=603",
+    by_search = client.get("/api/jibit/history?search=123",
                            headers=auth_headers).json()
     assert by_search["total"] == 3
     by_admin = client.get(
@@ -704,8 +675,8 @@ def test_history_filters_pagination_search(client, auth_headers, transport):
 
 def test_history_permission_and_feature_gate(client, auth_headers, transport):
     _configure(client, auth_headers)
-    assert _query(client, auth_headers, "cards.info",
-                  {"number": "6037991234567890"}).status_code == 200
+    assert _query(client, auth_headers, "postal.address",
+                  {"code": "1234567890"}).status_code == 200
 
     reader = _user_with_permissions(client, auth_headers,
                                     "jibit-reader@example.com",

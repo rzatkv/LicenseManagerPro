@@ -3,8 +3,7 @@
 ALL HTTP is MOCKED (FakeClient via monkeypatched create_ippanel_client)
 — the live Edge API (edge.ippanel.com) is down (Cloudflare 502), so no
 live call is ever made here. Covers one happy-path + one error-path
-test per operation group, envelope 401/422 handling, the genders
-bare-data response, the Country V2 sending_type override, cancel 404,
+test per operation group, envelope 401/422 handling, the Country V2 sending_type override, cancel 404,
 and the router's "not configured" 400.
 """
 import logging
@@ -139,62 +138,11 @@ def test_envelope_404_keeps_status_code(monkeypatch):
     assert exc.value.status_code == 404
 
 
-def test_genders_bare_data_no_meta(monkeypatch):
-    """Docs: Get Genders returns a bare data[] with NO meta object."""
-    fake = FakeClient({("GET", "/api/send/banks/genders"): FakeResp(200, {
-        "data": [{"id": 1, "name": "مرد"}, {"id": 2, "name": "زن"}],
-    })})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    data = ippanel.get_genders(API_KEY)
-    assert data == [{"id": 1, "name": "مرد"}, {"id": 2, "name": "زن"}]
-
-
 def test_raw_token_header_not_bearer(monkeypatch):
-    fake = FakeClient({("GET", "/api/send/banks/provinces"): _ok_list([{"id": 89}])})
+    fake = FakeClient({("GET", "/api/patterns"): _ok_list([{"id": 89}])})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    ippanel.get_provinces(API_KEY)
+    ippanel.list_patterns(API_KEY)
     assert fake.calls[0][2]["headers"]["Authorization"] == API_KEY
-
-
-# --- send lookups (11) ----------------------------------------------------
-
-@pytest.mark.parametrize("fn,kwargs,path", [
-    (ippanel.get_provinces, {}, "/api/send/banks/provinces"),
-    (ippanel.get_counties, {"province_id": 89}, "/api/send/banks/counties"),
-    (ippanel.get_cities, {"county_id": 5}, "/api/send/banks/cities"),
-    (ippanel.get_v2_provinces, {}, "/v2/api/send/banks/provinces"),
-    (ippanel.get_v2_counties, {"province_id": 89}, "/v2/api/send/banks/counties"),
-    (ippanel.get_v2_cities, {"county_id": 5}, "/v2/api/send/banks/cities"),
-    (ippanel.get_jobs_categories, {}, "/api/send/jobs/categories"),
-    (ippanel.get_jobs_sub_categories, {"main_category_id": 1},
-     "/api/send/jobs/sub-categories"),
-])
-def test_send_lookups_happy(monkeypatch, fn, kwargs, path):
-    fake = FakeClient({("GET", path): _ok_list([{"id": 1, "name": "x"}])})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    data = fn(API_KEY, **kwargs)
-    assert data == [{"id": 1, "name": "x"}]
-    method, url, call = fake.calls[0]
-    assert method == "GET" and url.endswith(path)
-    assert url.startswith("https://edge.ippanel.com/v1")
-
-
-def test_v2_counts_path_has_v2_after_v1(monkeypatch):
-    fake = FakeClient({("GET", "/v2/api/send/banks/counts"):
-                       _ok({"mci_count": 1, "irancell_count": 2, "other_count": 3})})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    data = ippanel.get_v2_counts(API_KEY, 89, pre="912")
-    assert data["mci_count"] == 1
-    assert fake.calls[0][1] == "https://edge.ippanel.com/v1/v2/api/send/banks/counts"
-    assert fake.calls[0][2]["params"]["pre"] == "912"
-
-
-def test_jobs_number_count_422(monkeypatch):
-    fake = FakeClient({("GET", "/api/send/jobs/number-count"): _unprocessable()})
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    with pytest.raises(ippanel.IppanelError) as exc:
-        ippanel.get_jobs_number_count(API_KEY, 999)
-    assert "400-2" in str(exc.value)
 
 
 # --- patterns (5) ---------------------------------------------------------
@@ -1048,7 +996,7 @@ def test_validate_ticket_attachment(monkeypatch):
 # --- router -----------------------------------------------------------------
 
 def test_router_not_configured_400(client, auth_headers):
-    resp = client.get("/api/ippanel/send/provinces", headers=auth_headers)
+    resp = client.get("/api/ippanel/patterns", headers=auth_headers)
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "IPPanel is not configured"
     resp = client.post("/api/ippanel/send",
@@ -1059,24 +1007,8 @@ def test_router_not_configured_400(client, auth_headers):
 
 
 def test_router_requires_panel_auth(client):
-    resp = client.get("/api/ippanel/send/provinces")
+    resp = client.get("/api/ippanel/patterns")
     assert resp.status_code == 401
-
-
-def test_router_provinces_and_genders_bare(client, auth_headers, monkeypatch):
-    fake = FakeClient({
-        ("GET", "/api/send/banks/provinces"): _ok_list([{"id": 89, "name": "تهران"}]),
-        ("GET", "/api/send/banks/genders"): FakeResp(200, {
-            "data": [{"id": 1, "name": "مرد"}]}),
-    })
-    monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
-    _set_ippanel(client, auth_headers)
-    resp = client.get("/api/ippanel/send/provinces", headers=auth_headers)
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == [{"id": 89, "name": "تهران"}]
-    resp = client.get("/api/ippanel/send/genders", headers=auth_headers)
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == [{"id": 1, "name": "مرد"}]
 
 
 def test_router_cancel_404(client, auth_headers, monkeypatch):
@@ -1089,10 +1021,10 @@ def test_router_cancel_404(client, auth_headers, monkeypatch):
 
 
 def test_router_provider_401_maps_to_401(client, auth_headers, monkeypatch):
-    fake = FakeClient({("GET", "/api/send/banks/provinces"): _unauthorized()})
+    fake = FakeClient({("GET", "/api/patterns"): _unauthorized()})
     monkeypatch.setattr(ippanel, "create_ippanel_client", lambda: fake)
     _set_ippanel(client, auth_headers)
-    resp = client.get("/api/ippanel/send/provinces", headers=auth_headers)
+    resp = client.get("/api/ippanel/patterns", headers=auth_headers)
     assert resp.status_code == 401, resp.text
 
 

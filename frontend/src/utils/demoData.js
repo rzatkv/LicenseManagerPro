@@ -423,7 +423,7 @@ function seed() {
             {id: 41, actor_email: "demo@demo.com", action: "ssl.letsencrypt", entity: "ssl_certificate", entity_id: "panel.example.com", details: {domain: "panel.example.com", type: "letsencrypt"}, result: "success", created_at: isoDaysAgo(30)},
             {id: 42, actor_email: "manager@demo.com", action: "ssl.settings.update", entity: "ssl_settings", entity_id: null, details: {before: {force_https: false}, after: {force_https: true}}, result: "success", created_at: isoDaysAgo(2)},
             // Jibit round: scoped jibit seed rows for the page log tab.
-            {id: 43, actor_email: "demo@demo.com", action: "jibit.query", entity: "jibit", entity_id: "cards.info", details: {operation: "cards.info", inputs: {number: "603••••90"}}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 43, actor_email: "demo@demo.com", action: "jibit.query", entity: "jibit", entity_id: "postal.address", details: {operation: "postal.address", inputs: {code: "123••••90"}}, result: "success", created_at: isoDaysAgo(1)},
             {id: 44, actor_email: "demo@demo.com", action: "jibit.settings.test", entity: "jibit", entity_id: null, details: {}, result: "success", created_at: isoDaysAgo(2)},
         ],
         nextLicenseId: 9,
@@ -654,11 +654,15 @@ function seed() {
             api_key: "demo-jibit-api-key", secret_key: "demo-jibit-secret-key",
             // Performed-inquiries history seed (masked, like backend).
             history: [
-                {id: 1, actor_email: "demo@demo.com", operation: "cards.info",
-                 status: "success", inputs: {number: "603••••90"},
-                 result: {number: "603••••90", cardInfo: {bank: "MELLI",
-                     type: "DEBIT", ownerName: "علی رضایی",
-                     depositNumber: "123••••90"}},
+                {id: 1, actor_email: "demo@demo.com",
+                 operation: "identity.similarity",
+                 status: "success",
+                 inputs: {nationalCode: "001••••78", birthDate: "136••••31",
+                          firstName: "ع•••"},
+                 result: {firstNameSimilarityPercentage: 100,
+                     lastNameSimilarityPercentage: 95,
+                     fullNameSimilarityPercentage: 98,
+                     fatherNameSimilarityPercentage: 90},
                  error_code: null, error_message: null,
                  track_id: "lmp-demo-hist1", created_at: isoDaysAgo(2)},
                 {id: 2, actor_email: "demo@demo.com",
@@ -668,10 +672,12 @@ function seed() {
                  result: {matched: true},
                  error_code: null, error_message: null,
                  track_id: "lmp-demo-hist2", created_at: isoDaysAgo(1)},
-                {id: 3, actor_email: "demo@demo.com", operation: "ibans.info",
-                 status: "failure", inputs: {value: "IR1••••12"},
-                 result: null, error_code: "iban.not_found",
-                 error_message: "شبا یافت نشد.",
+                {id: 3, actor_email: "demo@demo.com",
+                 operation: "corporation.identity",
+                 status: "failure", inputs: {code: "012••••89"},
+                 result: null,
+                 error_code: "corporation_identity_info.not_found",
+                 error_message: "اطلاعات حقوقی یافت نشد.",
                  track_id: "lmp-demo-hist3", created_at: isoDaysAgo(1)},
                 {id: 4, actor_email: "demo@demo.com", operation: "postal.address",
                  status: "success", inputs: {code: "123••••90"},
@@ -3774,33 +3780,7 @@ export async function mockRequest(method, endpoint, body) {
             return {items: list.slice((p - 1) * n, p * n), total: list.length, page: p, per_page: n};
         };
         const ipNumbersCount = (phonebookId) => ipState().contacts.filter((c) => c.phonebook_id === phonebookId).length;
-        const IP_PROVINCES = [{id: 1, title: "Tehran"}, {id: 2, title: "Isfahan"}, {id: 3, title: "Fars"}, {id: 4, title: "Khorasan Razavi"}, {id: 5, title: "East Azerbaijan"}];
-        const IP_COUNTIES = {1: [{id: 11, title: "Tehran"}, {id: 12, title: "Shemiranat"}], 2: [{id: 21, title: "Isfahan"}, {id: 22, title: "Kashan"}], 3: [{id: 31, title: "Shiraz"}], 4: [{id: 41, title: "Mashhad"}], 5: [{id: 51, title: "Tabriz"}]};
-        const IP_CITIES = {11: [{id: 111, title: "Tehran"}, {id: 112, title: "Karaj"}], 12: [{id: 121, title: "Shemiran"}], 21: [{id: 211, title: "Isfahan"}], 22: [{id: 221, title: "Kashan"}], 31: [{id: 311, title: "Shiraz"}], 41: [{id: 411, title: "Mashhad"}], 51: [{id: 511, title: "Tabriz"}]};
-        const IP_GENDERS = [{id: 1, title: "Male"}, {id: 2, title: "Female"}];
-        const IP_JOB_CATEGORIES = [{id: 1, title: "IT & Software"}, {id: 2, title: "Healthcare"}, {id: 3, title: "Education"}];
-        const IP_JOB_SUB = {1: [{id: 11, title: "Developer"}, {id: 12, title: "DevOps"}], 2: [{id: 21, title: "Doctor"}, {id: 22, title: "Nurse"}], 3: [{id: 31, title: "Teacher"}]};
         const rest = parts.slice(1);
-
-        // Send lookups.
-        if (method === "GET" && barePath === "/ippanel/send/provinces") return IP_PROVINCES;
-        if (method === "GET" && barePath === "/ippanel/send/counties") return IP_COUNTIES[Number(query.get("province_id"))] || [];
-        if (method === "GET" && barePath === "/ippanel/send/cities") return IP_CITIES[Number(query.get("county_id"))] || [];
-        if (method === "GET" && barePath === "/ippanel/send/genders") return IP_GENDERS;
-        if (method === "GET" && barePath === "/ippanel/send/v2/counts") {
-            const provinceId = Number(query.get("province_id"));
-            if (!provinceId) fail(400, "province_id is required");
-            return {province_id: provinceId, from_age: query.get("from_age"), to_age: query.get("to_age"), county_id: query.get("county_id"), city_id: query.get("city_id"), gender: query.get("gender"), pre: query.get("pre"), count: 12345};
-        }
-        if (method === "GET" && barePath === "/ippanel/send/v2/provinces") return IP_PROVINCES;
-        if (method === "GET" && barePath === "/ippanel/send/v2/counties") return IP_COUNTIES[Number(query.get("province_id"))] || [];
-        if (method === "GET" && barePath === "/ippanel/send/v2/cities") return IP_CITIES[Number(query.get("county_id"))] || [];
-        if (method === "GET" && barePath === "/ippanel/send/jobs/number-count") {
-            if (!query.get("main_category_id")) fail(400, "main_category_id is required");
-            return {main_category_id: Number(query.get("main_category_id")), sub_category_id: query.get("sub_category_id"), count: 987};
-        }
-        if (method === "GET" && barePath === "/ippanel/send/jobs/categories") return IP_JOB_CATEGORIES;
-        if (method === "GET" && barePath === "/ippanel/send/jobs/sub-categories") return IP_JOB_SUB[Number(query.get("main_category_id"))] || [];
 
         // Send (one route, sending_type dispatches the 13 variants).
         if (method === "POST" && barePath === "/ippanel/send") {
@@ -5890,8 +5870,8 @@ export async function mockRequest(method, endpoint, body) {
             const day = query.get("yearMonthDay") || "";
             if (!/^\d{6}$/.test(day)) fail(400, "تاریخ گزارش معتبر نیست.");
             return {yearMonthDay: day, track_id: trackId(), report: [{services: [
-                {service: "cards", persianName: "استعلام کارت", count: 12},
-                {service: "matching", persianName: "تطبیق هویت", count: 5},
+                {service: "identity", persianName: "استعلام اطلاعات هویتی", count: 12},
+                {service: "matching", persianName: "تطابق کد ملی با شماره موبایل", count: 5},
                 {service: "postal", persianName: "استعلام کدپستی", count: 3},
             ]}]};
         }
@@ -5945,54 +5925,15 @@ export async function mockRequest(method, endpoint, body) {
             requirePermission("jibit:query");
             const operation = body && body.operation;
             const params = (body && body.params) || {};
-            const ibanInfo = {
-                bank: "MELLI", depositNumber: "1234567890",
-                iban: params.iban || params.value || "IR123456789101234567891012",
-                status: "ACTIVE",
-                owners: [{firstName: "علی", lastName: "رضایی"}],
-            };
             const results = {
-                "cards.info": {number: params.number, cardInfo: {
-                    bank: "MELLI", type: "DEBIT", ownerName: "علی رضایی",
-                    depositNumber: "1234567890"}},
-                "ibans.info": {value: params.value, ibanInfo},
-                "cards.to_deposit": {number: params.number, type: "DEBIT",
-                    depositInfo: {bank: "MELLI", depositNumber: "1234567890"}},
-                "cards.to_iban": {number: params.number, type: "DEBIT", ibanInfo},
-                "availability.card_to_iban": {availabilityReport: [
-                    {bankIdentifier: "MELLI", availability: "AVAILABLE"},
-                    {bankIdentifier: "MELLAT", availability: "AVAILABLE"},
-                    {bankIdentifier: "SEPAH", availability: "NOT_AVAILABLE"},
-                    {bankIdentifier: "PASARGAD", availability: "AVAILABLE"},
-                ]},
-                "deposits.to_iban": {number: params.number,
-                    depositToIBANInfo: {bank: params.bank || "MELLI",
-                                        iban: ibanInfo.iban},
-                    ibanInfo},
-                "postal.address": {code: params.code, addressInfo: {
-                    postalCode: params.code, province: "تهران",
-                    district: "تهران", street: "خیابان ولیعصر",
-                    address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲، طبقه ۳",
-                    no: "۱۲", floor: "۳"}},
-                "postal.wgs": {code: params.code, wgsInfo: {
-                    postalCode: params.code, latitude: 35.7219,
-                    longitude: 51.3347}},
                 "identity.similarity": {
                     firstNameSimilarityPercentage: 100,
                     lastNameSimilarityPercentage: 95,
                     fullNameSimilarityPercentage: 98,
                     fatherNameSimilarityPercentage: 90},
-                "foreigners.identity": {fida: params.fida, foreignerIdentityInfo: {
-                    fida: params.fida, firstName: "احمد", lastName: "محمدی",
-                    fatherName: "عبدالله", ancestorName: "رحیم",
-                    birthDate: "13700101", gender: "MALE",
-                    birthPlaceCountry: "افغانستان", birthPlaceCity: "کابل",
-                    nationality: "Afghan",
-                    identificationDocuments: [{
-                        type: "کارت آمایش", code: "123456789",
-                        issueDate: "14020101", expirationDate: "14050101"}]}},
                 "corporation.identity": {code: params.code, corporationIdentityInfo: {
-                    code: params.code, firstName: "علی", lastName: "رضایی",
+                    code: params.code, companyNationalCode: params.code,
+                    firstName: "علی", lastName: "رضایی",
                     fatherName: "حسن", nationalCode: "0012345678",
                     unionName: "اتحادیه صنف نمونه", boardTitle: "فروشگاه نمونه",
                     licType: "پروانه کسب", licState: "فعال",
@@ -6000,19 +5941,14 @@ export async function mockRequest(method, endpoint, body) {
                     address: "تهران، خیابان نمونه، پلاک ۱۲",
                     postalCode: "1234567890", tel: "02112345678",
                     mobile: "09123456789", isicName: "خرده‌فروشی"}},
-                "social.msq": {nationalCode: params.nationalCode,
-                    militaryServiceQualificationInfo: {
-                        nationalCode: params.nationalCode, qualified: true,
-                        description: "مشمول دارای کارت پایان خدمت است.",
-                        providerTrackerId: "demo-msq-1"}},
-                "social.sana": {nationalCode: params.nationalCode,
-                    mobileNumber: params.mobileNumber,
-                    registered: true, matched: true},
+                "matching.nationalcode_mobile": {matched: true},
+                "postal.address": {code: params.code, addressInfo: {
+                    postalCode: params.code, province: "تهران",
+                    district: "تهران", street: "خیابان ولیعصر",
+                    address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲، طبقه ۳",
+                    no: "۱۲", floor: "۳"}},
             };
-            let result = results[operation];
-            if (!result && String(operation || "").startsWith("matching.")) {
-                result = {matched: true};
-            }
+            const result = results[operation];
             if (!result) {
                 db.jibit.history.push({
                     id: Math.max(0, ...db.jibit.history.map((h) => h.id)) + 1,
@@ -6031,9 +5967,8 @@ export async function mockRequest(method, endpoint, body) {
             const masked = {};
             for (const [k, v] of Object.entries(params)) {
                 const text = String(v);
-                masked[k] = k === "bank" ? text
-                    : text.length > 6 ? `${text.slice(0, 3)}••••${text.slice(-2)}`
-                    : "••••";
+                masked[k] = text.length > 6
+                    ? `${text.slice(0, 3)}••••${text.slice(-2)}` : "••••";
             }
             logAudit("jibit.query", "jibit", operation,
                      {operation, inputs: masked});
