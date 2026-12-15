@@ -626,9 +626,14 @@ def _refresh_ftps_pem():
     try:
         cert = Path(le["cert_path"]).read_text(encoding="utf-8")
         key = Path(le["key_path"]).read_text(encoding="utf-8")
-        _write_file(ftp_etc_dir() / "pure-ftpd.pem",
-                    cert.rstrip() + "\n" + key.rstrip() + "\n",
+        combined = cert.rstrip() + "\n" + key.rstrip() + "\n"
+        _write_file(ftp_etc_dir() / "pure-ftpd.pem", combined,
                     mode=0o600)
+        # Debian's pure-ftpd-wrapper reads only the compiled-in
+        # default /etc/ssl/private/pure-ftpd.pem (no CertFile).
+        _write_file(Path(os.environ.get(
+            "LMP_FTP_SSL_PRIVATE_PEM",
+            "/etc/ssl/private/pure-ftpd.pem")), combined, mode=0o600)
         systemctl = systemctl_bin()
         if systemctl and _run(
                 [systemctl, "is-active", "pure-ftpd"]

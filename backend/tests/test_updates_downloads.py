@@ -161,15 +161,13 @@ def test_downloads_list_and_zip(client, auth_headers):
     response = client.get("/api/downloads", headers=auth_headers)
     assert response.status_code == 200
     items = {item["id"]: item for item in response.json()}
-    # v2.3: all 10 modules, each at the app version, with a DIRECT GitHub
-    # release-asset link (version parity).
+    # All 10 modules at the app version. The download is the ZIP of
+    # the installed files — NOT a GitHub release-asset link (releases
+    # are rare, so those links 404/502; live bug 2026-12-15).
     assert set(items) == set(ALL_MODULES)
     for module_id, item in items.items():
         assert item["version"] == "3.0.16", module_id
-        assert item["download_url"] == (
-            "https://github.com/rzatkv/LicenseManagerPro/releases/download/"
-            f"v3.0.16/licensemanagerpro-{module_id}-3.0.16.zip"
-        ), module_id
+        assert item["download_url"] is None, module_id
         assert item["zip_url"] == f"/api/downloads/{module_id}"
 
     response = client.get("/api/downloads/whmcs", headers=auth_headers)

@@ -1,9 +1,8 @@
 """Module download routes (v2.3; JWT).
 
-GET /api/downloads lists all 10 modules with direct GitHub release-asset
-links built from the installed app version (version parity);
-GET /api/downloads/{id} streams a ZIP of the module directory built on
-the fly (fallback). GET /api/downloads/versions compares the local module
+GET /api/downloads lists all 10 modules;
+GET /api/downloads/{id} streams a ZIP of the installed module directory
+built on the fly (the download path — no GitHub release dependency). GET /api/downloads/versions compares the local module
 versions with the versions in the repo's modules.json on GitHub.
 """
 

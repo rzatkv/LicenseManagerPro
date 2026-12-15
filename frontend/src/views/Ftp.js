@@ -49,6 +49,18 @@ import "../styles/PageAuditLogs.css";
 
 const USERNAME_RE = /^[A-Za-z0-9._-]+$/;
 
+// Structured service-failure errors (error_key + journal tail) get a
+// translated message with the real pure-ftpd log lines appended.
+function ftpErrorText(err, t) {
+    const d = err && err.detail;
+    if (d && d.error_key === "ftp_service_failed") {
+        const head = t(d.rolled_back ? "ftp.errServiceFailed" : "ftp.errServiceFailedNoRollback");
+        const tail = Array.isArray(d.journal) ? d.journal.slice(-5).join("\n") : "";
+        return tail ? `${head}\n${tail}` : head;
+    }
+    return (err && err.message) || t("common.error");
+}
+
 function serviceState(status) {
     if (!status) return null;
     const raw = String(status.status || "").toLowerCase();
@@ -152,7 +164,7 @@ function Ftp() {
             return res;
         } catch (err) {
             if (err && err.status === 403) setForbidden(true);
-            else toast.error(err.message || t("common.failedFetch"));
+            else toast.error(ftpErrorText(err, t));
             setStatus(null);
             return null;
         } finally {
@@ -171,7 +183,7 @@ function Ftp() {
         } catch (err) {
             if (seq !== seqRef.current) return;
             if (err && err.status === 403) setForbidden(true);
-            else toast.error(err.message || t("common.failedFetch"));
+            else toast.error(ftpErrorText(err, t));
             setAccounts([]);
         } finally {
             if (seq === seqRef.current) setAccountsLoading(false);
@@ -192,7 +204,7 @@ function Ftp() {
                 : action === "stop" ? "ftp.serviceStopped" : "ftp.serviceRestarted"));
             await loadStatus();
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -262,7 +274,7 @@ function Ftp() {
             setAccountForm(null);
             await reloadAll();
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -281,7 +293,7 @@ function Ftp() {
             setResetTarget(null);
             setResetPassword("");
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -299,7 +311,7 @@ function Ftp() {
             toast.success(t(enabled ? "ftp.accountEnabled" : "ftp.accountDisabled"));
             await loadAccounts();
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -312,7 +324,7 @@ function Ftp() {
             toast.success(t("ftp.accountDeleted"));
             await reloadAll();
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -690,7 +702,7 @@ function FtpSettings({t, lang, calendarSystem, toast, notInstalled, onSaved}) {
             });
             setSsl(sslStatus);
         } catch (err) {
-            toast.error(err.message || t("common.failedFetch"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setLoading(false);
         }
@@ -738,7 +750,7 @@ function FtpSettings({t, lang, calendarSystem, toast, notInstalled, onSaved}) {
             toast.success(t("ftp.settingsSaved"));
             await load();
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -758,7 +770,7 @@ function FtpSettings({t, lang, calendarSystem, toast, notInstalled, onSaved}) {
             const sslStatus = await get("/ftp/ssl").catch(() => null);
             if (sslStatus) setSsl(sslStatus);
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
             await load();
         } finally {
             setBusy(false);
@@ -772,7 +784,7 @@ function FtpSettings({t, lang, calendarSystem, toast, notInstalled, onSaved}) {
             toast.success(t("ftp.sslLetsEncryptApplied"));
             await load();
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -821,7 +833,7 @@ function FtpSettings({t, lang, calendarSystem, toast, notInstalled, onSaved}) {
             toast.success(t("ftp.sslCustomDeleted"));
             await load();
         } catch (err) {
-            toast.error(err.message || t("common.error"));
+            toast.error(ftpErrorText(err, t));
         } finally {
             setBusy(false);
         }
@@ -1029,7 +1041,7 @@ function FtpLogs({t, lang, calendarSystem, toast}) {
             setLogs(items);
             setTotal(res && res.total != null ? res.total : items.length);
         } catch (err) {
-            toast.error(err.message || t("common.failedFetch"));
+            toast.error(ftpErrorText(err, t));
             setLogs([]);
             setTotal(0);
         } finally {

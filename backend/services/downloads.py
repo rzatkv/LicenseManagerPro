@@ -1,12 +1,16 @@
 """Downloadable integration modules (v2.3).
 
 The module sources live in the repo under modules/<id>/ and the manifest
-is modules.json at the repo root. GET /api/downloads lists all 10 modules
-with DIRECT GitHub release-asset links built from the INSTALLED app
-version, so the downloaded module always matches the installed app
-(version parity). GET /api/downloads/{id} still streams a ZIP built on
-the fly from the module directory as a fallback (e.g. before the release
-assets are published).
+is modules.json at the repo root. GET /api/downloads lists all 10 modules;
+GET /api/downloads/{id} streams a ZIP built on the fly from the INSTALLED
+module directory, so the downloaded module always matches the installed
+app (version parity) and never depends on a GitHub release existing.
+
+History: the primary path used to be a direct GitHub release-asset link
+built from the app version, but releases are only published occasionally
+(v3.0.7/v3.0.13) while the app version moves every build — every
+Download button 404/502'd on GitHub (live bug 2026-12-15). The local ZIP
+is now the primary (and only) path; download_url is null.
 """
 
 import io
@@ -21,8 +25,6 @@ from config import APP_VERSION
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODULES_MANIFEST = REPO_ROOT / "modules.json"
 MODULES_DIR = REPO_ROOT / "modules"
-
-GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/releases/download"
 
 # Fallback when modules.json is missing (e.g. a partial checkout): the
 # module directories themselves are the source of truth.
@@ -84,11 +86,6 @@ MODULE_ORDER = (
 )
 
 
-def direct_download_url(module_id: str, version: str) -> str:
-    """Direct GitHub release-asset link for a module at a given app version."""
-    return f"{GITHUB_RELEASE_BASE}/v{version}/licensemanagerpro-{module_id}-{version}.zip"
-
-
 def _read_manifest() -> dict:
     try:
         data = json.loads(MODULES_MANIFEST.read_text(encoding="utf-8"))
@@ -119,9 +116,9 @@ def list_downloads() -> list[dict]:
                 "name": manifest_entry.get("name") or info["name"],
                 "version": version,
                 "description": manifest_entry.get("description") or info["description"],
-                # Direct GitHub release asset (primary path, version parity).
-                "download_url": direct_download_url(module_id, version),
-                # On-the-fly ZIP of the installed files (fallback).
+                # No external link: the ZIP of the installed files is
+                # the download (see module docstring).
+                "download_url": None,
                 "zip_url": f"/api/downloads/{module_id}",
             }
         )

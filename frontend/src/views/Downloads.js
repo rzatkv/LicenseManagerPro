@@ -71,6 +71,7 @@ function Downloads() {
     // (not window.open — in-app browsers silently swallow window.open,
     // so the v2.3.0 download button appeared to do nothing).
     const handleDownload = async (mod) => {
+        if (DEMO_MODE) { toast.info(t("downloads.demoNote")); return; }
         setDownloading(mod.id);
         try {
             const response = await fetch(`${API_BASE_URL}/downloads/${mod.id}`, {

@@ -687,7 +687,9 @@ class DownloadItemResponse(BaseModel):
     name: str
     version: str
     description: str
-    download_url: str
+    # Null since 2026-12-15: downloads stream the local ZIP
+    # (zip_url); no external release-asset link.
+    download_url: str | None = None
     zip_url: str | None = None
 
 

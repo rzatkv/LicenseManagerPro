@@ -286,11 +286,12 @@ function check(name, cond, extra) {
   const bl = await mockRequest("GET", "/blacklist?type=ip");
   check("blacklist list returns the entry", Array.isArray(bl) && bl.length === 1, JSON.stringify(bl && bl.length));
 
-  // 23. v2.3: downloads + versions (10 modules, direct GitHub release URLs)
+  // 23. downloads + versions (10 modules; ZIP from the installed
+  // files in the real app, no external release-asset link)
   const downloads = await mockRequest("GET", "/downloads");
   check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
   const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download URL is the direct GitHub release asset for v3.0.16", whmcsDl.download_url === "https://github.com/rzatkv/LicenseManagerPro/releases/download/v3.0.16/licensemanagerpro-whmcs-3.0.16.zip", whmcsDl.download_url);
+  check("download is the local ZIP endpoint, no dead GitHub release link", whmcsDl.download_url === null && whmcsDl.zip_url === "/api/downloads/whmcs", JSON.stringify(whmcsDl));
   const versions = await mockRequest("GET", "/downloads/versions");
   check("downloads versions returns all 10 modules at 3.0.16", versions.whmcs && versions.whmcs.local === "3.0.16" && versions.odoo && versions.odoo.latest === "3.0.16", JSON.stringify(versions.whmcs));
 

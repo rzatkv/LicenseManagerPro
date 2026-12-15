@@ -371,6 +371,15 @@ class FtpService:
                 "the FTP helper returned an unreadable response",
                 status_code=503) from None
         if not result.get("ok"):
+            if result.get("error_key"):
+                # Structured detail: the UI translates error_key and
+                # shows the journal tail (the real cause).
+                raise FtpError(
+                    {"error_key": result["error_key"],
+                     "message": result.get("error", "FTP helper error"),
+                     "journal": result.get("journal"),
+                     "rolled_back": bool(result.get("rolled_back"))},
+                    status_code=result.get("code", 503))
             raise FtpError(result.get("error", "FTP helper error"),
                            status_code=result.get("code", 503))
         return result

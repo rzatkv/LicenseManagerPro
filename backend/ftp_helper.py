@@ -71,10 +71,18 @@ MAX_CLIENTS_PER_IP = 5
 
 
 class HelperError(Exception):
-    def __init__(self, detail, code=400):
+    def __init__(self, detail, code=400, error_key=None, journal=None,
+                 rolled_back=False):
         super().__init__(detail)
         self.detail = detail
         self.code = code
+        # Machine-readable key the UI translates (Persian/English);
+        # journal carries the real pure-ftpd log tail on service
+        # failures so the admin sees the actual cause, not raw
+        # systemctl text.
+        self.error_key = error_key
+        self.journal = journal
+        self.rolled_back = rolled_back
 
 
 def validate_username(username):
@@ -199,8 +207,13 @@ def render_debian_conf(settings, etc_dir="/etc/pure-ftpd"):
         "Umask": "133:022\n",
         "TLS": f"{tls_mode(settings)}\n",
     }
-    if tls_mode(settings):
-        files["CertFile"] = f"{etc_dir}/pure-ftpd.pem\n"
+    # NO CertFile file here: Debian's pure-ftpd-wrapper has no
+    # CertFile directive and dies on startup with "Invalid
+    # configuration file /etc/pure-ftpd/conf/CertFile: No
+    # corresponding directive" (live bug 2026-12-15 — enabling FTPS
+    # killed the service). On Debian the combined PEM must live at
+    # pure-ftpd's compiled-in default /etc/ssl/private/pure-ftpd.pem
+    # (see _rebuild_combined_pem).
     return files
 
 
@@ -479,12 +492,17 @@ def _rebuild_combined_pem(domain_hint=None):
             "the TLS certificate/key files could not be read", code=503)
     combined = cert.rstrip() + "\n" + key.rstrip() + "\n"
     _write_file(combined_pem(), combined, mode=0o600)
-    # pure-ftpd's compiled-in default cert path (older builds ignore
-    # CertFile); mirror there too, best effort.
+    # /etc/ssl/private/pure-ftpd.pem is pure-ftpd's compiled-in
+    # default cert path and the ONLY place Debian's wrapper layout
+    # reads it from (no CertFile directive there) — this write is
+    # required, not best effort: if it fails, FTPS would fail to
+    # start, so fail here before touching the running service.
     try:
         _write_file(ssl_private_pem(), combined, mode=0o600)
-    except OSError:
-        pass
+    except OSError as exc:
+        raise HelperError(
+            "could not write the FTPS certificate to "
+            f"{ssl_private_pem()}: {exc}", code=503) from exc
     return source
 
 
@@ -492,14 +510,113 @@ def _rebuild_combined_pem(domain_hint=None):
 # Config apply + service control
 # ---------------------------------------------------------------------------
 
+def _journal_tail(limit=15):
+    """Last pure-ftpd journal lines (the real startup error)."""
+    journalctl = journalctl_bin()
+    if not journalctl:
+        return None
+    try:
+        proc = _run([journalctl, "-u", "pure-ftpd", "-n", str(limit),
+                     "--no-pager", "-o", "short-iso"])
+    except HelperError:
+        return None
+    lines = [line for line in proc.stdout.splitlines() if line.strip()]
+    return lines[-limit:] or None
+
+
+def _managed_paths():
+    """Every file apply_settings may create/modify/delete."""
+    etc = etc_dir()
+    paths = [etc / "pure-ftpd.conf", combined_pem(), ssl_private_pem(),
+             managed_marker()]
+    conf_dir = etc / "conf"
+    if conf_dir.is_dir():
+        # conf/CertFile is deliberately NOT managed/snapshotted: it
+        # must never exist on Debian (wrapper rejects it), so a
+        # rollback must never restore one.
+        paths.extend(conf_dir / name for name in
+                     render_debian_conf(DEFAULT_SETTINGS, str(etc)))
+    return paths
+
+
+def _snapshot_config():
+    """{path: (bytes, mode) | None} for rollback."""
+    snap = {}
+    for path in _managed_paths():
+        try:
+            snap[path] = (path.read_bytes(),
+                          path.stat().st_mode & 0o777)
+        except OSError:
+            snap[path] = None
+    return snap
+
+
+def _restore_config(snap):
+    (etc_dir() / "conf" / "CertFile").unlink(missing_ok=True)
+    for path, saved in snap.items():
+        try:
+            if saved is None:
+                path.unlink(missing_ok=True)
+            else:
+                data, mode = saved
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_name(path.name + ".lmp-tmp")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                             mode)
+                try:
+                    os.write(fd, data)
+                finally:
+                    os.close(fd)
+                os.chmod(tmp, mode)
+                os.replace(tmp, path)
+        except OSError:
+            pass
+
+
+def _service_failed(action, rolled_back=False):
+    return HelperError(
+        f"the FTP service failed to {action}; "
+        + ("the previous configuration was restored and the service "
+           "restarted with it" if rolled_back else
+           "see the service log for the cause"),
+        code=503, error_key="ftp_service_failed",
+        journal=_journal_tail(), rolled_back=rolled_back)
+
+
 def apply_settings(settings, domain_hint=None, restart_if_running=True):
     """Write the pure-ftpd config from validated settings, rebuild the
     combined PEM when FTPS is on, restart the service if it is running
-    so the change takes effect. Returns {installed, restarted, source}."""
+    so the change takes effect. Returns {installed, restarted, source}.
+
+    If the restart fails, the previous config is restored byte-exact
+    and the service restarted with it — a bad FTPS enable must never
+    leave FTP dead (live bug 2026-12-15)."""
     settings = validate_settings(settings)
     if not pure_pw_bin() and not pure_ftpd_bin():
         return {"installed": False, "restarted": False,
                 "source": cert_status(domain_hint)["source"]}
+    was_running = _is_running()
+    snapshot = _snapshot_config()
+    try:
+        return _apply_settings_inner(settings, domain_hint,
+                                     restart_if_running, was_running)
+    except HelperError as exc:
+        if exc.error_key != "ftp_service_failed":
+            raise
+        _restore_config(snapshot)
+        rolled_back = False
+        if was_running:
+            try:
+                _service_action("restart")
+                rolled_back = _is_running()
+            except HelperError:
+                rolled_back = False
+        raise _service_failed("restart", rolled_back=rolled_back) \
+            from exc
+
+
+def _apply_settings_inner(settings, domain_hint, restart_if_running,
+                          was_running):
     etc = etc_dir()
     etc.mkdir(parents=True, exist_ok=True)
     # The userdb files must exist before pure-ftpd starts with PureDB.
@@ -516,10 +633,10 @@ def apply_settings(settings, domain_hint=None, restart_if_running=True):
         for name, content in render_debian_conf(
                 settings, str(etc)).items():
             _write_file(conf_dir / name, content)
-        if not tls_mode(settings):
-            cert_file_conf = conf_dir / "CertFile"
-            if cert_file_conf.exists():
-                cert_file_conf.unlink()
+        # Always remove a stale conf/CertFile (written by the buggy
+        # first FTP build): the Debian wrapper rejects it and the
+        # service cannot start at all while it exists.
+        (conf_dir / "CertFile").unlink(missing_ok=True)
         auth_dir = etc / "auth"
         auth_dir.mkdir(parents=True, exist_ok=True)
         pure_link = auth_dir / "50pure"
@@ -538,7 +655,7 @@ def apply_settings(settings, domain_hint=None, restart_if_running=True):
                     render_rhel_conf(settings, str(etc)))
     _write_file(managed_marker(), "managed by LicenseManagerPro\n")
     restarted = False
-    if restart_if_running and _is_running():
+    if restart_if_running and was_running:
         _service_action("restart")
         restarted = True
     return {"installed": True, "restarted": restarted, "source": source}
@@ -549,8 +666,10 @@ def _service_action(action):
     if not systemctl:
         raise HelperError("systemctl is not available on this host",
                           code=503)
-    _run_checked([systemctl, action, "pure-ftpd"],
-                 what=f"systemctl {action} pure-ftpd")
+    proc = _run([systemctl, action, "pure-ftpd"])
+    if proc.returncode != 0 or (
+            action in ("start", "restart") and not _is_running()):
+        raise _service_failed(action)
 
 
 # ---------------------------------------------------------------------------
@@ -711,10 +830,30 @@ def handle(data):
         if action in ("start", "restart"):
             # Always (re)apply the hardened config before starting, so
             # the service never runs with distro defaults (anonymous /
-            # system-account auth) even on first start.
-            apply_settings(data.get("settings") or {}, domain_hint,
-                           restart_if_running=False)
-        _service_action(action)
+            # system-account auth) even on first start. On failure,
+            # restore the previous config and bring the service back
+            # with it when it was running before.
+            was_running = _is_running()
+            snapshot = _snapshot_config()
+            try:
+                apply_settings(data.get("settings") or {}, domain_hint,
+                               restart_if_running=False)
+                _service_action(action)
+            except HelperError as exc:
+                if exc.error_key != "ftp_service_failed":
+                    raise
+                _restore_config(snapshot)
+                rolled_back = False
+                if was_running:
+                    try:
+                        _service_action("restart")
+                        rolled_back = _is_running()
+                    except HelperError:
+                        rolled_back = False
+                raise _service_failed(action,
+                                      rolled_back=rolled_back) from exc
+        else:
+            _service_action(action)
         return {"running": _is_running()}
 
     if command == "useradd":
@@ -880,7 +1019,10 @@ def main():
         result = handle(data)
     except HelperError as exc:
         print(json.dumps({"ok": False, "error": exc.detail,
-                          "code": exc.code}))
+                          "code": exc.code,
+                          "error_key": exc.error_key,
+                          "journal": exc.journal,
+                          "rolled_back": exc.rolled_back}))
         return 0
     except OSError as exc:
         print(json.dumps({"ok": False,

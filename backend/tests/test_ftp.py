@@ -113,7 +113,11 @@ def test_config_generation_tls_modes():
 
     optional = {**base, "ftps_enabled": True}
     assert ftp_service.render_debian_conf(optional)["TLS"] == "1\n"
-    assert "CertFile" in ftp_service.render_debian_conf(optional)
+    # Debian's pure-ftpd-wrapper has NO CertFile directive: a
+    # conf/CertFile file kills startup (live bug 2026-12-15). The
+    # PEM goes to /etc/ssl/private/pure-ftpd.pem instead.
+    assert "CertFile" not in ftp_service.render_debian_conf(optional)
+    assert "CertFile" in ftp_service.render_rhel_conf(optional)
     assert "TLS 1" in ftp_service.render_rhel_conf(optional)
 
     forced = {**base, "ftps_enabled": True, "force_tls": True}
@@ -566,3 +570,50 @@ def test_installer_ftp_wiring():
     ftp_block = ftp_block[:ftp_block.index("\n}\n")]
     assert "die " not in ftp_block
     assert "warn " in ftp_block
+
+
+def test_helper_ftps_failure_rolls_back(helper_env, monkeypatch):
+    """Enabling FTPS when the restart fails must restore the previous
+    config and restart with it — FTP never stays dead — and surface
+    the journal tail with a translatable error_key."""
+    tmp_path, etc = helper_env
+    cert_pem, key_pem, _k, _c = make_cert()
+    ftp_helper.handle({"command": "ssl-custom", "cert_pem": cert_pem,
+                       "key_pem": key_pem})
+    # Plain FTP config in place, plus the stale conf/CertFile the
+    # buggy first build wrote (must be removed by any apply).
+    ftp_helper.handle({"command": "apply-settings",
+                       "settings": dict(ftp_helper.DEFAULT_SETTINGS)})
+    assert (etc / "conf" / "TLS").read_text() == "0\n"
+    (etc / "conf" / "CertFile").write_text("/etc/pure-ftpd/pure-ftpd.pem\n")
+
+    # Fake systemctl: is-active ok, restart fails while TLS != 0
+    # (simulating the wrapper rejecting the FTPS config), succeeds
+    # once rolled back to TLS 0. Fake journalctl gives the cause.
+    fake_systemctl = tmp_path / "systemctl"
+    fake_systemctl.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = is-active ]; then echo active; exit 0; fi\n"
+        "if [ \"$1\" = restart ] && grep -qv '^0$' "
+        + str(etc / "conf" / "TLS") + "; then exit 1; fi\n"
+        "exit 0\n")
+    fake_systemctl.chmod(0o755)
+    fake_journal = tmp_path / "journalctl"
+    fake_journal.write_text(
+        "#!/bin/sh\necho 'pure-ftpd: Invalid configuration file "
+        "/etc/pure-ftpd/conf/CertFile'\n")
+    fake_journal.chmod(0o755)
+    monkeypatch.setenv("LMP_FTP_JOURNALCTL", str(fake_journal))
+
+    with pytest.raises(ftp_helper.HelperError) as raised:
+        ftp_helper.handle({
+            "command": "apply-settings",
+            "settings": {**ftp_helper.DEFAULT_SETTINGS,
+                         "ftps_enabled": True}})
+    exc = raised.value
+    assert exc.error_key == "ftp_service_failed"
+    assert exc.rolled_back is True
+    assert exc.journal and "CertFile" in exc.journal[-1]
+    # Previous (plain FTP) config restored; stale CertFile gone.
+    assert (etc / "conf" / "TLS").read_text() == "0\n"
+    assert not (etc / "conf" / "CertFile").exists()

@@ -1947,6 +1947,10 @@ for d in /etc/letsencrypt/live/*/; do
         umask 077
         cat "$d/fullchain.pem" "$d/privkey.pem" > /etc/pure-ftpd/pure-ftpd.pem.tmp \
             && mv /etc/pure-ftpd/pure-ftpd.pem.tmp /etc/pure-ftpd/pure-ftpd.pem
+        # Debian's wrapper reads the compiled-in default path only.
+        mkdir -p /etc/ssl/private
+        cat "$d/fullchain.pem" "$d/privkey.pem" > /etc/ssl/private/pure-ftpd.pem.tmp \
+            && mv /etc/ssl/private/pure-ftpd.pem.tmp /etc/ssl/private/pure-ftpd.pem
         break
     fi
 done

@@ -44,7 +44,6 @@ const _phoneLoginResend = new Map();
 // s)}. A fresh request-code overwrites the pending code; a
 // successful PUT /users/me consumes it.
 const _phoneChangeCodes = new Map();
-const GITHUB_RELEASE_BASE = "https://github.com/rzatkv/LicenseManagerPro/releases/download";
 // Demo IPPanel ticket categories (two levels, like the live account):
 // the 7 top-level departments are the live names (2026-12-12), and
 // Reza's 7 subjects live one level down as sub-categories under
@@ -2339,14 +2338,15 @@ export async function mockRequest(method, endpoint, body) {
     }
 
     // ---- Downloads ----------------------------------------------------------
-    // Direct GitHub release asset links (v2.3): the module version always
-    // matches the installed app version (version parity).
+    // The self-hosted app streams a ZIP of the installed module files;
+    // the demo cannot build ZIPs, so download_url stays null and the
+    // page shows the demo note instead of a dead external link.
     if (parts[0] === "downloads") {
         if (method === "GET" && parts.length === 1) {
-            const version = db.settings.app_version || APP_VERSION;
             return MODULES.map((m) => ({
                 ...m,
-                download_url: `${GITHUB_RELEASE_BASE}/v${version}/licensemanagerpro-${m.id}-${version}.zip`,
+                download_url: null,
+                zip_url: `/api/downloads/${m.id}`,
                 updated_at: db.settings.last_updated,
             }));
         }
@@ -2358,8 +2358,7 @@ export async function mockRequest(method, endpoint, body) {
             return out;
         }
         if (method === "GET" && parts.length === 2) {
-            // The in-browser mock cannot build a ZIP; the Downloads page
-            // links to the GitHub release asset in demo mode instead.
+            // The in-browser mock cannot build a ZIP.
             fail(404, "Download available in the self-hosted app");
         }
     }
