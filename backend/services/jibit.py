@@ -16,18 +16,17 @@ Rules honoured here:
   401/forbidden answer to a cached token (then the call retries once).
 - Only the 4 inquiries Reza kept (2026-12-15) can run, each with
   per-operation input validation — never a raw proxy:
-  identity.similarity (استعلام اطلاعات هویتی), corporation.identity
-  (استعلام اطلاعات حقوقی), matching.nationalcode_mobile (تطابق کد
-  ملی با شماره موبایل / شاهکار) and postal.address (استعلام کد
-  پستی). Balances and the daily usage report are separate read
-  calls; the 2 token calls are internal. NOTE: the doc has no
-  exact «اطلاعات هویتی» (national code + birth date returning
-  identity info) or «اطلاعات حقوقی» (legal national ID) operation —
-  identity.similarity is the civil-registry similarity check
-  (national code + birth date only, per Reza 2026-12-15; Jibit's
-  own error surfaces if it wants more) and corporation.identity
-  takes the 11-digit شناسه ملی حقوقی (10-digit guild code too);
-  they are the closest documented endpoints, flagged to Reza.
+  identity.info (استعلام اطلاعات هویتی, getIdentity), identity.legal
+  (استعلام اطلاعات حقوقی, getLegalIdentity),
+  matching.nationalcode_mobile (تطابق کد ملی با شماره موبایل /
+  شاهکار) and postal.address (استعلام کد پستی). Balances and the
+  daily usage report are separate read calls; the 2 token calls are
+  internal. Identity/legal endpoints are per developers.jibit.ir
+  saved pages Reza supplied 2026-12-15 (Jibit support): GET
+  /v1/services/identity?nationalCode&birthDate and GET
+  /v1/services/identity/legal?nationalCode (11-digit شناسه ملی
+  حقوقی; no optional billed flags are sent, so the basic legal
+  record returns).
 - Errors map to Persian messages by Jibit error code, falling back
   to Jibit's own Persian ``message``. No sandbox/pricing/rate-limit
   numbers exist in the doc; none are invented here.
@@ -63,12 +62,12 @@ MAX_KEY_LENGTH = 512
 # by _validate_param. This is the server-side allowlist — an operation
 # or parameter not listed here can never reach Jibit.
 OPERATIONS = {
-    "identity.similarity": (
-        "identity", "/v1/services/identity/similarity", {},
+    "identity.info": (
+        "identity", "/v1/services/identity", {},
         [("nationalCode", "national_code", True),
          ("birthDate", "birth_date", True)]),
-    "corporation.identity": ("corporation", "/v1/services/corporation/identity",
-                             {}, [("code", "corporation_code", True)]),
+    "identity.legal": ("identity", "/v1/services/identity/legal",
+                       {}, [("nationalCode", "legal_national_code", True)]),
     "matching.nationalcode_mobile": (
         "matching", "/v1/services/matching", {},
         [("nationalCode", "national_code", True),
@@ -99,7 +98,7 @@ ERROR_MESSAGES_FA = {
     "identity_info.not_found": "اطلاعات هویتی یافت نشد.",
     "matching.unknown": "نتیجه تطابق نامشخص است.",
     "parameters.not_acceptable": "پارامترهای درخواست درست تنظیم نشده‌اند.",
-    "query_parameters.not_provided": "پارامترهای درخواست مناسب نیست؛ دست‌کم یکی از نام، نام خانوادگی، نام کامل یا نام پدر را وارد کنید.",
+    "query_parameters.not_provided": "پارامترهای درخواست مناسب نیست.",
     "token.is_required": "توکن دسترسی جیبیت الزامی است.",
     "nationalCode.is_required": "کدملی الزامی است.",
     "nationalCode.not_valid": "کدملی معتبر نیست.",
@@ -111,9 +110,7 @@ ERROR_MESSAGES_FA = {
     "mobileNumber.black_listed": "شماره موبایل مسدود است.",
     "postalCode.not_valid": "کدپستی معتبر نیست.",
     "postalCode.not_found": "اطلاعات کدپستی یافت نشد.",
-    "corporation_code.is_required": "شناسه ملی حقوقی الزامی است.",
-    "corporation_code.not_valid": "شناسه ملی حقوقی معتبر نیست.",
-    "corporation_identity_info.not_found": "اطلاعات حقوقی یافت نشد.",
+    "legal_identity_info.not_found": "اطلاعات حقوقی یافت نشد.",
     "not_configured": "کلیدهای جیبیت هنوز تنظیم نشده‌اند؛ مدیر اصلی باید آن‌ها را در تنظیمات ← امنیت وارد کند.",
     "network.error": "ارتباط با سرور جیبیت برقرار نشد.",
     "invalid.operation": "عملیات استعلام انتخاب‌شده معتبر نیست.",
@@ -287,14 +284,10 @@ def _validate_param(kind: str, value) -> str:
         if not re.fullmatch(r"\d{10}", v):
             raise _invalid("کدپستی (۱۰ رقم)")
         return v
-    if kind == "corporation_code":
+    if kind == "legal_national_code":
         # شناسه ملی اشخاص حقوقی is 11 digits with a check digit
-        # (Reza's live ID 14012463917 was rejected by the old
-        # 10-digit-only rule taken from the doc's guild code). The
-        # documented 10-digit guild code stays accepted too.
+        # (verified against Reza's live ID 14012463917).
         v = _digits(value)
-        if re.fullmatch(r"\d{10}", v):
-            return v
         if re.fullmatch(r"\d{11}", v) and _legal_id_checksum_ok(v):
             return v
         raise _invalid("شناسه ملی حقوقی (۱۱ رقم)")
@@ -372,6 +365,104 @@ def _fingerprint(cfg: dict) -> str:
 
 def _new_track_id() -> str:
     return f"lmp-{uuid.uuid4().hex[:24]}"
+
+
+# Postal result cleanup (Reza, 2026-12-15): the live response repeats
+# the postal code in a top-level «code» and carries explanation /
+# description fields he does not want — «هم از بک اند هم از فرانت»
+# پاکشون کن. The backend therefore normalizes postal.address to an
+# allowlist of address fields (aliases folded to canonical names)
+# before returning or storing the history snapshot. Live data also
+# showed «district» holding the village/section name while the county
+# arrived under its own key, so county/city keep their own labels.
+_POSTAL_FIELD_ALIASES = {
+    "postalCode": "postalCode",
+    "province": "province", "Province": "province",
+    "county": "county", "township": "county",
+    "city": "city",
+    "district": "district", "section": "district",
+    "village": "village", "locality": "village",
+    "street": "street", "no": "no", "floor": "floor",
+    "address": "address",
+}
+_POSTAL_FIELD_ORDER = ["postalCode", "province", "county", "city",
+                       "district", "village", "street", "no", "floor",
+                       "address"]
+
+
+def clean_postal_result(payload):
+    """Allowlist-normalize a postal.address payload: drop the
+    duplicate top-level code and every description/explanation or
+    unknown field, fold aliases, keep a stable field order."""
+    if not isinstance(payload, dict):
+        return payload
+    info = payload.get("addressInfo")
+    if not isinstance(info, dict):
+        info = payload
+    cleaned = {}
+    for key, value in info.items():
+        canonical = _POSTAL_FIELD_ALIASES.get(str(key))
+        if canonical and value not in (None, ""):
+            cleaned.setdefault(canonical, value)
+    ordered = {k: cleaned[k] for k in _POSTAL_FIELD_ORDER if k in cleaned}
+    return {"addressInfo": ordered}
+
+
+# Identity/legal result cleanup: allowlist-normalize to the fields
+# documented on developers.jibit.ir (saved pages, Reza 2026-12-15),
+# dropping duplicate top-level echoes, internal id/code fields,
+# explanation/description rows and unrequested billed sections
+# (members/news/certificates/children/parents/ceo) before returning
+# or storing the history snapshot.
+_IDENTITY_FIELD_ORDER = ["firstName", "lastName", "fatherName", "gender",
+                         "birthDate", "nationalCode",
+                         "identificationNumber",
+                         "identificationSerialCode",
+                         "identificationSerialNumber", "birthPlace",
+                         "birthPlaceCode", "alive"]
+_LEGAL_FIELD_ORDER = ["name", "nationalCode", "economicCode",
+                      "registerNumber", "registerDate",
+                      "establishmentDate", "lastChangeDate",
+                      "registrationUnitTitle", "companyTypeDescription",
+                      "state", "type", "activity", "address",
+                      "postalCode", "totalStock", "signatureAuthority",
+                      "bankruptcyState", "bankruptcyDate",
+                      "reviewTypeState", "suspensionState"]
+
+
+def _allowlist(info, order):
+    if not isinstance(info, dict):
+        return {}
+    return {k: info[k] for k in order
+            if info.get(k) not in (None, "")}
+
+
+def clean_identity_result(payload):
+    if not isinstance(payload, dict):
+        return payload
+    return {"identityInfo": _allowlist(
+        payload.get("identityInfo"), _IDENTITY_FIELD_ORDER)}
+
+
+def clean_legal_result(payload):
+    if not isinstance(payload, dict):
+        return payload
+    info = payload.get("legalIdentityInfo")
+    cleaned = _allowlist(info, _LEGAL_FIELD_ORDER)
+    address_info = _allowlist(
+        info.get("addressInfo") if isinstance(info, dict) else None,
+        ["province", "city"])
+    if address_info:
+        # Keep addressInfo right after the address fields.
+        ordered = {}
+        for key, value in cleaned.items():
+            ordered[key] = value
+            if key == "postalCode":
+                ordered["addressInfo"] = address_info
+        if "addressInfo" not in ordered:
+            ordered["addressInfo"] = address_info
+        cleaned = ordered
+    return {"legalIdentityInfo": cleaned}
 
 
 class JibitClient:
@@ -533,6 +624,12 @@ class JibitClient:
         query = validate_operation(operation, params)
         _group, path, _fixed, _specs = OPERATIONS[operation]
         payload, track_id = self._get(db, path, params=query)
+        if operation == "postal.address":
+            payload = clean_postal_result(payload)
+        elif operation == "identity.info":
+            payload = clean_identity_result(payload)
+        elif operation == "identity.legal":
+            payload = clean_legal_result(payload)
         return {"operation": operation, "result": payload,
                 "track_id": track_id, "_masked_inputs": mask_inputs(query)}
 
@@ -550,7 +647,7 @@ logger = logging.getLogger(__name__)
 _SENSITIVE_RESULT_KEYS = {
     "number", "value", "iban", "cardNumber", "nationalCode",
     "mobileNumber", "mobile", "tel", "depositNumber", "fida",
-    "postalCode", "code",
+    "postalCode", "code", "economicCode",
 }
 _SECRET_RESULT_KEY_RE = re.compile(
     r"password|secret|token|api[_-]?key|apikey|credential", re.IGNORECASE)

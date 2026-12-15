@@ -125,7 +125,7 @@ def test_permissions_registered_default_none():
 
 def test_only_4_kept_inquiry_operations_allowlisted():
     assert set(jibit_service.OPERATIONS) == {
-        "identity.similarity", "corporation.identity",
+        "identity.info", "identity.legal",
         "matching.nationalcode_mobile", "postal.address"}
 
 
@@ -305,7 +305,7 @@ def test_error_mapping(client, auth_headers, transport, code, status):
     assert detail["track_id"]
 
 
-def test_corporation_daily_limit_surfaces_raw_jibit_detail(
+def test_legal_daily_limit_surfaces_raw_jibit_detail(
         client, auth_headers, transport):
     """Reza live 2026-12-15: legal inquiry works in Jibit's own
     panel but the panel API call returns daily_limit.reached — the
@@ -315,13 +315,13 @@ def test_corporation_daily_limit_surfaces_raw_jibit_detail(
     and history must keep all of it."""
     _configure(client, auth_headers)
     transport.queue_response(
-        "/v1/services/corporation/identity", FakeResponse(
+        "/v1/services/identity/legal", FakeResponse(
             429, {"code": "daily_limit.reached",
                   "message": "محدودیت روزانه تمام شده است"}))
     resp = client.post(
         "/api/jibit/query",
-        json={"operation": "corporation.identity",
-              "params": {"code": "14012463917"}},
+        json={"operation": "identity.legal",
+              "params": {"nationalCode": "14012463917"}},
         headers=auth_headers)
     assert resp.status_code == 429, resp.text
     detail = resp.json()["detail"]
@@ -332,9 +332,9 @@ def test_corporation_daily_limit_surfaces_raw_jibit_detail(
     assert detail["track_id"]
     # The upstream request itself is byte-exact vs the doc.
     call = [c for c in transport.calls
-            if c["url"].endswith("/v1/services/corporation/identity")][-1]
+            if c["url"].endswith("/v1/services/identity/legal")][-1]
     assert call["method"] == "GET"
-    assert call["params"] == {"code": "14012463917"}
+    assert call["params"] == {"nationalCode": "14012463917"}
     assert call["headers"]["Authorization"].startswith("Bearer ")
     # History keeps code + guidance + raw Jibit message + track ID.
     hist = client.get("/api/jibit/history", headers=auth_headers).json()
@@ -399,9 +399,9 @@ def test_permission_slices(client, auth_headers, transport):
 # ---------------------------------------------------------------------------
 
 VALID = {
-    "identity.similarity": {"nationalCode": "0012345678",
+    "identity.info": {"nationalCode": "0012345678",
                             "birthDate": "13600331"},
-    "corporation.identity": {"code": "14012463917"},
+    "identity.legal": {"nationalCode": "14012463917"},
     "matching.nationalcode_mobile": {"nationalCode": "0012345678",
                                      "mobileNumber": "09123456789"},
     "postal.address": {"code": "1234567890"},
@@ -421,7 +421,8 @@ def test_every_operation_validates_and_calls(client, auth_headers, transport):
     # Removed operations are rejected by the allowlist.
     for removed in ("cards.info", "ibans.info", "postal.wgs",
                     "foreigners.identity", "social.msq", "social.sana",
-                    "matching.card_name", "availability.card_to_iban"):
+                    "matching.card_name", "availability.card_to_iban",
+                    "identity.similarity", "corporation.identity"):
         resp = client.post("/api/jibit/query",
                            json={"operation": removed, "params": {}},
                            headers=auth_headers)
@@ -432,19 +433,20 @@ def test_legal_national_id_11_digits_accepted(
         client, auth_headers, transport):
     """Reza live 2026-12-15: شناسه ملی حقوقی 14012463917 (11 digits,
     valid check digit) was rejected as invalid. Persian digits too;
-    the documented 10-digit guild code still works."""
+    getLegalIdentity takes it as nationalCode."""
     _configure(client, auth_headers)
-    for code in ("14012463917", "۱۴۰۱۲۴۶۳۹۱۷", "0123456789"):
+    for code in ("14012463917", "۱۴۰۱۲۴۶۳۹۱۷"):
         resp = client.post(
             "/api/jibit/query",
-            json={"operation": "corporation.identity",
-                  "params": {"code": code}},
+            json={"operation": "identity.legal",
+                  "params": {"nationalCode": code}},
             headers=auth_headers)
         assert resp.status_code == 200, (code, resp.text)
     sent = [c for c in transport.calls
-            if "/v1/services/corporation/identity" in c["url"]]
-    assert [c["params"]["code"] for c in sent] == [
-        "14012463917", "14012463917", "0123456789"]
+            if "/v1/services/identity/legal" in c["url"]]
+    assert [c["params"] for c in sent] == [
+        {"nationalCode": "14012463917"},
+        {"nationalCode": "14012463917"}]
 
 
 @pytest.mark.parametrize("operation,params", [
@@ -454,16 +456,19 @@ def test_legal_national_id_11_digits_accepted(
      {"nationalCode": "1111111111", "mobileNumber": "09123456789"}),
     ("matching.nationalcode_mobile",
      {"nationalCode": "0012345678", "mobileNumber": "08123456789"}),
-    ("identity.similarity",
+    ("identity.info",
      {"nationalCode": "0012345678", "birthDate": "13601331"}),
     # Name parts were deleted (Reza, 2026-12-15): unknown param now.
-    ("identity.similarity",
+    ("identity.info",
      {"nationalCode": "0012345678", "birthDate": "13600331",
       "firstName": "علی"}),
-    ("corporation.identity", {"code": "123"}),
+    ("identity.legal", {"nationalCode": "123"}),
+    # 10-digit guild code no longer accepted (getLegalIdentity).
+    ("identity.legal", {"nationalCode": "0123456789"}),
     # 11 digits but wrong check digit.
-    ("corporation.identity", {"code": "14012463918"}),
-    ("corporation.identity", {"code": "1401246391a"}),
+    ("identity.legal", {"nationalCode": "14012463918"}),
+    ("identity.legal", {"nationalCode": "1401246391a"}),
+    ("identity.legal", {"code": "14012463917"}),
     ("matching.nationalcode_mobile", {"nationalCode": "0012345678"}),
     ("unknown.operation", {}),
     ("postal.address", {}),
@@ -502,15 +507,15 @@ def test_query_audit_masks_sensitive_inputs(client, auth_headers, transport):
     _configure(client, auth_headers)
     resp = client.post(
         "/api/jibit/query",
-        json={"operation": "identity.similarity",
-              "params": VALID["identity.similarity"]},
+        json={"operation": "identity.info",
+              "params": VALID["identity.info"]},
         headers=auth_headers)
     assert resp.status_code == 200
     rows = [d for a, d, _r in _audit_rows() if a == "jibit.query"]
     assert rows
     assert "0012345678" not in rows[-1]
     assert "13600331" not in rows[-1]
-    assert "identity.similarity" in rows[-1]
+    assert "identity.info" in rows[-1]
 
 
 # ---------------------------------------------------------------------------
@@ -633,6 +638,8 @@ def test_history_written_on_success_masked(client, auth_headers, transport):
     transport.queue_response("/v1/services/postal", FakeResponse(200, {
         "code": "1234567890",
         "addressInfo": {"postalCode": "1234567890", "province": "تهران",
+                        "county": "تهران", "district": "روستای نمونه",
+                        "districtDescription": "توضیح اضافه",
                         "address": "تهران، خیابان ولیعصر، پلاک ۱۲"}}))
     resp = _query(client, auth_headers, "postal.address",
                   {"code": "1234567890"})
@@ -658,7 +665,10 @@ def test_history_written_on_success_masked(client, auth_headers, transport):
     assert detail.status_code == 200, detail.text
     result = detail.json()["result"]
     # Result snapshot: identifiers masked, answer readable.
-    assert result["code"] == "123••••90"
+    # Duplicate top-level code + description fields stripped (Reza).
+    assert "code" not in result
+    assert "districtDescription" not in result["addressInfo"]
+    assert result["addressInfo"]["county"] == "تهران"
     assert result["addressInfo"]["postalCode"] == "123••••90"
     assert result["addressInfo"]["province"] == "تهران"
     assert "1234567890" not in detail.text
@@ -666,12 +676,12 @@ def test_history_written_on_success_masked(client, auth_headers, transport):
 
 def test_history_written_on_failure(client, auth_headers, transport):
     _configure(client, auth_headers)
-    transport.queue_response("/v1/services/corporation/identity",
-        FakeResponse(400, {"code": "corporation_identity_info.not_found",
+    transport.queue_response("/v1/services/identity/legal",
+        FakeResponse(400, {"code": "legal_identity_info.not_found",
                            "message": "اطلاعات حقوقی یافت نشد."},
                      headers={"X-TRACK-ID": "track-fail-1"}))
-    resp = _query(client, auth_headers, "corporation.identity",
-                  {"code": "0123456789"})
+    resp = _query(client, auth_headers, "identity.legal",
+                  {"nationalCode": "14012463917"})
     assert resp.status_code == 404
 
     # Validation failure is recorded too, without raw invalid input.
@@ -683,14 +693,14 @@ def test_history_written_on_failure(client, auth_headers, transport):
                       headers=auth_headers).json()
     assert body["total"] == 2
     by_op = {i["operation"]: i for i in body["items"]}
-    assert by_op["corporation.identity"]["error_code"] == "corporation_identity_info.not_found"
-    assert by_op["corporation.identity"]["error_message"]
-    assert by_op["corporation.identity"]["track_id"] == "track-fail-1"
-    assert by_op["corporation.identity"]["inputs"]["code"] == "012••••89"
+    assert by_op["identity.legal"]["error_code"] == "legal_identity_info.not_found"
+    assert by_op["identity.legal"]["error_message"]
+    assert by_op["identity.legal"]["track_id"] == "track-fail-1"
+    assert by_op["identity.legal"]["inputs"]["nationalCode"] == "140••••17"
     assert by_op["matching.nationalcode_mobile"]["error_code"] == "invalid.input"
     assert by_op["matching.nationalcode_mobile"]["inputs"] == {}
     detail = client.get(
-        f"/api/jibit/history/{by_op['corporation.identity']['id']}",
+        f"/api/jibit/history/{by_op['identity.legal']['id']}",
         headers=auth_headers).json()
     assert detail["result"] is None
 
@@ -888,3 +898,65 @@ def test_history_edit_delete_permissions_and_delete_all(
     assert client.get("/api/jibit/history",
                       headers=auth_headers).json()["total"] == 0
     assert "jibit.history.delete_all" in [a for a, _, _ in _audit_rows()]
+
+
+def test_identity_and_legal_exact_endpoints_and_cleaning(
+        client, auth_headers, transport):
+    """getIdentity / getLegalIdentity per developers.jibit.ir saved
+    pages (Reza 2026-12-15): exact paths+params, duplicate echoes,
+    internal codes and unrequested sections stripped."""
+    _configure(client, auth_headers)
+    transport.queue_response("/v1/services/identity", FakeResponse(200, {
+        "nationalCode": "0012345678", "birthDate": "13600331",
+        "identityInfo": {
+            "nationalCode": "0012345678", "birthDate": "13600331",
+            "firstName": "علی", "lastName": "رضایی",
+            "fatherName": "حسن", "gender": "MALE",
+            "identificationNumber": 12345,
+            "identificationSerialCode": "الف",
+            "identificationSerialNumber": 67890,
+            "birthPlaceCode": 1, "birthPlace": "تهران",
+            "alive": True, "description": "توضیح اضافی"}}))
+    resp = _query(client, auth_headers, "identity.info",
+                  {"nationalCode": "0012345678", "birthDate": "13600331"})
+    assert resp.status_code == 200, resp.text
+    result = resp.json()["result"]
+    assert set(result) == {"identityInfo"}
+    assert result["identityInfo"]["firstName"] == "علی"
+    assert "description" not in result["identityInfo"]
+    call = [c for c in transport.calls
+            if c["url"].endswith("/v1/services/identity")][-1]
+    assert call["method"] == "GET"
+    assert call["params"] == {"nationalCode": "0012345678",
+                              "birthDate": "13600331"}
+
+    transport.queue_response("/v1/services/identity/legal",
+        FakeResponse(200, {
+            "nationalCode": "14012463917",
+            "legalIdentityInfo": {
+                "nationalCode": "14012463917", "name": "شرکت نمونه",
+                "economicCode": "411234567890",
+                "registerNumber": "123456", "postalCode": "1234567890",
+                "address": "تهران", "addressInfo": {
+                    "province": "تهران", "city": "تهران"},
+                "companyTypeId": 2,
+                "companyTypeDescription": "سهامی خاص",
+                "state": "فعال", "stateCode": "1", "typeCode": "2",
+                "members": [{"firstName": "علی"}],
+                "description": "توضیح اضافی"},
+            "query": "14012463917"}))
+    resp = _query(client, auth_headers, "identity.legal",
+                  {"nationalCode": "14012463917"})
+    assert resp.status_code == 200, resp.text
+    result = resp.json()["result"]
+    assert set(result) == {"legalIdentityInfo"}
+    info = result["legalIdentityInfo"]
+    assert info["name"] == "شرکت نمونه"
+    assert info["companyTypeDescription"] == "سهامی خاص"
+    assert info["addressInfo"] == {"province": "تهران", "city": "تهران"}
+    for dropped in ("companyTypeId", "stateCode", "typeCode",
+                    "members", "description"):
+        assert dropped not in info
+    call = [c for c in transport.calls
+            if c["url"].endswith("/v1/services/identity/legal")][-1]
+    assert call["params"] == {"nationalCode": "14012463917"}

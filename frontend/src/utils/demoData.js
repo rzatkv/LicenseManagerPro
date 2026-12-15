@@ -655,13 +655,14 @@ function seed() {
             // Performed-inquiries history seed (masked, like backend).
             history: [
                 {id: 1, actor_email: "demo@demo.com",
-                 operation: "identity.similarity",
+                 operation: "identity.info",
                  status: "success",
                  inputs: {nationalCode: "001••••78", birthDate: "136••••31"},
-                 result: {firstNameSimilarityPercentage: 100,
-                     lastNameSimilarityPercentage: 95,
-                     fullNameSimilarityPercentage: 98,
-                     fatherNameSimilarityPercentage: 90},
+                 result: {identityInfo: {
+                     firstName: "علی", lastName: "رضایی",
+                     fatherName: "حسن", gender: "MALE",
+                     birthDate: "136••••31", nationalCode: "001••••78",
+                     birthPlace: "تهران", alive: true}},
                  error_code: null, error_message: null,
                  track_id: "lmp-demo-hist1", created_at: isoDaysAgo(2)},
                 {id: 2, actor_email: "demo@demo.com",
@@ -672,16 +673,17 @@ function seed() {
                  error_code: null, error_message: null,
                  track_id: "lmp-demo-hist2", created_at: isoDaysAgo(1)},
                 {id: 3, actor_email: "demo@demo.com",
-                 operation: "corporation.identity",
-                 status: "failure", inputs: {code: "012••••89"},
+                 operation: "identity.legal",
+                 status: "failure", inputs: {nationalCode: "140••••17"},
                  result: null,
-                 error_code: "corporation_identity_info.not_found",
+                 error_code: "legal_identity_info.not_found",
                  error_message: "اطلاعات حقوقی یافت نشد.",
                  track_id: "lmp-demo-hist3", created_at: isoDaysAgo(1)},
                 {id: 4, actor_email: "demo@demo.com", operation: "postal.address",
                  status: "success", inputs: {code: "123••••90"},
-                 result: {code: "123••••90", addressInfo: {
+                 result: {addressInfo: {
                      postalCode: "123••••90", province: "تهران",
+                     county: "تهران",
                      address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲"}},
                  error_code: null, error_message: null,
                  note: "نشانی مشتری نمونه",
@@ -5966,15 +5968,13 @@ export async function mockRequest(method, endpoint, body) {
             requirePermission("jibit:query");
             const operation = body && body.operation;
             const params = (body && body.params) || {};
-            // Validation parity with backend: identity takes only
-            // nationalCode + birthDate; corporation code is the
-            // 11-digit شناسه ملی حقوقی (check digit) or the
-            // documented 10-digit guild code. Persian digits ok.
+            // Validation parity with backend: getIdentity takes
+            // nationalCode + birthDate; getLegalIdentity takes the
+            // 11-digit شناسه ملی حقوقی (check digit) as nationalCode.
             const faDigits = (v) => String(v ?? "")
                 .replace(/[۰-۹]/g, (c) => "۰۱۲۳۴۵۶۷۸۹".indexOf(c))
                 .replace(/[\s-]/g, "");
             const legalIdOk = (v) => {
-                if (/^\d{10}$/.test(v)) return true;
                 if (!/^\d{11}$/.test(v)) return false;
                 const d = [...v].map(Number), z = d[9] + 2;
                 const coef = [29, 27, 23, 19, 17];
@@ -5986,35 +5986,47 @@ export async function mockRequest(method, endpoint, body) {
             };
             const invalidInput = (message) => fail(400, message,
                 {code: "invalid.input", message});
-            if (operation === "identity.similarity"
+            if (operation === "identity.info"
                     && Object.keys(params).some((k) =>
                         !["nationalCode", "birthDate"].includes(k))) {
                 invalidInput("پارامتر ناشناخته برای این استعلام");
             }
-            if (operation === "corporation.identity"
-                    && !legalIdOk(faDigits(params.code))) {
+            if (operation === "identity.legal"
+                    && !legalIdOk(faDigits(params.nationalCode))) {
                 invalidInput("شناسه ملی حقوقی (۱۱ رقم) معتبر نیست.");
             }
             const results = {
-                "identity.similarity": {
-                    firstNameSimilarityPercentage: 100,
-                    lastNameSimilarityPercentage: 95,
-                    fullNameSimilarityPercentage: 98,
-                    fatherNameSimilarityPercentage: 90},
-                "corporation.identity": {code: params.code, corporationIdentityInfo: {
-                    code: params.code, companyNationalCode: params.code,
+                "identity.info": {identityInfo: {
                     firstName: "علی", lastName: "رضایی",
-                    fatherName: "حسن", nationalCode: "0012345678",
-                    unionName: "اتحادیه صنف نمونه", boardTitle: "فروشگاه نمونه",
-                    licType: "پروانه کسب", licState: "فعال",
-                    licIssueDate: "14000101", licExpireDate: "14050101",
+                    fatherName: "حسن", gender: "MALE",
+                    birthDate: params.birthDate,
+                    nationalCode: params.nationalCode,
+                    identificationNumber: 12345,
+                    identificationSerialCode: "الف",
+                    identificationSerialNumber: 67890,
+                    birthPlace: "تهران", birthPlaceCode: 1,
+                    alive: true}},
+                "identity.legal": {legalIdentityInfo: {
+                    name: "شرکت نمونه", nationalCode: params.nationalCode,
+                    economicCode: "411234567890",
+                    registerNumber: "123456", registerDate: "13900101",
+                    establishmentDate: "13900101",
+                    lastChangeDate: "14030101",
+                    registrationUnitTitle: "اداره ثبت شرکت‌های تهران",
+                    companyTypeDescription: "سهامی خاص",
+                    state: "فعال", type: "شخص حقوقی",
+                    activity: "خدمات فناوری اطلاعات",
                     address: "تهران، خیابان نمونه، پلاک ۱۲",
-                    postalCode: "1234567890", tel: "02112345678",
-                    mobile: "09123456789", isicName: "خرده‌فروشی"}},
+                    postalCode: "1234567890",
+                    addressInfo: {province: "تهران", city: "تهران"},
+                    totalStock: "1000000000",
+                    bankruptcyState: false, reviewTypeState: false,
+                    suspensionState: false}},
                 "matching.nationalcode_mobile": {matched: true},
-                "postal.address": {code: params.code, addressInfo: {
+                "postal.address": {addressInfo: {
                     postalCode: params.code, province: "تهران",
-                    district: "تهران", street: "خیابان ولیعصر",
+                    county: "تهران", district: "بخش مرکزی",
+                    street: "خیابان ولیعصر",
                     address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲، طبقه ۳",
                     no: "۱۲", floor: "۳"}},
             };
@@ -6051,7 +6063,7 @@ export async function mockRequest(method, endpoint, body) {
                         out[k] = ["number", "value", "iban", "cardNumber",
                                   "nationalCode", "mobileNumber", "mobile",
                                   "tel", "depositNumber", "fida",
-                                  "postalCode", "code"].includes(k)
+                                  "postalCode", "code", "economicCode"].includes(k)
                             && (typeof v === "string" || typeof v === "number")
                             ? (String(v).length > 6
                                 ? `${String(v).slice(0, 3)}••••${String(v).slice(-2)}`

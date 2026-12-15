@@ -1481,8 +1481,8 @@ function check(name, cond, extra) {
   const jibitUsage = await mockRequest("GET", "/jibit/reports/daily?yearMonthDay=040915");
   check("jibit daily usage report", jibitUsage.report[0].services.length >= 3);
   const jibitOps = {
-    "identity.similarity": {nationalCode: "0012345678", birthDate: "13600331"},
-    "corporation.identity": {code: "14012463917"},
+    "identity.info": {nationalCode: "0012345678", birthDate: "13600331"},
+    "identity.legal": {nationalCode: "14012463917"},
     "matching.nationalcode_mobile": {nationalCode: "0012345678", mobileNumber: "09123456789"},
     "postal.address": {code: "1234567890"},
   };
@@ -1497,11 +1497,11 @@ function check(name, cond, extra) {
   catch (e) { jibitRemovedRejected = e.status === 400 && e.detail && e.detail.code === "invalid.operation"; }
   check("jibit removed operation rejected", jibitRemovedRejected);
   let jibitLegalGarbage = false;
-  try { await mockRequest("POST", "/jibit/query", {operation: "corporation.identity", params: {code: "14012463918"}}); }
+  try { await mockRequest("POST", "/jibit/query", {operation: "identity.legal", params: {nationalCode: "14012463918"}}); }
   catch (e) { jibitLegalGarbage = e.status === 400; }
   check("jibit 11-digit legal id bad check digit rejected", jibitLegalGarbage);
   let jibitNameParam = false;
-  try { await mockRequest("POST", "/jibit/query", {operation: "identity.similarity", params: {nationalCode: "0012345678", birthDate: "13600331", firstName: "علی"}}); }
+  try { await mockRequest("POST", "/jibit/query", {operation: "identity.info", params: {nationalCode: "0012345678", birthDate: "13600331", firstName: "علی"}}); }
   catch (e) { jibitNameParam = e.status === 400; }
   check("jibit identity name param rejected (deleted)", jibitNameParam);
   // Performed-inquiries history: seeded rows + the 4 queries above

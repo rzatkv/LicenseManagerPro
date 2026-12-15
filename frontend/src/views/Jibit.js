@@ -9,6 +9,8 @@ import Modal from "../components/Modal";
 import ConfirmModal from "../components/ConfirmModal";
 import EmptyState from "../components/EmptyState";
 import PageAuditLogs from "../components/PageAuditLogs";
+import Pagination from "../components/Pagination";
+import {usePageSize} from "../utils/responsive";
 import DatePicker from "../components/DatePicker";
 import {useCalendarSystem} from "../calendarSystem";
 import {gregorianToJdn, jdnToJalali, parseGregorianIso} from "../utils/calendar";
@@ -28,23 +30,23 @@ import "../styles/PageAuditLogs.css";
  * jibit:read opens the page (balance + daily usage); jibit:query
  * runs inquiries. Results render as categorized cards/popups —
  * never raw JSON. Only the 4 inquiries Reza kept (2026-12-15) are
- * offered: استعلام اطلاعات هویتی (identity.similarity), استعلام
- * اطلاعات حقوقی (corporation.identity), تطابق کد ملی با شماره
+ * offered: استعلام اطلاعات هویتی (identity.info / getIdentity),
+ * استعلام اطلاعات حقوقی (identity.legal / getLegalIdentity), تطابق کد ملی با شماره
  * موبایل / شاهکار (matching.nationalcode_mobile) and استعلام کد
  * پستی (postal.address). Old history rows of removed operations
  * display with a generic label.
  */
 
 // Field kinds drive input direction/type only; the backend validates.
-// labelKey overrides the field label (the corporation «code» is the
-// legal national ID, the postal «code» is the postal code).
+// labelKey overrides the field label (legal nationalCode is the
+// شناسه ملی حقوقی, the postal «code» is the postal code).
 const F = (name, kind, required = true, labelKey = null) =>
     ({name, kind, required, labelKey});
 const ALL_OPS = [
-    {id: "identity.similarity", fields: [
+    {id: "identity.info", fields: [
         F("nationalCode", "national"), F("birthDate", "birth")]},
-    {id: "corporation.identity",
-     fields: [F("code", "corp", true, "legalNationalCode")]},
+    {id: "identity.legal",
+     fields: [F("nationalCode", "corp", true, "legalNationalCode")]},
     {id: "matching.nationalcode_mobile", fields: [
         F("nationalCode", "national"), F("mobileNumber", "mobile")]},
     {id: "postal.address", fields: [F("code", "postal", true, "postalCode")]},
@@ -92,8 +94,8 @@ function todayIso() {
  * delete need jibit:query; «حذف همه» is main-admin only.
  */
 const OP_ICONS = {
-    "identity.similarity": Fingerprint,
-    "corporation.identity": Building2,
+    "identity.info": Fingerprint,
+    "identity.legal": Building2,
     "matching.nationalcode_mobile": Smartphone,
     "postal.address": MapPin,
 };
@@ -124,8 +126,8 @@ function JibitHistory({t, lang, renderResult}) {
     const isMainAdmin = getCurrentRole() === "admin";
     const [items, setItems] = useState(null);
     const [total, setTotal] = useState(0);
-    const [pages, setPages] = useState(1);
     const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = usePageSize("jibit-history");
     const [admins, setAdmins] = useState([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -143,7 +145,7 @@ function JibitHistory({t, lang, renderResult}) {
     const load = useCallback(async (nextPage, nextFilters) => {
         setBusy(true);
         setError("");
-        const qs = new URLSearchParams({page: String(nextPage), per_page: "20"});
+        const qs = new URLSearchParams({page: String(nextPage), per_page: String(pageSize)});
         Object.entries(nextFilters).forEach(([key, value]) => {
             if (value) qs.set(key, value);
         });
@@ -151,7 +153,6 @@ function JibitHistory({t, lang, renderResult}) {
             const data = await get(`/jibit/history?${qs.toString()}`);
             setItems(data.items || []);
             setTotal(data.total || 0);
-            setPages(data.pages || 1);
             setPage(data.page || nextPage);
             if (Array.isArray(data.admins)) setAdmins(data.admins);
         } catch (err) {
@@ -160,7 +161,7 @@ function JibitHistory({t, lang, renderResult}) {
         } finally {
             setBusy(false);
         }
-    }, [t]);
+    }, [t, pageSize]);
 
     useEffect(() => { load(1, applied); }, [load, applied]);
 
@@ -177,10 +178,10 @@ function JibitHistory({t, lang, renderResult}) {
 
     const inputEntries = (inputs, operation) =>
         Object.entries(inputs || {}).map(([key, value]) => {
-            const labelKey = key === "code"
-                ? (operation === "corporation.identity"
-                    ? "legalNationalCode" : "postalCode")
-                : key;
+            const labelKey = key === "code" ? "postalCode"
+                : (key === "nationalCode"
+                    && operation === "identity.legal"
+                    ? "legalNationalCode" : key);
             const label = t(`jibit.field.${labelKey}`);
             return {
                 key,
@@ -406,22 +407,10 @@ function JibitHistory({t, lang, renderResult}) {
                             );
                         })}
                     </div>
-                    <div className="jibit-history-pager">
-                        <button type="button" disabled={page <= 1 || busy}
-                            onClick={() => load(page - 1, applied)}>
-                            {t("common.previous")}
-                        </button>
-                        <span>
-                            {t("common.page")} {formatNumber(page, lang)}
-                            {" "}{t("jibit.historyPageOf")}{" "}
-                            {formatNumber(pages, lang)}
-                            {" · "}{formatNumber(total, lang)}
-                        </span>
-                        <button type="button" disabled={page >= pages || busy}
-                            onClick={() => load(page + 1, applied)}>
-                            {t("common.next")}
-                        </button>
-                    </div>
+                    <Pagination page={page} total={total}
+                        pageSize={pageSize}
+                        onPageChange={(p) => load(p, applied)}
+                        onPageSizeChange={(size) => setPageSize(size)} />
                 </>
             )}
 
@@ -598,7 +587,7 @@ function Jibit() {
     const [usageDate, setUsageDate] = useState(todayIso());
     const [usage, setUsage] = useState(null);
     const [usageBusy, setUsageBusy] = useState(false);
-    const [opId, setOpId] = useState("identity.similarity");
+    const [opId, setOpId] = useState("identity.info");
     const [values, setValues] = useState({});
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState(null); // {operation, result, track_id}
@@ -724,6 +713,9 @@ function Jibit() {
         <div className="jibit-result-rows">
             {Object.entries(obj).map(([key, value]) => {
                 if (value !== null && typeof value === "object") return null;
+                // Explanation/description rows are not wanted (Reza).
+                if (/description|explain/i.test(key)
+                    && key !== "companyTypeDescription") return null;
                 return (
                     <div className="jibit-result-row" key={key}>
                         <span className="jibit-result-label">{fieldLabel(key)}</span>
