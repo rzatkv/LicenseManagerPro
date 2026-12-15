@@ -650,7 +650,38 @@ function seed() {
         },
         // Jibit demo state: demo keys so the inquiry page works out
         // of the box; only masked hints ever leave the mock.
-        jibit: {api_key: "demo-jibit-api-key", secret_key: "demo-jibit-secret-key"},
+        jibit: {
+            api_key: "demo-jibit-api-key", secret_key: "demo-jibit-secret-key",
+            // Performed-inquiries history seed (masked, like backend).
+            history: [
+                {id: 1, actor_email: "demo@demo.com", operation: "cards.info",
+                 status: "success", inputs: {number: "603••••90"},
+                 result: {number: "603••••90", cardInfo: {bank: "MELLI",
+                     type: "DEBIT", ownerName: "علی رضایی",
+                     depositNumber: "123••••90"}},
+                 error_code: null, error_message: null,
+                 track_id: "lmp-demo-hist1", created_at: isoDaysAgo(2)},
+                {id: 2, actor_email: "demo@demo.com",
+                 operation: "matching.nationalcode_mobile",
+                 status: "success",
+                 inputs: {nationalCode: "001••••78", mobileNumber: "091••••89"},
+                 result: {matched: true},
+                 error_code: null, error_message: null,
+                 track_id: "lmp-demo-hist2", created_at: isoDaysAgo(1)},
+                {id: 3, actor_email: "demo@demo.com", operation: "ibans.info",
+                 status: "failure", inputs: {value: "IR1••••12"},
+                 result: null, error_code: "iban.not_found",
+                 error_message: "شبا یافت نشد.",
+                 track_id: "lmp-demo-hist3", created_at: isoDaysAgo(1)},
+                {id: 4, actor_email: "demo@demo.com", operation: "postal.address",
+                 status: "success", inputs: {code: "123••••90"},
+                 result: {code: "123••••90", addressInfo: {
+                     postalCode: "123••••90", province: "تهران",
+                     address: "تهران، خیابان ولیعصر، کوچه نمونه، پلاک ۱۲"}},
+                 error_code: null, error_message: null,
+                 track_id: "lmp-demo-hist4", created_at: isoDaysAgo(0)},
+            ],
+        },
         firewall: {
             enabled: true,
             backend: "ufw",
@@ -928,6 +959,9 @@ function loadDb() {
                 if (!parsed.ssl) parsed.ssl = fresh.ssl;
                 // Jibit round backfill.
                 if (!parsed.jibit) parsed.jibit = fresh.jibit;
+                if (parsed.jibit && !Array.isArray(parsed.jibit.history)) {
+                    parsed.jibit.history = fresh.jibit.history;
+                }
                 if (parsed.settings.feature_ippanel_enabled === undefined) parsed.settings.feature_ippanel_enabled = "on";
                 if (parsed.settings.feature_jibit_enabled === undefined) parsed.settings.feature_jibit_enabled = "on";
                 if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^jibit\./.test(l.action || ""))) {
@@ -5784,6 +5818,7 @@ export async function mockRequest(method, endpoint, body) {
     // settings + test stay reachable so it can be re-enabled.
     if (parts[0] === "jibit") {
         if (!db.jibit) db.jibit = seed().jibit;
+        if (!Array.isArray(db.jibit.history)) db.jibit.history = seed().jibit.history;
         const jibitEnabled = () => db.settings.feature_jibit_enabled !== "off";
         const requireJibitEnabled = () => {
             if (!jibitEnabled()) {
@@ -5860,6 +5895,51 @@ export async function mockRequest(method, endpoint, body) {
                 {service: "postal", persianName: "استعلام کدپستی", count: 3},
             ]}]};
         }
+        if (method === "GET" && barePath === "/jibit/history") {
+            requireJibitEnabled();
+            requirePermission("jibit:read");
+            const status = query.get("status") || "";
+            if (status && !["success", "failure"].includes(status)) {
+                fail(400, "Invalid status filter");
+            }
+            let list = [...db.jibit.history].sort((a, b) => b.id - a.id);
+            const operation = query.get("operation") || "";
+            const admin = (query.get("admin") || "").toLowerCase();
+            const search = (query.get("search") || "").trim().toLowerCase();
+            const dateFrom = query.get("date_from") || "";
+            const dateTo = query.get("date_to") || "";
+            if (operation) list = list.filter((h) => h.operation === operation);
+            if (status) list = list.filter((h) => h.status === status);
+            if (admin) list = list.filter(
+                (h) => h.actor_email.toLowerCase().includes(admin));
+            if (dateFrom) list = list.filter(
+                (h) => String(h.created_at) >= dateFrom);
+            if (dateTo) list = list.filter(
+                (h) => String(h.created_at).slice(0, 10) <= dateTo.slice(0, 10));
+            if (search) list = list.filter((h) => [
+                h.operation, h.actor_email, h.track_id || "",
+                h.error_code || "", h.error_message || "",
+                JSON.stringify(h.inputs || {}),
+            ].join(" ").toLowerCase().includes(search));
+            const page = Math.max(1, Number(query.get("page")) || 1);
+            const perPage = Math.min(100,
+                Math.max(1, Number(query.get("per_page")) || 20));
+            const items = list.slice((page - 1) * perPage, page * perPage)
+                .map(({result, ...rest}) => rest);
+            return {
+                items, total: list.length, page, per_page: perPage,
+                pages: Math.max(1, Math.ceil(list.length / perPage)),
+                admins: [...new Set(db.jibit.history.map((h) => h.actor_email))].sort(),
+            };
+        }
+        if (method === "GET" && parts[1] === "history" && parts.length === 3) {
+            requireJibitEnabled();
+            requirePermission("jibit:read");
+            const row = db.jibit.history.find(
+                (h) => h.id === Number(parts[2]));
+            if (!row) fail(404, "History entry not found");
+            return row;
+        }
         if (method === "POST" && barePath === "/jibit/query") {
             requireJibitEnabled();
             requirePermission("jibit:query");
@@ -5934,6 +6014,16 @@ export async function mockRequest(method, endpoint, body) {
                 result = {matched: true};
             }
             if (!result) {
+                db.jibit.history.push({
+                    id: Math.max(0, ...db.jibit.history.map((h) => h.id)) + 1,
+                    actor_email: currentUser().email,
+                    operation: String(operation || ""), status: "failure",
+                    inputs: {}, result: null,
+                    error_code: "invalid.operation",
+                    error_message: "عملیات استعلام انتخاب‌شده معتبر نیست.",
+                    track_id: null, created_at: new Date().toISOString(),
+                });
+                save();
                 fail(400, "عملیات استعلام انتخاب‌شده معتبر نیست.",
                      {code: "invalid.operation",
                       message: "عملیات استعلام انتخاب‌شده معتبر نیست."});
@@ -5947,8 +6037,40 @@ export async function mockRequest(method, endpoint, body) {
             }
             logAudit("jibit.query", "jibit", operation,
                      {operation, inputs: masked});
+            const tid = trackId();
+            const maskResult = (value, key) => {
+                if (Array.isArray(value)) return value.map((v) => maskResult(v, key));
+                if (value && typeof value === "object") {
+                    const out = {};
+                    for (const [k, v] of Object.entries(value)) {
+                        out[k] = ["number", "value", "iban", "cardNumber",
+                                  "nationalCode", "mobileNumber", "mobile",
+                                  "tel", "depositNumber", "fida",
+                                  "postalCode", "code"].includes(k)
+                            && (typeof v === "string" || typeof v === "number")
+                            ? (String(v).length > 6
+                                ? `${String(v).slice(0, 3)}••••${String(v).slice(-2)}`
+                                : "••••")
+                            : maskResult(v, k);
+                    }
+                    return out;
+                }
+                if (typeof value === "string"
+                        && (/^\d{16}$/.test(value) || /^IR\d{24}$/i.test(value))) {
+                    return `${value.slice(0, 3)}••••${value.slice(-2)}`;
+                }
+                return value;
+            };
+            db.jibit.history.push({
+                id: Math.max(0, ...db.jibit.history.map((h) => h.id)) + 1,
+                actor_email: currentUser().email, operation,
+                status: "success", inputs: masked,
+                result: maskResult(result),
+                error_code: null, error_message: null,
+                track_id: tid, created_at: new Date().toISOString(),
+            });
             save();
-            return {operation, result, track_id: trackId()};
+            return {operation, result, track_id: tid};
         }
         fail(404, "Not found");
     }

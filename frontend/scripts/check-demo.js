@@ -1516,6 +1516,28 @@ function check(name, cond, extra) {
     if (r.operation === operation && r.result && r.track_id) jibitOpsOk += 1;
   }
   check("jibit all 20 inquiry operations answer", jibitOpsOk === 20, String(jibitOpsOk));
+  // Performed-inquiries history: seeded rows + the 20 queries above
+  // were recorded; list is masked, detail carries the snapshot.
+  const jibitHistory = await mockRequest("GET", "/jibit/history?per_page=5&page=1");
+  check("jibit history lists performed inquiries paginated",
+        jibitHistory.total >= 24 && jibitHistory.items.length === 5 &&
+        jibitHistory.pages >= 5 && jibitHistory.admins.includes("demo@demo.com") &&
+        !("result" in jibitHistory.items[0]));
+  check("jibit history inputs masked",
+        !JSON.stringify(jibitHistory).includes("6037991234567890"));
+  const jibitHistoryFail = await mockRequest("GET", "/jibit/history?status=failure");
+  check("jibit history failure filter",
+        jibitHistoryFail.total >= 1 &&
+        jibitHistoryFail.items.every((h) => h.status === "failure"));
+  const jibitHistoryOp = await mockRequest("GET", "/jibit/history?operation=cards.info");
+  check("jibit history operation filter",
+        jibitHistoryOp.total >= 2 &&
+        jibitHistoryOp.items.every((h) => h.operation === "cards.info"));
+  const jibitHistoryDetail = await mockRequest(
+      "GET", `/jibit/history/${jibitHistoryOp.items[0].id}`);
+  check("jibit history detail masked snapshot",
+        jibitHistoryDetail.result &&
+        !JSON.stringify(jibitHistoryDetail).includes("6037991234567890"));
   const jibitAudit = await mockRequest("GET", "/audit-logs?scope=jibit&skip=0&limit=5");
   check("jibit audit scope rows", jibitAudit.total >= 2 && jibitAudit.items.every((l) => l.action.startsWith("jibit.")));
   check("jibit permissions catalogued", ["jibit:read", "jibit:query"].every((p) => permArr.includes(p)));
@@ -1527,6 +1549,9 @@ function check(name, cond, extra) {
   let jibitQueryOff403 = false;
   try { await mockRequest("POST", "/jibit/query", {operation: "social.msq", params: {nationalCode: "0012345678"}}); } catch (e) { jibitQueryOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
   check("jibit off blocks query 403 feature_disabled", jibitQueryOff403);
+  let jibitHistoryOff403 = false;
+  try { await mockRequest("GET", "/jibit/history"); } catch (e) { jibitHistoryOff403 = e.status === 403 && e.detail && e.detail.code === "feature_disabled"; }
+  check("jibit off blocks history 403 feature_disabled", jibitHistoryOff403);
   const jibitCfgOff = await mockRequest("GET", "/jibit/settings");
   check("jibit settings reachable while off, keys retained", jibitCfgOff.configured === true && jibitCfgOff.enabled === false);
   await mockRequest("PUT", "/settings/features/jibit", {enabled: true});

@@ -577,3 +577,172 @@ def test_feature_toggle_main_admin_only(client, auth_headers):
     assert client.get("/api/settings/features",
                       headers=auth_headers).json() == {
                           "ippanel": True, "jibit": True}
+
+
+# ---------------------------------------------------------------------------
+# Inquiry history («استعلام‌های انجام‌شده» tab)
+# ---------------------------------------------------------------------------
+
+def _query(client, headers, operation, params):
+    return client.post("/api/jibit/query",
+                       json={"operation": operation, "params": params},
+                       headers=headers)
+
+
+def test_history_written_on_success_masked(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    transport.queue_response("/v1/cards", FakeResponse(200, {
+        "number": "6037991234567890",
+        "cardInfo": {"bank": "MELLI", "ownerName": "علی رضایی",
+                     "depositNumber": "1234567890",
+                     "iban": "IR123456789101234567891012"}}))
+    resp = _query(client, auth_headers, "cards.info",
+                  {"number": "6037991234567890"})
+    assert resp.status_code == 200, resp.text
+
+    resp = client.get("/api/jibit/history", headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["total"] == 1 and body["page"] == 1
+    item = body["items"][0]
+    assert item["operation"] == "cards.info"
+    assert item["status"] == "success"
+    assert item["actor_email"]
+    assert item["track_id"]
+    assert item["created_at"].endswith("Z")
+    # Inputs masked, full card nowhere in the list payload.
+    assert "6037991234567890" not in resp.text
+    assert item["inputs"]["number"] == "603••••90"
+    assert item["actor_email"] in body["admins"]
+
+    detail = client.get(f"/api/jibit/history/{item['id']}",
+                        headers=auth_headers)
+    assert detail.status_code == 200, detail.text
+    result = detail.json()["result"]
+    # Result snapshot: identifiers masked, answer readable.
+    assert result["number"] == "603••••90"
+    assert result["cardInfo"]["depositNumber"] == "123••••90"
+    assert result["cardInfo"]["iban"].startswith("IR1••••")
+    assert result["cardInfo"]["ownerName"] == "علی رضایی"
+    assert "6037991234567890" not in detail.text
+    assert "IR123456789101234567891012" not in detail.text
+
+
+def test_history_written_on_failure(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    transport.queue_response("/v1/cards", FakeResponse(
+        400, {"code": "card.not_active",
+              "message": "کارت غیرفعال است."},
+        headers={"X-TRACK-ID": "track-fail-1"}))
+    resp = _query(client, auth_headers, "cards.info",
+                  {"number": "6037991234567890"})
+    assert resp.status_code == 400
+
+    # Validation failure is recorded too, without raw invalid input.
+    resp = _query(client, auth_headers, "social.msq",
+                  {"nationalCode": "123"})
+    assert resp.status_code == 400
+
+    body = client.get("/api/jibit/history?status=failure",
+                      headers=auth_headers).json()
+    assert body["total"] == 2
+    by_op = {i["operation"]: i for i in body["items"]}
+    assert by_op["cards.info"]["error_code"] == "card.not_active"
+    assert by_op["cards.info"]["error_message"]
+    assert by_op["cards.info"]["track_id"] == "track-fail-1"
+    assert by_op["cards.info"]["inputs"]["number"] == "603••••90"
+    assert by_op["social.msq"]["error_code"] == "invalid.input"
+    assert by_op["social.msq"]["inputs"] == {}
+    detail = client.get(
+        f"/api/jibit/history/{by_op['cards.info']['id']}",
+        headers=auth_headers).json()
+    assert detail["result"] is None
+
+
+def test_history_filters_pagination_search(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    for _ in range(3):
+        assert _query(client, auth_headers, "cards.info",
+                      {"number": "6037991234567890"}).status_code == 200
+    assert _query(client, auth_headers, "social.msq",
+                  {"nationalCode": "0012345678"}).status_code == 200
+
+    page1 = client.get("/api/jibit/history?per_page=2&page=1",
+                       headers=auth_headers).json()
+    assert page1["total"] == 4 and page1["pages"] == 2
+    assert len(page1["items"]) == 2
+    page2 = client.get("/api/jibit/history?per_page=2&page=2",
+                       headers=auth_headers).json()
+    assert len(page2["items"]) == 2
+    assert page1["items"][0]["id"] > page2["items"][0]["id"]  # newest first
+
+    by_op = client.get("/api/jibit/history?operation=social.msq",
+                       headers=auth_headers).json()
+    assert by_op["total"] == 1
+    assert by_op["items"][0]["inputs"]["nationalCode"] == "001••••78"
+
+    by_search = client.get("/api/jibit/history?search=603",
+                           headers=auth_headers).json()
+    assert by_search["total"] == 3
+    by_admin = client.get(
+        f"/api/jibit/history?admin={page1['admins'][0]}",
+        headers=auth_headers).json()
+    assert by_admin["total"] == 4
+    future = client.get("/api/jibit/history?date_from=2999-01-01",
+                        headers=auth_headers).json()
+    assert future["total"] == 0
+    today = client.get("/api/jibit/history?date_to=2999-01-01",
+                       headers=auth_headers).json()
+    assert today["total"] == 4
+    bad = client.get("/api/jibit/history?status=nope",
+                     headers=auth_headers)
+    assert bad.status_code == 400
+    missing = client.get("/api/jibit/history/999999",
+                         headers=auth_headers)
+    assert missing.status_code == 404
+
+
+def test_history_permission_and_feature_gate(client, auth_headers, transport):
+    _configure(client, auth_headers)
+    assert _query(client, auth_headers, "cards.info",
+                  {"number": "6037991234567890"}).status_code == 200
+
+    reader = _user_with_permissions(client, auth_headers,
+                                    "jibit-reader@example.com",
+                                    ["jibit:read"])
+    assert client.get("/api/jibit/history",
+                      headers=reader).status_code == 200
+    no_perm = _user_with_permissions(client, auth_headers,
+                                     "jibit-none@example.com", [])
+    assert client.get("/api/jibit/history",
+                      headers=no_perm).status_code == 403
+    assert client.get("/api/jibit/history/1",
+                      headers=no_perm).status_code == 403
+
+    client.put("/api/settings/features/jibit", json={"enabled": False},
+               headers=auth_headers)
+    resp = client.get("/api/jibit/history", headers=auth_headers)
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "feature_disabled"
+    resp = client.get("/api/jibit/history/1", headers=auth_headers)
+    assert resp.status_code == 403
+    client.put("/api/settings/features/jibit", json={"enabled": True},
+               headers=auth_headers)
+    assert client.get("/api/jibit/history",
+                      headers=auth_headers).status_code == 200
+
+
+def test_mask_result_unit():
+    masked = jibit_service.mask_result({
+        "matched": True,
+        "nationalCode": "0012345678",
+        "owners": [{"firstName": "علی", "mobileNumber": "09123456789"}],
+        "accessToken": "should-not-stay",
+        "note": "6037991234567890",
+    })
+    assert masked["matched"] is True
+    assert masked["nationalCode"] == "001••••78"
+    assert masked["owners"][0]["firstName"] == "علی"
+    assert masked["owners"][0]["mobileNumber"] == "091••••89"
+    assert masked["accessToken"] == "[redacted]"
+    assert masked["note"] == "603••••90"

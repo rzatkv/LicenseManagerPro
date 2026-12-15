@@ -28,6 +28,7 @@ Rules honoured here:
 """
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -639,3 +640,164 @@ class JibitClient:
         payload, track_id = self._get(db, path, params=query)
         return {"operation": operation, "result": payload,
                 "track_id": track_id, "_masked_inputs": mask_inputs(query)}
+
+
+# ---------------------------------------------------------------------------
+# Inquiry history («استعلام‌های انجام‌شده» tab, Reza 2026-12-15)
+# ---------------------------------------------------------------------------
+
+logger = logging.getLogger(__name__)
+
+# Result fields that carry a sensitive identifier and are masked in
+# the stored snapshot (same spirit as mask_inputs for the request).
+# The inquiry answer itself (names, addresses, match outcome,
+# percentages) stays readable — that is what the history is for.
+_SENSITIVE_RESULT_KEYS = {
+    "number", "value", "iban", "cardNumber", "nationalCode",
+    "mobileNumber", "mobile", "tel", "depositNumber", "fida",
+    "postalCode", "code",
+}
+_SECRET_RESULT_KEY_RE = re.compile(
+    r"password|secret|token|api[_-]?key|apikey|credential", re.IGNORECASE)
+_CARD_LIKE_RE = re.compile(r"^\d{16}$")
+_IBAN_LIKE_RE = re.compile(r"^IR\d{24}$", re.IGNORECASE)
+
+
+def _mask_identifier(text: str) -> str:
+    if len(text) > 6:
+        return f"{text[:3]}••••{text[-2:]}"
+    return "••••"
+
+
+def mask_result(value, key: str | None = None):
+    """Deep-copy a Jibit result with sensitive identifier fields
+    masked and any credential-named field redacted. Bare card/IBAN
+    shaped strings are masked wherever they appear."""
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if _SECRET_RESULT_KEY_RE.search(str(k)):
+                out[k] = "[redacted]"
+            elif k in _SENSITIVE_RESULT_KEYS and isinstance(v, (str, int)):
+                out[k] = _mask_identifier(str(v))
+            else:
+                out[k] = mask_result(v, k)
+        return out
+    if isinstance(value, list):
+        return [mask_result(item, key) for item in value]
+    if isinstance(value, str) and (
+            _CARD_LIKE_RE.match(value.strip())
+            or _IBAN_LIKE_RE.match(value.strip())):
+        return _mask_identifier(value.strip())
+    return value
+
+
+def record_history(db: Session, actor_email: str, operation: str,
+                   masked_inputs: dict, status: str,
+                   result: dict | None = None,
+                   error_code: str | None = None,
+                   error_message: str | None = None,
+                   track_id: str | None = None) -> None:
+    """Persist one inquiry attempt. Like the audit log, a failure to
+    write history must never break the inquiry itself."""
+    from models import JibitInquiryHistory
+
+    try:
+        db.add(JibitInquiryHistory(
+            actor_email=actor_email,
+            operation=str(operation or "")[:64],
+            status=status,
+            inputs_json=json.dumps(masked_inputs or {}, ensure_ascii=False),
+            result_json=(json.dumps(mask_result(result), ensure_ascii=False)
+                         if result is not None else None),
+            error_code=error_code,
+            error_message=error_message,
+            track_id=track_id,
+        ))
+        db.commit()
+    except Exception:  # noqa: BLE001 — history must not break inquiries
+        logger.exception("Failed to record Jibit inquiry history")
+        db.rollback()
+
+
+def _history_row(row, include_result: bool = False) -> dict:
+    try:
+        inputs = json.loads(row.inputs_json or "{}")
+    except ValueError:
+        inputs = {}
+    out = {
+        "id": row.id,
+        "actor_email": row.actor_email,
+        "operation": row.operation,
+        "status": row.status,
+        "inputs": inputs if isinstance(inputs, dict) else {},
+        "error_code": row.error_code,
+        "error_message": row.error_message,
+        "track_id": row.track_id,
+        "created_at": (row.created_at.isoformat() + "Z"
+                       if row.created_at else None),
+    }
+    if include_result:
+        try:
+            out["result"] = (json.loads(row.result_json)
+                             if row.result_json else None)
+        except ValueError:
+            out["result"] = None
+    return out
+
+
+def list_history(db: Session, page: int = 1, per_page: int = 20,
+                 operation: str | None = None,
+                 status: str | None = None,
+                 admin: str | None = None,
+                 date_from=None, date_to=None,
+                 search: str | None = None) -> dict:
+    """Paginated, filtered history (newest first) + the distinct
+    admin list for the filter dropdown."""
+    from sqlalchemy import or_
+
+    from models import JibitInquiryHistory as H
+
+    query = db.query(H)
+    if operation:
+        query = query.filter(H.operation == operation)
+    if status in ("success", "failure"):
+        query = query.filter(H.status == status)
+    if admin:
+        query = query.filter(H.actor_email.ilike(f"%{admin.strip()}%"))
+    if date_from is not None:
+        query = query.filter(H.created_at >= date_from)
+    if date_to is not None:
+        query = query.filter(H.created_at <= date_to)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.filter(or_(
+            H.operation.ilike(term),
+            H.actor_email.ilike(term),
+            H.track_id.ilike(term),
+            H.error_code.ilike(term),
+            H.error_message.ilike(term),
+            H.inputs_json.ilike(term),
+        ))
+    total = query.count()
+    page = max(1, page)
+    per_page = min(100, max(1, per_page))
+    rows = (query.order_by(H.id.desc())
+            .offset((page - 1) * per_page).limit(per_page).all())
+    admins = [r[0] for r in db.query(H.actor_email)
+              .distinct().order_by(H.actor_email).all()]
+    return {
+        "items": [_history_row(r) for r in rows],
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": max(1, -(-total // per_page)),
+        "admins": admins,
+    }
+
+
+def get_history(db: Session, history_id: int) -> dict | None:
+    from models import JibitInquiryHistory
+
+    row = db.get(JibitInquiryHistory, history_id)
+    return _history_row(row, include_result=True) if row else None

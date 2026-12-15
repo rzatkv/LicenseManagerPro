@@ -2,13 +2,13 @@
 import React, {useCallback, useEffect, useMemo, useState} from "react";
 import {get, post} from "../utils/api";
 import {hasPermission} from "../utils/auth";
-import {formatNumber} from "../utils/format";
+import {formatDateTime, formatNumber} from "../utils/format";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
 import Modal from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import PageAuditLogs from "../components/PageAuditLogs";
-import {SearchCheck, Wallet, BarChart3} from "lucide-react";
+import {SearchCheck, Wallet, BarChart3, History} from "lucide-react";
 import "./jibit/jibit.css";
 import "../styles/PageAuditLogs.css";
 
@@ -82,6 +82,265 @@ function todayJalaliYyMmDd() {
     } catch (e) {
         return "";
     }
+}
+
+
+/**
+ * «استعلام‌های انجام‌شده» tab (Reza, 2026-12-15) — placed before
+ * the «لاگ‌ها» tab. Lists every performed inquiry (success and
+ * failure) with masked inputs; filters by operation / status /
+ * admin / date range / search; click opens the detail popup with
+ * the categorized stored result (never raw JSON).
+ */
+function JibitHistory({t, lang, renderResult}) {
+    const [items, setItems] = useState(null);
+    const [total, setTotal] = useState(0);
+    const [pages, setPages] = useState(1);
+    const [page, setPage] = useState(1);
+    const [admins, setAdmins] = useState([]);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    const [detail, setDetail] = useState(null);
+    const [filters, setFilters] = useState({
+        operation: "", status: "", admin: "",
+        date_from: "", date_to: "", search: "",
+    });
+    const [applied, setApplied] = useState(filters);
+
+    const load = useCallback(async (nextPage, nextFilters) => {
+        setBusy(true);
+        setError("");
+        const qs = new URLSearchParams({page: String(nextPage), per_page: "20"});
+        Object.entries(nextFilters).forEach(([key, value]) => {
+            if (value) qs.set(key, value);
+        });
+        try {
+            const data = await get(`/jibit/history?${qs.toString()}`);
+            setItems(data.items || []);
+            setTotal(data.total || 0);
+            setPages(data.pages || 1);
+            setPage(data.page || nextPage);
+            if (Array.isArray(data.admins)) setAdmins(data.admins);
+        } catch (err) {
+            setError(err.message || t("common.error"));
+            setItems([]);
+        } finally {
+            setBusy(false);
+        }
+    }, [t]);
+
+    useEffect(() => { load(1, applied); }, [load, applied]);
+
+    const setFilter = (key, value) =>
+        setFilters((f) => ({...f, [key]: value}));
+    const apply = () => setApplied({...filters});
+    const clear = () => {
+        const empty = {operation: "", status: "", admin: "",
+                       date_from: "", date_to: "", search: ""};
+        setFilters(empty);
+        setApplied(empty);
+    };
+    const hasFilters = Object.values(applied).some(Boolean);
+
+    const inputSummary = (inputs) => {
+        const entries = Object.entries(inputs || {});
+        if (entries.length === 0) return "—";
+        return entries.map(([key, value]) => {
+            const label = t(`jibit.field.${key}`);
+            const name = label === `jibit.field.${key}` ? key : label;
+            const text = key === "bank"
+                ? (t(`jibit.bank.${value}`) === `jibit.bank.${value}`
+                    ? value : t(`jibit.bank.${value}`))
+                : value;
+            return `${name}: ${text}`;
+        }).join("، ");
+    };
+
+    const openDetail = async (item) => {
+        try {
+            setDetail(await get(`/jibit/history/${item.id}`));
+        } catch (err) {
+            setError(err.message || t("common.error"));
+        }
+    };
+
+    return (
+        <section className="glass-card jibit-card">
+            <div className="jibit-card-head">
+                <History size={18} />
+                <h2>{t("jibit.tabHistory")}</h2>
+            </div>
+            <div className="jibit-history-filters">
+                <label className="jibit-field">
+                    {t("jibit.historyOperation")}
+                    <select value={filters.operation}
+                        onChange={(e) => setFilter("operation", e.target.value)}>
+                        <option value="">{t("jibit.historyAllOperations")}</option>
+                        {ALL_OPS.map((o) => (
+                            <option key={o.id} value={o.id}>
+                                {t(`jibit.op.${o.id}`)}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label className="jibit-field">
+                    {t("common.status")}
+                    <select value={filters.status}
+                        onChange={(e) => setFilter("status", e.target.value)}>
+                        <option value="">{t("jibit.historyAllStatuses")}</option>
+                        <option value="success">{t("jibit.historySuccess")}</option>
+                        <option value="failure">{t("jibit.historyFailure")}</option>
+                    </select>
+                </label>
+                <label className="jibit-field">
+                    {t("jibit.historyAdmin")}
+                    <select value={filters.admin}
+                        onChange={(e) => setFilter("admin", e.target.value)}>
+                        <option value="">{t("jibit.historyAllAdmins")}</option>
+                        {admins.map((email) => (
+                            <option key={email} value={email}>{email}</option>
+                        ))}
+                    </select>
+                </label>
+                <label className="jibit-field">
+                    {t("jibit.historyFrom")}
+                    <input type="date" dir="ltr" value={filters.date_from}
+                        onChange={(e) => setFilter("date_from", e.target.value)} />
+                </label>
+                <label className="jibit-field">
+                    {t("jibit.historyTo")}
+                    <input type="date" dir="ltr" value={filters.date_to}
+                        onChange={(e) => setFilter("date_to", e.target.value)} />
+                </label>
+                <label className="jibit-field">
+                    {t("common.search")}
+                    <input type="search" value={filters.search}
+                        placeholder={t("jibit.historySearch")}
+                        onChange={(e) => setFilter("search", e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") apply(); }} />
+                </label>
+            </div>
+            <div className="jibit-history-actions">
+                <button type="button" onClick={apply} disabled={busy}>
+                    {t("jibit.historyApply")}
+                </button>
+                {hasFilters && (
+                    <button type="button" className="jibit-ghost-btn"
+                        onClick={clear} disabled={busy}>
+                        {t("common.clear")}
+                    </button>
+                )}
+            </div>
+            {error && <p className="jibit-error" role="alert">{error}</p>}
+            {items === null || busy ? (
+                <p className="jibit-hint">{t("common.loading")}</p>
+            ) : items.length === 0 ? (
+                <p className="jibit-hint">
+                    {hasFilters ? t("jibit.historyNoMatch")
+                                : t("jibit.historyEmpty")}
+                </p>
+            ) : (
+                <>
+                    <div className="jibit-history-list">
+                        {items.map((item) => (
+                            <button key={item.id} type="button"
+                                className="jibit-history-row"
+                                data-jibit-history={item.id}
+                                onClick={() => openDetail(item)}>
+                                <span className="jibit-history-main">
+                                    <span className="jibit-history-op">
+                                        {t(`jibit.op.${item.operation}`) === `jibit.op.${item.operation}`
+                                            ? item.operation
+                                            : t(`jibit.op.${item.operation}`)}
+                                    </span>
+                                    <span className="jibit-history-inputs" dir="auto">
+                                        {inputSummary(item.inputs)}
+                                    </span>
+                                    <span className="jibit-history-meta">
+                                        {formatDateTime(item.created_at, lang)}
+                                        {" · "}{item.actor_email}
+                                    </span>
+                                </span>
+                                <span className={`jibit-status-chip ${item.status}`}>
+                                    {item.status === "success"
+                                        ? t("jibit.historySuccess")
+                                        : t("jibit.historyFailure")}
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="jibit-history-pager">
+                        <button type="button" disabled={page <= 1 || busy}
+                            onClick={() => load(page - 1, applied)}>
+                            {t("common.previous")}
+                        </button>
+                        <span>
+                            {t("common.page")} {formatNumber(page, lang)}
+                            {" "}{t("jibit.historyPageOf")}{" "}
+                            {formatNumber(pages, lang)}
+                            {" · "}{formatNumber(total, lang)}
+                        </span>
+                        <button type="button" disabled={page >= pages || busy}
+                            onClick={() => load(page + 1, applied)}>
+                            {t("common.next")}
+                        </button>
+                    </div>
+                </>
+            )}
+            <Modal open={detail !== null} title={t("jibit.historyDetail")}
+                onClose={() => setDetail(null)}>
+                {detail && (
+                    <>
+                        <h3 className="jibit-result-title">
+                            {t(`jibit.op.${detail.operation}`) === `jibit.op.${detail.operation}`
+                                ? detail.operation
+                                : t(`jibit.op.${detail.operation}`)}
+                        </h3>
+                        <div className="jibit-result-rows">
+                            <div className="jibit-result-row">
+                                <span className="jibit-result-label">{t("common.status")}</span>
+                                <span className="jibit-result-value">
+                                    {detail.status === "success"
+                                        ? t("jibit.historySuccess")
+                                        : t("jibit.historyFailure")}
+                                </span>
+                            </div>
+                            <div className="jibit-result-row">
+                                <span className="jibit-result-label">{t("jibit.historyTime")}</span>
+                                <span className="jibit-result-value">
+                                    {formatDateTime(detail.created_at, lang)}
+                                </span>
+                            </div>
+                            <div className="jibit-result-row">
+                                <span className="jibit-result-label">{t("jibit.historyAdmin")}</span>
+                                <span className="jibit-result-value">{detail.actor_email}</span>
+                            </div>
+                            <div className="jibit-result-row">
+                                <span className="jibit-result-label">{t("jibit.historyInputs")}</span>
+                                <span className="jibit-result-value" dir="auto">
+                                    {inputSummary(detail.inputs)}
+                                </span>
+                            </div>
+                            {detail.track_id && (
+                                <div className="jibit-result-row">
+                                    <span className="jibit-result-label">{t("jibit.trackId")}</span>
+                                    <span className="jibit-result-value" dir="ltr">
+                                        {detail.track_id}
+                                    </span>
+                                </div>
+                            )}
+                        </div>
+                        {detail.status === "failure" && detail.error_message && (
+                            <p className="jibit-error">
+                                {t("jibit.historyError")}: {detail.error_message}
+                            </p>
+                        )}
+                        {detail.result && renderResult(detail.result)}
+                    </>
+                )}
+            </Modal>
+        </section>
+    );
 }
 
 function Jibit() {
@@ -332,6 +591,9 @@ function Jibit() {
                 <button type="button" role="tab" aria-selected={tab === "inquiry"}
                     className={tab === "inquiry" ? "active" : ""}
                     onClick={() => setTab("inquiry")}>{t("jibit.tabInquiry")}</button>
+                <button type="button" role="tab" aria-selected={tab === "history"}
+                    className={tab === "history" ? "active" : ""}
+                    onClick={() => setTab("history")}>{t("jibit.tabHistory")}</button>
                 <button type="button" role="tab" aria-selected={tab === "log"}
                     className={tab === "log" ? "active" : ""}
                     onClick={() => setTab("log")}>{t("jibit.tabLog")}</button>
@@ -339,6 +601,8 @@ function Jibit() {
 
             {tab === "log" ? (
                 <PageAuditLogs scope="jibit" />
+            ) : tab === "history" ? (
+                <JibitHistory t={t} lang={lang} renderResult={renderResult} />
             ) : (
                 <>
                     <div className="jibit-top-grid">

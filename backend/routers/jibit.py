@@ -16,6 +16,8 @@ Audit: inquiries log operation + masked inputs + track id + outcome;
 settings changes log configured flags only. Keys/tokens/full identity
 values never reach audit, logs or responses.
 """
+from datetime import datetime, time
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -130,10 +132,69 @@ def run_query(body: dict = Body(...),
                   {"operation": operation, "inputs": masked,
                    "code": exc.code, "track_id": exc.track_id},
                   result="failure")
+        jibit_service.record_history(
+            db, current_user.email, operation, masked, "failure",
+            error_code=exc.code, error_message=exc.message,
+            track_id=exc.track_id)
         raise HTTPException(status_code=exc.status_code,
                             detail=exc.detail()) from exc
     result.pop("_masked_inputs", None)
     log_audit(db, current_user.email, "jibit.query", "jibit", operation,
               {"operation": operation, "inputs": masked,
                "track_id": result.get("track_id")})
+    jibit_service.record_history(
+        db, current_user.email, operation, masked, "success",
+        result=result.get("result"), track_id=result.get("track_id"))
     return result
+
+
+# --- Inquiry history (jibit:read, feature-gated) ---------------------------
+# «استعلام‌های انجام‌شده» tab (Reza, 2026-12-15), placed before the
+# «لاگ‌ها» tab. Every inquiry attempt is persisted (masked inputs,
+# masked result snapshot); see services.jibit.record_history.
+
+def _parse_history_date(value: str | None, end_of_day: bool = False):
+    if not value:
+        return None
+    text = value.strip().replace("Z", "")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        raise HTTPException(status_code=400,
+                            detail="Invalid date filter") from None
+    if len(text) == 10:  # date only
+        if end_of_day:
+            parsed = datetime.combine(parsed.date(), time.max)
+    return parsed
+
+
+@router.get("/history", dependencies=[Depends(require_feature("jibit"))])
+def get_history(page: int = Query(1, ge=1),
+                per_page: int = Query(20, ge=1, le=100),
+                operation: str | None = Query(None),
+                status: str | None = Query(None),
+                admin: str | None = Query(None),
+                date_from: str | None = Query(None),
+                date_to: str | None = Query(None),
+                search: str | None = Query(None),
+                db: Session = Depends(get_db),
+                _user: User = Depends(require_permission("jibit:read"))):
+    if status is not None and status not in ("success", "failure"):
+        raise HTTPException(status_code=400, detail="Invalid status filter")
+    return jibit_service.list_history(
+        db, page=page, per_page=per_page, operation=operation,
+        status=status, admin=admin,
+        date_from=_parse_history_date(date_from),
+        date_to=_parse_history_date(date_to, end_of_day=True),
+        search=search)
+
+
+@router.get("/history/{history_id}",
+            dependencies=[Depends(require_feature("jibit"))])
+def get_history_detail(history_id: int,
+                       db: Session = Depends(get_db),
+                       _user: User = Depends(require_permission("jibit:read"))):
+    row = jibit_service.get_history(db, history_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="History entry not found")
+    return row

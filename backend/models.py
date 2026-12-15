@@ -737,3 +737,43 @@ class FtpAccount(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
     )
+
+
+class JibitInquiryHistory(Base):
+    """One performed Jibit inquiry (history-tab round, Reza 2026-12-15).
+
+    Every inquiry attempt — success and failure — is persisted so the
+    «استعلام‌های انجام‌شده» tab can list it. Inputs are stored MASKED
+    (same masking as the audit log); the result snapshot is stored
+    with sensitive identifier fields masked too (card/IBAN/national
+    code/mobile/deposit/fida), while the actual inquiry answer (names,
+    addresses, match outcome) stays readable. Keys/tokens are never
+    stored. New table, so create_all() creates it on existing
+    installs too (no Alembic — see MonitorSample). Rows are kept
+    (no pruning) and paginated in the API."""
+
+    __tablename__ = "jibit_inquiry_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    actor_email: Mapped[str] = mapped_column(
+        String(255), nullable=False, index=True
+    )
+    operation: Mapped[str] = mapped_column(
+        String(64), nullable=False, index=True
+    )
+    # "success" | "failure"
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, index=True
+    )
+    # JSON object (masked inputs) stored as text.
+    inputs_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    # JSON result snapshot (sensitive fields masked), success only.
+    result_json: Mapped[str | None] = mapped_column(
+        Text(16777215), nullable=True
+    )
+    error_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    track_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False, index=True
+    )
