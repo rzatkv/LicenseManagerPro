@@ -1,4 +1,4 @@
-"""Self-update + downloads tests (v2.3). The GitHub API is mocked with a
+"""Self-update tests (v2.3; downloads removed 2026-12-15). The GitHub API is mocked with a
 MockTransport — no test ever hits the real GitHub API."""
 import io
 import zipfile
@@ -17,18 +17,6 @@ RELEASE_311 = {
     "tarball_url": "https://api.github.com/repos/rzatkv/LicenseManagerPro/tarball/v3.1.0",
 }
 
-ALL_MODULES = (
-    "whmcs",
-    "woocommerce",
-    "wordpress",
-    "joomla",
-    "prestashop",
-    "magento",
-    "opencart",
-    "shopware",
-    "drupal",
-    "odoo",
-)
 
 
 def _gzip_bytes(payload: bytes = b"fake tarball") -> bytes:
@@ -57,15 +45,6 @@ def _mock_client(monkeypatch, release=None, tarball_bytes=None, api_status=200, 
             return httpx.Response(200, json=release if release is not None else RELEASE_311)
         if "tarball" in url or "codeload.github.com" in url:
             return httpx.Response(200, content=tarball_bytes if tarball_bytes is not None else _gzip_bytes())
-        if url.endswith("/modules.json"):
-            # whmcs has a newer version upstream; the other 9 are current.
-            return httpx.Response(
-                200,
-                json={
-                    **{m: {"version": "3.0.16"} for m in ALL_MODULES},
-                    "whmcs": {"version": "3.1.0"},
-                },
-            )
         return httpx.Response(404, json={"message": "not found"})
 
     transport = httpx.MockTransport(handler)
@@ -155,50 +134,6 @@ def test_stage_update_rejects_non_tarball(client, auth_headers, monkeypatch):
     response = client.post("/api/system/update", headers=auth_headers)
     assert response.status_code == 400
     assert "gzip" in response.json()["detail"]
-
-
-def test_downloads_list_and_zip(client, auth_headers):
-    response = client.get("/api/downloads", headers=auth_headers)
-    assert response.status_code == 200
-    items = {item["id"]: item for item in response.json()}
-    # All 10 modules at the app version. The download is the ZIP of
-    # the installed files — NOT a GitHub release-asset link (releases
-    # are rare, so those links 404/502; live bug 2026-12-15).
-    assert set(items) == set(ALL_MODULES)
-    for module_id, item in items.items():
-        assert item["version"] == "3.0.16", module_id
-        assert item["download_url"] is None, module_id
-        assert item["zip_url"] == f"/api/downloads/{module_id}"
-
-    response = client.get("/api/downloads/whmcs", headers=auth_headers)
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "application/zip"
-    zf = zipfile.ZipFile(io.BytesIO(response.content))
-    names = zf.namelist()
-    assert any(n.endswith("licensemanagerpro.php") for n in names), names
-    assert any(n.endswith("ApiClient.php") for n in names), names
-
-    response = client.get("/api/downloads/woocommerce", headers=auth_headers)
-    assert response.status_code == 200
-    zf = zipfile.ZipFile(io.BytesIO(response.content))
-    names = zf.namelist()
-    assert any(n.endswith("licensemanagerpro-woocommerce.php") for n in names), names
-
-    assert client.get("/api/downloads/nope", headers=auth_headers).status_code == 404
-
-
-def test_module_versions_against_manifest(client, auth_headers, monkeypatch):
-    _mock_client(monkeypatch)
-    response = client.get("/api/downloads/versions", headers=auth_headers)
-    assert response.status_code == 200
-    data = response.json()
-    assert set(data) == set(ALL_MODULES)
-    assert data["whmcs"]["local"] == "3.0.16"
-    assert data["whmcs"]["latest"] == "3.1.0"
-    assert data["whmcs"]["update_available"] is True
-    assert data["woocommerce"]["local"] == "3.0.16"
-    assert data["woocommerce"]["latest"] == "3.0.16"
-    assert data["woocommerce"]["update_available"] is False
 
 
 def test_stage_update_refuses_foreign_tarball_host(client, auth_headers, monkeypatch):

@@ -80,3 +80,26 @@ def admin_token(client):
 @pytest.fixture()
 def auth_headers(admin_token):
     return {"Authorization": f"Bearer {admin_token}"}
+
+
+def create_license_record(**payload):
+    """Create a license record through the service layer.
+
+    License CRUD over HTTP was deleted 2026-12-15 (only the public
+    verification endpoint remains); tests that need a license record
+    seed it here instead of POST /api/licenses. Returns the serialized
+    license dict with datetimes as ISO strings, like the old API did.
+    """
+    from schemas import LicenseCreateRequest
+    from services import licenses as license_service
+
+    db = SessionLocal()
+    try:
+        license_ = license_service.create_license(LicenseCreateRequest(**payload), db)
+        data = license_service.serialize_license(license_)
+    finally:
+        db.close()
+    for key, value in list(data.items()):
+        if hasattr(value, "isoformat"):
+            data[key] = value.isoformat()
+    return data

@@ -504,7 +504,7 @@ def test_users_me_returns_builtin_viewer_permissions(client, auth_headers):
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     resp = client.get("/api/users/me", headers=headers)
     assert resp.status_code == 200, resp.text
-    assert resp.json()["permissions"] == ["dashboard:read", "downloads:read"]
+    assert resp.json()["permissions"] == ["dashboard:read"]
 
 
 # ---------------------------------------------------------------------------

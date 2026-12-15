@@ -67,7 +67,7 @@ function check(name, cond, extra) {
   check("public branding serves both per-language names", seedBranding.site_name_fa === "لایسنس منیجر پرو" && seedBranding.site_name_en === "LicenseManagerPro" && seedBranding.site_name === "License Manager Pro", JSON.stringify(seedBranding));
   // Meta description (Next.js migration, 2026-12-13): served by the
   // public branding endpoint; the factory default on a fresh seed.
-  check("public branding serves the default meta description", seedBranding.site_meta_description === "License Manager Pro - manage API keys, licenses, users and system settings", JSON.stringify(seedBranding.site_meta_description));
+  check("public branding serves the default meta description", seedBranding.site_meta_description === "License Manager Pro - product license verification and admin panel", JSON.stringify(seedBranding.site_meta_description));
   let metaTooLong = false;
   try { await mockRequest("PUT", "/settings/site_meta_description", {key: "site_meta_description", value: "x".repeat(161)}); } catch (e) { metaTooLong = e.status === 400; }
   check("demo rejects a meta description over 160 chars", metaTooLong);
@@ -81,11 +81,10 @@ function check(name, cond, extra) {
   const pubCaptchaBare = await mockRequest("GET", "/captcha/config");
   check("GET /captcha/config (bare) agrees", pubCaptchaBare && pubCaptchaBare.type === pubCaptcha.type && pubCaptchaBare.model === pubCaptcha.model, JSON.stringify(pubCaptchaBare));
 
-  // 2. Seed counts kept: 3 products / 8 licenses / 4 role users
+  // 2. Seed counts kept: 3 products / 4 role users. License records
+  // stay seeded for verification, but there is no license list route.
   const productsAll = await mockRequest("GET", "/products");
   check("seed has 3 products", Array.isArray(productsAll) && productsAll.length === 3, JSON.stringify(productsAll && productsAll.length));
-  const licensesAll = await mockRequest("GET", "/licenses?filter=all");
-  check("seed has 8 licenses", Array.isArray(licensesAll) && licensesAll.length === 8, JSON.stringify(licensesAll && licensesAll.length));
   const usersAll = await mockRequest("GET", "/users");
   check("seed has 4 users", Array.isArray(usersAll) && usersAll.length === 4, JSON.stringify(usersAll && usersAll.length));
 
@@ -95,15 +94,13 @@ function check(name, cond, extra) {
   // 4. Pagination: products second page
   const p2 = await mockRequest("GET", "/products?skip=2&limit=2");
   check("products page 2: 1 item, total 3", p2.items && p2.items.length === 1 && p2.total === 3, JSON.stringify(p2));
-  // 5. Pagination: licenses full page
-  const l1 = await mockRequest("GET", "/licenses?filter=all&skip=0&limit=10");
-  check("licenses page 1: 8 items, total 8", l1.items && l1.items.length === 8 && l1.total === 8, JSON.stringify(l1 && l1.total));
-  // 6. Pagination: licenses second slice
-  const l2 = await mockRequest("GET", "/licenses?filter=all&skip=5&limit=5");
-  check("licenses skip=5 limit=5: 3 items, total 8", l2.items && l2.items.length === 3 && l2.total === 8, JSON.stringify(l2 && l2.items && l2.items.length));
-  // 7. Pagination: api-keys shape
-  const k1 = await mockRequest("GET", "/api-keys?skip=0&limit=2");
-  check("api-keys page 1: 2 keys, total 3", k1.api_keys && k1.api_keys.length === 2 && k1.total === 3, JSON.stringify(k1));
+  // 5-7. Deleted routes (2026-12-15): license CRUD, API keys and
+  // downloads are gone from the demo mock exactly as from the backend.
+  for (const [method, path] of [["GET", "/licenses"], ["POST", "/licenses"], ["GET", "/api-keys"], ["POST", "/api-keys"], ["GET", "/api-keys/check-access"], ["GET", "/downloads"], ["GET", "/downloads/versions"], ["GET", "/dashboard/license-trend"]]) {
+    let gone = false;
+    try { await mockRequest(method, path, {}); } catch (e) { gone = e.status === 404; }
+    check(`${method} ${path} is gone (404)`, gone);
+  }
   // 8. Pagination: users
   const u1 = await mockRequest("GET", "/users?skip=0&limit=10");
   check("users page 1: 4 items, total 4", u1.items && u1.items.length === 4 && u1.total === 4, JSON.stringify(u1 && u1.total));
@@ -138,24 +135,8 @@ function check(name, cond, extra) {
   const afterCreate = await mockRequest("GET", "/audit-logs?skip=0&limit=1");
   check("product create appends audit row", afterCreate.total === before + 1 && afterCreate.items[0].action === "product.create" && afterCreate.items[0].entity_id === createdProduct.id, JSON.stringify(afterCreate.items && afterCreate.items[0]));
 
-  // 13. Mutation appends license.create — the notify() path appends
-  // notify.email_sent rows AFTER the license.create row, so the create row
-  // is no longer the newest; it must still be present, and the notify row
-  // for the event must exist too.
-  const createdLicense = await mockRequest("POST", "/licenses", {product_id: 1, billing_cycle: "annual", owner_email: "audit@example.com"});
-  const afterLic = await mockRequest("GET", "/audit-logs?skip=0&limit=5");
-  const licRow = (afterLic.items || []).find((r) => r.action === "license.create" && r.entity_id === createdLicense.id);
-  const licNotify = (afterLic.items || []).find((r) => r.action === "notify.email_sent" && r.details && r.details.event === "license_created");
-  check("license create appends audit row", !!licRow, JSON.stringify(afterLic.items && afterLic.items[0]));
-  check("license create triggers email notify row", !!licNotify, JSON.stringify(afterLic.items && afterLic.items.map((r) => r.action)));
-
-  // 14. Mutation appends license.delete
-  await mockRequest("DELETE", `/licenses/${createdLicense.id}`);
-  const afterDel = await mockRequest("GET", "/audit-logs?skip=0&limit=1");
-  check("license delete appends audit row", afterDel.items[0].action === "license.delete" && afterDel.items[0].entity_id === createdLicense.id, JSON.stringify(afterDel.items && afterDel.items[0]));
-
-  // 15. Mutation appends setting.update
-  await mockRequest("PUT", "/settings/daily_request_limit", {value: "200"});
+  // 13-15. Settings mutation appends setting.update
+  await mockRequest("PUT", "/settings/panel_domain", {value: "panel.example.com"});
   const afterSet = await mockRequest("GET", "/audit-logs?skip=0&limit=1");
   check("settings change appends audit row", afterSet.items[0].action === "setting.update" && afterSet.items[0].entity === "setting", JSON.stringify(afterSet.items && afterSet.items[0]));
 
@@ -196,7 +177,7 @@ function check(name, cond, extra) {
   // carried in a details payload — field-name redaction to Hidden/پنهان
   // in the summary, the before/after table and the pretty-printed JSON.
   const pageAuditSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "PageAuditLogs.js"), "utf8");
-  check("log tab redacts secrets from details (password/token/key)", pageAuditSrc.includes("SECRET_FIELD_NAMES") && pageAuditSrc.includes('"password"') && pageAuditSrc.includes('"token"') && pageAuditSrc.includes('t("licenses.keyHidden")') && pageAuditSrc.includes("redactSecrets"), JSON.stringify(pageAuditSrc.includes("SECRET_FIELD_NAMES")));
+  check("log tab redacts secrets from details (password/token/key)", pageAuditSrc.includes("SECRET_FIELD_NAMES") && pageAuditSrc.includes('"password"') && pageAuditSrc.includes('"token"') && pageAuditSrc.includes('t("common.keyHidden")') && pageAuditSrc.includes("redactSecrets"), JSON.stringify(pageAuditSrc.includes("SECRET_FIELD_NAMES")));
   const secretRow = (dbLogs.items || []).find((r) => r.id === 33);
   check("seed carries a secret-bearing row for the redaction path", !!secretRow && secretRow.details && secretRow.details.after && secretRow.details.after.password === "s3cr3t-must-never-render", JSON.stringify(secretRow && secretRow.details));
   const fwSummary = await mockRequest("GET", "/audit-logs/summary?scope=firewall");
@@ -234,8 +215,6 @@ function check(name, cond, extra) {
   check("scoped purge clears only that page", purgeRes.deleted === 5 && nwAfterPurge.total === 0 && fwAfterPurge.total === 5 && dbAfterPurge.total === 6, JSON.stringify({deleted: purgeRes.deleted, nw: nwAfterPurge.total, fw: fwAfterPurge.total, db: dbAfterPurge.total}));
 
   // 17. Backward compat: no skip/limit -> plain array
-  const licPlain = await mockRequest("GET", "/licenses?filter=all");
-  check("licenses without pagination still returns a plain array", Array.isArray(licPlain), typeof licPlain);
   const prodPlain = await mockRequest("GET", "/products");
   check("products without pagination still returns a plain array", Array.isArray(prodPlain), typeof prodPlain);
 
@@ -260,41 +239,25 @@ function check(name, cond, extra) {
   await mockRequest("DELETE", `/product-groups/${newGroup.id}`);
   check("empty product group deletes", true);
 
-  // 20. v2.2: 14-day trend (estimated MRR removed in v3.0.0 — not a
-  // financial system, so the summary carries counts only).
+  // 20. Dashboard summary: product/user counts only.
   const summary = await mockRequest("GET", "/dashboard/summary");
-  check("dashboard summary has counts, no estimated_mrr", typeof summary.activeLicenses === "number" && typeof summary.inactiveLicenses === "number" && !("estimated_mrr" in summary), JSON.stringify(summary));
-  const trend = await mockRequest("GET", "/dashboard/license-trend?days=14");
-  check("license trend returns 14 points summing to 5", trend.points && trend.points.length === 14 && trend.points.reduce((a, p) => a + p.count, 0) === 5, JSON.stringify(trend.points && trend.points.reduce((a, p) => a + p.count, 0)));
+  check("dashboard summary has product/user counts only", typeof summary.productsCount === "number" && typeof summary.usersCount === "number" && !("activeLicenses" in summary) && !("apiKeysCount" in summary), JSON.stringify(summary));
 
-  // 21. v2.2: notifications seeded (3) + license/user creates appended two
-  // more in checks 13 and 16, so 5 total / 4 unread at this point.
+  // 21. Notifications seeded (3) + the user create in check 16 appended
+  // one more, so 4 total / 3 unread at this point.
   const notes = await mockRequest("GET", "/notifications?limit=10");
-  check("notifications seeded + appended (5 total, 4 unread)", notes.total === 5 && notes.unread === 4, JSON.stringify(notes.total));
-  await mockRequest("POST", "/licenses", {product_id: 1, billing_cycle: "annual"});
-  const notes2 = await mockRequest("GET", "/notifications?limit=10");
-  check("license create appends a notification", notes2.total === 6 && notes2.unread === 5, JSON.stringify(notes2.total));
+  check("notifications seeded + appended (4 total, 3 unread)", notes.total === 4 && notes.unread === 3, JSON.stringify(notes.total));
   const readAll = await mockRequest("POST", "/notifications/read-all", {});
-  check("read-all marks all read", readAll.message === "5 notification(s) marked as read", JSON.stringify(readAll.message));
+  check("read-all marks all read", readAll.message === "3 notification(s) marked as read", JSON.stringify(readAll.message));
 
   // 22. v2.2: blacklist blocks validate, CIDR included
   await mockRequest("POST", "/blacklist", {type: "ip", value: "203.0.213.0/24", reason: "demo"});
-  const licList = await mockRequest("GET", "/licenses?filter=all");
-  const blocked = await mockRequest("POST", "/licenses/validate", {key: licList[0].key, ip: "203.0.213.99"});
-  check("blacklisted CIDR IP fails validation", blocked.valid === false && blocked.detail === "blocked: blacklisted", JSON.stringify(blocked));
-  const clean = await mockRequest("POST", "/licenses/validate", {key: licList[0].key, ip: "198.51.100.7"});
-  check("clean IP still validates", clean.valid === true, JSON.stringify(clean.valid));
+  const blocked = await mockRequest("POST", "/licenses/validate", {key: "LIC-XXXX-XXXX-XXXX", ip: "203.0.213.99"});
+  check("blacklisted CIDR IP fails validation", blocked.valid === false && blocked.detail === "blocked: blacklisted" && blocked.license === null, JSON.stringify(blocked));
+  const clean = await mockRequest("POST", "/licenses/validate", {key: "LIC-XXXX-XXXX-XXXX", ip: "198.51.100.7"});
+  check("clean IP reaches the license check (unknown key)", clean.valid === false && clean.detail === "License key not found" && clean.license === null && clean.grace === false && Array.isArray(clean.warnings), JSON.stringify(clean));
   const bl = await mockRequest("GET", "/blacklist?type=ip");
   check("blacklist list returns the entry", Array.isArray(bl) && bl.length === 1, JSON.stringify(bl && bl.length));
-
-  // 23. downloads + versions (10 modules; ZIP from the installed
-  // files in the real app, no external release-asset link)
-  const downloads = await mockRequest("GET", "/downloads");
-  check("downloads lists all 10 modules", Array.isArray(downloads) && downloads.length === 10 && downloads.some((d) => d.id === "whmcs") && downloads.some((d) => d.id === "odoo"), JSON.stringify(downloads && downloads.length));
-  const whmcsDl = downloads.find((d) => d.id === "whmcs");
-  check("download is the local ZIP endpoint, no dead GitHub release link", whmcsDl.download_url === null && whmcsDl.zip_url === "/api/downloads/whmcs", JSON.stringify(whmcsDl));
-  const versions = await mockRequest("GET", "/downloads/versions");
-  check("downloads versions returns all 10 modules at 3.0.16", versions.whmcs && versions.whmcs.local === "3.0.16" && versions.odoo && versions.odoo.latest === "3.0.16", JSON.stringify(versions.whmcs));
 
   // 24. v2.3: update-check (demo is up to date) + staged update shape
   const upd = await mockRequest("GET", "/system/update-check");
@@ -302,39 +265,20 @@ function check(name, cond, extra) {
   const staged = await mockRequest("POST", "/system/update", {});
   check("update returns staged shape", staged.staged === true && staged.next_step === "bash scripts/update.sh", JSON.stringify(staged));
 
-  // 25. v2.2: reissue + activations (product 3 has max_reissues 1)
-  const lic3 = (await mockRequest("GET", "/licenses?filter=all")).find((l) => l.product_id === 3);
-  const oldKey = lic3.key;
-  const reissued = await mockRequest("POST", `/licenses/${lic3.id}/reissue`, {});
-  check("reissue replaces the key and bumps reissue_count", reissued.key !== oldKey && reissued.reissue_count === 1, JSON.stringify(reissued.reissue_count));
-  let reissueBlocked = false;
-  try { await mockRequest("POST", `/licenses/${lic3.id}/reissue`, {}); } catch (e) { reissueBlocked = e.status === 400; }
-  check("second reissue is blocked by max_reissues=1", reissueBlocked);
-  const act = await mockRequest("POST", `/licenses/${lic3.id}/activations`, {fingerprint: "fp-check-demo-1", label: "demo-box"});
-  check("activation created", act && act.fingerprint === "fp-check-demo-1", JSON.stringify(act && act.fingerprint));
-  const acts = await mockRequest("GET", `/licenses/${lic3.id}/activations`);
-  check("activations list returns the record", Array.isArray(acts) && acts.length >= 1, JSON.stringify(acts && acts.length));
-  await mockRequest("DELETE", `/licenses/${lic3.id}/activations/${act.id}`);
-  const actsAfter = await mockRequest("GET", `/licenses/${lic3.id}/activations`);
-  check("activation delete frees the slot", Array.isArray(actsAfter) && !actsAfter.some((a) => a.id === act.id), JSON.stringify(actsAfter && actsAfter.length));
-
   // 26. v2.3: global search
   const searchProducts = await mockRequest("GET", "/search?q=cloudpanel");
   check("search finds the CloudPanel product", searchProducts.products && searchProducts.products.length === 1 && searchProducts.products[0].title === "CloudPanel Pro", JSON.stringify(searchProducts.products));
   const searchEmpty = await mockRequest("GET", "/search?q=");
-  check("empty search returns empty groups", searchEmpty.licenses.length === 0 && searchEmpty.products.length === 0 && searchEmpty.users.length === 0, JSON.stringify(searchEmpty));
-  const searchLic = await mockRequest("GET", "/search?q=cpn-");
-  check("search finds licenses by key prefix", searchLic.licenses.length >= 1 && searchLic.licenses[0].type === "license", JSON.stringify(searchLic.licenses.length));
-
+  check("empty search returns empty groups", !("licenses" in searchEmpty) && searchEmpty.products.length === 0 && searchEmpty.users.length === 0, JSON.stringify(searchEmpty));
   // 27. v2.3: roles CRUD + delete guards
   const roles = await mockRequest("GET", "/roles");
   check("roles seed has the 4 built-ins", Array.isArray(roles) && roles.length === 4 && roles.every((r) => r.is_builtin), JSON.stringify(roles && roles.length));
   const perms = await mockRequest("GET", "/roles/permissions");
-  check("permissions list includes roles:write", Array.isArray(perms) && perms.includes("roles:write"), JSON.stringify(perms));
+  check("permissions list has no deleted permissions", Array.isArray(perms) && perms.includes("roles:write") && !perms.some((x) => x.startsWith("licenses:") || x.startsWith("api_keys:") || x.startsWith("downloads:")), JSON.stringify(perms));
   let builtinDelBlocked = false;
   try { await mockRequest("DELETE", "/roles/1"); } catch (e) { builtinDelBlocked = e.status === 400; }
   check("built-in role cannot be deleted", builtinDelBlocked);
-  const customRole = await mockRequest("POST", "/roles", {name: "Auditor", permissions: ["audit:read", "downloads:read"]});
+  const customRole = await mockRequest("POST", "/roles", {name: "Auditor", permissions: ["audit:read", "dashboard:read"]});
   check("custom role created with slug", customRole && customRole.slug === "auditor" && customRole.is_builtin === false, JSON.stringify(customRole && customRole.slug));
   const tempUser = await mockRequest("POST", "/users", {email: "auditor@example.com", password: "password123", role_id: customRole.id});
   check("user created with a custom role_id", tempUser && tempUser.role_id === customRole.id && tempUser.role === "auditor", JSON.stringify(tempUser && tempUser.role));
@@ -384,31 +328,6 @@ function check(name, cond, extra) {
   check("invalid strictness is rejected", badStrictnessRejected);
   await mockRequest("PUT", "/settings/license-security", {strictness: "strict", missing_lock_behavior: "deny"});
 
-  // 30. v2.3: API keys are prefix-only; create/rotate show the secret once
-  const keys = await mockRequest("GET", "/api-keys?skip=0&limit=10");
-  check("api-keys list exposes prefix only (no full secret)", keys.api_keys.every((k) => k.key.length === 12 && !("_secret" in k) && k.plain_key === null), JSON.stringify(keys.api_keys.map((k) => k.key)));
-  const moduleKey = await mockRequest("POST", "/api-keys", {scopes: ["module"], expires_in_days: 30, access_rights: ["create_license"]});
-  check("module key created with plain_key shown once", moduleKey.plain_key && moduleKey.plain_key.startsWith("lmp_") && moduleKey.key === moduleKey.plain_key.slice(0, 12), JSON.stringify(moduleKey.key));
-  let badExpiryRejected = false;
-  try { await mockRequest("POST", "/api-keys", {scopes: ["module"], expires_in_days: 45}); } catch (e) { badExpiryRejected = e.status === 400; }
-  check("module key with a non-allowed expiry is rejected", badExpiryRejected);
-  const rotated = await mockRequest("POST", `/api-keys/${moduleKey.id}/rotate`, {});
-  check("rotation returns a new secret once", rotated.plain_key && rotated.plain_key !== moduleKey.plain_key && rotated.key === rotated.plain_key.slice(0, 12), JSON.stringify(rotated.key));
-  await mockRequest("DELETE", `/api-keys/${moduleKey.id}`);
-
-  // 31. v2.3: billing-cycle sync on create + renew; unknown cycle 422
-  const syncLic = await mockRequest("POST", "/licenses", {product_id: 2, billing_cycle: "biennial", owner_email: "sync@example.com"});
-  check("license created with a synced cycle follows it", syncLic && syncLic.billing_cycle === "biennial" && syncLic.expires_at !== null, JSON.stringify(syncLic && syncLic.billing_cycle));
-  const syncedProduct = (await mockRequest("GET", "/products?slug=crm-suite"))[0];
-  check("product gains the synced cycle", syncedProduct.billing_cycles.includes("biennial"), JSON.stringify(syncedProduct.billing_cycles));
-  let unknownCycleRejected = false;
-  try { await mockRequest("POST", "/licenses", {product_id: 2, billing_cycle: "triennial"}); } catch (e) { unknownCycleRejected = e.status === 422; }
-  check("unknown billing cycle is rejected with 422", unknownCycleRejected);
-  const renewed = await mockRequest("POST", `/licenses/${syncLic.id}/renew?billing_cycle=quarterly`, {});
-  check("renew with a new cycle follows it and syncs the product", renewed.billing_cycle === "quarterly", JSON.stringify(renewed.billing_cycle));
-  const syncedProduct2 = (await mockRequest("GET", "/products?slug=crm-suite"))[0];
-  check("product gains the renewed cycle too", syncedProduct2.billing_cycles.includes("quarterly"), JSON.stringify(syncedProduct2.billing_cycles));
-
   // 32. v2.3: per-user preferences + dashboard extras
   const prefsSaved = await mockRequest("PUT", "/users/me/preferences", {key: "theme", value: {preset: "ocean"}});
   check("preferences saved", prefsSaved.preferences && prefsSaved.preferences.theme && prefsSaved.preferences.theme.preset === "ocean", JSON.stringify(prefsSaved.preferences));
@@ -426,8 +345,6 @@ function check(name, cond, extra) {
   try { await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "shamsi"}); } catch (e) { calBad = e.status === 400; }
   check("calendar_system PUT rejects an unknown system", calBad);
   await mockRequest("PUT", "/users/me/preferences", {key: "calendar_system", value: "jalali"});
-  const actTrend = await mockRequest("GET", "/dashboard/activations-trend?days=14");
-  check("activations trend returns 14 points", actTrend.points && actTrend.points.length === 14, JSON.stringify(actTrend.points && actTrend.points.length));
   const whStats = await mockRequest("GET", "/dashboard/webhook-stats");
   // Seeded with 2 deliveries; license creates in earlier checks append
   // more, so assert the running total and the 100% success rate.
@@ -441,38 +358,38 @@ function check(name, cond, extra) {
   // 34. v3.0.7: editable notification texts + IPPanel pattern codes.
   const texts0 = await mockRequest("GET", "/settings/notification-texts");
   check("notification texts default to the hardcoded output", texts0.license_created.sms === "%title%: %message%" && texts0.license_created.telegram === "%title%\n%message%" && Object.keys(texts0).length === 8, JSON.stringify(texts0.license_created));
-  const texts1 = await mockRequest("PUT", "/settings/notification-texts", {license_created: {sms: "Key %license% for %product% — %title%"}});
+  const texts1 = await mockRequest("PUT", "/settings/notification-texts", {license_created: {sms: "Key %license% for %product% — %title%"}, user_created: {sms: "Account %user_email% — %title%"}});
   check("edited notification text persists", texts1.license_created.sms === "Key %license% for %product% — %title%" && texts1.license_created.telegram === "%title%\n%message%", JSON.stringify(texts1.license_created));
   let badTextRejected = false;
   try { await mockRequest("PUT", "/settings/notification-texts", {no_such_event: {sms: "x"}}); } catch (e) { badTextRejected = e.status === 400; }
   check("notification texts reject an unknown event", badTextRejected);
   // Edited text is actually used: enable SMS for license_created and
   // create a license — the demo audit row must carry the rendered text.
-  await mockRequest("PUT", "/settings/notification-channels", {license_created: {email: true, sms: true, telegram: false}});
-  const textLic = await mockRequest("POST", "/licenses", {product_id: 1, billing_cycle: "annual", owner_email: "text@example.com"});
+  await mockRequest("PUT", "/settings/notification-channels", {user_created: {email: true, sms: true, telegram: false}});
+  const textUser = await mockRequest("POST", "/users", {email: "text@example.com", password: "password123", role: "viewer"});
   const smsRows = await mockRequest("GET", "/audit-logs?channel=sms&skip=0&limit=5");
-  const smsRow = (smsRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "license_created");
-  check("edited SMS text is sent (demo log carries the rendered text)", !!smsRow && smsRow.details.text === `Key ${textLic.key} for ${textLic.product} — License created` && smsRow.details.mode === "webservice", JSON.stringify(smsRow && smsRow.details));
+  const smsRow = (smsRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "user_created");
+  check("edited SMS text is sent (demo log carries the rendered text)", !!smsRow && smsRow.details.text === `Account ${textUser.email} — User created` && smsRow.details.mode === "webservice", JSON.stringify(smsRow && smsRow.details));
   // Patterns: defaults empty, PUT persists, unknown event rejected.
   const pats0 = await mockRequest("GET", "/settings/notification-patterns");
   check("ippanel patterns default to empty", Object.values(pats0).every((v) => v === "") && Object.keys(pats0).length === 8, JSON.stringify(pats0));
-  const pats1 = await mockRequest("PUT", "/settings/notification-patterns", {license_created: "lic-new"});
-  check("pattern code persists", pats1.license_created === "lic-new" && pats1.user_created === "", JSON.stringify(pats1));
+  const pats1 = await mockRequest("PUT", "/settings/notification-patterns", {license_created: "lic-new", user_created: "lic-new"});
+  check("pattern code persists", pats1.license_created === "lic-new" && pats1.user_created === "lic-new", JSON.stringify(pats1));
   let badPatternRejected = false;
   try { await mockRequest("PUT", "/settings/notification-patterns", {no_such_event: "x"}); } catch (e) { badPatternRejected = e.status === 400; }
   check("pattern codes reject an unknown event", badPatternRejected);
   // Pattern path: activate IPPanel, create another license — the demo
   // audit row must record mode=pattern with the code + params.
   await mockRequest("PUT", "/settings/sms-config", {active_provider: "ippanel", providers: {ippanel: {api_key: "demo-key", sender: "+9810001234"}}});
-  const patLic = await mockRequest("POST", "/licenses", {product_id: 1, billing_cycle: "annual", owner_email: "pattern@example.com"});
+  const patUser = await mockRequest("POST", "/users", {email: "pattern@example.com", password: "password123", role: "viewer"});
   const smsRows2 = await mockRequest("GET", "/audit-logs?channel=sms&skip=0&limit=5");
-  const patRow = (smsRows2.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "license_created" && r.details.mode === "pattern");
-  check("pattern code sends via pattern (demo log records mode + code + params)", !!patRow && patRow.details.pattern_code === "lic-new" && patRow.details.params && patRow.details.params.license_key === patLic.key && patRow.details.params.product_name === patLic.product, JSON.stringify(patRow && patRow.details));
+  const patRow = (smsRows2.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "user_created" && r.details.mode === "pattern");
+  check("pattern code sends via pattern (demo log records mode + code + params)", !!patRow && patRow.details.pattern_code === "lic-new" && patRow.details.params && patRow.details.params.user_email === patUser.email, JSON.stringify(patRow && patRow.details));
   // Test-send exercises the pattern path for the tested event.
   const patTest = await mockRequest("POST", "/sms/test", {to: "+989121234567", event: "license_created"});
   check("sms test with a pattern event reports mode=pattern", patTest.sent === true && patTest.mode === "pattern" && patTest.event === "license_created", JSON.stringify(patTest));
-  const freeTest = await mockRequest("POST", "/sms/test", {to: "+989121234567", event: "user_created"});
-  check("sms test without a pattern reports mode=webservice", freeTest.sent === true && freeTest.mode === "webservice" && freeTest.event === "user_created", JSON.stringify(freeTest));
+  const freeTest = await mockRequest("POST", "/sms/test", {to: "+989121234567", event: "license_expired"});
+  check("sms test without a pattern reports mode=webservice", freeTest.sent === true && freeTest.mode === "webservice" && freeTest.event === "license_expired", JSON.stringify(freeTest));
   // Email test-send: the test_email template is listed, editable, and
   // the test endpoint is honest in demo — sent:false + not_configured
   // with no SMTP host (the demo seeds none, and no real email is ever
@@ -499,16 +416,16 @@ function check(name, cond, extra) {
   // mirrors the backend shared renderer). The pattern code for
   // license_created is cleared first so the sends take the free-text
   // path again.
-  await mockRequest("PUT", "/settings/notification-patterns", {license_created: ""});
-  await mockRequest("PUT", "/settings/notification-texts", {license_created: {sms: "%client% عزیز: %license%"}});
-  const varLic = await mockRequest("POST", "/licenses", {product_id: 1, billing_cycle: "annual", owner_email: "ali.rezaei@example.com"});
+  await mockRequest("PUT", "/settings/notification-patterns", {license_created: "", user_created: ""});
+  await mockRequest("PUT", "/settings/notification-texts", {user_created: {sms: "%client% عزیز: %user_email%"}});
+  await mockRequest("POST", "/users", {email: "ali.rezaei@example.com", password: "password123", role: "viewer"});
   const varRows = await mockRequest("GET", "/audit-logs?channel=sms&skip=0&limit=5");
-  const varRow = (varRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "license_created" && r.details.text === `ali.rezaei عزیز: ${varLic.key}`);
-  check("SMS %client%/%license% render from the owner email", !!varRow && varRow.details.mode === "webservice", JSON.stringify(varRow && varRow.details));
-  await mockRequest("PUT", "/settings/notification-texts", {license_created: {sms: "Hi {nope} %nope% {{nope}}"}});
-  await mockRequest("POST", "/licenses", {product_id: 1, billing_cycle: "annual", owner_email: "lit@example.com"});
+  const varRow = (varRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "user_created" && r.details.text === "ali.rezaei عزیز: ali.rezaei@example.com");
+  check("SMS %client%/%user_email% render from the user email", !!varRow && varRow.details.mode === "webservice", JSON.stringify(varRow && varRow.details));
+  await mockRequest("PUT", "/settings/notification-texts", {user_created: {sms: "Hi {nope} %nope% {{nope}}"}});
+  await mockRequest("POST", "/users", {email: "lit@example.com", password: "password123", role: "viewer"});
   const litRows = await mockRequest("GET", "/audit-logs?channel=sms&skip=0&limit=5");
-  const litRow = (litRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "license_created" && r.details.text === "Hi {nope} %nope% {{nope}}");
+  const litRow = (litRows.items || []).find((r) => r.action === "notify.sms_sent" && r.details && r.details.event === "user_created" && r.details.text === "Hi {nope} %nope% {{nope}}");
   check("unknown placeholders stay literal in all three syntaxes", !!litRow && litRow.details.mode === "webservice", JSON.stringify(litRow && litRow.details));
 
   // 36. v3.0.15: IPPanel demo mocks — the full /api/ippanel/* surface.
@@ -1121,13 +1038,12 @@ function check(name, cond, extra) {
   // v3.0.35: universal 3-system date picker — integration wiring.
   const calendarSystemSrc = fs.readFileSync(path.join(__dirname, "..", "src", "calendarSystem.js"), "utf8");
   const calendarEventsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "CalendarEvents.js"), "utf8");
-  const licenseListSrc = fs.readFileSync(path.join(__dirname, "..", "src", "views", "LicenseList.js"), "utf8");
   check("Settings has a Display calendar section with all three options", settingsPageSrc.includes("DisplayCalendarSection") && settingsPageSrc.includes('data-testid="display-calendar-section"') && settingsPageSrc.includes("display-calendar-${s}") && settingsPageSrc.includes('["jalali", "gregorian", "hijri"]'));
   check("displayCalendar i18n keys exist in en + fa", translationsSrc.includes('"displayCalendar": "Display calendar"') && translationsSrc.includes('"displayCalendar": "تقویم نمایشی"') && translationsSrc.includes('"displayCalendarHint": "Your own display calendar') && translationsSrc.includes('"displayCalendarHint": "تقویم نمایشی خودتان'));
   check("calendar-system provider reads server calendar_system with the lmp.calendar.system fallback", calendarSystemSrc.includes('get("/users/me/preferences")') && calendarSystemSrc.includes('put("/users/me/preferences", {key: "calendar_system"') && calendarSystemSrc.includes("lmp.calendar.system"));
   check("calendar events page wires the DatePicker with the display system", calendarEventsSrc.includes('testId="calendar-events-date"') && calendarEventsSrc.includes("initialSystem={calendarSystem}") && !calendarEventsSrc.includes('type="date"'));
   check("IPPanel wires the DatePicker for birth date and send time", ippanelSrc.includes('testId="ippanel-birth-date"') && ippanelSrc.includes('testId="ippanel-send-date"') && ippanelSrc.includes('data-testid="ippanel-send-time"') && !ippanelSrc.includes('type="datetime-local"') && !ippanelSrc.includes('type="date"'));
-  check("license list renders dates in the display system", licenseListSrc.includes("formatDateInSystem(license.created_at, calendarSystem, lang)") && licenseListSrc.includes("formatDateInSystem(editing.expires_at, calendarSystem, lang)") && !licenseListSrc.includes("formatDate("));
+  check("menu has no licenses/downloads/api-keys items", !layoutSrc.includes("/admin/licenses") && !layoutSrc.includes("/admin/downloads") && !layoutSrc.includes("/admin/api-keys"));
 
   // Login SMS settings (phone login) — at the end on purpose: the
   // PUTs below append audit rows, and the audit-log seed check
@@ -1588,6 +1504,153 @@ function check(name, cond, extra) {
   try { await mockRequest("GET", "/jibit/balances"); } catch (e) { jibitMgr403 = e.status === 403; }
   check("manager without jibit:read gets 403", jibitMgr403);
   await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+
+  // Products round (2026-12-15): type/locks/periods/files/currency.
+  const priced = await mockRequest("GET", "/products?has_periods=true");
+  check("products has_periods filter", priced.length >= 2 && priced.every((p) => p.period_count > 0 && p.periods.length > 0), JSON.stringify(priced.map((p) => p.name)));
+  const searched = await mockRequest("GET", "/products?search=cloudpanel");
+  check("products text search", searched.length === 1 && searched[0].product_type === "license", JSON.stringify(searched.map((p) => p.name)));
+  const newPeriod = await mockRequest("POST", "/products/3/periods", {cycle: "custom", duration_days: 45, price: 70000});
+  check("product period create (custom days)", newPeriod.cycle === "custom" && newPeriod.duration_days === 45 && newPeriod.price === 70000, JSON.stringify(newPeriod));
+  const periodList = await mockRequest("GET", "/products/3/periods");
+  check("product period list", periodList.some((row) => row.id === newPeriod.id));
+  await mockRequest("DELETE", `/products/3/periods/${newPeriod.id}`);
+  const seedFiles = await mockRequest("GET", "/products/1/files");
+  check("product version files seeded", seedFiles.length >= 1 && seedFiles[0].version_label === "1.2.0", JSON.stringify(seedFiles));
+  const newFile = await mockRequest("POST", "/products/3/files", {version_label: "2.0.0", filename: "helpdesk-2.0.0.zip", size_bytes: 1024});
+  check("product version file upload (metadata)", newFile.original_filename === "helpdesk-2.0.0.zip" && newFile.size_bytes === 1024, JSON.stringify(newFile));
+  await mockRequest("DELETE", `/products/3/files/${newFile.id}`);
+  let badFile400 = false;
+  try { await mockRequest("POST", "/products/3/files", {version_label: "x", filename: "shell.php", size_bytes: 1}); } catch (e) { badFile400 = e.status === 400; }
+  check("product version file rejects script types", badFile400);
+  await mockRequest("PUT", "/settings/system_currency", {value: "rial"});
+  const currencyNow = await mockRequest("GET", "/settings/system_currency");
+  check("system currency setting", currencyNow.value === "rial", JSON.stringify(currencyNow));
+  await mockRequest("PUT", "/settings/system_currency", {value: "toman"});
+  // Manager (no products:pricing/files by default) sees no prices/files.
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  const mgrProducts = await mockRequest("GET", "/products");
+  check("manager sees period counts but no prices", mgrProducts.every((p) => p.periods.length === 0) && mgrProducts.some((p) => p.period_count > 0));
+  let mgrFiles403 = false;
+  try { await mockRequest("GET", "/products/1/files"); } catch (e) { mgrFiles403 = e.status === 403; }
+  check("manager without products:files gets 403", mgrFiles403);
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+  // ---- Customers (کاربران round) ------------------------------------------
+  const custList = await mockRequest("GET", "/customers?skip=0&limit=10");
+  check("customers seeded (4) with age + group name", custList.total === 4 && custList.items.length === 4 && custList.items.some((c) => c.age > 0) && custList.items.some((c) => c.group_name === "ویژه"), JSON.stringify(custList && custList.total));
+  const custSearch = await mockRequest("GET", "/customers?search=" + encodeURIComponent("سارا"));
+  check("customers search filters", custSearch.length === 1 && custSearch[0].full_name === "سارا محمدی");
+  const custFilter = await mockRequest("GET", "/customers?status=suspended&mobile_verified=true");
+  check("customers status+verified filters", custFilter.length === 1 && custFilter[0].shahkar_status === "not_matched");
+  const custGroups = await mockRequest("GET", "/customers/groups");
+  check("customer groups seeded with counts", custGroups.length === 2 && custGroups[0].customers_count >= 1);
+  const custCreated = await mockRequest("POST", "/customers", {full_name: "کاربر آزمایشی", email: "check@example.com", mobile: "09123334444", national_code: "0499370899", permissions: {portal_login: true}});
+  check("customer create", custCreated.id > 4 && custCreated.permissions.portal_login === true && custCreated.mobile_verified === false);
+  let custDup409 = false;
+  try { await mockRequest("POST", "/customers", {full_name: "تکراری", email: "check@example.com"}); } catch (e) { custDup409 = e.status === 409; }
+  check("customer duplicate email 409", custDup409);
+  const custUpdated = await mockRequest("PUT", `/customers/${custCreated.id}`, {status: "inactive", father_name: "پدر"});
+  check("customer update", custUpdated.status === "inactive" && custUpdated.father_name === "پدر");
+  const custPostal = await mockRequest("POST", "/customers/postal-lookup", {postal_code: "1234567890"});
+  check("customer postal lookup maps address", custPostal.address.province === "تهران" && custPostal.address.plaque === "۱۲");
+  await mockRequest("POST", `/customers/${custCreated.id}/mobile/send-otp`, {});
+  let custOtpBad = false;
+  try { await mockRequest("POST", `/customers/${custCreated.id}/mobile/confirm`, {code: "000000"}); } catch (e) { custOtpBad = e.status === 400; }
+  check("customer OTP wrong code 400", custOtpBad);
+  const custOtpOk = await mockRequest("POST", `/customers/${custCreated.id}/mobile/confirm`, {code: "123456"});
+  check("customer OTP confirm + Shahkar matched", custOtpOk.customer.mobile_verified === true && custOtpOk.shahkar.status === "matched");
+  await mockRequest("POST", `/customers/${custCreated.id}/email/send`, {});
+  const custEmailOk = await mockRequest("POST", `/customers/${custCreated.id}/email/confirm`, {code: "123456"});
+  check("customer email confirm", custEmailOk.customer.email_verified === true);
+  const custPw = await mockRequest("POST", `/customers/${custCreated.id}/password`, {new_password: "new-password-1"});
+  check("customer password change, never echoed", custPw.has_password === true && !JSON.stringify(custPw).includes("new-password-1"));
+  const custTotp = await mockRequest("POST", `/customers/${custCreated.id}/2fa/setup`, {});
+  check("customer 2FA setup secret + QR", !!custTotp.secret && custTotp.qr_data_url.startsWith("data:image/png"));
+  const custTotpOn = await mockRequest("POST", `/customers/${custCreated.id}/2fa/enable`, {code: "123456"});
+  check("customer 2FA enable + backup codes", custTotpOn.customer.totp_enabled === true && custTotpOn.backup_codes.length === 8);
+  const custTotpOff = await mockRequest("POST", `/customers/${custCreated.id}/2fa/disable`, {});
+  check("customer 2FA disable", custTotpOff.customer.totp_enabled === false);
+  check("customers permissions catalogued", ["customers:read", "customers:create", "customers:update", "customers:delete", "customers:verify"].every((perm) => permArr.includes(perm)));
+  const custSettings = await mockRequest("GET", "/settings");
+  check("customer SMS settings seeded", custSettings.customer_sms_text.includes("%code%"));
+  const custEmailCfg = await mockRequest("GET", "/settings/email-config");
+  check("customer email template present", !!custEmailCfg.templates.customer_email_verification);
+  const custDeleted = await mockRequest("DELETE", `/customers/${custCreated.id}`);
+  check("customer delete", custDeleted.message.includes("deleted"));
+  const custLegalList = await mockRequest("GET", "/customers?customer_type=legal");
+  check("customers legal type filter + company seed", custLegalList.length === 1 && custLegalList[0].company_name === "شرکت نمونه" && custLegalList[0].company_state === "فعال");
+  const custLegalLookup = await mockRequest("POST", "/customers/legal-lookup", {legal_national_code: "10300000001"});
+  check("customer legal lookup maps company", custLegalLookup.active === true && custLegalLookup.company.company_name === "شرکت نمونه" && custLegalLookup.company.economic_code === "411234567890");
+  let custLegalInactive = false;
+  try {
+    await mockRequest("POST", "/customers", {full_name: "نماینده", customer_type: "legal", legal_national_code: "10300000001", economic_code: "411234567891", company_name: "شرکت منحل", company_state: "منحل شده"});
+  } catch (e) { custLegalInactive = e.status === 400 && e.message.includes("فعال"); }
+  check("customer legal inactive company rejected", custLegalInactive);
+  const custLegalCreated = await mockRequest("POST", "/customers", {full_name: "نماینده شرکت", customer_type: "legal", legal_national_code: "10300000001", economic_code: "411234567891", company_name: "شرکت آزمایشی", company_state: "فعال"});
+  check("customer legal create active company", custLegalCreated.customer_type === "legal" && custLegalCreated.company_name === "شرکت آزمایشی");
+  await mockRequest("DELETE", `/customers/${custLegalCreated.id}`);
+  // Manager holds no customers:* permission (default none).
+  await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
+  let custMgr403 = false;
+  try { await mockRequest("GET", "/customers"); } catch (e) { custMgr403 = e.status === 403; }
+  check("manager without customers:read gets 403", custMgr403);
+
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+  // Tickets round: departments + tickets CRUD/thread/stats/permissions.
+  const depts = await mockRequest("GET", "/departments");
+  check("departments seeded bilingual with counts", depts.length === 3 && depts[0].name_fa && depts[0].ticket_count === 2, JSON.stringify(depts.length));
+  const activeDepts = await mockRequest("GET", "/departments?active_only=true");
+  check("active departments filter", activeDepts.length === 2);
+  const ticketStats = await mockRequest("GET", "/tickets/stats");
+  check("ticket stats", ticketStats.total === 3 && ticketStats.open === 1 && ticketStats.unread === 1 && ticketStats.urgent_open === 1, JSON.stringify(ticketStats));
+  const ticketList = await mockRequest("GET", "/tickets?skip=0&limit=100&status=open");
+  check("ticket list filter + pagination shape", ticketList.total === 1 && ticketList.items[0].id === 1);
+  const newTicket = await mockRequest("POST", "/tickets", {subject: "Demo ticket", message: "Hello", customer_name: "Demo Customer", department_id: 1});
+  check("ticket create defaults to department priority", newTicket.priority === "high" && newTicket.messages.length === 1, JSON.stringify(newTicket.priority));
+  const note = await mockRequest("POST", `/tickets/${newTicket.id}/messages`, {body: "internal", is_internal_note: true, notify_sms: true});
+  check("internal note has no notification", note.is_internal_note === true && note.notification_status === null);
+  const reply = await mockRequest("POST", `/tickets/${newTicket.id}/messages`, {body: "answer", notify_email: true});
+  check("reply notify without contact recorded", reply.notification_status === "email:no_contact", JSON.stringify(reply.notification_status));
+  const afterReply = await mockRequest("GET", `/tickets/${newTicket.id}`);
+  check("reply moves ticket to answered", afterReply.status === "answered" && afterReply.messages.length === 3);
+  const att = await mockRequest("POST", `/tickets/${newTicket.id}/attachments`, {filename: "note.txt", size_bytes: 10, message_id: reply.id});
+  check("demo attachment metadata stored", att.filename === "note.txt" && att.message_id === reply.id);
+  let badAtt = false;
+  try { await mockRequest("POST", `/tickets/${newTicket.id}/attachments`, {filename: "evil.svg", size_bytes: 10}); } catch (e) { badAtt = e.status === 400; }
+  check("demo attachment type rejected", badAtt);
+  await mockRequest("PUT", `/tickets/${newTicket.id}`, {status: "closed"});
+  let closedReply = false;
+  try { await mockRequest("POST", `/tickets/${newTicket.id}/messages`, {body: "late"}); } catch (e) { closedReply = e.status === 400; }
+  check("closed ticket reply rejected", closedReply);
+  await mockRequest("DELETE", `/tickets/${newTicket.id}`);
+  let deptGuard = false;
+  try { await mockRequest("DELETE", "/departments/1"); } catch (e) { deptGuard = e.status === 400; }
+  check("department with tickets delete guard", deptGuard);
+  check("ticket permissions catalogued", ["tickets:read", "tickets:create", "tickets:reply", "tickets:update", "tickets:delete", "departments:read", "departments:write", "departments:delete"].every((p) => permArr.includes(p)));
+  await mockRequest("POST", "/auth/login", {email: "viewer@demo.com"});
+  let viewerTickets403 = false;
+  try { await mockRequest("GET", "/tickets"); } catch (e) { viewerTickets403 = e.status === 403; }
+  check("viewer without tickets:read gets 403", viewerTickets403);
+  await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+
+  // Finance round: carts/orders/invoices/transactions/reports.
+  const finOrders = await mockRequest("GET", "/orders?skip=0&limit=50");
+  check("finance orders seeded with totals", finOrders.length >= 2 && finOrders.some((o) => o.total === 135000), JSON.stringify(finOrders.map((o) => o.total)));
+  const finCart = await mockRequest("POST", "/carts", {customer_id: 1, items: [{product_name: "خدمت", quantity: 1, unit_price: 100000}]});
+  check("finance cart group discount", finCart.total === 90000, JSON.stringify(finCart.total));
+  const finOrder = await mockRequest("POST", `/carts/${finCart.id}/convert`);
+  check("finance cart converts to order", finOrder.status === "pending" && finOrder.total === 90000);
+  const finPaid = await mockRequest("POST", `/orders/${finOrder.id}/mark-paid`);
+  check("finance order mark paid", finPaid.payment_status === "paid");
+  const finServices = await mockRequest("GET", "/customer-services?customer_id=1");
+  check("finance services provisioned", finServices.length >= 2, JSON.stringify(finServices.length));
+  const finInvoice = await mockRequest("POST", "/invoices", {order_id: finOrder.id, kind: "official"});
+  check("finance official invoice VAT", finInvoice.vat_amount === 9000 && finInvoice.total === 99000, JSON.stringify(finInvoice));
+  const finTx = await mockRequest("POST", "/transactions", {kind: "income", amount: 99000, customer_id: 1, order_id: finOrder.id});
+  check("finance transaction created", finTx.amount === 99000);
+  const finReport = await mockRequest("GET", "/financial-reports?granularity=month");
+  check("finance shamsi report", finReport.totals.paid_amount >= 99000 && finReport.rows.length >= 1, JSON.stringify(finReport.totals));
+  check("finance permissions catalogued", ["orders:read", "invoices:create", "finance:write", "reports:read"].every((p) => permArr.includes(p)));
 
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);

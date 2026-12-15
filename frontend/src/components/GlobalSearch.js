@@ -8,8 +8,7 @@ import {useAnimatedOpen} from "../utils/useAnimatedOpen";
 import {useDismissOnOutsideOrEscape} from "../utils/useDismiss";
 import "./GlobalSearch.css";
 
-/** Global search in the header (v2.3): searches licenses (key/customer),
- * products and users in one call. Dropdown results, click navigates,
+/** Global search in the header (v2.3): searches products and users in one call. Dropdown results, click navigates,
  * keyboard navigable (↑/↓ + Enter + Esc). */
 function GlobalSearch() {
   const {t} = useLanguage();
@@ -19,20 +18,19 @@ function GlobalSearch() {
   const showDropdown = open && query.trim().length >= 2;
   const {visible: dropdownVisible, closing: dropdownClosing} = useAnimatedOpen(showDropdown);
   const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState({licenses: [], products: [], users: []});
+  const [results, setResults] = useState({products: [], users: []});
   const [active, setActive] = useState(0);
   const rootRef = useRef(null);
   const timerRef = useRef(null);
 
   const flat = [
-    ...results.licenses.map((r) => ({...r, group: "licenses"})),
     ...results.products.map((r) => ({...r, group: "products"})),
     ...results.users.map((r) => ({...r, group: "users"})),
   ];
 
   const runSearch = useCallback((q) => {
     if (!q || q.trim().length < 2) {
-      setResults({licenses: [], products: [], users: []});
+      setResults({products: [], users: []});
       setLoading(false);
       return;
     }
@@ -40,20 +38,19 @@ function GlobalSearch() {
     get(`/search?q=${encodeURIComponent(q.trim())}`)
       .then((data) => {
         setResults({
-          licenses: data.licenses || [],
           products: data.products || [],
           users: data.users || [],
         });
         setActive(0);
       })
-      .catch(() => setResults({licenses: [], products: [], users: []}))
+      .catch(() => setResults({products: [], users: []}))
       .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     if (query.trim().length < 2) {
-      setResults({licenses: [], products: [], users: []});
+      setResults({products: [], users: []});
       setLoading(false);
       return undefined;
     }
@@ -89,7 +86,7 @@ function GlobalSearch() {
 
   const groupLabel = (g) => t(`search.${g}`);
   const groupIcon = (g) =>
-    g === "licenses" ? "🔑" : g === "products" ? "📦" : "👤";
+    g === "products" ? "📦" : "👤";
 
   return (
     <div className="global-search" ref={rootRef}>
@@ -110,7 +107,7 @@ function GlobalSearch() {
             type="button"
             className="global-search-clear"
             aria-label={t("common.clear")}
-            onClick={() => { setQuery(""); setResults({licenses: [], products: [], users: []}); }}
+            onClick={() => { setQuery(""); setResults({products: [], users: []}); }}
           >×</button>
         )}
       </div>
@@ -119,7 +116,7 @@ function GlobalSearch() {
           {flat.length === 0 && !loading && (
             <div className="global-search-empty">{t("search.noResults")}</div>
           )}
-          {["licenses", "products", "users"].map((g) => (
+          {["products", "users"].map((g) => (
             results[g] && results[g].length > 0 ? (
               <div key={g} className="global-search-group">
                 <div className="global-search-group-label">{groupLabel(g)}</div>

@@ -215,8 +215,8 @@ def test_search_handles_injection_payloads_as_plain_strings(client, auth_headers
         data = resp.json()
         assert data["products"] == [], payload
     # A literal "%" must not match every row either.
-    resp = client.get("/api/licenses", params={"search": "%"}, headers=auth_headers)
-    assert resp.status_code == 200 and resp.json() == []
+    resp = client.get("/api/search", params={"q": "%"}, headers=auth_headers)
+    assert resp.status_code == 200 and resp.json() == {"products": [], "users": []}
 
 
 def test_xss_string_is_stored_verbatim_not_executed(client, auth_headers):
@@ -287,34 +287,22 @@ def test_avatar_rejects_svg_and_oversized_uploads(client, auth_headers):
 
 
 # --- API keys ------------------------------------------------------------------
-def test_single_use_api_key_twice(client, auth_headers):
-    resp = client.post(
-        "/api/api-keys",
-        json={"access_rights": ["get_license_info"], "single_use": True},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 201, resp.text
-    plain = resp.json()["plain_key"]
-    assert client.get("/api/api-keys/check-access", headers={"api-key": plain}).status_code == 200
-    second = client.get("/api/api-keys/check-access", headers={"api-key": plain})
-    assert second.status_code == 403, second.text
-
-
-def test_blacklisted_domain_blocked_on_validate_and_check_access(client, auth_headers):
+def test_blacklisted_domain_blocked_on_validate(client, auth_headers):
     resp = client.post(
         "/api/blacklist",
         json={"type": "domain", "value": "evil.example"},
         headers=auth_headers,
     )
     assert resp.status_code == 201, resp.text
-    assert (
-        client.get(
-            "/api/api-keys/check-access",
-            params={"domain": "evil.example"},
-            headers={"api-key": "lmp_doesnotmatter"},
-        ).status_code
-        == 403
+    # Public validate: blacklisted domain is blocked before key lookup.
+    resp = client.post(
+        "/api/licenses/validate",
+        json={"key": "ANY-KEY-0001", "domain": "evil.example"},
     )
+    assert resp.status_code == 200
+    assert resp.json()["valid"] is False
+    assert resp.json()["detail"] == "blocked: blacklisted"
+    assert resp.json()["license"] is None
     # The blacklist service itself: an IP entry blocks that IP.
     resp = client.post(
         "/api/blacklist",

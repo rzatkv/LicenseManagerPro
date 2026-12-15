@@ -270,7 +270,7 @@ function AuditLogs() {
               for viewer-role accounts (same as a stripped license key);
               render the null as the translated Hidden/پنهان instead of
               a bare null, so the viewer sees the key is hidden. */}
-          <pre className="audit-details-pre">{selected.details ? JSON.stringify(selected.details, (k, v) => ((k === "key" || k === "license_key") && v === null ? t("licenses.keyHidden") : v), 2) : "-"}</pre>
+          <pre className="audit-details-pre">{selected.details ? JSON.stringify(selected.details, (k, v) => ((k === "key" || k === "license_key") && v === null ? t("common.keyHidden") : v), 2) : "-"}</pre>
           <div className="row-actions modal-actions">
             <button className="btn-danger" onClick={() => { const id = selected.id; setSelected(null); setPendingDelete(id); }}>{t("common.delete")}</button>
           </div>

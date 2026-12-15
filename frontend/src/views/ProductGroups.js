@@ -34,6 +34,7 @@ function ProductGroups() {
     const [groupForm, setGroupForm] = useState(emptyGroupForm);
     const [groupBusy, setGroupBusy] = useState(false);
     const [editingGroupId, setEditingGroupId] = useState(null);
+    const [search, setSearch] = useState("");
     const [pendingGroupDelete, setPendingGroupDelete] = useState(null);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
@@ -148,13 +149,19 @@ function ProductGroups() {
 
             <div className="groups-card glass-card">
                 <h3>{t("groups.title")}</h3>
+                <div className="search-wrap">
+                    <input type="text" className="search-input" placeholder={t("groups.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} />
+                </div>
                 {loading ? (
                     <p className="dashboard-empty">{t("common.loading")}</p>
                 ) : groups.length === 0 ? (
                     <EmptyState title={t("groups.noGroups")} />
                 ) : (
                     <ul className="groups-list">
-                        {groups.map((g) => (
+                        {groups.filter((g) => {
+                            const q = search.trim().toLowerCase();
+                            return !q || (g.name || "").toLowerCase().includes(q) || (g.slug || "").toLowerCase().includes(q);
+                        }).map((g) => (
                             <li key={g.id}>
                                 <span className="group-color-dot" style={{background: g.color || "#7B6CFF"}} />
                                 <span className="group-name">{g.name}</span>

@@ -39,7 +39,6 @@ from services.audit import log_audit
 from utils import rate_limit
 from utils.auth import get_current_user
 from services.settings import get_all_settings, get_setting_default, update_setting
-from utils.module_auth import require_actor
 from utils.permissions import require_permission
 
 logger = logging.getLogger(__name__)
@@ -86,9 +85,9 @@ def get_maintenance_status(db: Session = Depends(get_db)):
 @router.get("/info", response_model=SystemInfoResponse)
 def get_system_info(
     db: Session = Depends(get_db),
-    # v2.3: admin JWT, or a module key (system:read) — the modules' Test
-    # connection calls this endpoint.
-    _actor=Depends(require_actor(jwt_perm="*", module_scope="system:read")),
+    # Admin panel only (JWT + "*"); module-key access was removed
+    # 2026-12-15 with the rest of the external API.
+    _actor=Depends(require_permission("*")),
 ):
     settings = get_all_settings(db)
     engine_name, db_version = _database_version(db)

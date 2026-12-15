@@ -27,10 +27,6 @@ SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
 
-# Fallback daily request limit for API-key validation (can be overridden
-# per deployment by the "daily_request_limit" system setting).
-DAILY_REQUEST_LIMIT = int(os.getenv("DAILY_REQUEST_LIMIT", "100"))
-
 # Comma-separated list of origins allowed to call the API (the React dev
 # server runs on http://localhost:3000).
 CORS_ORIGINS = [
@@ -45,7 +41,7 @@ CORS_ORIGINS = [
 APP_VERSION = os.getenv("APP_VERSION", "3.0.16")
 
 # GitHub repo used by the self-update check (GET /api/system/update-check)
-# and the module version manifest (GET /api/downloads/versions).
+# and the panel news feed.
 GITHUB_REPO = os.getenv("GITHUB_REPO", "rzatkv/LicenseManagerPro")
 
 # GitHub API hosts (overridable for tests: point them at a local stub

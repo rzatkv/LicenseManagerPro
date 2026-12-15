@@ -11,6 +11,8 @@ write path — every date the panel sends arrives as Gregorian ISO and
 is stored verbatim. Anchor dates (AutoDS round): 2026-12-03 Gregorian
 = 1405-09-12 Jalali = 1448-06-23 Hijri.
 """
+
+from conftest import create_license_record
 from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
 
@@ -152,15 +154,10 @@ def test_jalali_looking_string_is_not_converted(client, auth_headers):
 def test_license_expiry_is_gregorian_day_count(client, auth_headers):
     """Licenses take no date string at all — only expires_in_days —
     and the stored expiry is UTC-now plus that many Gregorian days."""
-    resp = client.post(
-        "/api/licenses",
-        json={"product": "Test Product", "expires_in_days": 30},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 201, resp.text
+    lic = create_license_record(product="Test Product", expires_in_days=30)
     expected = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
-    assert resp.json()["expires_at"][:10] == expected
+    assert lic["expires_at"][:10] == expected
     # Sanity: the stored date is a Gregorian calendar date, not a
     # converted one — it equals today + 30 in the same system the
     # client sent the day count in.
-    assert date_type.fromisoformat(resp.json()["expires_at"][:10]).isoformat() == expected
+    assert date_type.fromisoformat(lic["expires_at"][:10]).isoformat() == expected

@@ -10,6 +10,8 @@ from models import Product
 from services.webhooks import dispatch_webhook
 
 
+from conftest import create_license_record
+
 def _mock_client(status_code=200, text="ok"):
     """A mock httpx.Client (context manager) returning a canned response."""
     mock_response = MagicMock()
@@ -153,39 +155,24 @@ def test_check_expiring_notifies_soon_but_not_later(client, auth_headers):
     product = _create_product(client, auth_headers)
     mock_client = _mock_client()
     with patch("services.webhooks.httpx.Client", return_value=mock_client):
-        # License expiring in 3 days (inside the 7-day window).
-        soon = client.post(
-            "/api/licenses",
-            json={"product_id": product["id"], "billing_cycle": "monthly"},
-            headers=auth_headers,
-        ).json()
-        client.put(
-            f"/api/licenses/{soon['id']}",
-            json={"expires_in_days": 3},
-            headers=auth_headers,
-        )
-        # License expiring in 30 days (outside the window).
-        later = client.post(
-            "/api/licenses",
-            json={"product_id": product["id"], "billing_cycle": "monthly"},
-            headers=auth_headers,
-        ).json()
-        client.put(
-            f"/api/licenses/{later['id']}",
-            json={"expires_in_days": 30},
-            headers=auth_headers,
-        )
-        # Already-expired license.
-        gone = client.post(
-            "/api/licenses",
-            json={"product_id": product["id"], "billing_cycle": "monthly"},
-            headers=auth_headers,
-        ).json()
-        client.put(
-            f"/api/licenses/{gone['id']}",
-            json={"expires_in_days": -1},
-            headers=auth_headers,
-        )
+        # Licenses expiring in 3 / 30 days and already expired, seeded
+        # through the service layer (no license CRUD over HTTP anymore).
+        from datetime import timedelta
+
+        from models import License
+        from database import utcnow
+
+        for days in (3, 30, -1):
+            lic = create_license_record(
+                product_id=product["id"], billing_cycle="monthly"
+            )
+            db = SessionLocal()
+            try:
+                row = db.query(License).filter(License.id == lic["id"]).first()
+                row.expires_at = utcnow() + timedelta(days=days)
+                db.commit()
+            finally:
+                db.close()
 
         response = client.post(
             "/api/system/check-expiring?days=7", headers=auth_headers

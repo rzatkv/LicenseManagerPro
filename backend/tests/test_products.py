@@ -1,5 +1,7 @@
 """Product tests: CRUD, cycle validation, delete guard, webhook fields."""
 
+from conftest import create_license_record
+
 
 def _create_product(client, auth_headers, **overrides):
     body = {
@@ -84,12 +86,7 @@ def test_webhook_fields_saved(client, auth_headers):
 
 def test_delete_product_blocked_when_licenses_exist(client, auth_headers):
     product = _create_product(client, auth_headers)
-    response = client.post(
-        "/api/licenses",
-        json={"product_id": product["id"], "billing_cycle": "monthly"},
-        headers=auth_headers,
-    )
-    assert response.status_code == 201, response.text
+    create_license_record(product_id=product["id"], billing_cycle="monthly")
 
     response = client.delete(f"/api/products/{product['id']}", headers=auth_headers)
     assert response.status_code == 400

@@ -1,7 +1,7 @@
 """Pydantic v2 request/response schemas."""
 import json
 from datetime import date as date_type, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, field_validator
 
@@ -139,91 +139,9 @@ class UserResponse(BaseModel):
 
 # --- API keys ---------------------------------------------------------------
 
-class AccessResponse(BaseModel):
-    access_rights: list[str]
 
 
-class AddApiKeyRequest(BaseModel):
-    key: str | None = Field(
-        default=None,
-        min_length=10,
-        max_length=255,
-        description="API key value; generated server-side when omitted",
-    )
-    access_rights: list[str] | None = Field(
-        default=None,
-        description="List of access rights (defaults to the module preset for module keys)",
-    )
-    # v2.3 scopes: [] = legacy key; ["module"] = module preset.
-    scopes: list[str] = Field(default_factory=list)
-    # v2.3: when true, calls with this key must be HMAC-signed.
-    require_signed_requests: bool = False
-    expires_in_days: int | None = Field(default=None, description="Days until expiry")
-    associated_ip: str | None = None
-    associated_domain: str | None = None
-    associated_directory: str | None = None
-    single_use: bool = False
 
-
-class UpdateApiKeyRequest(BaseModel):
-    access_rights: list[str] | None = None
-    scopes: list[str] | None = None
-    require_signed_requests: bool | None = None
-    expires_in_days: int | None = None
-    associated_ip: str | None = None
-    associated_domain: str | None = None
-    associated_directory: str | None = None
-    single_use: bool | None = None
-
-
-class ApiKeyResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    # v2.3: the display PREFIX only (e.g. "lmp_a1b2c3d4") — never the
-    # secret. The full secret is returned once, at creation/rotation,
-    # in `plain_key`.
-    key: str
-    access_rights: list[str]
-    scopes: list[str] = Field(default_factory=list)
-    require_signed_requests: bool = False
-    plain_key: str | None = Field(
-        default=None, description="Full secret, present only on create/rotate"
-    )
-    expires_at: datetime | None = None
-    associated_ip: str | None = None
-    associated_domain: str | None = None
-    associated_directory: str | None = None
-    single_use: bool
-    consumed: bool = False
-    created_at: datetime | None = None
-
-    @field_validator("access_rights", mode="before")
-    @classmethod
-    def _split_rights(cls, value):
-        # Stored as a comma-separated string in the database.
-        if isinstance(value, str):
-            return [part for part in value.split(",") if part]
-        return value
-
-    @field_validator("scopes", mode="before")
-    @classmethod
-    def _parse_scopes(cls, value):
-        # Stored as a JSON list in the database.
-        if isinstance(value, str):
-            import json
-
-            try:
-                parsed = json.loads(value or "[]")
-            except ValueError:
-                return []
-            return parsed if isinstance(parsed, list) else []
-        return value
-
-
-class ApiKeyListResponse(BaseModel):
-    total: int
-    api_keys: list[ApiKeyResponse]
 
 
 # --- Product groups (v2.2) ------------------------------------------------
@@ -303,24 +221,55 @@ class NotificationsListResponse(BaseModel):
 # --- License activations + reissue (v2.2) ---------------------------------
 
 
-class LicenseActivationCreateRequest(BaseModel):
-    fingerprint: str = Field(..., description="Machine/install fingerprint (domain, IP or install path)")
-    label: str | None = None
-
-
-class LicenseActivationResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    license_id: int
-    fingerprint: str
-    label: str | None = None
-    created_at: datetime
 
 
 # --- Products (v2.0) ------------------------------------------------------
 
 BILLING_CYCLES = ["monthly", "quarterly", "semiannual", "annual", "biennial", "lifetime"]
+
+# Period cycles: the six billing cycles plus "custom" (duration_days).
+PERIOD_CYCLES = BILLING_CYCLES + ["custom"]
+
+
+class ProductPeriodRequest(BaseModel):
+    """One priced period. `price` is a whole amount in the system
+    currency (system_currency setting), stored as entered — switching
+    the currency setting never converts stored amounts."""
+
+    cycle: str = Field(..., description="monthly|quarterly|semiannual|annual|biennial|lifetime|custom")
+    duration_days: int | None = Field(default=None, ge=1, le=36500)
+    label: str | None = Field(default=None, max_length=255)
+    price: int = Field(default=0, ge=0)
+    is_active: bool = True
+    sort_order: int = 0
+
+
+class ProductPeriodResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int
+    cycle: str
+    duration_days: int | None = None
+    label: str | None = None
+    price: int = 0
+    is_active: bool = True
+    sort_order: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProductFileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int
+    version_label: str
+    original_filename: str
+    content_type: str | None = None
+    size_bytes: int = 0
+    uploaded_by: str | None = None
+    created_at: datetime
 
 
 class ProductCreateRequest(BaseModel):
@@ -328,6 +277,8 @@ class ProductCreateRequest(BaseModel):
     slug: str | None = None
     description: str | None = None
     status: str = "active"
+    # Extensible product type; only "license" exists today.
+    product_type: str = "license"
     billing_cycles: list[str] = Field(..., description="Non-empty subset of the six cycles")
     webhook_url: str | None = None
     webhook_events: list[str] = Field(default_factory=list)
@@ -336,6 +287,15 @@ class ProductCreateRequest(BaseModel):
     key_prefix: str | None = None
     key_segments: int = Field(default=4, ge=1, le=8)
     key_segment_length: int = Field(default=4, ge=2, le=8)
+    # Unique-part character count; when set, keys are
+    # "<prefix>-<unique part>" with exactly this many characters.
+    license_key_length: int | None = Field(default=None, ge=4, le=64)
+    lock_ip: bool = True
+    lock_domain: bool = True
+    lock_install_path: bool = True
+    user_can_view_install_path: bool = False
+    # Priced periods (needs the products:pricing permission).
+    periods: list[ProductPeriodRequest] | None = None
     max_reissues: int | None = Field(default=None, ge=0)
     # v2.3: per-product license-security overrides (same keys as the
     # global LicenseSecurityConfig); keys present here override global.
@@ -350,6 +310,7 @@ class ProductUpdateRequest(BaseModel):
     slug: str | None = None
     description: str | None = None
     status: str | None = None
+    product_type: str | None = None
     billing_cycles: list[str] | None = None
     webhook_url: str | None = None
     webhook_events: list[str] | None = None
@@ -358,6 +319,13 @@ class ProductUpdateRequest(BaseModel):
     key_prefix: str | None = None
     key_segments: int | None = Field(default=None, ge=1, le=8)
     key_segment_length: int | None = Field(default=None, ge=2, le=8)
+    license_key_length: int | None = Field(default=None, ge=4, le=64)
+    lock_ip: bool | None = None
+    lock_domain: bool | None = None
+    lock_install_path: bool | None = None
+    user_can_view_install_path: bool | None = None
+    # When sent, replaces ALL periods of the product (products:pricing).
+    periods: list[ProductPeriodRequest] | None = None
     max_reissues: int | None = Field(default=None, ge=0)
     security_overrides: dict | None = None
     notes: str | None = None
@@ -371,6 +339,7 @@ class ProductResponse(BaseModel):
     slug: str
     description: str | None = None
     status: str
+    product_type: str = "license"
     billing_cycles: list[str] = Field(default_factory=list)
     webhook_url: str | None = None
     webhook_events: list[str] = Field(default_factory=list)
@@ -379,6 +348,18 @@ class ProductResponse(BaseModel):
     key_prefix: str | None = None
     key_segments: int = 4
     key_segment_length: int = 4
+    license_key_length: int | None = None
+    lock_ip: bool = True
+    lock_domain: bool = True
+    lock_install_path: bool = True
+    user_can_view_install_path: bool = False
+    # Priced periods; empty for actors without products:pricing
+    # (module keys never see prices). period_count/file_count are
+    # counts only, safe for every actor.
+    periods: list[ProductPeriodResponse] = Field(default_factory=list)
+    period_count: int = 0
+    file_count: int = 0
+    license_count: int = 0
     max_reissues: int | None = None
     security_overrides: dict | None = None
     notes: str | None = None
@@ -504,29 +485,6 @@ class LicenseValidateRequest(BaseModel):
     install_path: str | None = None
 
 
-class LicenseResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    # M8 (v3.0.37): null for viewer-role accounts — the key is stripped
-    # server-side (see serialize_license(hide_key=True)).
-    key: str | None = None
-    product: str
-    product_id: int | None = None
-    billing_cycle: str | None = None
-    allowed_domains: list[str] = Field(default_factory=list)
-    allowed_ips: list[str] = Field(default_factory=list)
-    install_path: str | None = None
-    owner_email: str | None = None
-    status: str  # effective status (expired is derived on read)
-    expires_at: datetime | None = None
-    max_activations: int
-    activations: int
-    reissue_count: int = 0
-    notes: str | None = None
-    created_at: datetime
-    updated_at: datetime
-
 
 class LicenseValidateInfo(BaseModel):
     """The only license fields the PUBLIC validate endpoint returns
@@ -570,20 +528,10 @@ class SystemSettingResponse(BaseModel):
 # --- Dashboard / system -----------------------------------------------------
 
 class DashboardSummaryResponse(BaseModel):
-    apiKeysCount: int
     usersCount: int
-    activeLicenses: int
-    inactiveLicenses: int
+    productsCount: int
 
 
-class DashboardTrendPoint(BaseModel):
-    date: str
-    count: int
-
-
-class DashboardTrendResponse(BaseModel):
-    days: int
-    points: list[DashboardTrendPoint]
 
 
 class SystemInfoResponse(BaseModel):
@@ -680,30 +628,6 @@ class UpdateStartRequest(BaseModel):
     apply: bool = False
 
 
-class DownloadItemResponse(BaseModel):
-    """One downloadable integration module (v2.3)."""
-
-    id: str
-    name: str
-    version: str
-    description: str
-    # Null since 2026-12-15: downloads stream the local ZIP
-    # (zip_url); no external release-asset link.
-    download_url: str | None = None
-    zip_url: str | None = None
-
-
-class ModuleVersionsResponse(BaseModel):
-    """Local vs latest (GitHub manifest) module versions (v2.3).
-
-    One key per module id; the two v2.2 fields stay declared for backward
-    compatibility, the rest arrive via extra="allow".
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    whmcs: dict = Field(default_factory=dict)
-    woocommerce: dict = Field(default_factory=dict)
 
 
 class MessageResponse(BaseModel):
@@ -871,7 +795,7 @@ class BrandingResponse(BaseModel):
     # <meta name="description"> content; empty in storage reads back
     # as the factory default (see routers/auth.py branding()).
     site_meta_description: str = (
-        "License Manager Pro - manage API keys, licenses, users and system settings"
+        "License Manager Pro - product license verification and admin panel"
     )
 
 
@@ -957,7 +881,6 @@ class SearchResultItem(BaseModel):
 
 
 class SearchResponse(BaseModel):
-    licenses: list[SearchResultItem] = Field(default_factory=list)
     products: list[SearchResultItem] = Field(default_factory=list)
     users: list[SearchResultItem] = Field(default_factory=list)
 
@@ -1030,3 +953,401 @@ class CalendarEventResponse(BaseModel):
     date: date_type
     title: str
     description: str | None = None
+
+
+# --- Customers (کاربران, Reza 2026-12-15) -----------------------------------
+# Customers are natural persons managed by admins — DISTINCT from
+# User (admin-panel logins, مدیران). birth_date travels as a Gregorian
+# ISO date; the frontend DatePicker shows/enters it in Shamsi.
+
+class CustomerGroupCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    discount_percent: float = Field(default=0, ge=0, le=100)
+    official_invoice_allowed: bool = True
+
+
+class CustomerGroupUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    discount_percent: float | None = Field(default=None, ge=0, le=100)
+    official_invoice_allowed: bool | None = None
+
+
+class CustomerGroupResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str | None = None
+    customers_count: int = 0
+    discount_percent: float = 0
+    official_invoice_allowed: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class _CustomerFields(BaseModel):
+    full_name: str | None = Field(default=None, max_length=255)
+    father_name: str | None = Field(default=None, max_length=255)
+    birth_date: date_type | None = None
+    email: str | None = Field(default=None, max_length=255)
+    mobile: str | None = Field(default=None, max_length=32)
+    national_code: str | None = Field(default=None, max_length=32)
+    # natural (حقیقی) | legal (حقوقی); for legal customers the
+    # natural-person fields are the company representative.
+    customer_type: str | None = Field(default=None, max_length=20)
+    legal_national_code: str | None = Field(default=None, max_length=32)
+    economic_code: str | None = Field(default=None, max_length=32)
+    company_name: str | None = Field(default=None, max_length=255)
+    company_register_number: str | None = Field(default=None, max_length=64)
+    company_register_date: str | None = Field(default=None, max_length=64)
+    company_registration_unit: str | None = Field(default=None, max_length=255)
+    company_type: str | None = Field(default=None, max_length=128)
+    company_state: str | None = Field(default=None, max_length=128)
+    company_address: str | None = Field(default=None, max_length=4000)
+    company_total_stock: str | None = Field(default=None, max_length=128)
+    company_signature_authority: str | None = Field(default=None, max_length=4000)
+    company_province: str | None = Field(default=None, max_length=255)
+    company_city: str | None = Field(default=None, max_length=255)
+    company_postal_code: str | None = Field(default=None, max_length=32)
+    company_checked_at: datetime | None = None
+    status: str | None = Field(default=None, max_length=32)
+    group_id: int | None = None
+    postal_code: str | None = Field(default=None, max_length=32)
+    province: str | None = Field(default=None, max_length=255)
+    county: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=255)
+    village: str | None = Field(default=None, max_length=255)
+    district: str | None = Field(default=None, max_length=255)
+    street: str | None = Field(default=None, max_length=512)
+    plaque: str | None = Field(default=None, max_length=64)
+    floor: str | None = Field(default=None, max_length=64)
+    address: str | None = Field(default=None, max_length=4000)
+    # Placeholder per-customer permission flags (Reza defines the
+    # real set later): a flat {flag: bool} object.
+    permissions: dict[str, bool] | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+    official_invoice_allowed: bool | None = None
+
+
+class CustomerCreateRequest(_CustomerFields):
+    full_name: str = Field(..., min_length=1, max_length=255)
+    # Optional initial password for the future customer area
+    # (hashed server-side, never returned).
+    password: str | None = Field(default=None, min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def _password_length(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _validate_password_length(value)
+
+
+class CustomerUpdateRequest(_CustomerFields):
+    pass
+
+
+class CustomerResponse(BaseModel):
+    """Rich customer detail (list rows use the same shape). Secrets
+    (password hash, TOTP secret, pending codes) are NEVER included."""
+
+    id: int
+    full_name: str
+    father_name: str | None = None
+    birth_date: date_type | None = None
+    age: int | None = None
+    email: str | None = None
+    mobile: str | None = None
+    national_code: str | None = None
+    customer_type: str = "natural"
+    legal_national_code: str | None = None
+    economic_code: str | None = None
+    company_name: str | None = None
+    company_register_number: str | None = None
+    company_register_date: str | None = None
+    company_registration_unit: str | None = None
+    company_type: str | None = None
+    company_state: str | None = None
+    company_address: str | None = None
+    company_total_stock: str | None = None
+    company_signature_authority: str | None = None
+    company_province: str | None = None
+    company_city: str | None = None
+    company_postal_code: str | None = None
+    company_checked_at: datetime | None = None
+    status: str = "active"
+    group_id: int | None = None
+    group_name: str | None = None
+    official_invoice_allowed: bool | None = None
+    postal_code: str | None = None
+    province: str | None = None
+    county: str | None = None
+    city: str | None = None
+    village: str | None = None
+    district: str | None = None
+    street: str | None = None
+    plaque: str | None = None
+    floor: str | None = None
+    address: str | None = None
+    permissions: dict = Field(default_factory=dict)
+    notes: str | None = None
+    has_password: bool = False
+    totp_enabled: bool = False
+    backup_codes_remaining: int = 0
+    mobile_verified: bool = False
+    mobile_verified_at: datetime | None = None
+    shahkar_status: str = "not_checked"
+    shahkar_matched: bool | None = None
+    shahkar_checked_at: datetime | None = None
+    shahkar_message: str | None = None
+    email_verified: bool = False
+    email_verified_at: datetime | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class CustomerPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=8)
+
+    @field_validator("new_password")
+    @classmethod
+    def _password_length(cls, value: str) -> str:
+        return _validate_password_length(value)
+
+
+class CustomerCodeRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=128)
+
+
+class CustomerLegalLookupRequest(BaseModel):
+    legal_national_code: str = Field(..., min_length=1, max_length=32)
+
+
+class CustomerPostalLookupRequest(BaseModel):
+    postal_code: str = Field(..., min_length=1, max_length=32)
+
+# --- Support departments + tickets (tickets round, 2026-12-15) -------------
+
+
+
+TicketStatus = Literal["open", "in_progress", "answered", "closed"]
+TicketPriority = Literal["low", "medium", "high", "urgent"]
+
+
+class DepartmentCreateRequest(BaseModel):
+    name_fa: str = Field(..., min_length=1, max_length=255)
+    name_en: str = Field(..., min_length=1, max_length=255)
+    description_fa: str | None = Field(default=None, max_length=2000)
+    description_en: str | None = Field(default=None, max_length=2000)
+    is_active: bool = True
+    sort_order: int = 0
+    default_priority: TicketPriority = "medium"
+
+
+class DepartmentUpdateRequest(BaseModel):
+    name_fa: str | None = Field(default=None, min_length=1, max_length=255)
+    name_en: str | None = Field(default=None, min_length=1, max_length=255)
+    description_fa: str | None = Field(default=None, max_length=2000)
+    description_en: str | None = Field(default=None, max_length=2000)
+    is_active: bool | None = None
+    sort_order: int | None = None
+    default_priority: TicketPriority | None = None
+
+
+class DepartmentResponse(BaseModel):
+    id: int
+    name_fa: str
+    name_en: str
+    description_fa: str | None = None
+    description_en: str | None = None
+    is_active: bool
+    sort_order: int
+    default_priority: str
+    ticket_count: int = 0
+    open_ticket_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class TicketCreateRequest(BaseModel):
+    subject: str = Field(..., min_length=1, max_length=255)
+    message: str = Field(..., min_length=1, max_length=10000)
+    department_id: int | None = None
+    # Loose customer reference + snapshots (customers entity is built
+    # separately; the integrator wires the selector to it later).
+    customer_id: int | None = None
+    customer_name: str | None = Field(default=None, max_length=255)
+    customer_mobile: str | None = Field(default=None, max_length=32)
+    customer_email: EmailStr | None = None
+    # None = the department's default priority (or medium).
+    priority: TicketPriority | None = None
+    assignee_id: int | None = None
+    notify_sms: bool = False
+    notify_email: bool = False
+
+
+class TicketUpdateRequest(BaseModel):
+    subject: str | None = Field(default=None, min_length=1, max_length=255)
+    department_id: int | None = None
+    priority: TicketPriority | None = None
+    status: TicketStatus | None = None
+    # assignee_id uses exclude_unset semantics in the service: an
+    # explicit null unassigns, an absent field leaves it unchanged.
+    assignee_id: int | None = None
+    customer_id: int | None = None
+    customer_name: str | None = Field(default=None, max_length=255)
+    customer_mobile: str | None = Field(default=None, max_length=32)
+    customer_email: EmailStr | None = None
+
+
+class TicketReplyRequest(BaseModel):
+    body: str = Field(..., min_length=1, max_length=10000)
+    is_internal_note: bool = False
+    notify_sms: bool = False
+    notify_email: bool = False
+
+
+class TicketAttachmentResponse(BaseModel):
+    id: int
+    ticket_id: int
+    message_id: int | None = None
+    filename: str
+    content_type: str | None = None
+    size_bytes: int
+    created_at: datetime
+
+
+class TicketMessageResponse(BaseModel):
+    id: int
+    ticket_id: int
+    author_type: str
+    author_id: int | None = None
+    author_name: str | None = None
+    body: str
+    is_internal_note: bool
+    notification_status: str | None = None
+    attachments: list[TicketAttachmentResponse] = []
+    created_at: datetime
+
+
+class TicketResponse(BaseModel):
+    id: int
+    subject: str
+    department_id: int | None = None
+    department_name_fa: str | None = None
+    department_name_en: str | None = None
+    customer_id: int | None = None
+    customer_name: str | None = None
+    customer_mobile: str | None = None
+    customer_email: str | None = None
+    status: str
+    priority: str
+    assignee_id: int | None = None
+    assignee_name: str | None = None
+    created_by_id: int | None = None
+    created_by_name: str | None = None
+    source: str
+    admin_unread: bool
+    customer_unread: bool
+    message_count: int = 0
+    attachment_count: int = 0
+    last_reply_at: datetime | None = None
+    last_reply_by: str | None = None
+    closed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TicketDetailResponse(TicketResponse):
+    messages: list[TicketMessageResponse] = []
+    attachments: list[TicketAttachmentResponse] = []
+
+
+class TicketStatsResponse(BaseModel):
+    total: int
+    open: int
+    in_progress: int
+    answered: int
+    closed: int
+    closed_today: int
+    created_today: int
+    unread: int
+    unassigned: int
+    urgent_open: int
+
+
+class TicketAssigneeResponse(BaseModel):
+    id: int
+    name: str
+    email: str
+
+
+# --- Finance: carts / orders / invoices / transactions (2026-12-15) ------
+
+class FinanceItemRequest(BaseModel):
+    product_id: int | None = None
+    period_id: int | None = None
+    product_name: str | None = Field(default=None, max_length=255)
+    period_label: str | None = Field(default=None, max_length=255)
+    quantity: int = Field(default=1, ge=1, le=10000)
+    unit_price: int | None = Field(default=None, ge=0)
+
+
+class CartCreateRequest(BaseModel):
+    customer_id: int
+    items: list[FinanceItemRequest] = Field(default_factory=list)
+    discount_percent: float | None = Field(default=None, ge=0, le=100)
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class CartUpdateRequest(BaseModel):
+    customer_id: int | None = None
+    items: list[FinanceItemRequest] | None = None
+    discount_percent: float | None = Field(default=None, ge=0, le=100)
+    notes: str | None = Field(default=None, max_length=4000)
+    status: str | None = Field(default=None, max_length=32)
+
+
+class OrderCreateRequest(BaseModel):
+    customer_id: int
+    items: list[FinanceItemRequest] = Field(default_factory=list)
+    discount_percent: float | None = Field(default=None, ge=0, le=100)
+    notes: str | None = Field(default=None, max_length=4000)
+    status: str | None = Field(default=None, max_length=32)
+
+
+class OrderUpdateRequest(BaseModel):
+    items: list[FinanceItemRequest] | None = None
+    discount_percent: float | None = Field(default=None, ge=0, le=100)
+    notes: str | None = Field(default=None, max_length=4000)
+    status: str | None = Field(default=None, max_length=32)
+
+
+class InvoiceCreateRequest(BaseModel):
+    order_id: int | None = None
+    customer_id: int | None = None
+    kind: str = Field(default="general", max_length=32)
+    items: list[FinanceItemRequest] | None = None
+    discount_percent: float | None = Field(default=None, ge=0, le=100)
+    vat_percent: float | None = Field(default=None, ge=0, le=100)
+    notes: str | None = Field(default=None, max_length=4000)
+    validity_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class InvoiceUpdateRequest(BaseModel):
+    status: str | None = Field(default=None, max_length=32)
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class TransactionCreateRequest(BaseModel):
+    kind: str = Field(default="income", max_length=32)
+    amount: int = Field(..., ge=0)
+    customer_id: int | None = None
+    order_id: int | None = None
+    invoice_id: int | None = None
+    method: str | None = Field(default=None, max_length=64)
+    reference: str | None = Field(default=None, max_length=255)
+    description: str | None = Field(default=None, max_length=4000)
+    occurred_at: datetime | None = None

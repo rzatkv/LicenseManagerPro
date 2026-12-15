@@ -18,5 +18,5 @@ def search(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Search licenses (key/customer), products and users in one call."""
+    """Search products and users in one call."""
     return search_service.search_all(db, q, current_user)

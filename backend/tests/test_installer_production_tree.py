@@ -25,7 +25,6 @@ RUNTIME_FILES = [
     "backend/.env.example",
     "scripts/update.sh",
     "news.json",
-    "modules.json",
     "frontend/package.json",
     "frontend/src/App.js",
     "installation/install.sh",
@@ -46,6 +45,8 @@ PLANTED_VIOLATIONS = [
     "docker-compose.yml",
     "backend/Dockerfile",
     "scripts/build-module-zips.sh",
+    "modules.json",
+    "modules/whmcs/version.json",
 ]
 
 
@@ -93,6 +94,8 @@ def test_verify_fails_on_dirty_tree(tmp_path):
             assert ".muse" in output
         elif rel.startswith(".git/"):
             assert ".git" in output
+        elif rel.startswith("modules/"):
+            assert "modules" in output
         else:
             assert rel in output, f"{rel} not listed in:\n{output}"
     for rel in RUNTIME_FILES:
@@ -141,18 +144,19 @@ def test_exclusions_match_real_repo_files():
     """The patterns must match the repo's REAL test files (not just fakes).
 
     Runs the installer's own check against the repo root: it must fail,
-    name backend/tests and the smoke-test files, and never flag a runtime
-    file (scripts/update.sh, news.json, modules.json, ...).
+    name backend/tests, and never flag a runtime file
+    (scripts/update.sh, news.json, ...).
     """
     result = _run_installer(f"--verify-production-tree={REPO_ROOT}")
     assert result.returncode != 0, "repo root verified clean - exclusions match nothing"
     output = result.stdout + result.stderr
     assert "backend/tests" in output
-    assert "smoke_test_" in output
     assert "frontend/src/components/AccentCycle.test.js" in output
     assert "frontend/src/components/DatePicker.test.js" in output
     assert "frontend/scripts" in output
-    assert "scripts/build-module-zips.sh" in output
+    # scripts/build-module-zips.sh and modules/ were deleted from the
+    # repo 2026-12-15; the prune list still covers stale server copies
+    # (planted-violation tests above).
     assert "docker-compose.yml" in output
     assert "backend/Dockerfile" in output
     assert ".git" in output

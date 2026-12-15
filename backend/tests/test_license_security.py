@@ -1,6 +1,13 @@
 """License security modes (v2.3): strict vs lenient, lock toggles,
 missing-lock behavior, and per-product overrides."""
 
+import pytest
+from fastapi import HTTPException
+
+from conftest import create_license_record
+from database import SessionLocal
+from services import licenses as license_service
+
 LICENSE = {
     "product": "SecProd",
     "key": "SEC-LOCK-0001",
@@ -16,13 +23,8 @@ def _make_locked_license(client, auth_headers):
         headers=auth_headers,
     )
     assert product.status_code == 201, product.text
-    lic = client.post(
-        "/api/licenses",
-        json={**LICENSE, "product_id": product.json()["id"]},
-        headers=auth_headers,
-    )
-    assert lic.status_code == 201, lic.text
-    return product.json(), lic.json()
+    lic = create_license_record(**LICENSE, product_id=product.json()["id"])
+    return product.json(), lic
 
 
 def _validate(client, auth_headers, key, **kw):
@@ -130,46 +132,28 @@ def test_activation_limit_toggle(client, auth_headers):
         json={"name": "ActProd", "billing_cycles": ["monthly"]},
         headers=auth_headers,
     ).json()
-    lic = client.post(
-        "/api/licenses",
-        json={
-            "product": "ActProd",
-            "key": "SEC-ACT-0001",
-            "product_id": product["id"],
-            "billing_cycle": "monthly",
-            "max_activations": 1,
-        },
-        headers=auth_headers,
-    ).json()
+    lic = create_license_record(
+        product="ActProd", key="SEC-ACT-0001", product_id=product["id"],
+        billing_cycle="monthly", max_activations=1,
+    )
+
+    def activate(fp):
+        db = SessionLocal()
+        try:
+            return license_service.activate_license(lic["id"], db, fp)
+        finally:
+            db.close()
+
     # First activation uses the only slot.
-    assert (
-        client.post(
-            f"/api/licenses/{lic['id']}/activations",
-            json={"fingerprint": "machine-1"},
-            headers=auth_headers,
-        ).status_code
-        == 201
-    )
+    assert activate("machine-1").fingerprint == "machine-1"
     # Second activation is refused while the limit is enforced...
-    assert (
-        client.post(
-            f"/api/licenses/{lic['id']}/activations",
-            json={"fingerprint": "machine-2"},
-            headers=auth_headers,
-        ).status_code
-        == 400
-    )
+    with pytest.raises(HTTPException) as exc:
+        activate("machine-2")
+    assert exc.value.status_code == 400
     # ...and allowed once the limit is switched off.
     client.put(
         "/api/settings/license-security",
         json={"enforce_activation_limit": False},
         headers=auth_headers,
     )
-    assert (
-        client.post(
-            f"/api/licenses/{lic['id']}/activations",
-            json={"fingerprint": "machine-2"},
-            headers=auth_headers,
-        ).status_code
-        == 201
-    )
+    assert activate("machine-2").fingerprint == "machine-2"

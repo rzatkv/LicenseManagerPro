@@ -216,23 +216,6 @@ def check_update(db: Session | None = None, repo: str = GITHUB_REPO) -> dict:
     }
 
 
-def fetch_modules_manifest(repo: str = GITHUB_REPO) -> dict:
-    """The repo's modules.json (module versions) from GitHub raw content.
-    Returns {} on any failure."""
-    try:
-        with create_github_client() as client:
-            response = client.get(
-                f"{GITHUB_RAW_BASE_URL}/{repo}/main/modules.json"
-            )
-        if response.status_code != 200:
-            return {}
-        data = response.json()
-        return data if isinstance(data, dict) else {}
-    except Exception as exc:
-        logger.warning("Could not fetch modules.json: %s", exc)
-        return {}
-
-
 GITHUB_TIMEOUT_SECONDS = 10.0
 DOWNLOAD_TIMEOUT_SECONDS = 60.0
 

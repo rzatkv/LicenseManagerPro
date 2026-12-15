@@ -612,7 +612,7 @@ def test_branding_is_public_and_returns_defaults(client):
         "logo_url_dark": "",
         # Meta description (Next.js migration, 2026-12-13): the branding
         # response carries the admin-set <meta name="description"> value.
-        "site_meta_description": "License Manager Pro - manage API keys, licenses, users and system settings",
+        "site_meta_description": "License Manager Pro - product license verification and admin panel",
     }
 
 
@@ -644,7 +644,7 @@ def test_branding_returns_configured_values(client, auth_headers):
         "logo_url_light": "data:image/png;base64,BBBB",
         "logo_url_dark": "data:image/png;base64,CCCC",
         # site_meta_description unset here, so it falls back to the default.
-        "site_meta_description": "License Manager Pro - manage API keys, licenses, users and system settings",
+        "site_meta_description": "License Manager Pro - product license verification and admin panel",
     }
 
 

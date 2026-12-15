@@ -25,6 +25,9 @@ Templates (variables documented next to each one in the Settings UI):
                     {{site_name}}, {{user_email}}, {{client_name}}
 - user_created:     {{user_email}}, {{role}}, {{site_name}},
                     {{client_name}}
+- customer_email_verification: %client%, %code%, %link%, %site_name%
+                    — the customer (کاربر) email-verification mail
+                    (admin-triggered; the admin confirms the code).
 - test_email:       %client%, %license%, %code%, %site_name% — the
                     test-send template (POST /settings/email-config/test
                     renders it with sample values). Persian defaults, in
@@ -102,6 +105,15 @@ DEFAULT_TEMPLATES = {
             "Role: {{role}}\n"
         ),
     },
+    "customer_email_verification": {
+        "subject": "تأیید ایمیل در %site_name%",
+        "body": (
+            "سلام %client%،\n\n"
+            "کد تأیید ایمیل شما: %code%\n"
+            "لینک تأیید: %link%\n\n"
+            "اگر این درخواست از طرف شما نبوده است، این ایمیل را نادیده بگیرید.\n"
+        ),
+    },
     "test_email": {
         "subject": "ایمیل آزمایشی از %site_name%",
         "body": (
@@ -126,6 +138,7 @@ TEMPLATE_VARIABLES = {
     "license_expiring": ["license_key", "product_name", "expiry_date", "days_left", "site_name", "user_email", "client_name"],
     "license_expired": ["license_key", "product_name", "expiry_date", "site_name", "user_email", "client_name"],
     "user_created": ["user_email", "role", "site_name", "client_name"],
+    "customer_email_verification": ["client_name", "code", "link", "site_name", "user_email"],
     "test_email": ["client_name", "license_key", "code", "site_name"],
 }
 
@@ -139,7 +152,7 @@ def _email_config(db: Session) -> dict:
 
 def get_templates(db: Session) -> dict:
     """Stored templates merged over the defaults (unknown template names
-    are ignored — only the seven known templates exist)."""
+    are ignored — only the known templates exist)."""
     stored = _email_config(db).get("templates") or {}
     merged = {name: dict(tpl) for name, tpl in DEFAULT_TEMPLATES.items()}
     for name, tpl in stored.items():

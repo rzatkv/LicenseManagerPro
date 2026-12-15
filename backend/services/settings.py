@@ -43,7 +43,6 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         # Site-wide admin settings (Settings -> Widget settings).
         "widget_news_visible",
         "widget_list_rows",
-        "daily_request_limit",
         "panel_domain",
         "maintenance_mode",
         "maintenance_message",
@@ -78,10 +77,22 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         "login_sms_resend_cooldown_seconds",
         "login_sms_max_resends",
         "login_sms_resend_block_seconds",
+        # Customer mobile verification (کاربران round): dedicated
+        # IPPanel pattern + variable + free-text template.
+        "customer_sms_pattern",
+        "customer_sms_pattern_var",
+        "customer_sms_text",
         # System encoding (v3.0): utf-8 | windows-1256 | iso-8859-1.
         "system_encoding",
         # Product & license notes (v3.0): on | off (default on).
         "product_notes_enabled",
+        # System currency (2026-12-15): toman | rial (default toman).
+        # Product period prices are whole amounts IN this currency,
+        # stored as entered; switching the setting changes only the
+        # label shown next to amounts, never the stored numbers
+        # (no silent conversion — the admin re-enters prices if the
+        # unit itself changes).
+        "system_currency",
         # Social login OAuth credentials (v3.0.14): Google / GitHub
         # client IDs and secrets. Main-admin-only (like
         # twofa_channel); the secrets are never returned by any
@@ -101,6 +112,25 @@ EDITABLE_VIA_API: frozenset[str] = frozenset(
         # twofa_channel. Applies to NEW logins; tokens already
         # issued keep the expiry they were minted with.
         "session_duration_hours",
+        # Finance round (2026-12-15): VAT %, official-invoice global
+        # switch, proforma validity, seller identity for invoices,
+        # signature/stamp images (data URLs), invoice notes.
+                "vat_percent",
+        "official_invoice_enabled",
+        "proforma_validity_days",
+        "seller_name",
+        "seller_economic_code",
+        "seller_national_id",
+        "seller_register_number",
+        "seller_province",
+        "seller_county",
+        "seller_city",
+        "seller_address",
+        "seller_postal_code",
+        "seller_phone",
+        "invoice_signature_url",
+        "invoice_stamp_url",
+        "invoice_notes",
     }
 )
 
@@ -151,7 +181,7 @@ _HOSTNAME_RE = re.compile(rf"^{_HOSTNAME_LABEL}(?:\.{_HOSTNAME_LABEL})*$")
 # shell and in the frontend branding defaults; an empty stored
 # site_meta_description reads back as this value.
 DEFAULT_META_DESCRIPTION = (
-    "License Manager Pro - manage API keys, licenses, users and system settings"
+    "License Manager Pro - product license verification and admin panel"
 )
 
 # the API refused it. 200,000 chars is far above any downscaled logo and
@@ -235,18 +265,6 @@ def validate_setting_value(key: str, value: str) -> None:
                 status_code=400,
                 detail="panel_domain must be a valid hostname, e.g. panel.example.com",
             )
-    elif key == "daily_request_limit":
-        try:
-            n = int(str(value))
-        except (TypeError, ValueError):
-            raise HTTPException(
-                status_code=400, detail="daily_request_limit must be a whole number"
-            ) from None
-        if n < 1 or n > 1_000_000:
-            raise HTTPException(
-                status_code=400,
-                detail="daily_request_limit must be between 1 and 1000000",
-            )
     elif key == "maintenance_mode":
         if value not in ("on", "off"):
             raise HTTPException(
@@ -291,6 +309,12 @@ def validate_setting_value(key: str, value: str) -> None:
         if value not in ("on", "off"):
             raise HTTPException(
                 status_code=400, detail=f"{key} must be 'on' or 'off'"
+            )
+    elif key == "system_currency":
+        if value not in ("toman", "rial"):
+            raise HTTPException(
+                status_code=400,
+                detail="system_currency must be 'toman' or 'rial'",
             )
     elif key == "twofa_channel":
         if value not in ("totp", "email", "sms"):
@@ -351,34 +375,34 @@ def validate_setting_value(key: str, value: str) -> None:
                 status_code=400,
                 detail="twofa_sms_pattern_var must be at most 100 characters",
             )
-    elif key == "login_sms_pattern":
+    elif key in ("login_sms_pattern", "customer_sms_pattern"):
         # Same light validation as the 2FA pattern: a plain string
         # (the IPPanel pattern code); empty means "not set".
         if len(str(value)) > 200:
             raise HTTPException(
                 status_code=400,
-                detail="login_sms_pattern must be at most 200 characters",
+                detail=f"{key} must be at most 200 characters",
             )
-    elif key == "login_sms_pattern_var":
+    elif key in ("login_sms_pattern_var", "customer_sms_pattern_var"):
         # Light validation: a plain string; blank means "code".
         if len(str(value)) > 100:
             raise HTTPException(
                 status_code=400,
-                detail="login_sms_pattern_var must be at most 100 characters",
+                detail=f"{key} must be at most 100 characters",
             )
-    elif key == "login_sms_text":
+    elif key in ("login_sms_text", "customer_sms_text"):
         # The free-text template for the login SMS: it must carry
         # the %code% placeholder (an empty value is allowed and
         # means "use the built-in Persian default").
         if len(str(value)) > 1000:
             raise HTTPException(
                 status_code=400,
-                detail="login_sms_text must be at most 1000 characters",
+                detail=f"{key} must be at most 1000 characters",
             )
         if str(value).strip() and "%code%" not in str(value):
             raise HTTPException(
                 status_code=400,
-                detail="login_sms_text must contain %code%",
+                detail=f"{key} must contain %code%",
             )
     elif key in ("login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds"):
         # Login SMS code policy (OTP round): whole numbers inside
@@ -460,6 +484,35 @@ def validate_setting_value(key: str, value: str) -> None:
                     f"{SESSION_DURATION_MAX_HOURS}"
                 ),
             )
+    elif key == "vat_percent":
+        try:
+            n = float(str(value))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="vat_percent must be a number") from None
+        if not 0 <= n <= 100:
+            raise HTTPException(status_code=400, detail="vat_percent must be between 0 and 100")
+    elif key == "official_invoice_enabled":
+        if value not in ("on", "off"):
+            raise HTTPException(status_code=400, detail="official_invoice_enabled must be 'on' or 'off'")
+    elif key == "proforma_validity_days":
+        try:
+            n = int(str(value))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="proforma_validity_days must be a whole number") from None
+        if not 1 <= n <= 365:
+            raise HTTPException(status_code=400, detail="proforma_validity_days must be between 1 and 365")
+    elif key in ("seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_postal_code", "seller_phone"):
+        if len(str(value)) > 255:
+            raise HTTPException(status_code=400, detail=f"{key} must be at most 255 characters")
+    elif key in ("seller_address", "invoice_notes"):
+        if len(str(value)) > 2000:
+            raise HTTPException(status_code=400, detail=f"{key} must be at most 2000 characters")
+    elif key in ("invoice_signature_url", "invoice_stamp_url"):
+        v = str(value).strip()
+        if v and not v.startswith(("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")):
+            raise HTTPException(status_code=400, detail=f"{key} must be a PNG, JPEG or WebP image")
+        if len(v) > 700000:
+            raise HTTPException(status_code=400, detail=f"{key} image is too large")
 
 
 def get_setting(db: Session, key: str) -> str:
@@ -551,6 +604,19 @@ def bruteforce_limits(db: Session) -> tuple[int, int]:
     except (TypeError, ValueError):
         ban_minutes = 15
     return (min(100, max(1, max_attempts)), min(1440, max(1, ban_minutes)))
+
+
+SYSTEM_CURRENCIES = ("toman", "rial")
+
+
+def system_currency(db: Session) -> str:
+    """The system currency ("toman" | "rial", default "toman").
+
+    Product period prices are whole amounts in this currency, stored
+    as entered. Changing the setting relabels amounts; it NEVER
+    converts stored numbers (see the EDITABLE_VIA_API note)."""
+    value = get_setting_default(db, "system_currency", "toman")
+    return value if value in SYSTEM_CURRENCIES else "toman"
 
 
 def notes_enabled(db: Session) -> bool:

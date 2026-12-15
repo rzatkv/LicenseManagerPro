@@ -1,6 +1,12 @@
 """License locking + product billing-cycle tests (v2.0)."""
 from datetime import UTC, datetime
 
+from fastapi import HTTPException
+import pytest
+
+from conftest import create_license_record
+from database import SessionLocal
+from services import licenses as license_service
 from services.licenses import add_months
 
 
@@ -15,11 +21,16 @@ def _create_product(client, auth_headers, cycles=None):
 
 
 def _create_license_from_product(client, auth_headers, product_id, cycle, **overrides):
-    body = {"product_id": product_id, "billing_cycle": cycle}
-    body.update(overrides)
-    response = client.post("/api/licenses", json=body, headers=auth_headers)
-    assert response.status_code == 201, response.text
-    return response.json()
+    return create_license_record(product_id=product_id, billing_cycle=cycle, **overrides)
+
+
+def _renew(license_id, **kwargs):
+    db = SessionLocal()
+    try:
+        renewed = license_service.renew_license(license_id, db, **kwargs)
+        return license_service.serialize_license(renewed)
+    finally:
+        db.close()
 
 
 def test_annual_license_expiry_is_12_calendar_months(client, auth_headers):
@@ -45,20 +56,14 @@ def test_lifetime_license_has_no_expiry(client, auth_headers):
 
 def test_create_license_requires_cycle_for_product(client, auth_headers):
     product = _create_product(client, auth_headers)
-    response = client.post(
-        "/api/licenses", json={"product_id": product["id"]}, headers=auth_headers
-    )
-    assert response.status_code == 400
+    with pytest.raises(HTTPException) as exc:
+        create_license_record(product_id=product["id"])
+    assert exc.value.status_code == 400
 
     # v2.3 (billing-cycle sync): a cycle the product does not list is
     # ADDED to the product and the license is created with that cycle.
-    response = client.post(
-        "/api/licenses",
-        json={"product_id": product["id"], "billing_cycle": "biennial"},
-        headers=auth_headers,
-    )
-    assert response.status_code == 201, response.text
-    assert response.json()["billing_cycle"] == "biennial"
+    created = create_license_record(product_id=product["id"], billing_cycle="biennial")
+    assert created["billing_cycle"] == "biennial"
     synced = client.get(f"/api/products/{product['id']}", headers=auth_headers).json()
     assert "biennial" in synced["billing_cycles"]
 
@@ -151,11 +156,8 @@ def test_renew_monthly_extends_one_calendar_month(client, auth_headers):
     product = _create_product(client, auth_headers)
     created = _create_license_from_product(client, auth_headers, product["id"], "monthly")
     old_expiry = datetime.fromisoformat(created["expires_at"])
-    response = client.post(
-        f"/api/licenses/{created['id']}/renew", json={}, headers=auth_headers
-    )
-    assert response.status_code == 200, response.text
-    new_expiry = datetime.fromisoformat(response.json()["expires_at"])
+    renewed = _renew(created["id"])
+    new_expiry = datetime.fromisoformat(str(renewed["expires_at"]))
     assert new_expiry.date() == add_months(old_expiry, 1).date()
 
 
@@ -163,45 +165,33 @@ def test_renew_with_extend_days_overrides_cycle(client, auth_headers):
     product = _create_product(client, auth_headers)
     created = _create_license_from_product(client, auth_headers, product["id"], "monthly")
     old_expiry = datetime.fromisoformat(created["expires_at"])
-    response = client.post(
-        f"/api/licenses/{created['id']}/renew",
-        json={"extend_days": 10},
-        headers=auth_headers,
-    )
-    assert response.status_code == 200
-    new_expiry = datetime.fromisoformat(response.json()["expires_at"])
+    renewed = _renew(created["id"], extend_days=10)
+    new_expiry = datetime.fromisoformat(str(renewed["expires_at"]))
     assert (new_expiry - old_expiry).days == 10
 
 
 def test_renew_lifetime_rejected(client, auth_headers):
     product = _create_product(client, auth_headers)
     created = _create_license_from_product(client, auth_headers, product["id"], "lifetime")
-    response = client.post(
-        f"/api/licenses/{created['id']}/renew", json={}, headers=auth_headers
-    )
-    assert response.status_code == 400
-    assert "lifetime" in response.json()["detail"].lower()
+    with pytest.raises(HTTPException) as exc:
+        _renew(created["id"])
+    assert exc.value.status_code == 400
+    assert "lifetime" in exc.value.detail.lower()
 
 
 def test_lock_fields_accept_comma_separated_string(client, auth_headers):
-    """The frontend sends lock fields as comma-separated strings; the API
-    must accept them (and still return lists on read)."""
-    response = client.post(
-        "/api/licenses",
-        json={
-            "product": "Widget",
-            "allowed_domains": "example.com, shop.example.com",
-            # v3.0.6 (security, H2): the good case must list the OBSERVED
-            # ip — the TestClient presents itself as "testclient", and
-            # the route enforces the IP lock against the connection IP,
-            # never the body `ip`.
-            "allowed_ips": "1.2.3.4, testclient",
-            "install_path": "/var/www/app",
-        },
-        headers=auth_headers,
+    """Lock fields accept comma-separated strings in the service layer
+    (and still return lists on read)."""
+    created = create_license_record(
+        product="Widget",
+        allowed_domains="example.com, shop.example.com",
+        # v3.0.6 (security, H2): the good case must list the OBSERVED
+        # ip — the TestClient presents itself as "testclient", and
+        # the route enforces the IP lock against the connection IP,
+        # never the body `ip`.
+        allowed_ips="1.2.3.4, testclient",
+        install_path="/var/www/app",
     )
-    assert response.status_code == 201, response.text
-    created = response.json()
     assert created["allowed_domains"] == ["example.com", "shop.example.com"]
     assert created["allowed_ips"] == ["1.2.3.4", "testclient"]
 

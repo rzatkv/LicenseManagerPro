@@ -5,7 +5,7 @@
 <a id="english"></a>
 # License Manager Pro
 
-**License Manager Pro** is a comprehensive system for managing API keys, licenses, and system settings. Specifically designed for teams and organizations, this tool provides precise and secure management of software access and user permissions. Built with **React.js** on the frontend and **FastAPI** on the backend, it offers high performance and flexibility. The license check is a public call (no API key, no JWT) with the blacklist and license locks still enforced; everything else needs a JWT or a scoped module key.
+**License Manager Pro** is a product-license verification system with an admin panel under `/admin`. Built with **React.js** on the frontend and **FastAPI** on the backend. The only public API is the product license check (`POST /api/licenses/validate`, no API key, no JWT) with the blacklist and license locks still enforced; every other endpoint is internal to the admin panel and needs a JWT. There are no API keys, no downloadable addons/modules, and no license-management menu or endpoints.
 
 ## Live demo
 
@@ -13,7 +13,7 @@ Try the frontend right in your browser — no install, no backend needed:
 
 **https://rzatkv.github.io/LicenseManagerPro/**
 
-It runs in demo mode: every API call is answered by an in-browser mock (`frontend/src/utils/demoData.js`), so you can log in with the prefilled demo account (`demo@demo.com` / `demo1234`), browse the dashboard, create/delete licenses and API keys, and manage users. The sample data is stored only in your own browser (localStorage); nothing leaves your machine. The frontend is also installable as a PWA (manifest + service worker + app icons) — use "Install app" in your browser to add it to your home screen. To run the same demo locally: `cd frontend && NEXT_PUBLIC_DEMO_MODE=true NEXT_PUBLIC_BASE_PATH=/LicenseManagerPro npm run build` (or `npm start` with `NEXT_PUBLIC_DEMO_MODE=true`). Deployment is automated by `.github/workflows/pages-demo.yml`; one-time repo setup: Settings → Pages → Source: GitHub Actions.
+It runs in demo mode: every API call is answered by an in-browser mock (`frontend/src/utils/demoData.js`), so you can log in with the prefilled demo account (`demo@demo.com` / `demo1234`), browse the dashboard and manage products and users. The sample data is stored only in your own browser (localStorage); nothing leaves your machine. The frontend is also installable as a PWA (manifest + service worker + app icons) — use "Install app" in your browser to add it to your home screen. To run the same demo locally: `cd frontend && NEXT_PUBLIC_DEMO_MODE=true NEXT_PUBLIC_BASE_PATH=/LicenseManagerPro npm run build` (or `npm start` with `NEXT_PUBLIC_DEMO_MODE=true`). Deployment is automated by `.github/workflows/pages-demo.yml`; one-time repo setup: Settings → Pages → Source: GitHub Actions.
 
 ---
 
@@ -52,9 +52,8 @@ Login page fix, as the user asked from his phone — the login page needed scrol
 The dashboard News section is fed by one file: [`news.json`](news.json) at the repo root. To publish news, edit that file in GitHub (web UI or a commit) — each item has an `id`, a `title` and `body` in English and Persian, a `date` (`YYYY-MM-DD`) and an optional `link`. The real backend reads the file on every request (cached by modification time), so the news appears on every panel dashboard with no deploy and no restart. The GitHub Pages demo reads the same file live from `raw.githubusercontent.com/rzatkv/LicenseManagerPro/main/news.json`, so demo users see the new items too, with the seeded items as fallback when offline.
 
 ## Key Features
-- **API Key Management:** Create, list, update and delete API keys with access rights, expiry, IP/domain/directory restrictions, single-use keys, and a daily request limit. Module-scoped keys (time-limited, optional HMAC signing + IP allowlist) are the only way modules connect.
-- **License Management:** Create and filter licenses (all/active/inactive, created today/this week/this month), view details, edit in a popup, renew, reissue, validate (public endpoint), and track activations. Notes on products and licenses (toggleable).
-- **Public license check:** `POST /api/licenses/validate` needs no key — blacklist, rate limit and locks still enforced.
+- **Public license check (the only public API):** `POST /api/licenses/validate` needs no key — blacklist, 60/min-per-IP rate limit and domain/IP/install-path locks still enforced. License records remain in the database for verification; there is no license-management UI or CRUD API.
+- **No addons:** no downloadable modules/plugins for external systems and no API keys.
 - **Real SMS (IPPanel):** webservice + pattern sends and live balance, with Kavenegar/Faraz alongside; 2FA-via-SMS and per-event SMS notifications.
 - **User Management:** Admin-only user CRUD with roles (admin/manager/support/viewer + custom roles); nobody can delete their own account or the last admin.
 - **Roles:** Full CRUD for custom roles with permission lists; built-ins protected.
@@ -81,9 +80,9 @@ LicenseManagerPro/
 │   ├── pyproject.toml       # ruff config (B008 ignored: FastAPI Depends idiom)
 │   ├── Dockerfile
 │   ├── .env.example
-│   ├── routers/             # auth (+2FA), api_keys (+rotate), licenses, users, dashboard, settings, system, products, product_groups, blacklist, notifications, downloads, roles, search, audit_logs, languages, webhooks, sms (balance + test-send)
-│   ├── services/            # api_keys (hashing/scopes/signing), licenses (validate + billing sync), users, settings, products, product_groups, blacklist, notifications, updates, downloads (direct GitHub URLs), webhooks (SSRF guard), license_security, roles, twofa, search, sms (provider abstraction), sms_ippanel (real IPPanel Edge client), service_status
-│   ├── utils/               # auth (JWT + hashing), permissions (role permission lists), rate_limit (login lockout + 2FA bucket), module_auth (require_actor: JWT or module key)
+│   ├── routers/             # auth (+2FA), licenses (validate only), users, dashboard, settings, system, products, product_groups, blacklist, notifications, roles, search, audit_logs, languages, webhooks, sms, control center (firewall/network/database/terminal/monitor/waf/cron/ftp/ssl), ippanel, jibit
+│   ├── services/            # licenses (validate + billing sync), users, settings, products, product_groups, blacklist, notifications, updates, webhooks (SSRF guard), license_security, roles, twofa, search, sms, service_status, control-center services
+│   ├── utils/               # auth (JWT + hashing), permissions (role permission lists), rate_limit
 │   └── tests/               # pytest suite (temporary SQLite DB; run one at a time — shared test.db)
 ├── frontend/                # React 19 frontend (Next.js 16.5.1, static export)
 │   ├── package.json         # version = single frontend version constant
@@ -93,27 +92,14 @@ LicenseManagerPro/
 │       ├── config.js        # API_BASE_URL (NEXT_PUBLIC_API_URL or http://127.0.0.1:8000/api)
 │       ├── app/providers.js # Providers + mount gate; unregisters any service worker on load
 │       ├── theme.js         # ThemeProvider (mode light/dark/auto + 10 presets + custom, per-user persist)
-│       ├── pages/           # Login (animated hero + 2FA step + maintenance page), Dashboard (tabbed, customizable widgets, service status, SMS balance, sending charts), Products, Settings (tabs: General/Language/Languages/Theme/Security/SMS/Email/Telegram), LicenseList (edit in popup), APIKeyList (rotate + show-once), UserManagement, Roles, Profile (2FA setup), Languages, ApiDocs (tabbed, zero-scroll), About, Blacklist, Downloads (direct GitHub links), Notifications, ProductGroups
+│       ├── views/           # Login, Dashboard, Products, Settings, UserManagement, Roles, Profile, ApiDocs, About, Blacklist, Notifications, ProductGroups, control-center pages
 │       ├── components/      # Layout (sidebar + topbar: GlobalSearch, ThemeToggle, ProfileMenu), Wizard, NotificationsBell, ChipSelect, ToggleSwitch, Modal, Toast, ConfirmModal
 │       ├── i18n/            # translations.js (en/fa, 877 keys) + LanguageContext
 │       ├── styles/
 │       └── utils/           # api.js (get/post/put/del), auth.js, demoData.js (in-browser mock, storage key lmp-demo-db-v28), format.js
-├── modules/                 # Downloadable integrations, one per platform, each with version.json == app version
-│   ├── whmcs/               # WHMCS server module (PHP, MVC) + version.json
-│   ├── woocommerce/         # WordPress/WooCommerce plugin (PHP, MVC) + version.json
-│   ├── wordpress/           # WordPress plugin, no WooCommerce (PHP, MVC) + version.json
-│   ├── joomla/              # Joomla component (MVC) + version.json
-│   ├── prestashop/          # PrestaShop module (MVC) + version.json
-│   ├── magento/             # Magento 2 module (MVC) + version.json
-│   ├── opencart/            # OpenCart extension (MVC) + version.json
-│   ├── shopware/            # Shopware 6 plugin (MVC) + version.json
-│   ├── drupal/              # Drupal module (MVC) + version.json
-│   └── odoo/                # Odoo module (Python, MVC) + version.json
 ├── install.sh               # One-time interactive install wizard (see "Install on your own server")
 ├── scripts/
 │   ├── update.sh            # Applies a staged release tarball (with member checks)
-│   └── build-module-zips.sh # Builds dist/licensemanagerpro-<platform>-<version>.zip + manifest.json (verify version parity)
-├── modules.json             # Module versions manifest (repo root; direct GitHub release-asset URLs)
 ├── docker-compose.yml       # Backend (+ optional MySQL via --profile mysql)
 ├── CHANGELOG.md             # Release history (v2.0.0 – v3.0.7; v3.0.8 lives above)
 └── README.md
@@ -125,16 +111,15 @@ LicenseManagerPro/
 
 Layers and patterns (v3.0.0), so a new developer can follow the structure:
 
-- **Backend — thin routers, fat services.** Route handlers only parse/authorize and delegate; all business logic lives in `services/` (one service per domain: licenses, api_keys, users, products, webhooks, sms, …). Services depend on abstractions where it matters: `require_actor` (in `utils/module_auth.py`) is the single dual-auth dependency for module-facing routes — JWT path and API-key path converge there, and every route declares exactly which permission or module scope it needs (`jwt_perm` / `module_scope`). The license-validate route is the deliberate exception: public by design, with the blacklist, rate limit and locks enforced inside the service.
+- **Backend — thin routers, fat services.** Route handlers only parse/authorize and delegate; all business logic lives in `services/`. Admin-panel routes require a JWT (plus a permission where noted). The single public route is `POST /api/licenses/validate`: public by design, with the blacklist, rate limit and locks enforced inside the service. There is no API-key/module authentication.
 - **Repository-ish data access:** queries live in the service that owns the entity (SQLAlchemy 2.x style, parameterized only — no raw SQL string building anywhere; `escape_like()` for every LIKE pattern). `ensure_schema()` auto-migrates existing databases on startup.
 - **Strategy for license security:** `services/license_security.py` resolves the effective config (global → per-product override) and `validate_license` applies the strict/lenient strategy; modes are data (a settings JSON document), not branches scattered through handlers.
 - **Observer / event dispatch:** `notify()` fans out notifications; webhook dispatch signs (HMAC-SHA256, constant-time compare on the receiving side) and records a `WebhookDelivery` row per attempt. Nothing in a request handler knows about delivery mechanics. SMS goes through the provider abstraction in `services/sms.py` (real IPPanel client in `services/sms_ippanel.py`); notification sending is gated per event and per channel.
-- **Factory for key generation:** per-product key generators (prefix/segments/length) build keys with `secrets`; API-key secrets are generated with `secrets.token_urlsafe` and stored only as SHA-256 hashes.
-- **Dependency injection:** FastAPI `Depends()` everywhere (DB session, current user, rate limiters, `require_actor`); services take a `Session` and never construct their own.
+- **Factory for key generation:** per-product license-key generators (prefix/segments/length) build keys with `secrets`.
+- **Dependency injection:** FastAPI `Depends()` everywhere (DB session, current user, rate limiters); services take a `Session` and never construct their own.
 - **Frontend — presentational components + hooks/utils.** Pages own layout and data fetching; shared behavior lives in `components/` (ChipSelect, ToggleSwitch, Wizard, Modal) and `utils/` (api, auth, format, theme). State that must persist per user (theme, dashboard layout) goes through `PUT /users/me/preferences` with a localStorage fallback so demo mode works identically. No class components; no `var`; no `dangerouslySetInnerHTML` with user data anywhere. Zero scroll is structural: pages are flex columns that fill the content region, tall content scrolls inside its own block, and anything that does not fit is split (tabs, pagination, wizards, popups) — never squeezed.
-- **Modules — one shared spec, native MVC per platform.** Every module implements the same contract (API-key auth, billing-cycle sync, optional HMAC signing, fail-closed on 401/403, TLS verified) in the platform's own MVC shape: Model = API client + data layer, Controller = admin/front handlers & hooks, View = templates. Shared behavior is specified once (see `backend/services/api_keys.py` for the signing algorithm and `modules.json` for versions); no module invents its own auth.
 - **Clean-code rules enforced in review:** SOLID (single responsibility per file), DRY (shared helpers, no duplicated validation), no magic numbers/strings (constants in `config.py` / service modules), no dead code, no commented-out blocks, no TODOs in shipped code, full type hints on new Python, linted with ruff (`backend/pyproject.toml`; `ruff check` clean) and formatted with `ruff format` on all new files. The legacy backend was not reformatted wholesale (65 files predate the formatter) — new code follows the formatter; a full-repo format pass is a future cleanup, not a release blocker.
-- **Versioning:** one version constant per side — `APP_VERSION` in `backend/config.py`, `version` in `frontend/package.json`, `modules.json` + every `modules/<platform>/version.json`, and the demo storage key `lmp-demo-db-v28` in `frontend/src/utils/demoData.js` (increment the suffix each release).
+- **Versioning:** one version constant per side — `APP_VERSION` in `backend/config.py`, `version` in `frontend/package.json`, and the demo storage key `lmp-demo-db-v28` in `frontend/src/utils/demoData.js` (increment the suffix each release).
 
 ---
 
@@ -217,46 +202,32 @@ Send the token as `Authorization: Bearer <token>` on protected routes.
 
 ## API Endpoints
 
-All routes live under `/api`. Protected routes require a JWT Bearer token,
-except where noted.
+All routes live under `/api`. The admin panel is at `/admin`; its routes
+are internal and require a JWT Bearer token. The **only public/external
+API** is product license verification:
 
 ### Authentication
 - **POST** `/api/auth/login` — Authenticate and return a JWT access token.
 - **POST** `/api/auth/register` — Create a user. Open only when no users exist yet (first-admin bootstrap, always admin); afterwards requires an admin token.
 
-### API Key Management
-- **GET** `/api/api-keys?skip=&limit=&search=` — List API keys (paginated).
-- **POST** `/api/api-keys` — Create an API key (a random key is generated when `key` is omitted).
-- **GET** `/api/api-keys/{id}` — Get one API key.
-- **PUT** `/api/api-keys/{id}` — Update an API key.
-- **DELETE** `/api/api-keys/{id}` — Delete an API key.
-- **GET** `/api/api-keys/check-access` — Validate a key (public; send the key in the `api-key` header, optional `domain`/`directory` query params). Enforces expiry, single-use consumption, IP/domain/directory restrictions, and the daily request limit.
+### Product license verification (public)
+- **POST** `/api/licenses/validate` — **Public: no API key, no JWT.** Validate a product license key (`{"key": "...", "domain": "...", "install_path": "..."}`; an `ip` field is accepted but ignored — the IP lock/blacklist use the observed connection IP). Answers 200 with `{valid, detail, license, grace, warnings}` (`license` is minimal info or `null`); 422 for a malformed body, 429 past 60 checks/min per IP, 503 in maintenance mode. The blacklist always applies; domain/IP/install-path locks are enforced (strict or lenient/grace). Full reference: the in-app **API Docs** page (`/admin/docs`).
 
-### License Management
-- **GET** `/api/licenses?filter=&status=&search=` — List licenses. `filter` is `all` (default), `active`, `inactive`, `daily`, `weekly`, or `monthly`.
-- **POST** `/api/licenses` — Create a license (a key is generated when omitted).
-- **GET** `/api/licenses/{id}` — Get one license.
-- **PUT** `/api/licenses/{id}` — Update a license (product, billing cycle, owner, status, expiry, max activations, locks, notes).
-- **DELETE** `/api/licenses/{id}` — Delete a license.
-- **POST** `/api/licenses/{id}/renew` — Extend expiry (`{"extend_days": 30}`).
-- **POST** `/api/licenses/{id}/reissue` — Issue a new key (the old one stops working; blocked when the product's max-reissues limit is reached).
-- **GET** `/api/licenses/{id}/activations` — List activation instances.
-- **POST** `/api/licenses/{id}/activations` — Register an activation (`{"fingerprint": "...", "label": "..."}`; same fingerprint returns the existing record).
-- **DELETE** `/api/licenses/{id}/activations/{activation_id}` — Remove one activation (frees a slot).
-- **POST** `/api/licenses/validate` — **Public: no API key, no JWT.** Validate a license key (`{"key": "...", "domain": "...", "ip": "...", "install_path": "..."}`). The blacklist always applies; 60 checks/min per IP; domain/IP/install-path locks enforced (strict or lenient).
+There are no other public endpoints: no API keys, no check-access, no
+license CRUD, no module/addon downloads.
 
 ### Product Groups
 - **GET** `/api/product-groups` — List groups (sorted by `sort_order`).
 - **POST** `/api/product-groups` — Create a group (admin/manager).
 - **PUT** `/api/product-groups/{id}` — Update a group.
 - **DELETE** `/api/product-groups/{id}` — Delete a group (400 while products reference it).
-- Products accept `group_id` on create/update, and `GET /api/products?group_id=` filters by group; `?slug=` looks a product up by exact slug (used by the WHMCS module and the WooCommerce plugin).
+- Products accept `group_id` on create/update, and `GET /api/products?group_id=` filters by group; `?slug=` looks a product up by exact slug. Product reads are admin-panel (JWT) only.
 
 ### Blacklist (admin only)
 - **GET** `/api/blacklist?type=` — List entries.
 - **POST** `/api/blacklist` — Add an entry (`{"type": "ip"|"domain", "value": "203.0.113.0/24", "reason": "..."}`).
 - **DELETE** `/api/blacklist/{id}` — Remove an entry.
-- Enforcement: license validate and API-key check-access reject a blacklisted IP (exact or CIDR) or domain (exact or subdomain) with reason `blocked: blacklisted`.
+- Enforcement: license validate rejects a blacklisted IP (exact or CIDR) or domain (exact or subdomain) with `valid: false`, detail `blocked: blacklisted`.
 
 ### SMS (admin only)
 - **GET** `/api/sms/balance` — The active provider's credit balance (`{provider, configured, active, available, credit, unit, checked_at, cached}`; cached ~5 minutes; `not_configured` when no key is set).
@@ -267,21 +238,30 @@ except where noted.
 - **POST** `/api/notifications/{id}/read` — Mark one read.
 - **POST** `/api/notifications/read-all` — Mark all visible notifications read.
 
-### Downloads
-- **GET** `/api/downloads` — List the downloadable modules (`{id, name, version, description, updated_at}`).
-- **GET** `/api/downloads/{module_id}` — Stream the module as a ZIP (404 for unknown id).
-- **GET** `/api/downloads/versions` — Local versions plus the latest versions from the GitHub `modules.json` manifest.
-
-### Users
+### Users (admins)
 - **GET** `/api/users/me` — The currently authenticated user.
-- **GET** `/api/users` — List users (admin only).
-- **POST** `/api/users` — Create a user with email, password and role (admin only).
+- **GET** `/api/users` — List admins (admin only).
+- **POST** `/api/users` — Create an admin with email, password and role (admin only).
 - **PUT** `/api/users/{id}` — Update role / active flag (admin only).
-- **DELETE** `/api/users/{id}` — Delete a user (admin only; not yourself, not the last admin).
+- **DELETE** `/api/users/{id}` — Delete an admin (admin only; not yourself, not the last admin).
+
+### Customers
+Customers (natural حقیقی / legal حقوقی persons; legal customers carry Jibit getLegalIdentity company info + representative fields, and an inactive company cannot be registered) are a distinct entity from admin users; admin-side only for now. Categorized permissions `customers:read/create/update/delete/verify` (default none, main admin via `*`).
+- **GET** `/api/customers` — List customers (`search`, `status`, `mobile_verified`, `email_verified`, `group_id` filters; `skip`/`limit` + `X-Total-Count`).
+- **POST** `/api/customers` — Create a customer (personal details, address, group, placeholder permission flags, optional password).
+- **GET** `/api/customers/{id}` — Rich customer detail (age computed from birth date; verification + Shahkar state; never secrets).
+- **PUT** `/api/customers/{id}` — Update a customer (changing mobile/email resets its verification).
+- **DELETE** `/api/customers/{id}` — Delete a customer.
+- **GET/POST** `/api/customers/groups`, **PUT/DELETE** `/api/customers/groups/{id}` — Minimal customer groups.
+- **POST** `/api/customers/postal-lookup` — Jibit postal-code inquiry filling the address fields (needs `jibit:query` + the Jibit feature on).
+- **POST** `/api/customers/legal-lookup` — Jibit getLegalIdentity inquiry filling the company fields (same gates); list filter `customer_type=natural|legal`.
+- **POST** `/api/customers/{id}/password` — Admin sets the customer password (hashed, audit-logged, never shown).
+- **POST** `/api/customers/{id}/2fa/setup|enable|disable` — Customer TOTP provisioning (QR/secret shown once, backup codes on enable).
+- **POST** `/api/customers/{id}/mobile/send-otp` + `/mobile/confirm` — IPPanel OTP (dedicated `customer_sms_*` pattern/text settings, login-SMS OTP policy), then Jibit Shahkar match stored on the customer.
+- **POST** `/api/customers/{id}/email/send|confirm|mark-verified` — Email verification code/token (editable `customer_email_verification` template) or manual mark.
 
 ### Dashboard
-- **GET** `/api/dashboard/summary` — `{apiKeysCount, usersCount, activeLicenses, inactiveLicenses}` (admin only).
-- **GET** `/api/dashboard/license-trend?days=14` — `{points: [{date, count}]}` of licenses created per day (admin only).
+- **GET** `/api/dashboard/summary` — `{usersCount, productsCount}` (admin panel, JWT).
 
 ### System Settings
 - **GET** `/api/settings` — All settings as a `{key: value}` object (secret-looking keys hidden from users without `settings:write`).
@@ -300,26 +280,13 @@ bash scripts/update.sh
 
 ---
 
-## Modules
+## Public API
 
-Ten platform modules live in `modules/`, one per platform, each with `version.json` == the app version. They are downloadable from the admin panel (**Downloads** page), which links **directly to the GitHub release asset** for the installed app version (version parity) — or from the GitHub release itself. Each module's ZIP is built by `bash scripts/build-module-zips.sh` (into `dist/`, never committed). Versions are tracked in `modules.json` at the repo root.
-
-**All modules connect with an API key only — never an admin email/password.** Create a module-scoped key in the panel (API Keys → module-key toggle, 30/90/180/365-day expiry), copy the secret once, paste it into the module settings with the backend URL, and optionally enable signed requests (HMAC) and an IP allowlist. See the in-app API Docs → "Module authentication" section. Each module's README documents its own install + mapping flow.
-
-| Platform | Directory | What it does |
-|---|---|---|
-| WHMCS | `modules/whmcs/` | Server module: full lifecycle (Create/Suspend/Unsuspend/Terminate/Renew/ChangePackage), product picked from a live dropdown of the backend's products, Test connection |
-| WooCommerce | `modules/woocommerce/` | Mints one license per mapped line item on order completion; My Account → Licenses tab |
-| WordPress (no WooCommerce) | `modules/wordpress/` | License minting on demand, `[lmp_licenses]` shortcode, My Licenses page |
-| Joomla | `modules/joomla/` | Component with MVC + admin config; license actions via the API |
-| PrestaShop | `modules/prestashop/` | Mints a license when an order reaches a paid status |
-| Magento | `modules/magento/` | Magento 2 module: mints on order paid, admin config |
-| OpenCart | `modules/opencart/` | Extension: admin settings, minting on order completion |
-| Shopware | `modules/shopware/` | Shopware 6 plugin: mints on order placed/paid |
-| Drupal | `modules/drupal/` | Settings form + `/user/licenses` page |
-| Odoo | `modules/odoo/` | License model, portal page, minting on sale order confirmation |
-
-> **Note:** the PHP modules are not linted in this repo's CI (no PHP in the development VM) — they were reviewed by hand and balance-checked. The modules were NOT tested against live WHMCS/Joomla/PrestaShop/Magento/OpenCart/Shopware/Drupal/Odoo installs in this VM — test them against a real install before going live. Shared behavior (signing, cycle mapping, fail-closed on 401/403) is logic-tested where possible; see each module's README for its honest test status.
+Only product license verification is public — see **API Endpoints**
+above and the in-app API Docs page (`/admin/docs`) for the request/
+response shape, error reasons, status codes and code samples
+(cURL/Python/JavaScript/PHP/Go). No addons/modules are provided for
+external systems.
 
 ---
 
@@ -337,14 +304,14 @@ Frontend checks (all must pass before a release):
 ```bash
 cd frontend
 npm run check-i18n   # every key exists in en and fa (877 keys)
-npm run check-demo   # the in-browser demo mock (search, roles, 2FA, license security, billing sync, API-key rotation, downloads)
+npm run check-demo   # the in-browser demo mock (search, roles, 2FA, license verification)
 npm run build        # normal build
 NEXT_PUBLIC_DEMO_MODE=true NEXT_PUBLIC_BASE_PATH=/LicenseManagerPro npm run build   # demo build; the bundle must contain the current lmp-demo-db-vN key
 ```
 
 Live smoke test (35 checks, spins up the real backend on a temp DB): `python backend/smoke_test_300.py` — **35 passed**.
 
-Lint (backend): `ruff check backend/` and `ruff format --check` on the new files — see `backend/pyproject.toml`. Module ZIPs: `bash scripts/build-module-zips.sh` (verifies `version.json` == app version in every ZIP). Install script: `bash -n install.sh` + `bash install.sh --dry-run`.
+Lint (backend): `ruff check backend/` and `ruff format --check` on the new files — see `backend/pyproject.toml`. Install script: `bash -n install.sh` + `bash install.sh --dry-run`.
 
 ---
 
@@ -393,9 +360,8 @@ This project is licensed under the [MIT License](https://opensource.org/licenses
 - **بالابردن نسخه:** ۳٫۰٫۲ در همه‌جا، کلید ذخیرهٔ آزمایشی `lmp-demo-db-v16`، `smoke_test_302.py`، موکِ نسخهٔ بعدی ۳٫۰٫۳، هر ۱۰ فایل ZIP ماژول با هم‌ترازی ۳٫۰٫۲ بازسازی شد. نسخه‌های قدیمی در [CHANGELOG.md](CHANGELOG.md) هستند.
 
 ## ویژگی‌های کلیدی
-- **مدیریت کلید API:** ساخت، فهرست، به‌روزرسانی و حذف کلیدهای API با حقوق دسترسی، انقضا، محدودیت IP/دامنه/دایرکتوری، کلید یک‌بارمصرف و محدودیت درخواست روزانه. کلیدهای ماژول (زمان‌دار، امضای HMAC اختیاری + فهرست مجاز IP) تنها راه اتصال ماژول‌ها هستند.
-- **مدیریت لایسنس:** ساخت و فیلتر لایسنس‌ها (همه/فعال/غیرفعال، امروز/این هفته/این ماه)، مشاهدهٔ جزئیات، ویرایش در پنجرهٔ بازشو، تمدید، صدور دوباره، اعتبارسنجی (اندپوینت عمومی) و ردیابی فعال‌سازی‌ها. یادداشت روی محصولات و لایسنس‌ها (قابل خاموش‌کردن).
-- **بررسی عمومی لایسنس:** `POST /api/licenses/validate` کلید نمی‌خواهد — بلاک‌لیست، محدودیت نرخ و قفل‌ها همچنان اعمال می‌شوند.
+- **بررسی عمومی لایسنس (تنها API عمومی):** `POST /api/licenses/validate` کلید نمی‌خواهد — بلاک‌لیست، محدودیت ۶۰ بررسی در دقیقه برای هر آی‌پی و قفل‌های دامنه/آی‌پی/مسیر نصب همچنان اعمال می‌شوند. رکوردهای لایسنس برای بررسی در پایگاه داده می‌مانند؛ منو یا API مدیریتی برای لایسنس وجود ندارد.
+- **بدون افزونه:** هیچ ماژول یا افزونهٔ قابل دانلودی برای سیستم‌های بیرونی و هیچ کلید API وجود ندارد.
 - **پیامک واقعی (آی‌پی‌پنل):** ارسال وب‌سرویس + الگو و موجودی زنده، همراه کاوه‌نگار/فراز؛ ورود دومرحله‌ای با پیامک و اعلان پیامکی هر رویداد.
 - **مدیریت کاربر:** CRUD کاربران فقط برای مدیر با نقش‌ها (مدیر/مدیر میانی/پشتیبان/بیننده + نقش‌های سفارشی)؛ هیچ‌کس نمی‌تواند حساب خودش یا آخرین مدیر را حذف کند.
 - **نقش‌ها:** CRUD کامل نقش‌های سفارشی با فهرست دسترسی؛ نقش‌های داخلی محافظت‌شده‌اند.
@@ -420,9 +386,9 @@ cd ../frontend && npm install && npm start   # برنامه روی http://localh
 
 اولین حساب مدیر: رمز پیش‌فرضی وجود ندارد. وقتی پایگاه داده خالی است، ثبت‌نام باز است و همیشه مدیر می‌سازد؛ بعد از آن ثبت‌نام به توکن JWT مدیر نیاز دارد. جزئیات کامل در بخش انگلیسی بالا (Setup / First Admin Account) آمده است.
 
-## ماژول‌ها
+## API عمومی
 
-ده ماژول برای WHMCS، ووکامرس، وردپرس، جوملا، پرستاشاپ، مجنتو، اپن‌کارت، شاپ‌ور، دروپال و اودو — هر کدام با `version.json` برابر نسخهٔ برنامه — از صفحهٔ **دانلودها** در پنل مدیریت قابل دریافت‌اند (پیوند مستقیم به فایل ضمیمهٔ انتشار گیت‌هاب برای همان نسخه). همهٔ ماژول‌ها فقط با کلید API متصل می‌شوند — هرگز با ایمیل/رمز عبور مدیر.
+فقط بررسی لایسنس محصول عمومی است — بخش **API Endpoints** در بالا و صفحهٔ مستندات API داخل پنل (`/admin/docs`) قالب درخواست/پاسخ، دلیل‌های خطا، کدهای وضعیت و نمونه‌کدها را دارد. هیچ افزونه یا ماژولی برای سیستم‌های بیرونی داده نمی‌شود.
 
 ## آزمایش‌ها
 

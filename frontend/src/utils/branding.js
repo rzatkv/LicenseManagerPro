@@ -34,7 +34,7 @@ export const DEFAULT_SITE_NAME_FA = "لایسنس منیجر پرو";
 export const DEFAULT_SITE_NAME_EN = "LicenseManagerPro";
 export const DEFAULT_LOGO_URL = "./logo.svg";
 export const DEFAULT_META_DESCRIPTION =
-    "License Manager Pro - manage API keys, licenses, users and system settings";
+    "License Manager Pro - product license verification and admin panel";
 export const BRANDING_CHANGED_EVENT = "lmp:branding-changed";
 export const BRANDING_CACHE_KEY = "lmp-branding";
 

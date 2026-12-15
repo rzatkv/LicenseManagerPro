@@ -20,15 +20,14 @@ from services.strip4 import strip_4byte_deep
 from utils.auth import verify_access_token
 from utils.permissions import user_has_permission
 from routers import (
-    api_keys,
     audit_logs,
     auth,
     blacklist,
     calendar_events,
     captcha,
+    customers,
     dashboard,
     database_admin,
-    downloads,
     firewall,
     languages,
     licenses,
@@ -51,6 +50,8 @@ from routers import (
     ftp,
     ssl,
     terminal,
+    tickets,
+    finance,
     users,
     webhooks,
 )
@@ -120,12 +121,6 @@ async def lifespan(app: FastAPI):
     try:
         seed_settings(db)
         seed_roles(db)
-        # v2.3: hash any pre-v2.3 plaintext API keys (one-time migration).
-        from services import api_keys as api_key_service
-
-        migrated = api_key_service.migrate_api_key_hashes(db)
-        if migrated:
-            logger.info("Migrated %d API key(s) to hashed storage.", migrated)
         if db.query(User).count() == 0:
             logger.info(
                 "No users exist yet. Create the first admin with: "
@@ -169,7 +164,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="License Manager Pro",
-    description="Manage API keys, licenses, users and system settings.",
+    description="Admin panel API. The only public endpoint is product license verification (POST /api/licenses/validate).",
     version=APP_VERSION,
     lifespan=lifespan,
     # Audit fix D#7: the auto-generated docs (/docs, /redoc,
@@ -354,7 +349,6 @@ app.add_middleware(
 # All routes are mounted under /api to match the frontend and README.
 app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(captcha.router, prefix="/api/captcha", tags=["Captcha"])
-app.include_router(api_keys.router, prefix="/api/api-keys", tags=["API Keys"])
 app.include_router(licenses.router, prefix="/api/licenses", tags=["Licenses"])
 app.include_router(products.router, prefix="/api/products", tags=["Products"])
 app.include_router(product_groups.router, prefix="/api/product-groups", tags=["Product Groups"])
@@ -362,10 +356,10 @@ app.include_router(blacklist.router, prefix="/api/blacklist", tags=["Blacklist"]
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"])
 app.include_router(calendar_events.router, prefix="/api/calendar-events", tags=["Calendar Events"])
 app.include_router(news.router, prefix="/api/news", tags=["News"])
-app.include_router(downloads.router, prefix="/api/downloads", tags=["Downloads"])
 app.include_router(webhooks.router, prefix="/api/webhooks", tags=["Webhooks"])
 app.include_router(languages.router, prefix="/api/languages", tags=["Languages"])
 app.include_router(users.router, prefix="/api/users", tags=["Users"])
+app.include_router(customers.router, prefix="/api/customers", tags=["Customers"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["Dashboard"])
 app.include_router(roles.router, prefix="/api/roles", tags=["Roles"])
 app.include_router(search.router, prefix="/api/search", tags=["Search"])
@@ -386,6 +380,17 @@ app.include_router(waf_challenge.router, prefix="/api/waf/challenge",
 app.include_router(cron.router, prefix="/api/cron", tags=["Cron"])
 app.include_router(ftp.router, prefix="/api/ftp", tags=["FTP"])
 app.include_router(ssl.router, prefix="/api/ssl", tags=["SSL"])
+app.include_router(tickets.router, prefix="/api/tickets", tags=["Tickets"])
+app.include_router(
+    tickets.departments_router, prefix="/api/departments", tags=["Departments"]
+)
+app.include_router(finance.carts_router, prefix="/api/carts", tags=["Carts"])
+app.include_router(finance.orders_router, prefix="/api/orders", tags=["Orders"])
+app.include_router(finance.invoices_router, prefix="/api/invoices", tags=["Invoices"])
+app.include_router(finance.transactions_router, prefix="/api/transactions", tags=["Transactions"])
+app.include_router(finance.reports_router, prefix="/api/financial-reports", tags=["Financial Reports"])
+app.include_router(finance.services_router, prefix="/api/customer-services", tags=["Customer Services"])
+app.include_router(finance.email_logs_router, prefix="/api/email-logs", tags=["Email Logs"])
 
 
 @app.get("/", tags=["Health Check"])

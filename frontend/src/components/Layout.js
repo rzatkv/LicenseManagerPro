@@ -16,11 +16,11 @@ import LanguageMenu from "./LanguageMenu";
 import ProfileMenu from "./ProfileMenu";
 import {DEMO_MODE} from "../config";
 import {
-  LayoutDashboard, Package, Lock, KeyRound, Users, ShieldCheck, Globe,
-  BookOpen, Settings as SettingsIcon, Info, ScrollText, Download, Ban,
+  LayoutDashboard, Package, Users, ShieldCheck, Globe,
+  BookOpen, Settings as SettingsIcon, Info, ScrollText, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
   ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
-  Gauge, Activity, ShieldAlert, Clock, FolderUp, LockKeyhole, SearchCheck,
+  Gauge, Activity, ShieldAlert, Clock, FolderUp, LockKeyhole, SearchCheck, UserCheck, LifeBuoy, Building2, ShoppingCart, ReceiptText, Wallet, BarChart3, ClipboardList,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -29,16 +29,14 @@ import "./Layout.css";
 const ICONS = {
   dashboard: <LayoutDashboard size={18} />,
   products: <Package size={18} />,
-  licenses: <Lock size={18} />,
-  apikeys: <KeyRound size={18} />,
   users: <Users size={18} />,
+  customers: <UserCheck size={18} />,
   roles: <ShieldCheck size={18} />,
   languages: <Globe size={18} />,
   docs: <BookOpen size={18} />,
   settings: <SettingsIcon size={18} />,
   about: <Info size={18} />,
   audit: <ScrollText size={18} />,
-  downloads: <Download size={18} />,
   blacklist: <Ban size={18} />,
   notifications: <Bell size={18} />,
   groups: <Folder size={18} />,
@@ -56,13 +54,20 @@ const ICONS = {
   ftp: <FolderUp size={18} />,
   ssl: <LockKeyhole size={18} />,
   control: <Gauge size={18} />,
+  tickets: <LifeBuoy size={18} />,
+  departments: <Building2 size={18} />,
+  orders: <ClipboardList size={18} />,
+  carts: <ShoppingCart size={18} />,
+  invoices: <ReceiptText size={18} />,
+  transactions: <Wallet size={18} />,
+  reports: <BarChart3 size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
 const BOTTOM_NAV = [
   {to: "/admin/dashboard", labelKey: "nav.dashboard", icon: ICONS.dashboard},
   {to: "/admin/products", labelKey: "nav.products", icon: ICONS.products},
-  {to: "/admin/licenses", labelKey: "nav.licenses", icon: ICONS.licenses},
+  {to: "/admin/docs", labelKey: "nav.apiDocs", icon: ICONS.docs},
   {to: "/admin/notifications", labelKey: "nav.notifications", icon: ICONS.notifications},
   {to: "/admin/settings", labelKey: "nav.settings", icon: ICONS.settings},
 ];
@@ -298,19 +303,17 @@ function Layout({children}) {
      History is a record of what happened, not a setting. */
   const [openGroups, setOpenGroups] = useState({});
   const GROUPS = [
-    {id: "licenses", label: t("nav.groupLicenses"), icon: ICONS.licenses, routes: ["/admin/licenses", "/admin/products", "/admin/product-groups"], items: [
-      {to: "/admin/licenses", label: t("nav.licenses"), icon: ICONS.licenses, show: true},
+    {id: "products", label: t("nav.groupProducts"), icon: ICONS.products, routes: ["/admin/products", "/admin/product-groups"], items: [
       {to: "/admin/products", label: t("nav.products"), icon: ICONS.products, show: true},
       {to: "/admin/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
     ]},
-    {id: "access", label: t("nav.groupAccess"), icon: ICONS.apikeys, routes: ["/admin/api-keys", "/admin/users", "/admin/roles", "/admin/blacklist"], items: [
-      {to: "/admin/api-keys", label: t("nav.apiKeys"), icon: ICONS.apikeys, show: true},
+    {id: "access", label: t("nav.groupAccess"), icon: ICONS.roles, routes: ["/admin/customers", "/admin/users", "/admin/roles", "/admin/blacklist"], items: [
+      {to: "/admin/customers", label: t("nav.customers"), icon: ICONS.customers, show: hasPermission("customers:read")},
       {to: "/admin/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
       {to: "/admin/roles", label: t("nav.roles"), icon: ICONS.roles, show: canManageUsers},
       {to: "/admin/blacklist", label: t("nav.blacklist"), icon: ICONS.blacklist, show: canManageUsers},
     ]},
-    {id: "resources", label: t("nav.groupResources"), icon: ICONS.downloads, routes: ["/admin/downloads", "/admin/docs"], items: [
-      {to: "/admin/downloads", label: t("nav.downloads"), icon: ICONS.downloads, show: true},
+    {id: "resources", label: t("nav.groupResources"), icon: ICONS.docs, routes: ["/admin/docs"], items: [
       {to: "/admin/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
     ]},
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
@@ -320,6 +323,20 @@ function Layout({children}) {
       {to: "/admin/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
       {to: "/admin/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage && features.ippanel},
       {to: "/admin/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
+    ]},
+    // Finance (2026-12-15): orders/carts/invoices/transactions/reports.
+    {id: "finance", label: t("nav.groupFinance"), icon: ICONS.invoices, routes: ["/admin/orders", "/admin/carts", "/admin/invoices", "/admin/transactions", "/admin/financial-reports"], items: [
+      {to: "/admin/orders", label: t("nav.orders"), icon: ICONS.orders, show: hasPermission("orders:read")},
+      {to: "/admin/carts", label: t("nav.carts"), icon: ICONS.carts, show: hasPermission("orders:read")},
+      {to: "/admin/invoices", label: t("nav.invoices"), icon: ICONS.invoices, show: hasPermission("invoices:read")},
+      {to: "/admin/transactions", label: t("nav.transactions"), icon: ICONS.transactions, show: hasPermission("finance:read")},
+      {to: "/admin/financial-reports", label: t("nav.financialReports"), icon: ICONS.reports, show: hasPermission("reports:read")},
+    ]},
+    // Support (tickets round, 2026-12-15): tickets + departments,
+    // permission-gated (default none; the main admin grants per role).
+    {id: "support", label: t("nav.groupSupport"), icon: ICONS.tickets, routes: ["/admin/tickets", "/admin/departments"], items: [
+      {to: "/admin/tickets", label: t("nav.tickets"), icon: ICONS.tickets, show: hasPermission("tickets:read")},
+      {to: "/admin/departments", label: t("nav.departments"), icon: ICONS.departments, show: hasPermission("departments:read") || hasPermission("tickets:read")},
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
     // their own dropdown directly above Settings.
@@ -335,7 +352,7 @@ function Layout({children}) {
       {to: "/admin/terminal", label: t("nav.terminal"), icon: ICONS.terminal, show: hasPermission("terminal:use")},
     ]},
   ];
-  const groupActive = (group) => group.routes.includes(pathname);
+  const groupActive = (group) => group.routes.includes(pathname) || group.routes.some((r) => pathname.startsWith(`${r}/`));
   const isGroupOpen = (id, active) => (openGroups[id] !== undefined ? openGroups[id] : active);
   // The active page's group stays open when navigating to it (e.g. via
   // a deep link, the bottom nav or global search).

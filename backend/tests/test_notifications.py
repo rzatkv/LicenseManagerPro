@@ -15,12 +15,14 @@ def _login_as(client, auth_headers, email, password, role):
     ).json()["access_token"]
 
 
-def test_license_create_creates_notification(client, auth_headers):
+def test_user_create_creates_broadcast_notification(client, auth_headers):
     response = client.post(
-        "/api/licenses", json={"product": "Widget"}, headers=auth_headers
+        "/api/users",
+        json={"email": "note@example.com", "password": "newpass123", "role": "viewer"},
+        headers=auth_headers,
     )
     assert response.status_code == 201
-    key = response.json()["key"]
+    key = "note@example.com"
 
     response = client.get("/api/notifications", headers=auth_headers)
     assert response.status_code == 200
@@ -28,16 +30,18 @@ def test_license_create_creates_notification(client, auth_headers):
     assert data["total"] == 1
     assert data["unread"] == 1
     note = data["notifications"][0]
-    assert note["type"] == "success"
+    assert note["type"] == "info"
     assert key in note["message"]
-    assert note["link"] == "/admin/licenses"
+    assert note["link"] == "/admin/users"
     assert note["is_read"] is False
 
 
 def test_notifications_read_and_read_all(client, auth_headers):
     for i in range(3):
         client.post(
-            "/api/licenses", json={"product": f"Widget {i}"}, headers=auth_headers
+            "/api/users",
+            json={"email": f"note{i}@example.com", "password": "newpass123", "role": "viewer"},
+            headers=auth_headers,
         )
     data = client.get("/api/notifications", headers=auth_headers).json()
     assert data["total"] == 3 and data["unread"] == 3
@@ -63,7 +67,7 @@ def test_notifications_read_and_read_all(client, auth_headers):
 
 def test_notifications_role_scoping(client, auth_headers):
     # A broadcast (admin) notification is visible to admins...
-    client.post("/api/licenses", json={"product": "Widget"}, headers=auth_headers)
+    client.post("/api/users", json={"email": "scope@example.com", "password": "newpass123", "role": "viewer"}, headers=auth_headers)
     # ...but not to a viewer (viewers only see their own rows).
     viewer_token = _login_as(
         client, auth_headers, "viewer@example.com", "viewerpass123", "viewer"

@@ -1,0 +1,147 @@
+/* Customers (کاربران) page + add/edit popup. */
+.customers-container {
+    padding: 20px;
+}
+
+.customers-container h1 {
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+.customers-container .toolbar .search-wrap {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.customers-container .badge-sm,
+.customers-form .badge-sm {
+    font-size: 11px;
+    padding: 1px 8px;
+    white-space: nowrap;
+    justify-self: start;
+}
+
+.customers-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.customers-form h4 {
+    margin: 14px 0 0;
+    color: var(--text);
+}
+
+.customers-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+}
+
+.customers-field-wide {
+    grid-column: span 2;
+}
+
+@media (max-width: 640px) {
+    .customers-field-wide {
+        grid-column: span 1;
+    }
+}
+
+.customers-group-row {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+    min-width: 0;
+}
+
+.customers-group-row > select,
+.customers-group-row > input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.customers-group-row > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.customers-permissions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.customers-security {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.customers-security-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+    min-width: 0;
+}
+
+.customers-security-block .badge-sm {
+    align-self: flex-start;
+}
+
+.customers-inline-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.customers-inline-row > input {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.customers-totp-setup {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+}
+
+.customers-backup-codes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+    .customers-container {
+        padding: 12px;
+    }
+
+    /* Narrow phones: keep ID / name / mobile / actions; email,
+       group, status, Shahkar and 2FA live in the edit popup. */
+    .customers-container table {
+        font-size: 13px;
+    }
+
+    .customers-container th,
+    .customers-container td {
+        padding: 8px 6px;
+    }
+    .customers-col-extra {
+        display: none;
+    }
+
+    .customers-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .customers-inline-row > button {
+        flex: 1 1 auto;
+    }
+}

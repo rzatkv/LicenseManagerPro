@@ -217,14 +217,13 @@ def seed_settings(db):
     """Seed the system settings the app depends on, if they are missing."""
     from datetime import date
 
-    from config import APP_VERSION, DAILY_REQUEST_LIMIT
+    from config import APP_VERSION
     from models import SystemSetting
 
     defaults = {
         "app_version": APP_VERSION,
         "latest_version": APP_VERSION,
         "last_updated": date.today().isoformat(),
-        "daily_request_limit": str(DAILY_REQUEST_LIMIT),
         # Branding (v2.2): the site name and logo shown in the sidebar and
         # on the login page; both are editable from Settings.
         "site_name": "License Manager Pro",
@@ -279,11 +278,23 @@ def seed_settings(db):
         "login_sms_resend_cooldown_seconds": "60",
         "login_sms_max_resends": "3",
         "login_sms_resend_block_seconds": "600",
+        # Customer mobile verification (کاربران round): its own
+        # IPPanel pattern + variable + free-text template, separate
+        # from the login/2FA SMS settings. The OTP code policy
+        # (length/TTL/cooldown/max resends/block) reuses the
+        # login-SMS settings above.
+        "customer_sms_pattern": "",
+        "customer_sms_pattern_var": "code",
+        "customer_sms_text": "کد تأیید شماره موبایل شما: %code%",
         # System encoding (v3.0): response charset; utf-8 default. This
         # NEVER changes the database charset or stored data.
         "system_encoding": "utf-8",
         # Product & license notes (v3.0): on by default.
         "product_notes_enabled": "on",
+        # System currency (2026-12-15): toman | rial. Period prices
+        # are whole amounts in this currency, stored as entered —
+        # switching relabels, never converts.
+        "system_currency": "toman",
         # Web terminal: gate confirmation mode (password | totp) and
         # the blocked-commands JSON list (empty = nothing blocked).
         # Main-admin-only settings; existing installs pick the
@@ -306,6 +317,16 @@ def seed_settings(db):
         "feature_jibit_enabled": "on",
         # Jibit keys JSON, written by /api/jibit/settings only.
         "jibit_config": "{}",
+        # Finance round defaults.
+        "vat_percent": "10",
+        "official_invoice_enabled": "on",
+        "proforma_validity_days": "7",
+        "seller_name": "", "seller_economic_code": "",
+        "seller_national_id": "", "seller_register_number": "",
+        "seller_province": "", "seller_county": "", "seller_city": "",
+        "seller_address": "", "seller_postal_code": "", "seller_phone": "",
+        "invoice_signature_url": "", "invoice_stamp_url": "",
+        "invoice_notes": "",
     }
     for key, value in defaults.items():
         existing = db.query(SystemSetting).filter(SystemSetting.key == key).first()
@@ -330,6 +351,7 @@ def seed_roles(db):
         ROLE_PERMISSION_ADDITIONS_SMS_READ,
         ROLE_PERMISSION_ADDITIONS_V304,
         ROLE_PERMISSION_ADDITIONS_V306,
+        REMOVED_PERMISSIONS,
     )
 
     for slug, perms in ROLE_PERMISSIONS.items():
@@ -352,12 +374,11 @@ def seed_roles(db):
                 | ROLE_PERMISSION_ADDITIONS_V306.get(slug, set())
                 | ROLE_PERMISSION_ADDITIONS_SMS_READ.get(slug, set())
             )
-            if additions:
-                try:
-                    stored = set(json.loads(existing.permissions or "[]"))
-                except (ValueError, TypeError):
-                    stored = set()
-                if not additions.issubset(stored):
-                    stored |= set(additions)
-                    existing.permissions = json.dumps(sorted(stored))
+            try:
+                stored = set(json.loads(existing.permissions or "[]"))
+            except (ValueError, TypeError):
+                stored = set()
+            merged = (stored | set(additions)) - REMOVED_PERMISSIONS
+            if merged != stored:
+                existing.permissions = json.dumps(sorted(merged))
     db.commit()

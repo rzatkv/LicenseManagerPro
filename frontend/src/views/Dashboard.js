@@ -12,18 +12,18 @@ import {
     XAxis, YAxis, CartesianGrid, Tooltip,
 } from "recharts";
 import {
-    TrendingUp, ChartPie, ChartColumn, Boxes, Activity, Webhook, Server, Send,
-    KeyRound, Users, UserPlus, ShieldCheck, ShieldOff, CalendarClock,
-    FileText, Plus, Sparkles, Zap, MessageSquare, Settings as SettingsIcon, SlidersHorizontal,
+    Boxes, Webhook, Server, Send,
+    Users, UserPlus, Package,
+    Sparkles, Zap, MessageSquare, Settings as SettingsIcon, SlidersHorizontal,
     GripVertical, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Check, X, BookOpen,
     Newspaper, ExternalLink, LayoutDashboard,
 } from "lucide-react";
 import {DEMO_MODE} from "../config";
 import {APP_VERSION} from "../version";
-import {get, post, put} from "../utils/api";
-import {getCurrentUser, getCurrentRole} from "../utils/auth";
+import {get, put} from "../utils/api";
+import {getCurrentUser} from "../utils/auth";
 import {refreshCurrentUser} from "../utils/auth";
-import {formatDateInSystem, formatDateTimeInSystem, formatDayShortInSystem, formatMonthShortInSystem} from "../utils/format";
+import {formatDateInSystem, formatDateTimeInSystem, formatDayShortInSystem} from "../utils/format";
 import {useCalendarSystem} from "../calendarSystem";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
@@ -31,7 +31,6 @@ import {useLiveRefresh} from "../utils/useLiveRefresh";
 import LiveIndicator from "../components/LiveIndicator";
 import {SkeletonCard} from "../components/Skeleton";
 import Modal from "../components/Modal";
-import CopyButton from "../components/CopyButton";
 import "../styles/Dashboard.css";
 
 // v3.0.6 (security, L10): news items come from news.json, which is
@@ -40,58 +39,16 @@ import "../styles/Dashboard.css";
 const isSafeHttpUrl = (url) =>
     typeof url === "string" && /^(https?:\/\/)/i.test(url.trim());
 
-const daysLeft = (expiresAt) => {
-    if (!expiresAt) return null;
-    return Math.ceil((new Date(expiresAt) - new Date()) / (1000 * 60 * 60 * 24));
-};
-
-const STATUS_COLORS = {active: "var(--success)", inactive: "var(--muted-2)", expired: "var(--danger)", revoked: "var(--warning)"};
-// v3.0.5: pie-slice palette for the byProduct pie/donut types (BarChart
-// renders those types now — before, pie/donut silently fell through to
-// bars because BarChart only handled line/area/bar).
-const PIE_COLORS = ["#6D5DF6", "#10B981", "#F59E0B", "#EC4899", "#06B6D4", "#F43F5E", "#84CC16", "#F97316"];
-
 // v3.0.3: chart height per widget size — S/M/L must render visibly
 // different chart sizes, not just different frame widths. Recharts
 // draws into a ResponsiveContainer with an explicit pixel height per
 // size (v3.0.4), so the svg's rendered height grows with the size at
 // every viewport, including 360px.
 const CHART_HEIGHT = {S: 150, M: 200, L: 280};
-const BAR_HEIGHT = {S: 140, M: 190, L: 250};
-const DONUT_SIZE = {S: 120, M: 180, L: 240};
 // v3.0.10: webhook chart height per size — the widget took no size
 // prop and rendered a fixed 150px chart, so S/M/L changed nothing
 // below 1024px and M/L were identical at 1024px (measured).
 const WEBHOOK_HEIGHT = {S: 110, M: 150, L: 200};
-
-// Long labels wrap onto two lines instead of being truncated ("CloudPanel P…").
-const splitLabel = (label) => {
-    if (!label || label.length <= 10) return [label || ""];
-    const mid = Math.floor(label.length / 2);
-    const cut = label.indexOf(" ", Math.max(0, mid - 3)) || label.lastIndexOf(" ", mid);
-    const at = (cut > 0 ? cut : label.lastIndexOf(" ", mid));
-    if (at <= 0) return [label];
-    return [label.slice(0, at), label.slice(at + 1)];
-};
-
-// Recharts shared bits: muted axis ticks, no axis lines, light grid,
-// glass tooltip. Colours come from the theme variables so a preset
-// change recolours the charts with the rest of the UI.
-const AXIS_TICK = {fontSize: 11, fill: "var(--muted)"};
-const TOOLTIP_STYLE = {background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, color: "var(--text)", fontSize: 12};
-
-/** Two-line X-axis tick for the bar charts (long product/month labels). */
-function SplitTick(props) {
-    const {x, y, payload} = props;
-    const lines = splitLabel(payload && payload.value);
-    return (
-        <text x={x} y={y} textAnchor="middle" fill="var(--muted)" fontSize={9}>
-            {lines.map((line, i) => (
-                <tspan key={i} x={x} dy={i === 0 ? 0 : 11}>{line}</tspan>
-            ))}
-        </text>
-    );
-}
 
 /** Chart header: icon + centered title. With `action` (v3.0.6, the widget
  * collapse button) the header becomes the same 1fr/auto/1fr grid the
@@ -116,186 +73,6 @@ function ChartTitle({icon, title, action}) {
             </span>
             {action ? <span className="chart-title-action">{action}</span> : null}
         </h3>
-    );
-}
-
-/** Donut / pie / bar breakdown of licenses by status (Recharts, v3.0.4). */
-function DonutChart({data, title, t, size = "M", type = "donut", icon, action}) {
-    const total = Object.values(data).reduce((a, b) => a + b, 0);
-    const entries = Object.entries(data).filter(([, v]) => v > 0).map(([key, value]) => ({key, value}));
-    const donutPx = DONUT_SIZE[size] || 180;
-    return (
-        <div className="chart-card">
-            <ChartTitle icon={icon} title={title} action={action} />
-            {total === 0 ? <p className="dashboard-empty">—</p> : type === "bar" ? (
-                <div className="chart-body">
-                    <ResponsiveContainer width="100%" height={donutPx}>
-                        <RBarChart data={entries} layout="vertical" margin={{top: 4, right: 12, bottom: 4, left: 4}}>
-                            <XAxis type="number" hide />
-                            <YAxis type="category" dataKey="key" width={76} tickLine={false} axisLine={false}
-                                tick={{fontSize: 11, fill: "var(--text)"}}
-                                tickFormatter={(k) => (t(`common.${k}`) !== `common.${k}` ? t(`common.${k}`) : k)} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} />
-                            <Bar dataKey="value" radius={[0, 4, 4, 0]}>
-                                {entries.map((e) => (
-                                    <Cell key={e.key} fill={STATUS_COLORS[e.key] || "var(--accent)"} />
-                                ))}
-                            </Bar>
-                        </RBarChart>
-                    </ResponsiveContainer>
-                </div>
-            ) : (
-                <div className="chart-body">
-                    <div className="donut-wrap" style={{width: donutPx, height: donutPx}}>
-                        <ResponsiveContainer width="100%" height="100%">
-                            <RPieChart>
-                                <Pie data={entries} dataKey="value" nameKey="key"
-                                    innerRadius={type === "pie" ? 0 : "62%"} outerRadius="85%"
-                                    paddingAngle={2} stroke="var(--surface)" strokeWidth={2}>
-                                    {entries.map((e) => (
-                                        <Cell key={e.key} fill={STATUS_COLORS[e.key] || "var(--accent)"} />
-                                    ))}
-                                </Pie>
-                                <Tooltip contentStyle={TOOLTIP_STYLE} />
-                            </RPieChart>
-                        </ResponsiveContainer>
-                        <span className="donut-center">{total}</span>
-                    </div>
-                    <ul className="chart-legend">
-                        {entries.map((e) => (
-                            <li key={e.key}>
-                                <span className="legend-dot" style={{background: STATUS_COLORS[e.key] || "var(--accent)"}} />
-                                {t(`common.${e.key}`) !== `common.${e.key}` ? t(`common.${e.key}`) : e.key}: {e.value}
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-        </div>
-    );
-}
-
-/** Bar / line / area chart of values per label (Recharts, v3.0.4). */
-function BarChart({data, title, color, size = "M", type = "bar", icon, action}) {
-    const height = BAR_HEIGHT[size] || 190;
-    const donutPx = DONUT_SIZE[size] || 180;
-    return (
-        <div className="chart-card">
-            <ChartTitle icon={icon} title={title} action={action} />
-            {data.length === 0 ? <p className="dashboard-empty">—</p> : type === "pie" || type === "donut" ? (
-                <div className="chart-body">
-                    <div className="donut-wrap" style={{width: donutPx, height: donutPx}}>
-                        <ResponsiveContainer width="100%" height="100%">
-                            <RPieChart>
-                                <Pie data={data} dataKey="value" nameKey="label"
-                                    innerRadius={type === "pie" ? 0 : "62%"} outerRadius="85%"
-                                    paddingAngle={2} stroke="var(--surface)" strokeWidth={2}>
-                                    {data.map((d, i) => (
-                                        <Cell key={d.label} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                                    ))}
-                                </Pie>
-                                <Tooltip contentStyle={TOOLTIP_STYLE} />
-                            </RPieChart>
-                        </ResponsiveContainer>
-                        {type === "donut" && <span className="donut-center">{data.reduce((a, d) => a + d.value, 0)}</span>}
-                    </div>
-                    <ul className="chart-legend">
-                        {data.map((d, i) => (
-                            <li key={d.label}>
-                                <span className="legend-dot" style={{background: PIE_COLORS[i % PIE_COLORS.length]}} />
-                                {d.label}: {d.value}
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            ) : (
-                <ResponsiveContainer width="100%" height={height}>
-                    {type === "line" ? (
-                        <RLineChart data={data} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
-                            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="label" height={36} interval={0} tickLine={false} axisLine={false} tick={<SplitTick />} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} />
-                            <Line type="monotone" dataKey="value" stroke={color} strokeWidth={2} dot={{r: 3, fill: color}} />
-                        </RLineChart>
-                    ) : type === "area" ? (
-                        <RAreaChart data={data} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
-                            <defs>
-                                <linearGradient id="bar-area-fill" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor={color} stopOpacity={0.35} />
-                                    <stop offset="100%" stopColor={color} stopOpacity={0.02} />
-                                </linearGradient>
-                            </defs>
-                            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="label" height={36} interval={0} tickLine={false} axisLine={false} tick={<SplitTick />} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} />
-                            <Area type="monotone" dataKey="value" stroke={color} strokeWidth={2} fill="url(#bar-area-fill)" />
-                        </RAreaChart>
-                    ) : (
-                        <RBarChart data={data} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
-                            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="label" height={36} interval={0} tickLine={false} axisLine={false} tick={<SplitTick />} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} />
-                            <Bar dataKey="value" fill={color} radius={[3, 3, 0, 0]} maxBarSize={40} />
-                        </RBarChart>
-                    )}
-                </ResponsiveContainer>
-            )}
-        </div>
-    );
-}
-
-/** 14-day line / area / bar chart of licenses created per day (Recharts, v3.0.4). */
-function TrendChart({points, title, lang, size = "M", type = "line", icon, widgetId = "trend", action}) {
-    const {calendarSystem} = useCalendarSystem();
-    const height = CHART_HEIGHT[size] || 200;
-    const gradId = `trend-fill-${widgetId}`;
-    return (
-        <div className="chart-card chart-card-wide">
-            <ChartTitle icon={icon} title={title} action={action} />
-            {points.length === 0 ? <p className="dashboard-empty">—</p> : (
-                <ResponsiveContainer width="100%" height={height}>
-                    {type === "bar" ? (
-                        <RBarChart data={points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
-                            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="date" interval={2} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
-                            <Bar dataKey="count" fill="var(--accent)" radius={[3, 3, 0, 0]} maxBarSize={22} />
-                        </RBarChart>
-                    ) : type === "area" ? (
-                        <RAreaChart data={points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
-                            <defs>
-                                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.35} />
-                                    <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
-                                </linearGradient>
-                            </defs>
-                            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="date" interval={2} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
-                            <Area type="monotone" dataKey="count" stroke="var(--accent)" strokeWidth={2} fill={`url(#${gradId})`}
-                                dot={{r: 3.5, fill: "var(--accent)", stroke: "var(--surface)", strokeWidth: 1.5}} />
-                        </RAreaChart>
-                    ) : (
-                        <RLineChart data={points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
-                            <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                            <XAxis dataKey="date" interval={2} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => formatDayShortInSystem(new Date(d), calendarSystem, lang)} />
-                            <Line type="monotone" dataKey="count" stroke="var(--accent)" strokeWidth={2}
-                                dot={{r: 3.5, fill: "var(--accent)", stroke: "var(--surface)", strokeWidth: 1.5}} activeDot={{r: 5}} />
-                        </RLineChart>
-                    )}
-                </ResponsiveContainer>
-            )}
-        </div>
     );
 }
 
@@ -426,7 +203,7 @@ function SendingChart({series, title, t, size = "M", type = "bar", icon, action}
 // (user decision, 2026-11-26). Every block renders on the page in
 // layout.order, in one unified grid (the summary renders above it,
 // pinned, full-width, always open).
-const WIDGET_IDS = ["trend", "status", "perMonth", "byProduct", "activations", "webhooks", "services", "sending"];
+const WIDGET_IDS = ["webhooks", "services", "sending"];
 // v3.0.11: EVERY dashboard block except the summary is a real widget
 // now — the 8 sections join the same unified layout.order, the same
 // S/M/L grid, the same ↑/↓/←/→ reorder and the same per-widget refresh
@@ -438,31 +215,26 @@ const WIDGET_IDS = ["trend", "status", "perMonth", "byProduct", "activations", "
 // summary stays pinned at the top, full-width, always open, with NO
 // size / reorder / refresh / collapse controls (v3.0.10 rule stands;
 // its density control stays as-is).
-const SECTION_IDS = ["summary", "actions", "highlights", "news", "expiring", "recentLicenses", "recentApiKeys", "recentUsers"];
-const ALL_BLOCK_IDS = ["summary", "actions", "highlights", "news", "trend", "status", "perMonth", "byProduct", "activations", "webhooks", "services", "sending", "expiring", "recentLicenses", "recentApiKeys", "recentUsers"];
+const SECTION_IDS = ["summary", "actions", "highlights", "news", "recentUsers"];
+const ALL_BLOCK_IDS = ["summary", "actions", "highlights", "news", "webhooks", "services", "sending", "recentUsers"];
 const SECTION_SIZES = ["compact", "normal", "roomy"];
-const DEFAULT_SECTION_SIZES = {summary: "normal", actions: "normal", highlights: "normal", news: "normal", expiring: "normal", recentLicenses: "normal", recentApiKeys: "normal", recentUsers: "normal"};
+const DEFAULT_SECTION_SIZES = {summary: "normal", actions: "normal", highlights: "normal", news: "normal", recentUsers: "normal"};
 // v3.0.11: default S/M/L per block — tables need width (expiring and
 // recentLicenses default L = full row; recentApiKeys/recentUsers M),
 // the highlights slider and quick actions read best full-width (L),
 // news M. The user can change any of them in Customize.
-const DEFAULT_BLOCK_SIZES = {trend: "L", status: "M", perMonth: "M", byProduct: "M", activations: "L", webhooks: "M", services: "L", sending: "L", actions: "L", highlights: "L", news: "M", expiring: "L", recentLicenses: "L", recentApiKeys: "M", recentUsers: "M"};
+const DEFAULT_BLOCK_SIZES = {webhooks: "M", services: "L", sending: "L", actions: "L", highlights: "L", news: "M", recentUsers: "M"};
 // v3.0.4: Grafana-style chart types per widget (Recharts supports them
 // all). Services is status cards, not a chart — no type switcher there.
 const CHART_TYPES = {
-    trend: ["line", "area", "bar"],
-    status: ["donut", "pie", "bar"],
-    perMonth: ["bar", "line", "area"],
-    byProduct: ["bar", "pie", "donut"],
-    activations: ["line", "area", "bar"],
     webhooks: ["bar", "line"],
     sending: ["bar", "line", "area"],
 };
-const DEFAULT_TYPES = {trend: "line", status: "donut", perMonth: "bar", byProduct: "bar", activations: "line", webhooks: "bar", sending: "bar"};
+const DEFAULT_TYPES = {webhooks: "bar", sending: "bar"};
 const DEFAULT_LAYOUT = {
     order: [...ALL_BLOCK_IDS],
     sizes: {...DEFAULT_BLOCK_SIZES},
-    ranges: {trend: 14, activations: 14, perMonth: 6, byProduct: 90, sending: 14},
+    ranges: {sending: 14},
     hidden: {},
     types: {...DEFAULT_TYPES},
     // v3.0.5: bounded section density (compact/normal/roomy) — the
@@ -481,7 +253,6 @@ const DEFAULT_LAYOUT = {
 const LAYOUT_KEY_PREFIX = "lmp-dashboard-layout";
 const LEGACY_LAYOUT_KEY = "lmp-dashboard-layout";
 const RANGE_OPTIONS = [7, 14, 30, 90];
-const MONTH_OPTIONS = [3, 6, 12];
 const SERVICE_REFRESH_SECONDS = 300;
 
 function layoutKeyFor(userId) {
@@ -531,7 +302,7 @@ function normalizeLayout(saved) {
     return {
         order: pinnedOrder,
         sizes,
-        ranges: {...DEFAULT_LAYOUT.ranges, ...(saved.ranges || {})},
+        ranges: {sending: (saved.ranges && saved.ranges.sending) || DEFAULT_LAYOUT.ranges.sending},
         hidden: {...(saved.hidden || {})},
         types,
         sectionSizes,
@@ -552,25 +323,15 @@ function readLayout(key) {
 // v3.0.4: one lucide icon per dashboard element (the single icon
 // source on this page). Stroke-based, currentColor, 24px outline.
 const WIDGET_ICONS = {
-    trend: <TrendingUp size={16} />,
-    status: <ChartPie size={16} />,
-    perMonth: <ChartColumn size={16} />,
-    byProduct: <Boxes size={16} />,
-    activations: <Activity size={16} />,
     webhooks: <Webhook size={16} />,
     services: <Server size={16} />,
     sending: <Send size={16} />,
 };
 const SUMMARY_ICONS = [
-    <KeyRound key="apiKeys" size={20} />,
+    <Package key="products" size={20} />,
     <Users key="users" size={20} />,
-    <ShieldCheck key="active" size={20} />,
-    <ShieldOff key="inactive" size={20} />,
 ];
 const SECTION_ICONS = {
-    expiring: <CalendarClock size={16} />,
-    recentLicenses: <FileText size={16} />,
-    recentApiKeys: <KeyRound size={16} />,
     recentUsers: <Users size={16} />,
     news: <Newspaper size={16} />,
 };
@@ -580,16 +341,8 @@ function Dashboard() {
     const {calendarSystem} = useCalendarSystem();
     const {toast} = useToast();
     const reduceMotion = useReducedMotion();
-    // M8 (v3.0.37): only the viewer role must not see license keys —
-    // the expiring/recent-license widgets hide the key (and its copy
-    // button) for viewers; the backend also strips it server-side.
-    const canSeeKeys = getCurrentRole() !== "viewer";
     const [summary, setSummary] = useState(null);
-    const [licenses, setLicenses] = useState([]);
-    const [apiKeys, setApiKeys] = useState([]);
     const [users, setUsers] = useState([]);
-    const [trend, setTrend] = useState([]);
-    const [activations, setActivations] = useState([]);
     const [webhookStats, setWebhookStats] = useState(null);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
@@ -719,18 +472,6 @@ function Dashboard() {
         }
     }, [layout]);
 
-    // Trend + activations charts refetch when their range changes.
-    useEffect(() => {
-        get(`/dashboard/license-trend?days=${layout.ranges.trend}`)
-            .then((d) => setTrend(Array.isArray(d.points) ? d.points : []))
-            .catch(() => setTrend([]));
-    }, [layout.ranges.trend]);
-    useEffect(() => {
-        get(`/dashboard/activations-trend?days=${layout.ranges.activations}`)
-            .then((d) => setActivations(Array.isArray(d.points) ? d.points : []))
-            .catch(() => setActivations([]));
-    }, [layout.ranges.activations]);
-
     // Service status: fetch on demand (tab opens or manual re-check).
     // v3.0.11: returns false on failure and, in quiet mode, skips the
     // global toast — the per-widget refresh shows the error on the
@@ -832,16 +573,12 @@ function Dashboard() {
     const fetchAll = useCallback(async ({quiet = false} = {}) => {
         if (!quiet) setLoading(true);
         try {
-            const [summaryData, licensesData, keysData, usersData, webhookData] = await Promise.all([
+            const [summaryData, usersData, webhookData] = await Promise.all([
                 get("/dashboard/summary"),
-                get("/licenses?filter=all"),
-                get("/api-keys"),
                 get("/users"),
                 get("/dashboard/webhook-stats").catch(() => null),
             ]);
             setSummary(summaryData);
-            setLicenses(licensesData);
-            setApiKeys(keysData.api_keys || []);
             setUsers(usersData);
             setWebhookStats(webhookData);
             setError("");
@@ -984,65 +721,6 @@ function Dashboard() {
         </button>
     );
 
-    const handleRenew = async (id) => {
-        try {
-            const renewed = await post(`/licenses/${id}/renew`, {});
-            setLicenses((prev) => prev.map((lic) => (lic.id === id ? renewed : lic)));
-            toast.success(t("dashboard.renewed"));
-            const summaryData = await get("/dashboard/summary");
-            setSummary(summaryData);
-        } catch (err) {
-            toast.error(err.message || t("common.error"));
-        }
-    };
-
-    const statusCounts = useMemo(() => {
-        const counts = {active: 0, inactive: 0, expired: 0, revoked: 0};
-        for (const lic of licenses) {
-            const s = lic.status;
-            if (counts[s] !== undefined) counts[s] += 1;
-            else counts[s] = 1;
-        }
-        return counts;
-    }, [licenses]);
-
-    const perMonth = useMemo(() => {
-        const months = [];
-        const now = new Date();
-        const count = layout.ranges.perMonth || 6;
-        for (let i = count - 1; i >= 0; i--) {
-            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-            const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-            const label = formatMonthShortInSystem(d, calendarSystem, lang);
-            const n = licenses.filter((l) => l.created_at && l.created_at.slice(0, 7) === key).length;
-            months.push({label, value: n});
-        }
-        return months;
-    }, [licenses, lang, calendarSystem, layout.ranges.perMonth]);
-
-    const byProduct = useMemo(() => {
-        const days = layout.ranges.byProduct || 90;
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() - days);
-        const map = {};
-        for (const lic of licenses) {
-            if (!lic.created_at || new Date(lic.created_at) < cutoff) continue;
-            const name = lic.product || "-";
-            map[name] = (map[name] || 0) + 1;
-        }
-        return Object.entries(map).map(([label, value]) => ({label, value}))
-            .sort((a, b) => b.value - a.value).slice(0, 6);
-    }, [licenses, layout.ranges.byProduct]);
-
-    const expiringSoon = licenses
-        .filter((lic) => { const left = daysLeft(lic.expires_at); return lic.status === "active" && left !== null && left <= 30; })
-        .sort((a, b) => daysLeft(a.expires_at) - daysLeft(b.expires_at));
-    // v3.0.19: NO truncation slice any more — the recent lists render
-    // in full and the measured caps below (applyListCaps) bound their
-    // height instead, so every row stays reachable by scrolling inside
-    // the widget instead of being cut off at 5 (3 on narrow screens).
-    const recentLicenses = [...licenses].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    const recentApiKeys = [...apiKeys].sort((a, b) => b.id - a.id);
     const recentUsers = [...users].sort((a, b) => b.id - a.id);
 
     // v3.0.19: cap the TABLE list heights by MEASURED rows. The cap
@@ -1072,13 +750,13 @@ function Dashboard() {
                 container.style.overflowY = "";
             }
         };
-        for (const id of ["expiring", "recentLicenses", "recentApiKeys", "recentUsers"]) {
+        for (const id of ["recentUsers"]) {
             const wrap = document.querySelector(`[data-block="${id}"] .table-wrap`);
             if (!wrap) continue;
             capList(wrap, wrap.querySelectorAll("table.rich-table tbody tr"), widgetListRows);
         }
     }, [widgetListRows]);
-    useLayoutEffect(() => { applyListCaps(); }, [applyListCaps, newsItems, expiringSoon, recentLicenses, recentApiKeys, recentUsers, layout, lang]);
+    useLayoutEffect(() => { applyListCaps(); }, [applyListCaps, newsItems, recentUsers, layout, lang]);
     useEffect(() => {
         window.addEventListener("resize", applyListCaps);
         return () => window.removeEventListener("resize", applyListCaps);
@@ -1213,20 +891,12 @@ function Dashboard() {
     // has no size/reorder/refresh/collapse controls.
     const blockTitle = (id) => {
         switch (id) {
-            case "trend": return t("dashboard.trendTitle");
-            case "status": return t("dashboard.byStatus");
-            case "perMonth": return t("dashboard.createdPerMonth");
-            case "byProduct": return t("dashboard.byProduct");
-            case "activations": return t("dashboard.activationsTrend");
             case "webhooks": return t("dashboard.webhookStats");
             case "services": return t("dashboard.serviceStatusTitle");
             case "sending": return t(`dashboard.sendingChannel.${sendingChannel}`);
             case "actions": return t("dashboard.quickActions");
             case "highlights": return t("dashboard.sections.highlights");
             case "news": return t("news.title");
-            case "expiring": return t("dashboard.expiringSoon");
-            case "recentLicenses": return t("dashboard.recentLicenses");
-            case "recentApiKeys": return t("dashboard.recentApiKeys");
             case "recentUsers": return t("dashboard.recentUsers");
             default: return id;
         }
@@ -1611,50 +1281,6 @@ function Dashboard() {
                 {/* v3.0.12: customize bar inside the body — hidden while
                     collapsed; expand first, then resize/move. */}
                 {blockControls(id)}
-                {id === "trend" && (
-                    <>
-                        <TrendChart points={trend} title={`${t("dashboard.trendTitle")} · ${layout.ranges.trend} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.trend} widgetId="trend" action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("trend")}
-                        {rangeControl("trend", RANGE_OPTIONS, "common.days")}
-                        </div>
-                    </>
-                )}
-                {id === "status" && (
-                    <>
-                        <DonutChart data={statusCounts} title={t("dashboard.byStatus")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.status} action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("status")}
-                        </div>
-                    </>
-                )}
-                {id === "perMonth" && (
-                    <>
-                        <BarChart data={perMonth} title={t("dashboard.createdPerMonth")} color="var(--accent)" size={size} type={chartType} icon={WIDGET_ICONS.perMonth} action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("perMonth")}
-                        {rangeControl("perMonth", MONTH_OPTIONS, "common.months")}
-                        </div>
-                    </>
-                )}
-                {id === "byProduct" && (
-                    <>
-                        <BarChart data={byProduct} title={t("dashboard.byProduct")} color="var(--success)" size={size} type={chartType} icon={WIDGET_ICONS.byProduct} action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("byProduct")}
-                        {rangeControl("byProduct", RANGE_OPTIONS, "common.days")}
-                        </div>
-                    </>
-                )}
-                {id === "activations" && (
-                    <>
-                        <TrendChart points={activations} title={`${t("dashboard.activationsTrend")} · ${layout.ranges.activations} ${t("common.days")}`} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.activations} widgetId="activations" action={headerAction} />
-                        <div className="widget-controls-card">
-                        {typeControl("activations")}
-                        {rangeControl("activations", RANGE_OPTIONS, "common.days")}
-                        </div>
-                    </>
-                )}
                 {id === "webhooks" && (
                     <>
                         <WebhookStatsWidget stats={webhookStats} title={t("dashboard.webhookStats")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.webhooks} action={headerAction} />
@@ -1820,11 +1446,11 @@ function Dashboard() {
         const collapseBtn = collapseBtnFor(id, "section-collapse-btn");
         // Header count badge for the blocks that have a meaningful
         // count (the 4 tables + news).
-        const countFor = {expiring: expiringSoon.length, recentLicenses: recentLicenses.length, recentApiKeys: recentApiKeys.length, recentUsers: recentUsers.length, news: newsLoading ? undefined : newsItems.length};
+        const countFor = {recentUsers: recentUsers.length, news: newsLoading ? undefined : newsItems.length};
         const count = countFor[id];
-        const iconFor = {actions: <Zap size={16} />, highlights: <Sparkles size={16} />, news: SECTION_ICONS.news, expiring: SECTION_ICONS.expiring, recentLicenses: SECTION_ICONS.recentLicenses, recentApiKeys: SECTION_ICONS.recentApiKeys, recentUsers: SECTION_ICONS.recentUsers};
-        const emptyIconFor = {expiring: <CalendarClock size={28} />, recentLicenses: <FileText size={28} />, recentApiKeys: <KeyRound size={28} />, recentUsers: <Users size={28} />};
-        const emptyTextFor = {expiring: t("dashboard.noExpiring"), recentLicenses: t("dashboard.noLicenses"), recentApiKeys: t("dashboard.noApiKeys"), recentUsers: t("dashboard.noUsers")};
+        const iconFor = {actions: <Zap size={16} />, highlights: <Sparkles size={16} />, news: SECTION_ICONS.news, recentUsers: SECTION_ICONS.recentUsers};
+        const emptyIconFor = {recentUsers: <Users size={28} />};
+        const emptyTextFor = {recentUsers: t("dashboard.noUsers")};
         return (
             <motion.div
                 key={id}
@@ -1854,8 +1480,6 @@ function Dashboard() {
                 {sectionDensityControl(id)}
                 {id === "actions" && (
                     <div className="action-buttons">
-                        <Link className="action-btn" href="/admin/licenses"><Plus size={16} />{t("dashboard.createLicense")}</Link>
-                        <Link className="action-btn" href="/admin/api-keys"><KeyRound size={16} />{t("dashboard.createApiKey")}</Link>
                         <Link className="action-btn" href="/admin/users"><UserPlus size={16} />{t("dashboard.addUser")}</Link>
                         <Link className="action-btn" href="/admin/products"><Boxes size={16} />{t("nav.products")}</Link>
                         <Link className="action-btn" href="/admin/docs"><BookOpen size={16} />{t("nav.apiDocs")}</Link>
@@ -1899,75 +1523,6 @@ function Dashboard() {
                             })}
                         </ul>
                     )}
-                    </>
-                )}
-                {id === "expiring" && (
-                    <>
-                    {expiringSoon.length === 0 ? (
-                        <p className="dashboard-empty table-empty">{emptyIconFor.expiring}{emptyTextFor.expiring}</p>
-                    ) : (
-                        <div className="table-wrap">
-                        <table className="rich-table">
-                            <thead><tr><th className="col-product">{t("dashboard.product")}</th><th>{t("dashboard.licenseKey")}</th><th>{t("dashboard.daysLeft")}</th><th>{t("common.actions")}</th></tr></thead>
-                            <tbody>
-                            {expiringSoon.map((lic) => {
-                                const left = daysLeft(lic.expires_at);
-                                return (
-                                <tr key={lic.id}>
-                                    <td className="col-product rich-product">{lic.product}</td>
-                                    <td><span className="key-cell-wrap">{canSeeKeys && lic.key ? (<><span className="key-cell">{lic.key}</span><CopyButton text={lic.key} /></>) : (<span className="key-cell">{t("licenses.keyHidden")}</span>)}</span></td>
-                                    <td className="nowrap"><span className={`days-chip${left <= 7 ? " days-urgent" : " days-soon"}`}>{left} {t("common.days")}</span></td>
-                                    <td><button className="rich-renew-btn" onClick={() => handleRenew(lic.id)}>{t("common.renew")}</button></td>
-                                </tr>
-                                );
-                            })}
-                            </tbody>
-                        </table>
-                        </div>
-                    )}
-                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/admin/licenses">{t("dashboard.viewAll")} {t("nav.licenses")}</Link></p>
-                    </>
-                )}
-                {id === "recentLicenses" && (
-                    <>
-                    {recentLicenses.length === 0 ? (
-                        <p className="dashboard-empty table-empty">{emptyIconFor.recentLicenses}{emptyTextFor.recentLicenses}</p>
-                    ) : (
-                        <div className="table-wrap">
-                        <table className="rich-table">
-                            <thead><tr><th className="col-product">{t("dashboard.product")}</th><th>{t("dashboard.licenseKey")}</th><th>{t("common.status")}</th><th className="col-created">{t("common.createdAt")}</th></tr></thead>
-                            <tbody>{recentLicenses.map((lic) => (
-                                <tr key={lic.id}>
-                                    <td className="col-product rich-product">{lic.product}</td>
-                                    <td><span className="key-cell-wrap">{canSeeKeys && lic.key ? (<><span className="key-cell">{lic.key}</span><CopyButton text={lic.key} /></>) : (<span className="key-cell">{t("licenses.keyHidden")}</span>)}</span></td>
-                                    <td><span className={`status-pill status-${lic.status}`}>{t(`common.${lic.status}`) !== `common.${lic.status}` ? t(`common.${lic.status}`) : lic.status}</span></td>
-                                    <td className="col-created nowrap">{formatDateInSystem(lic.created_at, calendarSystem, lang)}</td>
-                                </tr>
-                            ))}</tbody>
-                        </table>
-                        </div>
-                    )}
-                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/admin/licenses">{t("dashboard.viewAll")} {t("nav.licenses")}</Link></p>
-                    </>
-                )}
-                {id === "recentApiKeys" && (
-                    <>
-                    {recentApiKeys.length === 0 ? (
-                        <p className="dashboard-empty table-empty">{emptyIconFor.recentApiKeys}{emptyTextFor.recentApiKeys}</p>
-                    ) : (
-                        <div className="table-wrap">
-                        <table className="rich-table">
-                            <thead><tr><th>{t("apikeys.key")}</th><th>{t("apikeys.accessRights")}</th></tr></thead>
-                            <tbody>{recentApiKeys.map((key) => (
-                                <tr key={key.id}>
-                                    <td><span className="key-cell-wrap"><span className="key-cell">{key.key}</span><CopyButton text={key.key} /></span></td>
-                                    <td className="rights-cell">{(key.access_rights || []).map((r) => (<span key={r} className="rights-chip">{r}</span>))}</td>
-                                </tr>
-                            ))}</tbody>
-                        </table>
-                        </div>
-                    )}
-                    <p className="block-view-all"><Link className="action-btn block-view-all-btn" href="/admin/api-keys">{t("dashboard.viewAll")} {t("nav.apiKeys")}</Link></p>
                     </>
                 )}
                 {id === "recentUsers" && (
@@ -2054,10 +1609,8 @@ function Dashboard() {
             </div>
             <div className={`dashboard-summary ${sectionDensityClass("summary")}`}>
                 {[
-                    {label: t("dashboard.apiKeys"), value: summary.apiKeysCount, variant: "violet", to: "/admin/api-keys", card: "apiKeys"},
+                    {label: t("nav.products"), value: summary.productsCount, variant: "violet", to: "/admin/products", card: "products"},
                     {label: t("dashboard.users"), value: summary.usersCount, variant: "blue", to: "/admin/users", card: "users"},
-                    {label: t("dashboard.activeLicenses"), value: summary.activeLicenses, variant: "green", to: "/admin/licenses", card: "active"},
-                    {label: t("dashboard.inactiveLicenses"), value: summary.inactiveLicenses, variant: "rose", to: "/admin/licenses", card: "inactive"},
                 ].map((box, i) => (
                     <Link key={box.label} href={box.to} className="summary-box-link" data-summary-card={box.card} aria-label={`${box.label}: ${box.value}`}>
                         <motion.div className={`summary-box glass-card summary-box--${box.variant}`} {...cardMotion(i * 0.07)}>

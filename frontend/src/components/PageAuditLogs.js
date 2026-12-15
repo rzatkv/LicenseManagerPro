@@ -108,7 +108,7 @@ function shortVal(v, fieldName, t) {
     // (backend/utils/key_redaction.py); the UI hiding here is
     // presentation, never the enforcement.
     if (fieldName && SECRET_FIELD_NAMES.has(String(fieldName).toLowerCase())) {
-        return t("licenses.keyHidden");
+        return t("common.keyHidden");
     }
     if (v == null) return "-";
     if (typeof v === "object") {
@@ -129,7 +129,7 @@ function redactSecrets(value, t) {
     if (value && typeof value === "object") {
         const out = {};
         for (const [k, v] of Object.entries(value)) {
-            out[k] = SECRET_FIELD_NAMES.has(String(k).toLowerCase()) ? t("licenses.keyHidden") : redactSecrets(v, t);
+            out[k] = SECRET_FIELD_NAMES.has(String(k).toLowerCase()) ? t("common.keyHidden") : redactSecrets(v, t);
         }
         return out;
     }
@@ -472,7 +472,7 @@ function PageAuditLogs({scope}) {
                             </table>
                         </div>
                     ) : (
-                        <pre className="page-audit-details-pre">{selectedDetails != null ? JSON.stringify(selectedDetails, (k, v) => (SECRET_FIELD_NAMES.has(String(k).toLowerCase()) ? t("licenses.keyHidden") : v), 2) : "-"}</pre>
+                        <pre className="page-audit-details-pre">{selectedDetails != null ? JSON.stringify(selectedDetails, (k, v) => (SECRET_FIELD_NAMES.has(String(k).toLowerCase()) ? t("common.keyHidden") : v), 2) : "-"}</pre>
                     )}
                     {canDelete && (
                         <div className="row-actions modal-actions">

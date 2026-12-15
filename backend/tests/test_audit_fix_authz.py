@@ -36,16 +36,6 @@ def _login(client, email, password="userpass123"):
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
-def _make_license(client, auth_headers, key=KEY):
-    resp = client.post(
-        "/api/licenses",
-        json={"key": key, "product": "Audit Product", "expires_in_days": 30},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 201, resp.text
-    return resp.json()
-
-
 def _make_role(client, auth_headers, slug, permissions):
     resp = client.post(
         "/api/roles",
@@ -68,69 +58,6 @@ def _send_payload():
             "params": [{"recipients": [TO], "message": "fix"}]}
 
 
-# --- B-F1: module-key scopes capped to the creator's permissions ----------
-
-def test_support_module_key_capped_to_own_permissions(client, auth_headers):
-    lic = _make_license(client, auth_headers)
-    _create_user(client, auth_headers, "supp@example.com", "support")
-    supp = _login(client, "supp@example.com")
-
-    resp = client.post("/api/api-keys", json={"scopes": ["module"]}, headers=supp)
-    assert resp.status_code == 201, resp.text
-    # Support holds licenses:create + licenses:renew only — the minted
-    # key must not carry licenses:write/revoke (or products/system read).
-    assert resp.json()["scopes"] == ["licenses:create", "licenses:renew"]
-    key_headers = {"X-API-Key": resp.json()["plain_key"]}
-    assert client.put(
-        f"/api/licenses/{lic['id']}", json={"status": "revoked"},
-        headers=key_headers,
-    ).status_code == 403
-    assert client.delete(f"/api/licenses/{lic['id']}",
-                         headers=key_headers).status_code == 403
-    # The license is untouched.
-    assert client.get(f"/api/licenses/{lic['id']}",
-                      headers=auth_headers).status_code == 200
-
-
-def test_admin_module_key_unaffected(client, auth_headers):
-    lic = _make_license(client, auth_headers)
-    resp = client.post("/api/api-keys", json={"scopes": ["module"]},
-                       headers=auth_headers)
-    assert resp.status_code == 201, resp.text
-    assert resp.json()["scopes"] == ["module"]
-    key_headers = {"X-API-Key": resp.json()["plain_key"]}
-    resp = client.put(
-        f"/api/licenses/{lic['id']}", json={"status": "revoked"},
-        headers=key_headers,
-    )
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["status"] == "revoked"
-    assert client.delete(f"/api/licenses/{lic['id']}",
-                         headers=key_headers).status_code == 200
-
-
-def test_update_scopes_capped_to_updater_permissions(client, auth_headers):
-    # Same cap on update, or an api_keys:write holder could PUT
-    # granular scopes onto a key and mint powers they do not hold.
-    resp = client.post("/api/api-keys", json={"scopes": ["module"]},
-                       headers=auth_headers)
-    assert resp.status_code == 201, resp.text
-    key_id = resp.json()["id"]
-    _create_user(client, auth_headers, "mgr@example.com", "manager")
-    mgr = _login(client, "mgr@example.com")
-    resp = client.put(f"/api/api-keys/{key_id}", json={"scopes": ["module"]},
-                      headers=mgr)
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["scopes"] == [
-        "licenses:create", "licenses:renew", "licenses:write",
-    ]
-    resp = client.put(f"/api/api-keys/{key_id}", json={"scopes": ["module"]},
-                      headers=auth_headers)
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["scopes"] == ["module"]
-
-
-# --- B-F2: IPPanel endpoints permission-gated ------------------------------
 
 def test_viewer_cannot_send_ippanel_sms_or_list_patterns(client, auth_headers, monkeypatch):
     _set_ippanel(client, auth_headers)
@@ -183,52 +110,6 @@ def test_admin_can_send_ippanel_sms(client, auth_headers, monkeypatch):
     assert len(fake.calls) == 1
 
 
-# --- B-F3: viewer-role write grants no longer leak the key -----------------
-
-def test_viewer_role_with_write_grant_key_hidden_on_writes(client, auth_headers):
-    roles = client.get("/api/roles", headers=auth_headers).json()
-    viewer_role = next(r for r in roles if r["slug"] == "viewer")
-    resp = client.put(
-        f"/api/roles/{viewer_role['id']}",
-        json={"permissions": ["licenses:create", "licenses:write",
-                              "licenses:renew",
-                              "downloads:read", "dashboard:read"]},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 200, resp.text
-    _create_user(client, auth_headers, "view2@example.com", role="viewer")
-    viewer = _login(client, "view2@example.com")
-
-    resp = client.post(
-        "/api/licenses",
-        json={"key": KEY, "product": "Audit Product", "expires_in_days": 30},
-        headers=viewer,
-    )
-    assert resp.status_code == 201, resp.text
-    assert resp.json()["key"] is None
-    assert KEY not in resp.text
-
-    lic_id = resp.json()["id"]
-    resp = client.put(
-        f"/api/licenses/{lic_id}", json={"status": "revoked"}, headers=viewer
-    )
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["key"] is None
-    assert KEY not in resp.text
-
-    resp = client.post(f"/api/licenses/{lic_id}/renew",
-                       json={"extend_days": 30}, headers=viewer)
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["key"] is None
-    assert KEY not in resp.text
-
-    resp = client.post(f"/api/licenses/{lic_id}/reissue", headers=viewer)
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["key"] is None
-    assert KEY not in resp.text
-
-
-# --- B-F4: users:write holders cannot assign roles -------------------------
 
 def test_users_write_holder_cannot_assign_roles(client, auth_headers):
     role = _make_role(client, auth_headers, "user-admin", ["users:write"])
@@ -286,27 +167,6 @@ def test_users_write_holder_cannot_assign_roles(client, auth_headers):
     assert resp.json()["role"] == "support"
 
 
-# --- B-F5: API-key metadata needs api_keys:write ---------------------------
-
-def test_api_key_metadata_requires_write(client, auth_headers):
-    resp = client.post("/api/api-keys", json={"scopes": ["module"]},
-                       headers=auth_headers)
-    assert resp.status_code == 201, resp.text
-    key_id = resp.json()["id"]
-
-    _create_user(client, auth_headers, "view@example.com", "viewer")
-    viewer = _login(client, "view@example.com")
-    assert client.get("/api/api-keys", headers=viewer).status_code == 403
-    assert client.get(f"/api/api-keys/{key_id}", headers=viewer).status_code == 403
-
-    _create_user(client, auth_headers, "mgr@example.com", "manager")
-    mgr = _login(client, "mgr@example.com")
-    assert client.get("/api/api-keys", headers=mgr).status_code == 200
-    assert client.get(f"/api/api-keys/{key_id}", headers=mgr).status_code == 200
-    assert client.get("/api/api-keys", headers=auth_headers).status_code == 200
-
-
-# --- B-F6: firewall probe reports unprivileged on generic failure ---------
 
 def _which_ufw(binary):
     return "/usr/sbin/ufw" if binary == "ufw" else None

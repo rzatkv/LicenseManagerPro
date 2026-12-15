@@ -296,7 +296,7 @@ SIMULATE_SAMPLES: list[dict] = [
     {"name": "scanner_wp_probe", "ip": "203.0.113.21", "method": "GET",
      "uri": "/wp-login.php", "ua": "Mozilla/5.0"},
     {"name": "scanner_ua_sqlmap", "ip": "203.0.113.22", "method": "GET",
-     "uri": "/api/licenses", "ua": "sqlmap/1.8.2#stable (https://sqlmap.org)"},
+     "uri": "/api/licenses/validate", "ua": "sqlmap/1.8.2#stable (https://sqlmap.org)"},
     {"name": "crawl_seo_bot", "ip": "203.0.113.23", "method": "GET",
      "uri": "/", "ua": "Mozilla/5.0 (compatible; AhrefsBot/7.0; "
      "+http://ahrefs.com/robot/)"},

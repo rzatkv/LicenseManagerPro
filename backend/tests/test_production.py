@@ -5,13 +5,13 @@ from main import app
 from models import Product
 from utils.rate_limit import reset_rate_limits
 
+from conftest import create_license_record
+
 
 def _create_license(client, auth_headers, **overrides):
     body = {"product": "Test Product", "expires_in_days": 30}
     body.update(overrides)
-    response = client.post("/api/licenses", json=body, headers=auth_headers)
-    assert response.status_code == 201, response.text
-    return response.json()
+    return create_license_record(**body)
 
 
 def _create_product(client, auth_headers, **overrides):
@@ -43,15 +43,6 @@ def test_products_pagination_limit_and_total_count(client, auth_headers):
 
     response = client.get("/api/products?skip=2&limit=2", headers=auth_headers)
     assert len(response.json()) == 1
-    assert response.headers["X-Total-Count"] == "3"
-
-
-def test_licenses_pagination_limit_and_total_count(client, auth_headers):
-    for i in range(3):
-        _create_license(client, auth_headers, key=f"PAGE-LIC-000{i}")
-    response = client.get("/api/licenses?limit=2", headers=auth_headers)
-    assert response.status_code == 200
-    assert len(response.json()) == 2
     assert response.headers["X-Total-Count"] == "3"
 
 
@@ -106,21 +97,6 @@ def test_license_validate_rate_limited(client, auth_headers, monkeypatch):
     assert client.post("/api/licenses/validate", json=body, headers=auth_headers).status_code == 200
     third = client.post("/api/licenses/validate", json=body, headers=auth_headers)
     assert third.status_code == 429
-
-
-def test_check_access_rate_limited(client, auth_headers, monkeypatch):
-    monkeypatch.setattr("config.RATE_LIMIT_VALIDATE_PER_MINUTE", 2)
-    reset_rate_limits()
-    response = client.post(
-        "/api/api-keys",
-        json={"key": "rate-limit-key-123", "access_rights": ["get_license_info"]},
-        headers=auth_headers,
-    )
-    assert response.status_code == 201, response.text
-    headers = {"api-key": "rate-limit-key-123"}
-    assert client.get("/api/api-keys/check-access", headers=headers).status_code == 200
-    assert client.get("/api/api-keys/check-access", headers=headers).status_code == 200
-    assert client.get("/api/api-keys/check-access", headers=headers).status_code == 429
 
 
 # --- Security headers + request IDs -----------------------------------------
@@ -198,19 +174,18 @@ def test_ready_returns_503_when_db_down(client):
 # --- Audit log --------------------------------------------------------------
 
 
-def test_license_create_writes_audit_row(client, auth_headers):
-    _create_license(client, auth_headers, key="AUDIT-LIC-0001")
+def test_product_create_writes_audit_row(client, auth_headers):
+    product = _create_product(client, auth_headers, name="AuditProd")
     response = client.get("/api/audit-logs", headers=auth_headers)
     assert response.status_code == 200
     rows = response.json()
     assert response.headers["X-Total-Count"] == str(len(rows))
-    match = [r for r in rows if r["action"] == "license.create"]
+    match = [r for r in rows if r["action"] == "product.create"]
     assert len(match) == 1
     row = match[0]
     assert row["actor_email"] == "admin@example.com"
-    assert row["entity"] == "license"
-    assert row["entity_id"] is not None
-    assert row["details"]["key"] == "AUDIT-LIC-0001"
+    assert row["entity"] == "product"
+    assert row["entity_id"] == str(product["id"])
 
 
 def test_audit_logs_forbidden_for_viewer(client, auth_headers):

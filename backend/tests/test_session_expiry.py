@@ -48,7 +48,7 @@ def test_expired_token_rejected_on_protected_endpoints(client, admin_token):
     headers = {"Authorization": f"Bearer {expired}"}
     for path in (
         "/api/users/me",
-        "/api/licenses",
+        "/api/products",
         "/api/settings",
         "/api/dashboard/summary",
         "/api/monitor/status",

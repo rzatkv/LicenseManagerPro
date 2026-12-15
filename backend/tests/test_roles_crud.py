@@ -4,7 +4,7 @@
 def _create_role(client, auth_headers, name="Support Plus", permissions=None):
     return client.post(
         "/api/roles",
-        json={"name": name, "permissions": permissions or ["licenses:create"]},
+        json={"name": name, "permissions": permissions or ["products:write"]},
         headers=auth_headers,
     )
 
@@ -32,7 +32,7 @@ def test_create_custom_role(client, auth_headers):
     body = response.json()
     assert body["slug"] == "support-plus"
     assert body["is_builtin"] is False
-    assert body["permissions"] == ["licenses:create"]
+    assert body["permissions"] == ["products:write"]
     assert body["users_count"] == 0
 
 
@@ -50,12 +50,12 @@ def test_update_custom_role(client, auth_headers):
     created = _create_role(client, auth_headers).json()
     response = client.put(
         f"/api/roles/{created['id']}",
-        json={"name": "Support Plus 2", "permissions": ["licenses:create", "licenses:renew"]},
+        json={"name": "Support Plus 2", "permissions": ["products:write", "dashboard:read"]},
         headers=auth_headers,
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "Support Plus 2"
-    assert response.json()["permissions"] == ["licenses:create", "licenses:renew"]
+    assert response.json()["permissions"] == ["products:write", "dashboard:read"]
 
 
 def test_builtin_role_cannot_be_renamed_or_deleted(client, auth_headers):
@@ -95,7 +95,7 @@ def test_cannot_delete_role_assigned_to_users(client, auth_headers):
 
 def test_custom_role_permissions_gate_api(client, auth_headers):
     """A user whose custom role lacks a permission is denied (403)."""
-    created = _create_role(client, auth_headers, permissions=["licenses:create"]).json()
+    created = _create_role(client, auth_headers, permissions=["products:write"]).json()
     user = client.post(
         "/api/users",
         json={"email": "limited@example.com", "password": "password123", "role_id": created["id"]},
@@ -108,19 +108,13 @@ def test_custom_role_permissions_gate_api(client, auth_headers):
     )
     assert login.status_code == 200
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    # licenses:create is allowed (permission held)...
+    # products:write is allowed (permission held)...
     product = client.post(
         "/api/products",
         json={"name": "P", "billing_cycles": ["monthly"]},
-        headers=auth_headers,
-    )
-    assert product.status_code == 201
-    lic = client.post(
-        "/api/licenses",
-        json={"product": "P", "key": "ROLE-TEST-0001"},
         headers=headers,
     )
-    assert lic.status_code == 201, lic.text
+    assert product.status_code == 201, product.text
     # ...but creating a user (users:write) is not.
     assert (
         client.post(

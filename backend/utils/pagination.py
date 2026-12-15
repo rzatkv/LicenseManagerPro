@@ -3,8 +3,7 @@
 Every list endpoint takes optional ``skip`` (default 0) and ``limit``
 (default 100, clamped to a maximum of 100) query params and always sets
 the ``X-Total-Count`` response header to the total number of matching rows
-before slicing. Response bodies are unchanged (plain JSON arrays, except
-/api/api-keys which keeps its {"total", "api_keys"} object).
+before slicing. Response bodies are plain JSON arrays.
 """
 from typing import NamedTuple
 

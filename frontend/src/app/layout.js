@@ -41,7 +41,7 @@ export default function RootLayout({children}) {
                 <link rel="icon" type="image/svg+xml" href={`${BASE_PATH}/logo.svg`} />
                 <meta
                     name="description"
-                    content="License Manager Pro - manage API keys, licenses, users and system settings"
+                    content="License Manager Pro - product license verification and admin panel"
                 />
                 <link rel="apple-touch-icon" href={`${BASE_PATH}/icons/apple-touch-icon.png`} />
                 <script src={`${BASE_PATH}/branding-init.js`} />

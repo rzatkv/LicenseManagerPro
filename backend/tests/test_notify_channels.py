@@ -56,37 +56,41 @@ def test_disabled_email_sends_nothing_enabled_sends(client, auth_headers, monkey
         lambda db, to, subject, body: sent.append((to, subject, body)) or True,
     )
     from database import SessionLocal
+    from services import notify_channels
 
-    # Email OFF for license_created: creating a product+license sends nothing.
+    def fire():
+        db = SessionLocal()
+        try:
+            notify_channels.notify_event(
+                db,
+                "license_created",
+                "License created",
+                "License NTFY-KEY-0001 for Widget was created.",
+                type_="success",
+                link="/admin/products",
+                context={
+                    "license_key": "NTFY-KEY-0001",
+                    "product_name": "Widget",
+                    "expiry_date": "2027-01-15",
+                    "user_email": "admin@example.com",
+                },
+            )
+        finally:
+            db.close()
+
+    # Email OFF for license_created: the event sends nothing by email.
     _set_matrix(client, auth_headers, {"license_created": {"email": False}})
-    resp = client.post(
-        "/api/products",
-        json={"name": "Widget", "billing_cycles": ["monthly"]},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 201, resp.text
-    pid = resp.json()["id"]
-    resp = client.post(
-        "/api/licenses",
-        json={"product_id": pid, "billing_cycle": "monthly"},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 201, resp.text
+    fire()
     assert sent == []
     # But the in-app (bell) notification still fired.
     resp = client.get("/api/notifications", headers=auth_headers)
     assert resp.status_code == 200, resp.text
     assert any("License created" in n["title"] for n in resp.json()["notifications"])
 
-    # Email ON again: the next license sends one email, using the stored
+    # Email ON again: the next event sends one email, using the stored
     # license_created template (subject mentions the product).
     _set_matrix(client, auth_headers, {"license_created": {"email": True}})
-    resp = client.post(
-        "/api/licenses",
-        json={"product_id": pid, "billing_cycle": "monthly"},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 201, resp.text
+    fire()
     assert len(sent) == 1
     assert "Widget" in sent[0][1]
     assert sent[0][0] == "admin@example.com"

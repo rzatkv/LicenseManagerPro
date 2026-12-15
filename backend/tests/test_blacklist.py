@@ -1,5 +1,7 @@
 """Blacklist tests (v2.2)."""
 
+from conftest import create_license_record
+
 
 def _add(client, auth_headers, type_, value, reason=None):
     response = client.post(
@@ -12,11 +14,7 @@ def _add(client, auth_headers, type_, value, reason=None):
 
 
 def _make_license(client, auth_headers, key="LIC-TEST-0001"):
-    response = client.post(
-        "/api/licenses", json={"product": "Widget", "key": key}, headers=auth_headers
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
+    return create_license_record(product="Widget", key=key)
 
 
 def test_blacklist_crud_and_admin_only(client, auth_headers):
@@ -116,21 +114,3 @@ def test_validate_blocked_domain_and_subdomain(client, auth_headers):
     assert response.json()["valid"] is True
 
 
-def test_check_access_blocked_domain(client, auth_headers):
-    response = client.post(
-        "/api/api-keys", json={"access_rights": ["get_license_info"]}, headers=auth_headers
-    )
-    key = response.json()["plain_key"]
-    _add(client, auth_headers, "domain", "bad.example.com")
-    # check-access with a blacklisted domain is rejected...
-    response = client.get(
-        "/api/api-keys/check-access?domain=bad.example.com", headers={"api-key": key}
-    )
-    assert response.status_code == 403
-    assert response.json()["detail"] == "blocked: blacklisted"
-    # ...while a clean domain passes.
-    response = client.get(
-        "/api/api-keys/check-access?domain=good.example.com", headers={"api-key": key}
-    )
-    assert response.status_code == 200
-    assert response.json()["access_rights"] == ["get_license_info"]

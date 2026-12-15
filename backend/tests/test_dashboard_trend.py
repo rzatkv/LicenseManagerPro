@@ -1,15 +1,10 @@
-"""Dashboard license trend tests (v2.2; estimated MRR removed in
-v3.0.0 — this is not a financial system)."""
+"""Dashboard summary (2026-12-15): product/user counts only; the
+license/activation trend endpoints were deleted with the Licenses menu."""
 
 
-def test_license_trend(client, auth_headers):
-    client.post("/api/licenses", json={"product": "A"}, headers=auth_headers)
-    client.post("/api/licenses", json={"product": "B"}, headers=auth_headers)
-    response = client.get("/api/dashboard/license-trend?days=14", headers=auth_headers)
-    assert response.status_code == 200
-    data = response.json()
-    assert data["days"] == 14
-    assert len(data["points"]) == 14
-    assert sum(p["count"] for p in data["points"]) == 2
-    # The last point is today (both licenses were created today).
-    assert data["points"][-1]["count"] == 2
+def test_dashboard_summary_counts(client, auth_headers):
+    response = client.get("/api/dashboard/summary", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"usersCount": 1, "productsCount": 0}
+    for path in ("/api/dashboard/license-trend", "/api/dashboard/activations-trend"):
+        assert client.get(path, headers=auth_headers).status_code == 404

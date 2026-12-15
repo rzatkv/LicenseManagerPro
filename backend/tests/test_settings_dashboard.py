@@ -5,18 +5,18 @@ def test_settings_crud(client, auth_headers):
     response = client.get("/api/settings", headers=auth_headers)
     assert response.status_code == 200
     settings = response.json()
-    assert settings["daily_request_limit"] == "100"
+    assert "daily_request_limit" not in settings
     assert settings["app_version"] == "3.0.16"
 
     response = client.put(
-        "/api/settings/daily_request_limit",
-        json={"key": "daily_request_limit", "value": "250"},
+        "/api/settings/panel_domain",
+        json={"key": "panel_domain", "value": "panel.example.com"},
         headers=auth_headers,
     )
     assert response.status_code == 200
 
-    response = client.get("/api/settings/daily_request_limit", headers=auth_headers)
-    assert response.json()["value"] == "250"
+    response = client.get("/api/settings/panel_domain", headers=auth_headers)
+    assert response.json()["value"] == "panel.example.com"
 
     response = client.get("/api/settings/no-such-key", headers=auth_headers)
     assert response.status_code == 404
@@ -54,13 +54,13 @@ def test_settings_create_and_delete_are_gone(client, auth_headers):
     # settings path at all (405 Method Not Allowed, for any caller).
     response = client.delete("/api/settings/demo_key", headers=auth_headers)
     assert response.status_code == 405
-    response = client.delete("/api/settings/daily_request_limit", headers=auth_headers)
+    response = client.delete("/api/settings/panel_domain", headers=auth_headers)
     assert response.status_code == 405
 
     # Updating a KNOWN setting still works.
     response = client.put(
-        "/api/settings/daily_request_limit",
-        json={"key": "daily_request_limit", "value": "250"},
+        "/api/settings/panel_domain",
+        json={"key": "panel_domain", "value": "panel.example.com"},
         headers=auth_headers,
     )
     assert response.status_code == 200
@@ -97,25 +97,13 @@ def test_settings_key_mismatch_rejected(client, auth_headers):
 
 def test_dashboard_summary(client, auth_headers):
     client.post(
-        "/api/api-keys",
-        json={"access_rights": ["get_license_info"]},
-        headers=auth_headers,
-    )
-    client.post(
-        "/api/licenses", json={"product": "Widget"}, headers=auth_headers
-    )
-    client.post(
-        "/api/licenses",
-        json={"product": "Gadget", "status": "inactive"},
+        "/api/products",
+        json={"name": "Widget", "billing_cycles": ["monthly"]},
         headers=auth_headers,
     )
     response = client.get("/api/dashboard/summary", headers=auth_headers)
     assert response.status_code == 200
-    data = response.json()
-    assert data["apiKeysCount"] == 1
-    assert data["usersCount"] == 1
-    assert data["activeLicenses"] == 1
-    assert data["inactiveLicenses"] == 1
+    assert response.json() == {"usersCount": 1, "productsCount": 1}
 
 
 def test_system_info_and_check_updates(client, auth_headers):

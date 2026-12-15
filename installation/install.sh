@@ -261,10 +261,8 @@ mysql_password() { # prints a 24-char password satisfying validate_password MEDI
 # Deliberately KEPT (runtime files the panel reads - verified by grep):
 #   scripts/update.sh     - backend/services/updates.py executes it for
 #                           self-update (UPDATE_SCRIPT); never excluded.
-#   news.json, modules.json - backend/routers/news.py + services/downloads.py
-#                           read them (raw GitHub first, local file fallback).
-#   modules/              - the WHMCS/etc. module sources the panel serves
-#                           via GET /api/downloads.
+#   news.json             - backend/routers/news.py reads it (raw GitHub
+#                           first, local file fallback).
 #   backend/.env.example  - placeholder values only, no real secrets.
 #   LICENSE, README.md, CHANGELOG.md, docs/banner.svg - project docs/assets.
 #   install.sh (repo root) - the legacy installer; an installer file, not
@@ -293,16 +291,209 @@ PRODUCTION_PRUNE_DIRS=(
     .cursor                 # AI-tooling traces (none in the repo today; defensive)
     .agent                  # AI-tooling traces (none in the repo today; defensive)
     .circleci               # CI config (none in the repo today; defensive)
+    modules                 # addon sources deleted 2026-12-15 (no addons
+                            # for external systems); prune stale copies
 )
 PRODUCTION_PRUNE_FILES=(
     docker-compose.yml      # Docker-mode deploy artifact; the installer is native
     docker-compose.yaml
     backend/Dockerfile      # Docker-mode build artifact; the installer is native
     Dockerfile
-    scripts/build-module-zips.sh  # dev packaging tool (update.sh is kept!)
+    scripts/build-module-zips.sh  # deleted 2026-12-15; prune stale copies
+    modules.json            # module manifest deleted 2026-12-15
     .gitlab-ci.yml          # CI config (none in the repo today; defensive)
     .travis.yml             # CI config (none in the repo today; defensive)
     .editorconfig           # editor config (none in the repo today; defensive)
+)
+# Exact paths deleted from the repo on 2026-12-15 (licenses/downloads/
+# api-keys pages, modules/, old routers; fonts/sample image replaced
+# by text). push-files cannot delete files on GitHub, so main may
+# still carry them; prune them from BOTH the cloned source and the
+# install dir so deleted pages/modules never resurrect on repair.
+PRODUCTION_PRUNE_STALE_PATHS=(
+    "backend/routers/api_keys.py"
+    "backend/routers/downloads.py"
+    "backend/services/api_keys.py"
+    "backend/services/downloads.py"
+    "backend/smoke_test_313.py"
+    "backend/smoke_test_314.py"
+    "backend/smoke_test_315.py"
+    "backend/smoke_test_316.py"
+    "backend/tests/test_api_keys.py"
+    "backend/tests/test_license_keys_viewer.py"
+    "backend/tests/test_module_keys.py"
+    "backend/utils/module_auth.py"
+    "frontend/src/app/admin/(protected)/api-keys/page.js"
+    "frontend/src/app/admin/(protected)/downloads/page.js"
+    "frontend/src/app/admin/(protected)/licenses/page.js"
+    "frontend/src/app/api-keys/page.js"
+    "frontend/src/app/downloads/page.js"
+    "frontend/src/app/licenses/page.js"
+    "frontend/src/styles/APIKeyList.css"
+    "frontend/src/styles/Downloads.css"
+    "frontend/src/styles/LicenseList.css"
+    "frontend/src/views/APIKeyList.js"
+    "frontend/src/views/Downloads.js"
+    "frontend/src/views/LicenseList.js"
+    "modules.json"
+    "modules/drupal/README.md"
+    "modules/drupal/config/install/licensemanagerpro.settings.yml"
+    "modules/drupal/config/schema/licensemanagerpro.schema.yml"
+    "modules/drupal/css/licensemanagerpro.css"
+    "modules/drupal/js/licensemanagerpro.js"
+    "modules/drupal/licensemanagerpro.info.yml"
+    "modules/drupal/licensemanagerpro.libraries.yml"
+    "modules/drupal/licensemanagerpro.module"
+    "modules/drupal/licensemanagerpro.permissions.yml"
+    "modules/drupal/licensemanagerpro.routing.yml"
+    "modules/drupal/licensemanagerpro.services.yml"
+    "modules/drupal/src/Controller/AdminController.php"
+    "modules/drupal/src/Controller/LicensesController.php"
+    "modules/drupal/src/Form/MintLicenseForm.php"
+    "modules/drupal/src/Form/SettingsForm.php"
+    "modules/drupal/src/Service/ApiClient.php"
+    "modules/drupal/src/Service/BillingCycle.php"
+    "modules/drupal/src/Service/ConfigService.php"
+    "modules/drupal/src/Service/LicenseService.php"
+    "modules/drupal/templates/licensemanagerpro-admin-licenses.html.twig"
+    "modules/drupal/templates/licensemanagerpro-licenses.html.twig"
+    "modules/drupal/version.json"
+    "modules/joomla/README.md"
+    "modules/joomla/com_licensemanagerpro/administrator/config.xml"
+    "modules/joomla/com_licensemanagerpro/administrator/language/en-GB/en-GB.com_licensemanagerpro.ini"
+    "modules/joomla/com_licensemanagerpro/administrator/language/en-GB/en-GB.com_licensemanagerpro.sys.ini"
+    "modules/joomla/com_licensemanagerpro/administrator/services/provider.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Controller/ConfigController.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Controller/DisplayController.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Controller/LicenseController.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Extension/LicensemanagerproComponent.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Helper/Branding.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Model/ApiClient.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Model/CycleMapper.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/Model/LicenseModel.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/View/Dashboard/HtmlView.php"
+    "modules/joomla/com_licensemanagerpro/administrator/src/View/Licenses/HtmlView.php"
+    "modules/joomla/com_licensemanagerpro/administrator/tmpl/dashboard/default.php"
+    "modules/joomla/com_licensemanagerpro/administrator/tmpl/licenses/default.php"
+    "modules/joomla/com_licensemanagerpro/licensemanagerpro.xml"
+    "modules/joomla/com_licensemanagerpro/site/language/en-GB/en-GB.com_licensemanagerpro.ini"
+    "modules/joomla/com_licensemanagerpro/site/src/Controller/DisplayController.php"
+    "modules/joomla/com_licensemanagerpro/site/src/Model/LicensesModel.php"
+    "modules/joomla/com_licensemanagerpro/site/src/View/Licenses/HtmlView.php"
+    "modules/joomla/com_licensemanagerpro/site/tmpl/licenses/default.php"
+    "modules/joomla/version.json"
+    "modules/magento/Block/Adminhtml/System/Config/Test.php"
+    "modules/magento/Block/Customer/Licenses.php"
+    "modules/magento/Controller/Adminhtml/Index/TestConnection.php"
+    "modules/magento/Controller/Adminhtml/License/Mint.php"
+    "modules/magento/Controller/Customer/Licenses.php"
+    "modules/magento/Model/ApiClient.php"
+    "modules/magento/Model/BillingCycle.php"
+    "modules/magento/Model/Config.php"
+    "modules/magento/Model/LicenseService.php"
+    "modules/magento/Observer/OrderPaidObserver.php"
+    "modules/magento/README.md"
+    "modules/magento/composer.json"
+    "modules/magento/etc/acl.xml"
+    "modules/magento/etc/adminhtml/routes.xml"
+    "modules/magento/etc/adminhtml/system.xml"
+    "modules/magento/etc/events.xml"
+    "modules/magento/etc/frontend/routes.xml"
+    "modules/magento/etc/module.xml"
+    "modules/magento/registration.php"
+    "modules/magento/version.json"
+    "modules/magento/view/adminhtml/templates/system/config/test.phtml"
+    "modules/magento/view/frontend/layout/customer_account.xml"
+    "modules/magento/view/frontend/layout/lmp_licensemanager_customer_licenses.xml"
+    "modules/magento/view/frontend/templates/customer/licenses.phtml"
+    "modules/odoo/README.md"
+    "modules/odoo/licensemanagerpro/__init__.py"
+    "modules/odoo/licensemanagerpro/__manifest__.py"
+    "modules/odoo/licensemanagerpro/controllers/__init__.py"
+    "modules/odoo/licensemanagerpro/controllers/main.py"
+    "modules/odoo/licensemanagerpro/models/__init__.py"
+    "modules/odoo/licensemanagerpro/models/lmp_api_client.py"
+    "modules/odoo/licensemanagerpro/models/lmp_license.py"
+    "modules/odoo/licensemanagerpro/models/lmp_product_mapping.py"
+    "modules/odoo/licensemanagerpro/models/res_config_settings.py"
+    "modules/odoo/licensemanagerpro/models/sale_order.py"
+    "modules/odoo/licensemanagerpro/security/ir.model.access.csv"
+    "modules/odoo/licensemanagerpro/security/lmp_security.xml"
+    "modules/odoo/licensemanagerpro/static/description/icon.png"
+    "modules/odoo/licensemanagerpro/views/lmp_views.xml"
+    "modules/odoo/licensemanagerpro/views/portal_templates.xml"
+    "modules/odoo/licensemanagerpro/views/res_config_settings_views.xml"
+    "modules/odoo/version.json"
+    "modules/opencart/README.md"
+    "modules/opencart/install.json"
+    "modules/opencart/upload/admin/controller/extension/module/licensemanagerpro.php"
+    "modules/opencart/upload/admin/language/en-gb/extension/module/licensemanagerpro.php"
+    "modules/opencart/upload/admin/model/extension/module/licensemanagerpro.php"
+    "modules/opencart/upload/admin/view/template/extension/module/licensemanagerpro.twig"
+    "modules/opencart/upload/catalog/controller/extension/module/licensemanagerpro.php"
+    "modules/opencart/upload/catalog/language/en-gb/extension/module/licensemanagerpro.php"
+    "modules/opencart/upload/catalog/model/extension/module/licensemanagerpro.php"
+    "modules/opencart/upload/catalog/view/theme/default/template/extension/module/licensemanagerpro.twig"
+    "modules/opencart/version.json"
+    "modules/prestashop/README.md"
+    "modules/prestashop/classes/LmpApiClient.php"
+    "modules/prestashop/classes/LmpLicense.php"
+    "modules/prestashop/config.xml"
+    "modules/prestashop/controllers/admin/AdminLicensemanagerproSettingsController.php"
+    "modules/prestashop/controllers/front/LicensesController.php"
+    "modules/prestashop/licensemanagerpro.php"
+    "modules/prestashop/version.json"
+    "modules/prestashop/views/templates/admin/configure.tpl"
+    "modules/prestashop/views/templates/front/licenses.tpl"
+    "modules/shopware/README.md"
+    "modules/shopware/composer.json"
+    "modules/shopware/src/Controller/Api/TestConnectionController.php"
+    "modules/shopware/src/Controller/Storefront/LicensesController.php"
+    "modules/shopware/src/LicenseManagerPro.php"
+    "modules/shopware/src/Resources/config/config.xml"
+    "modules/shopware/src/Resources/config/routes.xml"
+    "modules/shopware/src/Resources/config/services.xml"
+    "modules/shopware/src/Resources/views/storefront/page/account/licenses.html.twig"
+    "modules/shopware/src/Service/ApiClient.php"
+    "modules/shopware/src/Service/ApiException.php"
+    "modules/shopware/src/Service/BillingCycleMapper.php"
+    "modules/shopware/src/Service/ConfigService.php"
+    "modules/shopware/src/Service/LicenseService.php"
+    "modules/shopware/src/Subscriber/OrderPlacedSubscriber.php"
+    "modules/shopware/version.json"
+    "modules/whmcs/README.md"
+    "modules/whmcs/modules/servers/licensemanagerpro/lib/AdminTabView.php"
+    "modules/whmcs/modules/servers/licensemanagerpro/lib/ApiClient.php"
+    "modules/whmcs/modules/servers/licensemanagerpro/lib/BillingCycle.php"
+    "modules/whmcs/modules/servers/licensemanagerpro/lib/LicenseService.php"
+    "modules/whmcs/modules/servers/licensemanagerpro/lib/ProductRepository.php"
+    "modules/whmcs/modules/servers/licensemanagerpro/licensemanagerpro.php"
+    "modules/whmcs/version.json"
+    "modules/woocommerce/README.md"
+    "modules/woocommerce/includes/class-lmp-account.php"
+    "modules/woocommerce/includes/class-lmp-admin.php"
+    "modules/woocommerce/includes/class-lmp-api.php"
+    "modules/woocommerce/includes/class-lmp-cycle-mapper.php"
+    "modules/woocommerce/includes/class-lmp-orders.php"
+    "modules/woocommerce/includes/views/admin-settings.php"
+    "modules/woocommerce/includes/views/my-licenses.php"
+    "modules/woocommerce/licensemanagerpro-woocommerce.php"
+    "modules/woocommerce/version.json"
+    "modules/wordpress/README.md"
+    "modules/wordpress/includes/Controller/AdminController.php"
+    "modules/wordpress/includes/Controller/FrontendController.php"
+    "modules/wordpress/includes/Model/ApiClient.php"
+    "modules/wordpress/includes/Model/LicenseRepository.php"
+    "modules/wordpress/licensemanagerpro-wordpress.php"
+    "modules/wordpress/templates/admin-settings.php"
+    "modules/wordpress/templates/my-licenses.php"
+    "modules/wordpress/uninstall.php"
+    "modules/wordpress/version.json"
+    "scripts/build-module-zips.sh"
+    "backend/assets/fonts/BNazanin.ttf"
+    "backend/assets/fonts/DejaVuSans.ttf"
+    "backend/assets/fonts/README.md"
+    "docs/finance/official-invoice-sample-1.png"
 )
 # Directory basenames matched ANYWHERE in the project tree (except the
 # dependency/build subtrees - see list_production_violations).
@@ -328,7 +519,8 @@ list_production_violations() {
     local dir="$1" rel="" name=""
     local -a find_args=()
     {
-    for rel in "${PRODUCTION_PRUNE_DIRS[@]}" "${PRODUCTION_PRUNE_FILES[@]}"; do
+    for rel in "${PRODUCTION_PRUNE_DIRS[@]}" "${PRODUCTION_PRUNE_FILES[@]}" \
+               "${PRODUCTION_PRUNE_STALE_PATHS[@]}"; do
         [ -e "$dir/$rel" ] && printf '%s\n' "$dir/$rel"
     done
     for name in "${PRODUCTION_PRUNE_DIR_NAMES[@]}"; do

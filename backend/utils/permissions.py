@@ -4,8 +4,7 @@ Roles (exact strings): "admin", "manager", "support", "viewer".
 
 - admin: everything.
 - manager: everything except managing users/roles and deleting settings.
-- support: read everything + create/renew/validate licenses + create API keys;
-  no deletes, no product/user/settings writes.
+- support: read everything; no deletes, no product/user/settings writes.
 - viewer: read-only.
 
 The legacy "user" role (pre-v2.0) is treated as "support" for permission
@@ -21,19 +20,12 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "admin": {"*"},
     "manager": {
         "products:write",
-        "licenses:create",
-        "licenses:renew",
-        "licenses:write",
-        "licenses:delete",
-        "api_keys:create",
-        "api_keys:write",
         "languages:write",
         "settings:write",
         "system:check-expiring",
         "audit:read",
         # v3.0.4: granular settings + module/download + update-check
         # permissions (defaults preserve the old settings:write access).
-        "downloads:read",
         "security:license-locking",
         "security:captcha",
         "sms:read",
@@ -49,32 +41,21 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "dashboard:read",
     },
     "support": {
-        "licenses:create",
-        "licenses:renew",
-        "api_keys:create",
         "sms:read",
         # v3.0.4: module downloads are a read; every builtin role keeps
         # the access it had when downloads were open to all logins.
-        "downloads:read",
         # v3.0.6 (security, L14): see the manager note above.
         "dashboard:read",
     },
     "viewer": {
-        # v3.0.4: read-only, but module downloads stay available (they
-        # were open to every logged-in user before this permission
+        # v3.0.4: read-only.
         # existed). The viewer's OWN dashboard personalization needs no
         # permission — it is per-user data, scoped by current_user.
-        "downloads:read",
         # v3.0.6 (security, L14): see the manager note above.
         "dashboard:read",
     },
     # Legacy pre-v2.0 role, kept working as "support".
-    "user": {
-        "licenses:create",
-        "licenses:renew",
-        "api_keys:create",
-        "downloads:read",
-    },
+    "user": {"dashboard:read", "sms:read"},
 }
 
 # v3.0.4: keys added in this version, per builtin role, for the
@@ -83,7 +64,6 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
 # an admin's deliberate removal of an old permission is untouched).
 ROLE_PERMISSION_ADDITIONS_V304: dict[str, set[str]] = {
     "manager": {
-        "downloads:read",
         "security:license-locking",
         "security:captcha",
         "sms:write",
@@ -91,8 +71,8 @@ ROLE_PERMISSION_ADDITIONS_V304: dict[str, set[str]] = {
         "telegram:write",
         "system:update-check",
     },
-    "support": {"downloads:read"},
-    "viewer": {"downloads:read"},
+    "support": set(),
+    "viewer": set(),
 }
 
 # v3.0.6 (security, L14): the same migration record for this version —
@@ -114,17 +94,20 @@ ROLE_PERMISSION_ADDITIONS_SMS_READ: dict[str, set[str]] = {
     "support": {"sms:read"},
 }
 
+# Permissions removed 2026-12-15 with the Licenses/Downloads/API-keys
+# menus and the module API: seed_roles strips them from stored
+# built-in role rows so upgraded panels do not keep dead grants.
+REMOVED_PERMISSIONS: set[str] = {
+    "licenses:create", "licenses:renew", "licenses:write",
+    "licenses:delete", "api_keys:create", "api_keys:write",
+    "downloads:read",
+}
+
 # Every permission key the app knows (v2.3, shown as a checklist in the
 # Roles page). Built-in roles above are the seeded defaults.
 ALL_PERMISSIONS: list[str] = sorted(
     {
         "products:write",
-        "licenses:create",
-        "licenses:renew",
-        "licenses:write",
-        "licenses:delete",
-        "api_keys:create",
-        "api_keys:write",
         "languages:write",
         "settings:write",
         "system:check-expiring",
@@ -132,7 +115,6 @@ ALL_PERMISSIONS: list[str] = sorted(
         "audit:delete",
         "users:write",
         "roles:write",
-        "downloads:read",
         # v3.0.4: granular permissions for everything that needed
         # access control but had no permission entry (audit round).
         # security:twofa-model is admin-only by design (the 2FA model
@@ -209,6 +191,47 @@ ALL_PERMISSIONS: list[str] = sorted(
         # inquiries. Keys stay main-admin-only regardless.
         "jibit:read",
         "jibit:query",
+        # Products round (2026-12-15): categorized permissions for the
+        # NEW product features. Same pattern as jibit:read — NO
+        # built-in role gets them by default; only the admin role
+        # holds them via "*"; the main admin grants them per role in
+        # Roles. products:pricing = view/manage priced periods,
+        # products:files = upload/list/download/delete version files.
+        # Plain product CRUD stays on the existing products:write.
+        "products:pricing",
+        "products:files",
+        # Customers round (کاربران, Reza 2026-12-15): categorized
+        # permissions for the customers page. Same pattern — NO
+        # built-in role gets any of them by default; only the admin
+        # role holds them via "*"; the main admin grants them per
+        # role in Roles. customers:read = list/detail/groups list,
+        # create/update/delete = the matching mutations (group
+        # create/update/delete ride the same keys), verify = mobile
+        # OTP + Shahkar, email verification, password change and
+        # customer 2FA provisioning.
+        "customers:read",
+        "customers:create",
+        "customers:update",
+        "customers:delete",
+        "customers:verify",
+        # Tickets round (2026-12-15): categorized permissions for the
+        # support-ticket system + departments. Same pattern — NO
+        # built-in role gets them by default; only the admin role
+        # holds them via "*"; the main admin grants them per role.
+        "tickets:read",
+        "tickets:create",
+        "tickets:reply",
+        "tickets:update",
+        "tickets:delete",
+        "departments:read",
+        "departments:write",
+        "departments:delete",
+        # Finance round (2026-12-15): orders/carts, invoices,
+        # transactions + financial reports. Default none.
+        "orders:read", "orders:create", "orders:update", "orders:delete",
+        "invoices:read", "invoices:create", "invoices:update",
+        "invoices:delete",
+        "finance:read", "finance:write", "reports:read",
     }
 )
 

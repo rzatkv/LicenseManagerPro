@@ -70,16 +70,25 @@ def generate_license_key(product: Product | None = None) -> str:
 
     Default form is XXXX-XXXX-XXXX-XXXX. When the product defines a key
     format (v2.2), the key is "<prefix>-XXXX-..." with the product's
-    segment count and segment length.
+    segment count and segment length. When the product sets
+    license_key_length (2026-12-15), the key is instead
+    "<prefix>-<unique part>" with exactly that many characters in the
+    unique part (e.g. BotNotifier-xxxxx for prefix "BotNotifier" and
+    length 5); without a prefix it is just the unique part.
     """
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     segments = 4
     length = 4
     prefix = None
     if product is not None:
+        prefix = (product.key_prefix or "").strip().rstrip("-") or None
+        unique_length = getattr(product, "license_key_length", None)
+        if unique_length:
+            unique_length = max(4, min(64, int(unique_length)))
+            raw = "".join(secrets.choice(alphabet) for _ in range(unique_length))
+            return f"{prefix}-{raw}" if prefix else raw
         segments = max(1, min(8, product.key_segments or 4))
         length = max(2, min(8, product.key_segment_length or 4))
-        prefix = (product.key_prefix or "").strip() or None
     raw = "".join(secrets.choice(alphabet) for _ in range(segments * length))
     chunks = [raw[i : i + length] for i in range(0, len(raw), length)]
     if prefix:
@@ -639,3 +648,25 @@ def validate_license(
         "grace": grace,
         "warnings": warnings,
     }
+
+
+def create_license_for_order(db: Session, product, *, owner_email=None,
+                             cycle=None, duration_days=None):
+    """Provision a license from a paid order item (finance round).
+
+    Honors the product prefix/length via generate_license_key; expiry
+    from the period duration (lifetime/no duration = no expiry).
+    Caller commits."""
+    key_value = generate_license_key(product)
+    while db.query(License).filter(License.key == key_value).first():
+        key_value = generate_license_key(product)
+    expires_at = None
+    if duration_days:
+        expires_at = utcnow() + timedelta(days=int(duration_days))
+    license_ = License(
+        key=key_value, product=product.name, product_id=product.id,
+        billing_cycle=cycle, owner_email=owner_email, status="active",
+        expires_at=expires_at, max_activations=1)
+    db.add(license_)
+    db.flush()
+    return license_

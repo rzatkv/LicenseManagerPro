@@ -26,7 +26,7 @@ const TABS = ["general", "language", "languages", "theme", "widgets", "security"
 // v3.0.16: Google and GitHub OAuth each have their own settings tab now
 // (they used to live inside the Telegram tab). The OAuth tabs are
 // main-admin-only, like the cards were — non-main admins never see them.
-const SECURITY_SUBTABS = ["license", "rate", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip", "terminal", "session", "jibit", "ippanel"];
+const SECURITY_SUBTABS = ["license", "bruteforce", "captcha", "maintenance", "twofa", "otp", "strip", "terminal", "session", "jibit", "ippanel"];
 // Tile icons (v3.0.24): same glyphs as the old sub-tab dropdown icons,
 // larger for the tile grid.
 const SECURITY_TILE_ICONS = {
@@ -63,7 +63,7 @@ const NOTIFY_TEXT_VARIABLES = {
 };
 // v3.0.7: defaults reproduce the pre-v3.0.7 hardcoded output exactly.
 const DEFAULT_NOTIFY_TEXT = {sms: "%title%: %message%", telegram: "%title%\n%message%"};
-const TEMPLATE_NAMES = ["twofa_code", "license_created", "license_renewed", "license_expiring", "license_expired", "user_created", "test_email"];
+const TEMPLATE_NAMES = ["twofa_code", "license_created", "license_renewed", "license_expiring", "license_expired", "user_created", "customer_email_verification", "test_email"];
 const TEMPLATE_VARIABLES = {
     twofa_code: ["code"],
     license_created: ["license_key", "product_name", "expiry_date", "client_name"],
@@ -71,6 +71,7 @@ const TEMPLATE_VARIABLES = {
     license_expiring: ["license_key", "product_name", "expiry_date", "days_left", "client_name"],
     license_expired: ["license_key", "product_name", "expiry_date", "client_name"],
     user_created: ["site_name", "user_email", "role", "client_name"],
+    customer_email_verification: ["client_name", "code", "link", "site_name", "user_email"],
     test_email: ["client_name", "license_key", "code", "site_name"],
 };
 const TEMPLATE_SAMPLES = {
@@ -86,6 +87,7 @@ const TEMPLATE_SAMPLES = {
     user_email: "client@example.com",
     role: "مدیر",
     client_name: "علی رضایی",
+    link: "https://panel.example.com/admin/customers?email_token=sample",
     title: "License created",
     message: "License LIC-DEMO-1234-5678 for CloudPanel Pro was created.",
 };
@@ -309,6 +311,7 @@ function Settings() {
     const [general, setGeneral] = useState({
         site_name_fa: "", site_name_en: "", logo_url: "", logo_url_light: "", logo_url_dark: "", panel_domain: "",
         date_calendar: "jalali", system_encoding: "utf-8", product_notes_enabled: "on",
+        system_currency: "toman",
         site_meta_description: "",
     });
     // --- Widget settings (v3.0.19): the news widget renders exactly
@@ -316,10 +319,17 @@ function Settings() {
     // and scroll internally. Site-wide admin settings, defaults 2 / 5
     // (the Dashboard reads them on mount).
     const [widgets, setWidgets] = useState({news_visible: "2", list_rows: "5"});
+    // Finance round: VAT/official/seller/signature/stamp settings.
+    const [finance, setFinance] = useState({
+        vat_percent: "10", official_invoice_enabled: "on", proforma_validity_days: "7",
+        seller_name: "", seller_economic_code: "", seller_national_id: "",
+        seller_register_number: "", seller_province: "", seller_county: "",
+        seller_city: "", seller_address: "", seller_postal_code: "", seller_phone: "",
+        invoice_signature_url: "", invoice_stamp_url: "", invoice_notes: "",
+    });
     // --- Security form ---------------------------------------------------
     const [security, setSecurity] = useState(null);
     const [securityError, setSecurityError] = useState("");
-    const [rateLimit, setRateLimit] = useState("1000");
     const [captcha, setCaptcha] = useState({type: "off", model: "math", site_key: "", secret_key: "", v3_threshold: 0.5, secret_configured: false});
     const [maintenance, setMaintenance] = useState({mode: "off", message: ""});
     const [twofaChannel, setTwofaChannel] = useState("totp");
@@ -332,6 +342,13 @@ function Settings() {
     const [loginSmsPattern, setLoginSmsPattern] = useState("");
     const [loginSmsPatternVar, setLoginSmsPatternVar] = useState("");
     const [loginSmsText, setLoginSmsText] = useState("");
+    // Customer mobile verification (کاربران round): its own IPPanel
+    // pattern + variable + free-text template («قالب‌های پیام
+    // کاربران» tile in the SMS tab); the email template lives in
+    // the Email templates tile (customer_email_verification).
+    const [customerSmsPattern, setCustomerSmsPattern] = useState("");
+    const [customerSmsPatternVar, setCustomerSmsPatternVar] = useState("");
+    const [customerSmsText, setCustomerSmsText] = useState("");
     // Login SMS code policy (OTP round): length / TTL / resend
     // cooldown / max resends / resend block. Phone-login ONLY — the
     // 2FA codes keep their own fixed 6 digits / 5 minutes. Defaults
@@ -439,13 +456,13 @@ function Settings() {
             date_calendar: data.date_calendar ?? "jalali",
             system_encoding: data.system_encoding ?? "utf-8",
             product_notes_enabled: data.product_notes_enabled ?? "on",
+            system_currency: data.system_currency === "rial" ? "rial" : "toman",
             // Meta description (Next.js migration, 2026-12-13): the
             // <meta name="description"> content; blank in storage
             // reads back as the factory default, so the field shows
             // the default text when nothing custom is stored.
             site_meta_description: data.site_meta_description || DEFAULT_META_DESCRIPTION,
         });
-        setRateLimit(String(data.daily_request_limit ?? "1000"));
         setMaintenance({mode: data.maintenance_mode ?? "off", message: data.maintenance_message ?? ""});
         setTwofaChannel(data.twofa_channel ?? "totp");
         setTwofaSmsPattern(data.twofa_sms_pattern ?? "");
@@ -453,6 +470,9 @@ function Settings() {
         setLoginSmsPattern(data.login_sms_pattern ?? "");
         setLoginSmsPatternVar(data.login_sms_pattern_var ?? "");
         setLoginSmsText(data.login_sms_text ?? "");
+        setCustomerSmsPattern(data.customer_sms_pattern ?? "");
+        setCustomerSmsPatternVar(data.customer_sms_pattern_var ?? "");
+        setCustomerSmsText(data.customer_sms_text ?? "");
         setLoginSmsCode({
             codeLength: String(data.login_sms_code_length ?? "6"),
             ttl: String(data.login_sms_code_ttl_seconds ?? "300"),
@@ -464,6 +484,20 @@ function Settings() {
         setBruteforceBanMinutes(String(data.bruteforce_ban_minutes ?? "15"));
         setWidgets({news_visible: String(data.widget_news_visible ?? "2"), list_rows: String(data.widget_list_rows ?? "5")});
         setStrip4byte(data.strip_4byte ?? "on");
+        setFinance({
+            vat_percent: String(data.vat_percent ?? "10"),
+            official_invoice_enabled: data.official_invoice_enabled ?? "on",
+            proforma_validity_days: String(data.proforma_validity_days ?? "7"),
+            seller_name: data.seller_name ?? "", seller_economic_code: data.seller_economic_code ?? "",
+            seller_national_id: data.seller_national_id ?? "",
+            seller_register_number: data.seller_register_number ?? "",
+            seller_province: data.seller_province ?? "", seller_county: data.seller_county ?? "",
+            seller_city: data.seller_city ?? "", seller_address: data.seller_address ?? "",
+            seller_postal_code: data.seller_postal_code ?? "", seller_phone: data.seller_phone ?? "",
+            invoice_signature_url: data.invoice_signature_url ?? "",
+            invoice_stamp_url: data.invoice_stamp_url ?? "",
+            invoice_notes: data.invoice_notes ?? "",
+        });
         setTerminalGateMode(data.terminal_gate_mode === "totp" ? "totp" : "password");
         setSessionHours(String(data.session_duration_hours ?? "1"));
         try {
@@ -684,6 +718,7 @@ function Settings() {
                 date_calendar: general.date_calendar,
                 system_encoding: general.system_encoding,
                 product_notes_enabled: general.product_notes_enabled,
+                system_currency: general.system_currency,
             };
             for (const [key, value] of Object.entries(nextMisc)) {
                 await saveSetting(key, value);
@@ -697,6 +732,31 @@ function Settings() {
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleSaveFinance = async () => {
+        setSaving(true);
+        try {
+            for (const [key, value] of Object.entries(finance)) {
+                await saveSetting(key, String(value));
+            }
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleFinanceImage = (key, file) => {
+        if (!file) return;
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 500000) {
+            toast.error(t("settings.imageHint"));
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => setFinance((prev) => ({...prev, [key]: String(reader.result || "")}));
+        reader.readAsDataURL(file);
     };
 
     // --- Widget settings (v3.0.19): one save button, both counts ------
@@ -733,23 +793,6 @@ function Settings() {
         setSaving(true);
         try {
             await put("/settings/license-security", security);
-            toast.success(t("settings.saved"));
-        } catch (err) {
-            toast.error(err.message || t("settings.updateFailed"));
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleSaveSecurityRate = async () => {
-        const limit = Number(rateLimit);
-        if (!Number.isInteger(limit) || limit < 1 || limit > 1000000) {
-            toast.error(t("settings.rateLimitInvalid"));
-            return;
-        }
-        setSaving(true);
-        try {
-            await saveSetting("daily_request_limit", String(limit));
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -1037,6 +1080,28 @@ function Settings() {
             await saveSetting("login_sms_pattern", loginSmsPattern);
             await saveSetting("login_sms_pattern_var", loginSmsPatternVar);
             await saveSetting("login_sms_text", loginSmsText);
+            toast.success(t("settings.saved"));
+        } catch (err) {
+            toast.error(err.message || t("settings.updateFailed"));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveCustomerMessages = async () => {
+        // Main-admin-only like the login SMS pattern (backend 403s
+        // anyone else); client-side %code% check first so the three
+        // saves never half-apply.
+        if (!isMainAdmin) return;
+        if (customerSmsText.trim() && !customerSmsText.includes("%code%")) {
+            toast.error(t("settings.customerSmsTextCodeRequired"));
+            return;
+        }
+        setSaving(true);
+        try {
+            await saveSetting("customer_sms_pattern", customerSmsPattern);
+            await saveSetting("customer_sms_pattern_var", customerSmsPatternVar);
+            await saveSetting("customer_sms_text", customerSmsText);
             toast.success(t("settings.saved"));
         } catch (err) {
             toast.error(err.message || t("settings.updateFailed"));
@@ -1565,6 +1630,7 @@ function Settings() {
                         {settingsTile("general-branding", <Image size={22} />, t("branding.title"), () => setPopup("general-branding"))}
                         {settingsTile("general-calendar", <Calendar size={22} />, t("displayCalendar"), () => setPopup("general-calendar"))}
                         {settingsTile("general-misc", <SlidersHorizontal size={22} />, t("settings.generalMiscTitle"), () => setPopup("general-misc"))}
+                        {settingsTile("general-finance", <SlidersHorizontal size={22} />, t("settings.finance"), () => setPopup("general-finance"))}
                     </div>
                     {DEMO_MODE && (
                         <div style={{marginTop: "24px", textAlign: "center"}}>
@@ -1723,6 +1789,7 @@ function Settings() {
                     <div className="settings-tiles">
                         {settingsTile("sms-provider", <MessageSquare size={22} />, t("settings.smsTitle"), () => setPopup("sms-provider"))}
                         {settingsTile("sms-login", <KeyRound size={22} />, t("settings.loginSmsTitle"), () => setPopup("sms-login"))}
+                        {settingsTile("sms-customer-messages", <FileText size={22} />, t("settings.customerMessagesTitle"), () => setPopup("sms-customer-messages"))}
                         {settingsTile("sms-channels", <Bell size={22} />, t("settings.notifyChannels.sms"), () => setPopup("sms-channels"))}
                         {settingsTile("sms-texts", <FileText size={22} />, t("settings.notifyTextsTitle"), () => setPopup("sms-texts"))}
                     </div>
@@ -1993,9 +2060,82 @@ function Settings() {
                                             />
                                         </div>
                                         <p className="hint">{t("settings.notesHint")}</p>
+                                        <label className="settings-field">
+                                            {t("settings.currency")}
+                                            <select
+                                                value={general.system_currency}
+                                                onChange={(e) => setGeneral((prev) => ({...prev, system_currency: e.target.value}))}
+                                            >
+                                                <option value="toman">{t("currency.toman")}</option>
+                                                <option value="rial">{t("currency.rial")}</option>
+                                            </select>
+                                        </label>
+                                        <p className="hint">{t("settings.currencyHint")}</p>
                                     </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveGeneralMisc} disabled={saving || !loaded} data-save-popup="general-misc">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "general-finance"}
+                title={t("settings.finance")}
+                onClose={() => setPopup(null)}
+                wide
+            >
+                <div className="settings-section">
+                    <p className="hint">{t("settings.financeHint")}</p>
+                    {[
+                        ["vat_percent", "settings.vatPercent", "number"],
+                        ["proforma_validity_days", "settings.proformaValidityDays", "number"],
+                        ["seller_name", "settings.sellerName", "text"],
+                        ["seller_economic_code", "settings.sellerEconomicCode", "text"],
+                        ["seller_national_id", "settings.sellerNationalId", "text"],
+                        ["seller_register_number", "settings.sellerRegisterNumber", "text"],
+                        ["seller_province", "settings.sellerProvince", "text"],
+                        ["seller_county", "settings.sellerCounty", "text"],
+                        ["seller_city", "settings.sellerCity", "text"],
+                        ["seller_address", "settings.sellerAddress", "text"],
+                        ["seller_postal_code", "settings.sellerPostalCode", "text"],
+                        ["seller_phone", "settings.sellerPhone", "text"],
+                        ["invoice_notes", "settings.invoiceNotes", "text"],
+                    ].map(([key, label, type]) => (
+                        <label className="settings-field" key={key}>
+                            {t(label)}
+                            <input type={type} value={finance[key]}
+                                onChange={(e) => setFinance((prev) => ({...prev, [key]: e.target.value}))} />
+                        </label>
+                    ))}
+                    <div className="settings-toggle-row">
+                        <span>{t("settings.officialInvoiceEnabled")}</span>
+                        <ToggleSwitch
+                            checked={finance.official_invoice_enabled === "on"}
+                            onChange={(v) => setFinance((prev) => ({...prev, official_invoice_enabled: v ? "on" : "off"}))}
+                            ariaLabel={t("settings.officialInvoiceEnabled")}
+                        />
+                    </div>
+                    {[["invoice_signature_url", "settings.invoiceSignature"],
+                      ["invoice_stamp_url", "settings.invoiceStamp"]].map(([key, label]) => (
+                        <div className="settings-field" key={key}>
+                            <span>{t(label)}</span>
+                            {finance[key] && (
+                                <img src={finance[key]} alt="" style={{maxHeight: 90, maxWidth: 180, objectFit: "contain"}} />
+                            )}
+                            <input type="file" accept="image/png,image/jpeg,image/webp"
+                                aria-label={t("settings.uploadImage")}
+                                onChange={(e) => handleFinanceImage(key, e.target.files && e.target.files[0])} />
+                            {finance[key] && (
+                                <button type="button" className="btn-ghost"
+                                    onClick={() => setFinance((prev) => ({...prev, [key]: ""}))}>
+                                    {t("settings.removeImage")}
+                                </button>
+                            )}
+                            <p className="hint">{t("settings.imageHint")}</p>
+                        </div>
+                    ))}
+                </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveFinance} disabled={saving || !loaded} data-save-popup="general-finance">{t("common.save")}</button>
                 </div>
             </Modal>
 
@@ -2046,30 +2186,6 @@ function Settings() {
                                         </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveSecurityLicense} disabled={saving || !loaded} data-save-popup="security-license">{t("common.save")}</button>
-                </div>
-            </Modal>
-
-            <Modal
-                open={popup === "security-rate"}
-                title={t("settings.securitySubtabs.rate")}
-                onClose={() => setPopup(null)}
-            >
-                <div className="settings-section">
-                                            <h3>{t("settings.dailyRequestLimit")}</h3>
-                                            <p className="hint">{t("settings.dailyRequestLimitHint")}</p>
-                                            <label className="settings-field">
-                                                {t("settings.dailyRequestLimit")}
-                                                <input
-                                                    type="number"
-                                                    min="1"
-                                                    max="1000000"
-                                                    value={rateLimit}
-                                                    onChange={(e) => setRateLimit(e.target.value)}
-                                                />
-                                            </label>
-                                        </div>
-                <div className="modal-actions">
-                    <button type="button" onClick={handleSaveSecurityRate} disabled={saving || !loaded} data-save-popup="security-rate">{t("common.save")}</button>
                 </div>
             </Modal>
 
@@ -2664,6 +2780,54 @@ function Settings() {
                 </div>
                 <div className="modal-actions">
                     <button type="button" onClick={handleSaveSmsLogin} disabled={saving || !loaded || !isMainAdmin} data-save-popup="sms-login">{t("common.save")}</button>
+                </div>
+            </Modal>
+
+            <Modal
+                open={popup === "sms-customer-messages"}
+                title={t("settings.customerMessagesTitle")}
+                onClose={() => setPopup(null)}
+            >
+                <div className="settings-section">
+                    <h3><FileText size={18} />{t("settings.customerMessagesTitle")}</h3>
+                    <p className="hint">{t("settings.customerMessagesHint")}</p>
+                    {!isMainAdmin && (
+                        <p className="hint">{t("settings.twofaMainAdminOnly")}</p>
+                    )}
+                    <label className="settings-field">
+                        {t("settings.customerSmsPattern")}
+                        <input
+                            type="text"
+                            disabled={!isMainAdmin}
+                            value={customerSmsPattern}
+                            onChange={(e) => setCustomerSmsPattern(e.target.value)}
+                        />
+                    </label>
+                    <p className="hint">{t("settings.customerSmsPatternHint")}</p>
+                    <label className="settings-field">
+                        {t("settings.customerSmsPatternVar")}
+                        <input
+                            type="text"
+                            disabled={!isMainAdmin}
+                            placeholder="code"
+                            value={customerSmsPatternVar}
+                            onChange={(e) => setCustomerSmsPatternVar(e.target.value)}
+                        />
+                    </label>
+                    <p className="hint">{t("settings.customerSmsPatternVarHint")}</p>
+                    <label className="settings-field">
+                        {t("settings.customerSmsText")}
+                        <textarea
+                            rows={3}
+                            disabled={!isMainAdmin}
+                            value={customerSmsText}
+                            onChange={(e) => setCustomerSmsText(e.target.value)}
+                        />
+                    </label>
+                    <p className="hint">{t("settings.customerSmsTextHint")}</p>
+                </div>
+                <div className="modal-actions">
+                    <button type="button" onClick={handleSaveCustomerMessages} disabled={saving || !loaded || !isMainAdmin} data-save-popup="sms-customer-messages">{t("common.save")}</button>
                 </div>
             </Modal>
 

@@ -745,7 +745,7 @@ def test_blockade_overview_realtime_attack_report(
     _write_geoip(waf_env)
     _write_log(waf_env, [
         _log_row(1, ip="1.0.0.7", uri="/", status=200),
-        _log_row(2, ip="1.0.0.7", uri="/api/licenses", status=200),
+        _log_row(2, ip="1.0.0.7", uri="/api/licenses/validate", status=200),
         _log_row(3, ip="1.0.2.9", uri="/.env", status=403,
                  reason="scanner", ua="sqlmap/1.8"),
         _log_row(4, ip="1.0.2.9", uri="/wp-login.php", status=403,

@@ -6,7 +6,7 @@ delete one (the DELETE endpoint was removed entirely). System-managed
 keys (app_version, latest_version, last_updated, license_security,
 captcha_config) are rejected with 400 — they are written by the system
 itself, never by a user. Values are validated (panel_domain must be a
-hostname, daily_request_limit a number, maintenance_mode on/off).
+hostname, maintenance_mode on/off).
 """
 import re
 
@@ -544,7 +544,7 @@ def update_system_setting(
     # main admin only, like twofa_channel. The login SMS pattern /
     # text is the same kind of security-sensitive sending setting —
     # main admin only too.
-    if key in ("twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text") and current_user.role != "admin":
+    if key in ("twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text") and current_user.role != "admin":
         raise HTTPException(
             status_code=403,
             detail="Only the main admin can change the SMS pattern settings",

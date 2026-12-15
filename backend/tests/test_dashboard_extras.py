@@ -1,42 +1,6 @@
-"""Dashboard extras (v2.3): activations trend + webhook delivery stats."""
+"""Dashboard extras: webhook delivery stats (trend endpoints deleted 2026-12-15)."""
 
-
-def test_activations_trend_shape(client, auth_headers):
-    response = client.get("/api/dashboard/activations-trend?days=7", headers=auth_headers)
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["days"] == 7
-    assert len(body["points"]) == 7
-    assert all(p["count"] == 0 for p in body["points"])
-
-
-def test_activations_trend_counts_activation(client, auth_headers):
-    product = client.post(
-        "/api/products",
-        json={"name": "TrendProd", "billing_cycles": ["monthly"]},
-        headers=auth_headers,
-    ).json()
-    lic = client.post(
-        "/api/licenses",
-        json={
-            "product": "TrendProd",
-            "key": "TREND-0001",
-            "product_id": product["id"],
-            "billing_cycle": "monthly",
-        },
-        headers=auth_headers,
-    ).json()
-    assert (
-        client.post(
-            f"/api/licenses/{lic['id']}/activations",
-            json={"fingerprint": "m1"},
-            headers=auth_headers,
-        ).status_code
-        == 201
-    )
-    response = client.get("/api/dashboard/activations-trend?days=7", headers=auth_headers)
-    today = response.json()["points"][-1]
-    assert today["count"] == 1
+from conftest import create_license_record
 
 
 def test_webhook_stats_empty(client, auth_headers):
@@ -67,22 +31,17 @@ def test_webhook_stats_counts_deliveries(client, auth_headers, monkeypatch):
         },
         headers=auth_headers,
     ).json()
-    lic = client.post(
-        "/api/licenses",
-        json={
-            "product": "HookProd",
-            "key": "HOOK-0001",
-            "product_id": product["id"],
-            "billing_cycle": "monthly",
-        },
-        headers=auth_headers,
-    ).json()
+    lic = create_license_record(
+        product="HookProd", key="HOOK-0001",
+        product_id=product["id"], billing_cycle="monthly",
+    )
 
     db = SessionLocal()
     try:
         product_row = db.query(Product).filter(Product.id == product["id"]).first()
-        # A delivery to an unroutable host fails (recorded, success=False).
-        # License creation above already dispatched one "created" event.
+        # Deliveries to an unroutable host fail (recorded, success=False).
+        # Creating the license record above already dispatched one
+        # "license.created" event through the service layer.
         webhook_service.dispatch_webhook(db, product_row, "renewed", {"license_key": lic["key"]})
     finally:
         db.close()

@@ -77,3 +77,25 @@
 .group-slug { color: var(--muted); font-size: 13px; }
 .group-count { color: var(--muted); font-size: 13px; margin-inline-start: auto; }
 .groups-card input[type="color"] { padding: 2px; width: 64px; height: 40px; cursor: pointer; }
+
+/* Products round (2026-12-15): license settings, priced periods,
+   version files, extra filters. Split, don't squeeze: rows wrap. */
+.products-container .field-label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; min-width: 0; }
+.products-container .field-label > span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.products-container .toggle-grid { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 6px 0; }
+.products-container .periods-editor { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.products-container .period-row {
+  display: flex; flex-wrap: wrap; align-items: end; gap: 10px;
+  padding: 10px 12px; border-radius: 14px; background: var(--surface-2);
+}
+.products-container .period-row .icon-btn { width: 32px; height: 32px; padding: 0; flex-shrink: 0; }
+.products-container .cell-subtext { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.products-container .file-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+.products-container .file-meta { overflow-wrap: anywhere; }
+.products-container .file-upload-row { flex-wrap: wrap; align-items: center; }
+.products-container .file-upload-row input[type="file"] { flex: 1 1 180px; min-width: 0; }
+@media (max-width: 640px) {
+  .products-container .period-row .field-label { flex-basis: 100%; }
+  .products-container .filter-container { flex: 1 1 140px; }
+  .products-container .filter-container select { width: 100%; }
+}

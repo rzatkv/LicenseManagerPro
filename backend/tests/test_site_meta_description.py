@@ -1,8 +1,7 @@
 """Admin-configurable <meta name="description"> (Next.js migration, 2026-12-13).
 
 The description tag used to be hardcoded in the frontend shell
-("License Manager Pro - manage API keys, licenses, users and system
-settings"). It is now a server-side setting (site_meta_description),
+("License Manager Pro - product license verification and admin panel"). It is now a server-side setting (site_meta_description),
 editable by the admin in Settings -> General, served by the public
 GET /api/auth/branding endpoint, and applied at runtime by the
 frontend (the static shell keeps the factory default; the app
@@ -12,7 +11,7 @@ the default).
 """
 
 DEFAULT_META = (
-    "License Manager Pro - manage API keys, licenses, users and system settings"
+    "License Manager Pro - product license verification and admin panel"
 )
 
 

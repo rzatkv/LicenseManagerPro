@@ -91,32 +91,6 @@ const NEWS_ITEMS = [
     {id: "news-howto", title: {en: "How news works in this panel", fa: "اخبار در این پنل چطور کار می‌کند؟"}, body: {en: "Edit this file (news.json) in the repository and the news appears on every panel dashboard automatically — no deploy needed for the demo, which reads the file straight from GitHub.", fa: "همین فایل (news.json) را در مخزن ویرایش کنید تا خبرها به‌صورت خودکار روی داشبورد همه پنل‌ها بیایند؛ نسخه دمو فایل را مستقیم از گیت‌هاب می‌خواند و نیازی به استقرار دوباره ندارد."}, date: "2026-11-27", link: null},
     {id: "welcome-admins", title: {en: "Welcome, admins", fa: "به ادمین‌ها خوش‌آمدید"}, body: {en: "Every dashboard block can be hidden from the gear menu, resized from Customize, and personalized separately for each admin.", fa: "هر بخش داشبورد را می‌توان از منوی چرخ‌دنده پنهان کرد، از بخش سفارشی‌سازی اندازه‌اش را عوض کرد و برای هر ادمین جداگانه شخصی‌سازی نمود."}, date: "2026-11-26", link: null},
 ];
-// One module per platform (v2.3): the Downloads page links DIRECTLY to
-// the GitHub release asset, so the module version always matches the
-// installed app version (version parity).
-const MODULES = [
-    {id: "whmcs", name: "WHMCS Module", version: APP_VERSION, description: "WHMCS server module: provisions, suspends, renews and terminates licenses from WHMCS."},
-    {id: "woocommerce", name: "WooCommerce Plugin", version: APP_VERSION, description: "WordPress plugin: creates a license when a WooCommerce order completes and shows the key to the customer."},
-    {id: "wordpress", name: "WordPress Plugin", version: APP_VERSION, description: "WordPress plugin (no WooCommerce): license minting on demand, a shortcode and a My Licenses page."},
-    {id: "joomla", name: "Joomla Component", version: APP_VERSION, description: "Joomla component: admin configuration and license actions via the API."},
-    {id: "prestashop", name: "PrestaShop Module", version: APP_VERSION, description: "PrestaShop module: mints a license when an order reaches a paid status."},
-    {id: "magento", name: "Magento Module", version: APP_VERSION, description: "Magento 2 module: mints a license when an order is paid, with admin configuration."},
-    {id: "opencart", name: "OpenCart Extension", version: APP_VERSION, description: "OpenCart extension: admin settings and license minting on order completion."},
-    {id: "shopware", name: "Shopware Plugin", version: APP_VERSION, description: "Shopware 6 plugin: mints a license when an order is placed/paid."},
-    {id: "drupal", name: "Drupal Module", version: APP_VERSION, description: "Drupal module: settings form and a /user/licenses page for customers."},
-    {id: "odoo", name: "Odoo Module", version: APP_VERSION, description: "Odoo module: license model, portal page and minting on sale order confirmation."},
-];
-const ACCESS_RIGHTS = [
-    "create_license",
-    "edit_license",
-    "delete_license",
-    "get_license_info",
-    "renew_license",
-    "remove_access",
-    "add_access",
-    "change_access_key",
-    "create_temporary_access_key",
-];
 export const BILLING_CYCLES = ["monthly", "quarterly", "semiannual", "annual", "biennial", "lifetime"];
 export const CYCLE_MONTHS = {monthly: 1, quarterly: 3, semiannual: 6, annual: 12, biennial: 24, lifetime: null};
 export const WEBHOOK_EVENTS = ["license.created", "license.renewed", "license.revoked", "license.expiring", "license.expired", "license.validated_failed"];
@@ -163,6 +137,13 @@ const randomToken = (length) => {
 };
 
 const randomLicenseKey = (product) => {
+    // Unique-part length (2026-12-15): "<prefix>-xxxxx" exactly.
+    if (product && product.license_key_length) {
+        const raw = Array.from({length: product.license_key_length}, () =>
+            "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]
+        ).join("");
+        return product.key_prefix ? `${product.key_prefix}-${raw}` : raw;
+    }
     // Honour the product's key format (prefix / segments / segment length).
     const segments = (product && product.key_segments) || 4;
     const length = (product && product.key_segment_length) || 4;
@@ -202,6 +183,23 @@ function seed() {
         {id: 2, name: "CRM Suite", slug: "crm-suite", description: "Customer relationship management suite.", status: "active", billing_cycles: ["monthly", "semiannual", "annual"], webhook_url: null, webhook_events: [], webhook_secret: null, group_id: 2, key_prefix: null, key_segments: 4, key_segment_length: 4, max_reissues: 0, security_overrides: null, notes: null, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(5)},
         {id: 3, name: "HelpDesk", slug: "helpdesk", description: "Support ticket system for small teams.", status: "active", billing_cycles: ["monthly", "annual", "biennial"], webhook_url: null, webhook_events: [], webhook_secret: null, group_id: 1, key_prefix: "HDK", key_segments: 3, key_segment_length: 4, max_reissues: 1, security_overrides: null, notes: null, created_at: isoDaysAgo(12), updated_at: isoDaysAgo(1)},
     ];
+    // Products round (2026-12-15): type, lock toggles, priced periods
+    // (whole amounts in the system currency) + version files.
+    products.forEach((product) => Object.assign(product, {
+        product_type: "license", license_key_length: null,
+        lock_ip: true, lock_domain: true, lock_install_path: true,
+        user_can_view_install_path: false, periods: [],
+    }));
+    products[0].periods = [
+        {id: 1, product_id: 1, cycle: "monthly", duration_days: null, label: null, price: 50000, is_active: true, sort_order: 0, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
+        {id: 2, product_id: 1, cycle: "annual", duration_days: null, label: null, price: 500000, is_active: true, sort_order: 1, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
+    ];
+    products[1].periods = [
+        {id: 3, product_id: 2, cycle: "monthly", duration_days: null, label: null, price: 30000, is_active: true, sort_order: 0, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+    ];
+    const productFiles = [
+        {id: 1, product_id: 1, version_label: "1.2.0", original_filename: "cloudpanel-pro-1.2.0.zip", content_type: "application/zip", size_bytes: 5242880, uploaded_by: "demo@demo.com", created_at: isoDaysAgo(2)},
+    ];
     const lic = (id, productId, product, owner, status, expires, created, extra) => ({
         id, key: randomLicenseKey(products.find((p) => p.id === productId)), product, product_id: productId,
         billing_cycle: productId === 1 ? "annual" : productId === 2 ? "monthly" : "annual",
@@ -225,9 +223,9 @@ function seed() {
         // Built-in roles (v2.3): same permission sets as the backend seed.
         roles: [
             {id: 1, name: "Admin", slug: "admin", description: "Full access to everything.", permissions: ["*"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
-            {id: 2, name: "Manager", slug: "manager", description: "Everything except managing users and roles.", permissions: ["products:write", "licenses:create", "licenses:renew", "licenses:write", "licenses:delete", "api_keys:create", "api_keys:write", "languages:write", "settings:write", "system:check-expiring", "audit:read", "downloads:read", "security:license-locking", "security:captcha", "sms:read", "sms:write", "email:write", "telegram:write", "system:update-check", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
-            {id: 3, name: "Support", slug: "support", description: "Read everything; create/renew licenses and API keys.", permissions: ["licenses:create", "licenses:renew", "api_keys:create", "downloads:read", "dashboard:read", "sms:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
-            {id: 4, name: "Viewer", slug: "viewer", description: "Read-only.", permissions: ["downloads:read", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
+            {id: 2, name: "Manager", slug: "manager", description: "Everything except managing users and roles.", permissions: ["products:write", "languages:write", "settings:write", "system:check-expiring", "audit:read", "security:license-locking", "security:captcha", "sms:read", "sms:write", "email:write", "telegram:write", "system:update-check", "dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
+            {id: 3, name: "Support", slug: "support", description: "Read everything.", permissions: ["dashboard:read", "sms:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
+            {id: 4, name: "Viewer", slug: "viewer", description: "Read-only.", permissions: ["dashboard:read"], is_builtin: true, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(30)},
         ],
         // Per-user preferences (v2.3): theme + dashboard layout.
         // v3.0.35: the demo admin's display calendar (calendar_system,
@@ -238,6 +236,7 @@ function seed() {
         // Global license-security config (v2.3): the strict default.
         licenseSecurity: {strictness: "strict", enforce_domain_lock: true, enforce_ip_lock: true, enforce_install_path_lock: true, enforce_activation_limit: true, missing_lock_behavior: "deny"},
         products,
+        productFiles,
         licenses: [
             lic(1, 1, "CloudPanel Pro", "acme@example.com", "active", isoDaysFromNow(200), isoDaysAgo(30), {billing_cycle: "annual", allowed_domains: ["acme.example.com"], activations: 3, max_activations: 10, notes: "Enterprise customer — renew early."}),
             lic(2, 1, "CloudPanel Pro", "studio@example.com", "active", isoDaysFromNow(30), isoDaysAgo(20), {billing_cycle: "quarterly", allowed_domains: ["studio.example.com"], allowed_ips: ["203.0.213.10"]}),
@@ -248,14 +247,6 @@ function seed() {
             lic(7, 3, "HelpDesk", "help@example.com", "active", isoDaysFromNow(15), isoDaysAgo(2), {billing_cycle: "monthly", allowed_domains: ["help.example.com"]}),
             lic(8, 2, "CRM Suite", "sales@example.com", "active", isoDaysFromNow(60), isoDaysAgo(1), {billing_cycle: "annual"}),
         ],
-        apiKeys: [
-            // v2.3: `key` is the display prefix only; the secret lives in
-            // `_secret` (never sent to the page except once, at creation,
-            // as `plain_key`) — mirroring the hashed backend storage.
-            {id: 1, key: "lmp_demo_A1b", _secret: "lmp_demo_A1b2C3d4E5f6G7h8", scopes: [], require_signed_requests: false, access_rights: ["create_license", "get_license_info", "renew_license"], expires_at: isoDaysFromNow(90), associated_ip: null, associated_domain: null, associated_directory: null, single_use: false, consumed: false, created_at: isoDaysAgo(30)},
-            {id: 2, key: "lmp_demo_X9y", _secret: "lmp_demo_X9y8Z7w6V5u4T3s2", scopes: [], require_signed_requests: false, access_rights: ["get_license_info"], expires_at: null, associated_ip: null, associated_domain: null, associated_directory: null, single_use: true, consumed: false, created_at: isoDaysAgo(12)},
-            {id: 3, key: "lmp_demo_M4n", _secret: "lmp_demo_M4n5B6v7C8x9Z0a1", scopes: ["module"], require_signed_requests: false, access_rights: ["create_license", "edit_license", "delete_license", "get_license_info", "renew_license"], expires_at: isoDaysFromNow(90), associated_ip: null, associated_domain: "example.com", associated_directory: null, single_use: false, consumed: false, created_at: isoDaysAgo(5)},
-        ],
         languages: [
             {code: "en", name: "English", builtin: true, translations: {}},
             {code: "fa", name: "فارسی", builtin: true, translations: {}},
@@ -263,8 +254,6 @@ function seed() {
                 "common.appName": "License Manager Pro",
                 "nav.dashboard": "Dashboard",
                 "nav.products": "Produkte",
-                "nav.licenses": "Lizenzen",
-                "nav.apiKeys": "API-Schlüssel",
                 "nav.users": "Benutzer",
                 "nav.settings": "Einstellungen",
                 "nav.about": "Über",
@@ -283,7 +272,6 @@ function seed() {
             app_version: APP_VERSION,
             latest_version: APP_VERSION,
             last_updated: new Date().toISOString().slice(0, 10),
-            daily_request_limit: "100",
             site_name: "License Manager Pro",
             // v3.0.20: per-language display names are NOT seeded —
             // mirroring the backend (database.py seeds only the
@@ -323,6 +311,10 @@ function seed() {
             login_sms_resend_cooldown_seconds: "60",
             login_sms_max_resends: "3",
             login_sms_resend_block_seconds: "600",
+            // Customer mobile verification (کاربران round).
+            customer_sms_pattern: "",
+            customer_sms_pattern_var: "",
+            customer_sms_text: "کد تأیید شماره موبایل شما: %code%",
             // v3.0.16: brute-force limits (main-admin-only).
             bruteforce_max_attempts: "5",
             bruteforce_ban_minutes: "15",
@@ -337,6 +329,12 @@ function seed() {
             feature_jibit_enabled: "on",
             system_encoding: "utf-8",
             product_notes_enabled: "on",
+            system_currency: "toman",
+            vat_percent: "10", official_invoice_enabled: "on", proforma_validity_days: "7",
+            seller_name: "", seller_economic_code: "", seller_national_id: "",
+            seller_register_number: "", seller_province: "", seller_county: "",
+            seller_city: "", seller_address: "", seller_postal_code: "", seller_phone: "",
+            invoice_signature_url: "", invoice_stamp_url: "", invoice_notes: "",
             // v3.0.14: Google/GitHub OAuth keys (plain settings; the
             // secrets are stored here in the demo only, never in prod).
             google_client_id: "",
@@ -356,10 +354,24 @@ function seed() {
             sms_ippanel_patterns: JSON.stringify({}),
         },
         product_groups: productGroups,
+        // Customers (کاربران round): natural persons, distinct from
+        // the admin users above.
+        customer_groups: [
+            {id: 1, name: "ویژه", description: null, discount_percent: 10, official_invoice_allowed: true, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+            {id: 2, name: "عادی", description: null, discount_percent: 0, official_invoice_allowed: true, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+        ],
+        customers: [
+            {id: 1, full_name: "علی رضایی", father_name: "محمد", birth_date: "1990-05-10", email: "ali@example.com", mobile: "09123456789", national_code: "0012345679", status: "active", group_id: 1, postal_code: "1234567890", province: "تهران", county: "تهران", city: "تهران", village: null, district: "مرکزی", street: "خیابان ولیعصر", plaque: "۱۲", floor: "۳", address: "تهران، خیابان ولیعصر، پلاک ۱۲، طبقه ۳", permissions: {portal_login: true, view_services: true, support_tickets: false}, notes: null, has_password: true, totp_enabled: false, backup_codes_remaining: 0, mobile_verified: true, mobile_verified_at: isoDaysAgo(2), shahkar_status: "matched", shahkar_matched: true, shahkar_checked_at: isoDaysAgo(2), shahkar_message: "کدملی و شماره موبایل با هم تطابق دارند (شاهکار).", email_verified: true, email_verified_at: isoDaysAgo(2), created_at: isoDaysAgo(20), updated_at: isoDaysAgo(2)},
+            {id: 2, full_name: "سارا محمدی", father_name: "رضا", birth_date: "1995-09-21", email: "sara@example.com", mobile: "09120000000", national_code: null, status: "active", group_id: 2, postal_code: null, province: "اصفهان", county: "اصفهان", city: "اصفهان", village: null, district: null, street: null, plaque: null, floor: null, address: null, permissions: {portal_login: true, view_services: false, support_tickets: false}, notes: null, has_password: false, totp_enabled: false, backup_codes_remaining: 0, mobile_verified: false, mobile_verified_at: null, shahkar_status: "not_checked", shahkar_matched: null, shahkar_checked_at: null, shahkar_message: null, email_verified: false, email_verified_at: null, created_at: isoDaysAgo(10), updated_at: isoDaysAgo(10)},
+            {id: 3, full_name: "مریم کریمی", father_name: "حسن", birth_date: "1988-01-15", email: "maryam@example.com", mobile: "09121111111", national_code: "1234567891", status: "suspended", group_id: 2, postal_code: null, province: "مشهد", county: "مشهد", city: "مشهد", village: null, district: null, street: null, plaque: null, floor: null, address: null, permissions: {}, notes: null, has_password: true, totp_enabled: true, backup_codes_remaining: 8, mobile_verified: true, mobile_verified_at: isoDaysAgo(5), shahkar_status: "not_matched", shahkar_matched: false, shahkar_checked_at: isoDaysAgo(5), shahkar_message: "کدملی و شماره موبایل با هم تطابق ندارند (شاهکار).", email_verified: false, email_verified_at: null, created_at: isoDaysAgo(30), updated_at: isoDaysAgo(5)},
+            {id: 4, customer_type: "legal", legal_national_code: "14012463917", economic_code: "411234567890", company_name: "شرکت نمونه", company_register_number: "123456", company_register_date: "13900101", company_registration_unit: "اداره ثبت شرکت‌های تهران", company_type: "سهامی خاص", company_state: "فعال", company_address: "تهران، خیابان ولیعصر، پلاک ۱۲", company_total_stock: "1000000", company_signature_authority: "مدیرعامل", company_province: "تهران", company_city: "تهران", company_postal_code: "1234567890", company_checked_at: isoDaysAgo(3), full_name: "رضا احمدی", father_name: "علی", birth_date: "1985-03-20", email: "info@example.com", mobile: "09122222222", national_code: "0084575948", status: "active", group_id: 1, postal_code: null, province: "تهران", county: "تهران", city: "تهران", village: null, district: null, street: null, plaque: null, floor: null, address: null, permissions: {portal_login: true, view_services: true, support_tickets: true}, notes: null, has_password: true, totp_enabled: false, backup_codes_remaining: 0, mobile_verified: true, mobile_verified_at: isoDaysAgo(3), shahkar_status: "matched", shahkar_matched: true, shahkar_checked_at: isoDaysAgo(3), shahkar_message: "کدملی و شماره موبایل با هم تطابق دارند (شاهکار).", email_verified: true, email_verified_at: isoDaysAgo(3), created_at: isoDaysAgo(15), updated_at: isoDaysAgo(3)},
+        ],
+        nextCustomerId: 5,
+        nextCustomerGroupId: 3,
         notifications: [
-            {id: 1, user_id: null, title: "Welcome to v3.0.13", message: "The login page fits on phones without scrolling now — the login box sits higher on short screens.", type: "info", link: "/admin/downloads", is_read: false, created_at: isoDaysAgo(1)},
-            {id: 2, user_id: null, title: "License expiring soon", message: "License LIC-XXXX-XXXX-XXXX (HelpDesk) expires in 15 days.", type: "warning", link: "/admin/licenses", is_read: false, created_at: isoDaysAgo(1)},
-            {id: 3, user_id: null, title: "License created", message: "A new CRM Suite license was created for sales@example.com.", type: "success", link: "/admin/licenses", is_read: true, created_at: isoDaysAgo(2)},
+            {id: 1, user_id: null, title: "Welcome to v3.0.13", message: "The login page fits on phones without scrolling now — the login box sits higher on short screens.", type: "info", link: "/admin/docs", is_read: false, created_at: isoDaysAgo(1)},
+            {id: 2, user_id: null, title: "License expiring soon", message: "License LIC-XXXX-XXXX-XXXX (HelpDesk) expires in 15 days.", type: "warning", link: "/admin/products", is_read: false, created_at: isoDaysAgo(1)},
+            {id: 3, user_id: null, title: "License created", message: "A new CRM Suite license was created for sales@example.com.", type: "success", link: "/admin/products", is_read: true, created_at: isoDaysAgo(2)},
         ],
         blacklist: [],
         // v3.0.23: custom calendar events (see nextCalendarEventId below).
@@ -426,10 +438,60 @@ function seed() {
             {id: 43, actor_email: "demo@demo.com", action: "jibit.query", entity: "jibit", entity_id: "postal.address", details: {operation: "postal.address", inputs: {code: "123••••90"}}, result: "success", created_at: isoDaysAgo(1)},
             {id: 44, actor_email: "demo@demo.com", action: "jibit.settings.test", entity: "jibit", entity_id: null, details: {}, result: "success", created_at: isoDaysAgo(2)},
         ],
+
+        // Tickets round (2026-12-15): departments + tickets + thread.
+        departments: [
+            {id: 1, name_fa: "پشتیبانی فنی", name_en: "Technical Support", description_fa: "مشکلات فنی و خطاهای پنل", description_en: "Technical problems and panel errors", is_active: true, sort_order: 0, default_priority: "high", created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+            {id: 2, name_fa: "مالی و فروش", name_en: "Billing & Sales", description_fa: "پرداخت، فاکتور و تمدید", description_en: "Payments, invoices and renewals", is_active: true, sort_order: 1, default_priority: "medium", created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+            {id: 3, name_fa: "عمومی", name_en: "General", description_fa: "سؤال‌های عمومی", description_en: "General questions", is_active: false, sort_order: 2, default_priority: "low", created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+        ],
+        tickets: [
+            {id: 1, subject: "مشکل ورود به پنل", department_id: 1, customer_id: 101, customer_name: "مشتری نمونه", customer_mobile: "09120000000", customer_email: "customer@example.com", status: "open", priority: "urgent", assignee_id: 3, created_by_id: 1, source: "admin", admin_unread: true, customer_unread: false, last_reply_at: hoursAgo(2), last_reply_by: "customer", closed_at: null, created_at: isoDaysAgo(1), updated_at: hoursAgo(2)},
+            {id: 2, subject: "درخواست فاکتور تمدید", department_id: 2, customer_id: 102, customer_name: "شرکت نمونه", customer_mobile: "09121111111", customer_email: "billing@example.com", status: "answered", priority: "medium", assignee_id: 2, created_by_id: 1, source: "admin", admin_unread: false, customer_unread: true, last_reply_at: hoursAgo(5), last_reply_by: "admin", closed_at: null, created_at: isoDaysAgo(2), updated_at: hoursAgo(5)},
+            {id: 3, subject: "سؤال درباره فعال‌سازی", department_id: 1, customer_id: null, customer_name: "کاربر مهمان", customer_mobile: null, customer_email: "guest@example.com", status: "closed", priority: "low", assignee_id: null, created_by_id: 1, source: "admin", admin_unread: false, customer_unread: false, last_reply_at: isoDaysAgo(3), last_reply_by: "admin", closed_at: now, created_at: isoDaysAgo(4), updated_at: now},
+        ],
+        ticketMessages: [
+            {id: 1, ticket_id: 1, author_type: "admin", author_id: 1, author_name: "Demo Admin", body: "سلام، تیکت شما برای بررسی مشکل ورود ثبت شد.", is_internal_note: false, notification_status: null, created_at: isoDaysAgo(1)},
+            {id: 2, ticket_id: 1, author_type: "customer", author_id: null, author_name: "مشتری نمونه", body: "ممنون، هنوز خطای ورود می‌گیرم.", is_internal_note: false, notification_status: null, created_at: hoursAgo(2)},
+            {id: 3, ticket_id: 1, author_type: "admin", author_id: 3, author_name: "Demo Support", body: "یادداشت داخلی: لاگ ورود بررسی شود.", is_internal_note: true, notification_status: null, created_at: hoursAgo(1)},
+            {id: 4, ticket_id: 2, author_type: "admin", author_id: 1, author_name: "Demo Admin", body: "فاکتور تمدید برای شما صادر شد.", is_internal_note: false, notification_status: "email:sent", created_at: hoursAgo(5)},
+            {id: 5, ticket_id: 3, author_type: "admin", author_id: 1, author_name: "Demo Admin", body: "راهنمای فعال‌سازی ارسال شد.", is_internal_note: false, notification_status: null, created_at: isoDaysAgo(3)},
+        ],
+        ticketAttachments: [
+            {id: 1, ticket_id: 1, message_id: 2, filename: "error-log.txt", content_type: "text/plain", size_bytes: 128, created_at: hoursAgo(2)},
+        ],
+        nextDepartmentId: 4,
+        nextTicketId: 4,
+        nextTicketMessageId: 6,
+        nextTicketAttachmentId: 2,
+        // Finance round seed.
+        carts: [
+            {id: 1, customer_id: 1, status: "open", discount_percent: 10, notes: null, converted_order_id: null, currency: "toman", items: [{id: 1, product_id: 1, period_id: 1, product_name: "CloudPanel Pro", period_label: "ماهانه", cycle: "monthly", duration_days: 30, quantity: 1, unit_price: 150000, license_id: null, service_id: null}], created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
+        ],
+        orders: [
+            {id: 1, number: "ORD-000001", customer_id: 1, cart_id: null, status: "paid", payment_status: "paid", discount_percent: 10, currency: "toman", notes: null, paid_at: isoDaysAgo(2), items: [{id: 1, product_id: 1, period_id: 1, product_name: "CloudPanel Pro", period_label: "ماهانه", cycle: "monthly", duration_days: 30, quantity: 1, unit_price: 150000, license_id: 1, service_id: 1}], created_at: isoDaysAgo(2), updated_at: isoDaysAgo(2)},
+            {id: 2, number: "ORD-000002", customer_id: 4, cart_id: null, status: "pending", payment_status: "unpaid", discount_percent: 10, currency: "toman", notes: null, paid_at: null, items: [{id: 1, product_id: 2, period_id: null, product_name: "CRM Suite", period_label: null, cycle: null, duration_days: null, quantity: 2, unit_price: 200000, license_id: null, service_id: null}], created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
+        ],
+        invoices: [
+            {id: 1, kind: "official", number: 1, serial: "OFF-1", order_id: 1, customer_id: 1, status: "paid", subtotal: 150000, discount_amount: 15000, vat_percent: 10, vat_amount: 13500, total: 148500, currency: "toman", seller: {name: "فروشنده نمونه", economic_code: "", national_id: "", register_number: "", province: "تهران", county: "تهران", city: "تهران", address: "", postal_code: "", phone: ""}, buyer: {name: "علی رضایی", customer_type: "natural", province: "تهران", county: "تهران", city: "تهران", address: "تهران، خیابان ولیعصر، پلاک ۱۲", economic_code: null, postal_code: "1234567890", national_id: "0012345679", register_number: null, phone: "09123456789", email: "ali@example.com"}, notes: null, validity_days: null, due_date: null, paid_at: isoDaysAgo(2), amount_in_words: "", items: [{id: 1, description: "CloudPanel Pro — ماهانه", quantity: 1, unit_price: 150000, discount_amount: 15000, vat_amount: 13500, total: 148500, line_total: 150000}], created_at: isoDaysAgo(2), updated_at: isoDaysAgo(2)},
+            {id: 2, kind: "proforma", number: 1, serial: "PF-1", order_id: 2, customer_id: 4, status: "unpaid", subtotal: 400000, discount_amount: 40000, vat_percent: 0, vat_amount: 0, total: 360000, currency: "toman", seller: {name: "فروشنده نمونه"}, buyer: {name: "شرکت نمونه", customer_type: "legal"}, notes: null, validity_days: 7, due_date: null, paid_at: null, amount_in_words: "", items: [{id: 1, description: "CRM Suite", quantity: 2, unit_price: 200000, discount_amount: 40000, vat_amount: 0, total: 360000, line_total: 400000}], created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
+        ],
+        transactions: [
+            {id: 1, kind: "income", amount: 135000, currency: "toman", customer_id: 1, order_id: 1, invoice_id: 1, method: "کارت‌به‌کارت", reference: "1001", description: "پرداخت سفارش", occurred_at: isoDaysAgo(2), created_at: isoDaysAgo(2)},
+        ],
+        customerServices: [
+            {id: 1, customer_id: 1, order_id: 1, product_id: 1, license_id: 1, license_key: "LIC-DEMO-0001", name: "CloudPanel Pro", period_label: "ماهانه", status: "active", starts_at: isoDaysAgo(2), expires_at: isoDaysAgo(-28), created_at: isoDaysAgo(2)},
+        ],
+        emailLogs: [
+            {id: 1, customer_id: 1, recipient: "ali@example.com", subject: "فاکتور OFF-1", body: "", status: "sent", error: null, created_at: isoDaysAgo(2)},
+        ],
+        nextCartId: 2, nextOrderId: 3, nextInvoiceId: 3, nextTransactionId: 2,
+        nextServiceId: 2, nextEmailLogId: 2,
         nextLicenseId: 9,
-        nextApiKeyId: 4,
         nextUserId: 5,
         nextProductId: 4,
+        nextPeriodId: 4,
+        nextProductFileId: 2,
         nextDeliveryId: 3,
         nextAuditLogId: 45,
         nextGroupId: 3,
@@ -966,6 +1028,14 @@ function loadDb() {
                 }
                 // v2.2 collections: backfill when a pre-v2.2 DB is loaded.
                 if (!parsed.product_groups) { parsed.product_groups = fresh.product_groups; parsed.nextGroupId = fresh.nextGroupId; }
+                // Products round backfill: periods/files/currency.
+                if (!parsed.productFiles) { parsed.productFiles = fresh.productFiles; parsed.nextProductFileId = fresh.nextProductFileId; parsed.nextPeriodId = fresh.nextPeriodId; }
+                if (parsed.settings && !parsed.settings.system_currency) parsed.settings.system_currency = "toman";
+                (parsed.products || []).forEach((product) => {
+                    if (!product.product_type) product.product_type = "license";
+                    if (!Array.isArray(product.periods)) product.periods = [];
+                    if (product.lock_ip === undefined) { product.lock_ip = true; product.lock_domain = true; product.lock_install_path = true; product.user_can_view_install_path = false; }
+                });
                 if (!parsed.notifications) { parsed.notifications = fresh.notifications; parsed.nextNotificationId = fresh.nextNotificationId; }
                 if (!parsed.blacklist) { parsed.blacklist = []; parsed.nextBlacklistId = 1; }
                 // v3.0.23: backfill the calendar-events collection for
@@ -989,6 +1059,27 @@ function loadDb() {
                 if (!parsed.ssl) parsed.ssl = fresh.ssl;
                 // Jibit round backfill.
                 if (!parsed.jibit) parsed.jibit = fresh.jibit;
+                // Customers round backfill.
+                if (!parsed.customers) { parsed.customers = fresh.customers; parsed.customer_groups = fresh.customer_groups; parsed.nextCustomerId = fresh.nextCustomerId; parsed.nextCustomerGroupId = fresh.nextCustomerGroupId; }
+                if (parsed.settings.customer_sms_pattern === undefined) parsed.settings.customer_sms_pattern = "";
+                if (parsed.settings.customer_sms_pattern_var === undefined) parsed.settings.customer_sms_pattern_var = "";
+                if (parsed.settings.customer_sms_text === undefined) parsed.settings.customer_sms_text = "کد تأیید شماره موبایل شما: %code%";
+                if (!parsed.orders) { parsed.carts = fresh.carts; parsed.orders = fresh.orders; parsed.invoices = fresh.invoices; parsed.transactions = fresh.transactions; parsed.customerServices = fresh.customerServices; parsed.emailLogs = fresh.emailLogs; parsed.nextCartId = fresh.nextCartId; parsed.nextOrderId = fresh.nextOrderId; parsed.nextInvoiceId = fresh.nextInvoiceId; parsed.nextTransactionId = fresh.nextTransactionId; parsed.nextServiceId = fresh.nextServiceId; parsed.nextEmailLogId = fresh.nextEmailLogId; }
+                for (const key of ["vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"]) {
+                    if (parsed.settings[key] === undefined) parsed.settings[key] = fresh.settings[key];
+                }
+                // Tickets round backfill.
+                if (!parsed.departments) {
+                    parsed.departments = fresh.departments;
+                    parsed.tickets = fresh.tickets;
+                    parsed.ticketMessages = fresh.ticketMessages;
+                    parsed.ticketAttachments = fresh.ticketAttachments;
+                    parsed.nextDepartmentId = fresh.nextDepartmentId;
+                    parsed.nextTicketId = fresh.nextTicketId;
+                    parsed.nextTicketMessageId = fresh.nextTicketMessageId;
+                    parsed.nextTicketAttachmentId = fresh.nextTicketAttachmentId;
+                }
+
                 if (parsed.jibit && !Array.isArray(parsed.jibit.history)) {
                     parsed.jibit.history = fresh.jibit.history;
                 }
@@ -1040,13 +1131,13 @@ function loadDb() {
                         u.last_login_at = u.last_login_at || null;
                     });
                 }
-                if (parsed.apiKeys && parsed.apiKeys.length && parsed.apiKeys[0]._secret === undefined) {
-                    parsed.apiKeys.forEach((k) => {
-                        k._secret = k.key;
-                        k.key = String(k.key).slice(0, 12);
-                        k.scopes = k.scopes || [];
-                        k.require_signed_requests = k.require_signed_requests || false;
-                    });
+                // 2026-12-15: API keys/downloads/licenses menus deleted.
+                delete parsed.apiKeys;
+                delete parsed.nextApiKeyId;
+                for (const role of parsed.roles || []) {
+                    role.permissions = (role.permissions || []).filter(
+                        (perm) => !["licenses:create", "licenses:renew", "licenses:write", "licenses:delete", "api_keys:create", "api_keys:write", "downloads:read"].includes(perm)
+                    );
                 }
                 if (!parsed.settings.site_name) parsed.settings.site_name = "License Manager Pro";
                 // v3.0.20: do NOT backfill site_name_fa/en here — a
@@ -1061,7 +1152,7 @@ function loadDb() {
                 // v3.0.14: backfill the social-links state + OAuth keys
                 // when an older demo DB is loaded.
                 if (!parsed.socialLinks) parsed.socialLinks = {telegram_linked: false, google_linked: false, github_linked: false};
-                for (const key of ["google_client_id", "google_client_secret", "github_client_id", "github_client_secret"]) {
+                for (const key of ["google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"]) {
                     if (parsed.settings[key] === undefined) parsed.settings[key] = "";
                 }
                 // v3.0.14: backfill the IPPanel demo state + drop the
@@ -1144,14 +1235,6 @@ function currentUser() {
     return db.users.find((u) => u.id === db.currentUserId) || db.users[0];
 }
 
-// Public form of an API key: prefix only, never the secret (mirrors the
-// v2.3 backend). The secret is returned once, at creation/rotation, as
-// `plain_key` on that response only.
-function publicApiKey(k, plainKey) {
-    const { _secret, ...rest } = k;
-    return {...rest, plain_key: plainKey || null};
-}
-
 // Role enforcement mirroring the backend: viewer is read-only, support
 // cannot delete or manage products/users/settings, manager cannot manage users.
 // v3.0.6: the two role sets used at ~37 call sites are named constants,
@@ -1180,6 +1263,55 @@ function userHasPermission(perm) {
 }
 function requirePermission(perm) {
     if (!userHasPermission(perm)) fail(403, `Permission '${perm}' is required`);
+}
+
+// Products round helpers: period validation/normalization + product
+// serialization mirroring the backend (prices only with
+// products:pricing; counts for everyone).
+const PERIOD_CYCLES = [...BILLING_CYCLES, "custom"];
+function normalizeDemoPeriods(rows, productId) {
+    if (!Array.isArray(rows)) fail(400, "periods must be a list");
+    const seen = new Set();
+    return rows.map((row, index) => {
+        if (!PERIOD_CYCLES.includes(row.cycle)) fail(400, `Invalid period cycle: ${row.cycle}`);
+        const durationDays = row.cycle === "custom" ? Number(row.duration_days) || null : null;
+        if (row.cycle === "custom" && !durationDays) fail(400, "duration_days is required for a custom period");
+        const key = `${row.cycle}:${durationDays || ""}`;
+        if (seen.has(key)) fail(400, `Duplicate period: ${row.cycle}`);
+        seen.add(key);
+        const now = new Date().toISOString();
+        return {
+            id: row.id || db.nextPeriodId++, product_id: productId, cycle: row.cycle,
+            duration_days: durationDays, label: row.label || null,
+            price: Math.max(0, Number(row.price) || 0),
+            is_active: row.is_active !== false,
+            sort_order: row.sort_order != null ? Number(row.sort_order) : index,
+            created_at: row.created_at || now, updated_at: now,
+        };
+    });
+}
+function syncDemoBillingCycles(product) {
+    const cycles = [];
+    [...(product.periods || [])].sort((a, b) => a.sort_order - b.sort_order).forEach((row) => {
+        if (row.is_active !== false && BILLING_CYCLES.includes(row.cycle) && !cycles.includes(row.cycle)) cycles.push(row.cycle);
+    });
+    if (cycles.length) product.billing_cycles = cycles;
+}
+function serializeDemoProduct(product) {
+    const canPricing = userHasPermission("products:pricing");
+    return {
+        ...product,
+        product_type: product.product_type || "license",
+        license_key_length: product.license_key_length ?? null,
+        lock_ip: product.lock_ip !== false,
+        lock_domain: product.lock_domain !== false,
+        lock_install_path: product.lock_install_path !== false,
+        user_can_view_install_path: !!product.user_can_view_install_path,
+        periods: canPricing ? [...(product.periods || [])] : [],
+        period_count: (product.periods || []).length,
+        file_count: (db.productFiles || []).filter((f) => f.product_id === product.id).length,
+        license_count: db.licenses.filter((l) => l.product_id === product.id).length,
+    };
 }
 
 // Shared audit-log filtering for the list + summary endpoints:
@@ -1217,15 +1349,6 @@ function filterAuditLogs(query) {
     const entityId = query.get("entity_id");
     if (entityId) list = list.filter((l) => (l.entity_id == null ? "" : String(l.entity_id)).includes(entityId));
     return list;
-}
-
-// M8 (v3.0.37, user decision 2026-12-04): admin, manager AND support
-// see full license keys; ONLY the viewer role (بیننده) must not see
-// them. Mirrors the real backend (serialize_license(hide_key=True)):
-// the key is stripped to null here, in the demo "API" layer, so a
-// viewer never receives a key to render, copy or search for.
-function hideLicenseKeyForViewer(license) {
-    return currentUser().role === "viewer" ? {...license, key: null} : license;
 }
 
 // M8 remainder (v3.0.38): notification messages embed the key in free
@@ -1349,15 +1472,12 @@ function isValidHostname(value) {
 
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
-const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "daily_request_limit", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret"];
+const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "system_currency", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"];
 const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
         if (value && !isValidHostname(value)) fail(400, "panel_domain must be a valid hostname, e.g. panel.example.com");
-    } else if (key === "daily_request_limit") {
-        const n = Number(value);
-        if (!Number.isInteger(n) || n < 1 || n > 1000000) fail(400, "daily_request_limit must be between 1 and 1000000");
     } else if (key === "maintenance_mode") {
         if (value !== "on" && value !== "off") fail(400, "maintenance_mode must be 'on' or 'off'");
     } else if (key === "maintenance_message") {
@@ -1377,6 +1497,8 @@ function validateSettingValue(key, value) {
         if (!["gregorian", "jalali", "hijri"].includes(value)) fail(400, "date_calendar must be gregorian, jalali or hijri");
     } else if (key === "strip_4byte" || key === "product_notes_enabled") {
         if (value !== "on" && value !== "off") fail(400, `${key} must be 'on' or 'off'`);
+    } else if (key === "system_currency") {
+        if (value !== "toman" && value !== "rial") fail(400, "system_currency must be 'toman' or 'rial'");
     } else if (key === "twofa_channel") {
         if (!["totp", "email", "sms"].includes(value)) fail(400, "twofa_channel must be totp, email or sms");
     } else if (key === "twofa_sms_pattern") {
@@ -1388,6 +1510,13 @@ function validateSettingValue(key, value) {
         if (String(value).length > 200) fail(400, "login_sms_pattern must be at most 200 characters");
     } else if (key === "login_sms_pattern_var") {
         if (String(value).length > 100) fail(400, "login_sms_pattern_var must be at most 100 characters");
+    } else if (key === "customer_sms_pattern") {
+        if (String(value).length > 200) fail(400, "customer_sms_pattern must be at most 200 characters");
+    } else if (key === "customer_sms_pattern_var") {
+        if (String(value).length > 100) fail(400, "customer_sms_pattern_var must be at most 100 characters");
+    } else if (key === "customer_sms_text") {
+        if (String(value).length > 1000) fail(400, "customer_sms_text must be at most 1000 characters");
+        if (String(value).trim() && !String(value).includes("%code%")) fail(400, "customer_sms_text must contain %code%");
     } else if (key === "login_sms_text") {
         // A non-empty template must carry the %code% placeholder;
         // empty means "use the built-in Persian default" (backend).
@@ -1448,6 +1577,24 @@ function validateSettingValue(key, value) {
         if (String(value).length > 200) fail(400, `${key} must be at most 200 characters`);
     } else if (key === "google_client_secret" || key === "github_client_secret") {
         if (String(value).length > 500) fail(400, `${key} must be at most 500 characters`);
+    } else if (key === "vat_percent") {
+        const n = Number(value);
+        if (Number.isNaN(n) || n < 0 || n > 100) fail(400, "vat_percent must be between 0 and 100");
+    } else if (key === "official_invoice_enabled") {
+        if (value !== "on" && value !== "off") fail(400, "official_invoice_enabled must be 'on' or 'off'");
+    } else if (key === "proforma_validity_days") {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1 || n > 365) fail(400, "proforma_validity_days must be between 1 and 365");
+    } else if (key === "seller_name" || key === "seller_economic_code" || key === "seller_national_id" || key === "seller_register_number" || key === "seller_province" || key === "seller_county" || key === "seller_city" || key === "seller_postal_code" || key === "seller_phone") {
+        if (String(value).length > 255) fail(400, `${key} must be at most 255 characters`);
+    } else if (key === "seller_address" || key === "invoice_notes") {
+        if (String(value).length > 2000) fail(400, `${key} must be at most 2000 characters`);
+    } else if (key === "invoice_signature_url" || key === "invoice_stamp_url") {
+        const v = String(value).trim();
+        if (v && !v.startsWith("data:image/png;base64,") && !v.startsWith("data:image/jpeg;base64,") && !v.startsWith("data:image/webp;base64,")) {
+            fail(400, `${key} must be a PNG, JPEG or WebP image`);
+        }
+        if (v.length > 700000) fail(400, `${key} image is too large`);
     }
 }
 
@@ -1528,6 +1675,7 @@ const DEFAULT_TEMPLATES = {
     // Test-send template (demo mirrors the backend default): Persian,
     // %var% placeholders — the Settings → Email test box renders it
     // with the same sample values the backend uses.
+    customer_email_verification: {subject: "تأیید ایمیل در %site_name%", body: "سلام %client%،\n\nکد تأیید ایمیل شما: %code%\nلینک تأیید: %link%\n\nاگر این درخواست از طرف شما نبوده است، این ایمیل را نادیده بگیرید.\n"},
     test_email: {subject: "ایمیل آزمایشی از %site_name%", body: "سلام %client%،\n\nاین یک ایمیل آزمایشی است. اگر این پیام را دریافت کرده‌اید، تنظیمات ایمیل (SMTP) سامانه %site_name% درست کار می‌کند.\n\nنمونه متغیرها:\nلایسنس: %license%\nکد: %code%\n"},
 };
 
@@ -1941,7 +2089,7 @@ export async function mockRequest(method, endpoint, body) {
             logo_url_dark: db.settings.logo_url_dark || "",
             // Meta description (Next.js migration, 2026-12-13): empty
             // in storage reads back as the factory default.
-            site_meta_description: db.settings.site_meta_description || "License Manager Pro - manage API keys, licenses, users and system settings",
+            site_meta_description: db.settings.site_meta_description || "License Manager Pro - product license verification and admin panel",
         };
     }
     if (method === "GET" && barePath === "/auth/social-links") {
@@ -2139,45 +2287,10 @@ export async function mockRequest(method, endpoint, body) {
 
     // ---- Dashboard ----------------------------------------------------------
     if (method === "GET" && barePath === "/dashboard/summary") {
-        const active = db.licenses.filter((l) => effectiveStatus(l) === "active").length;
         return {
-            apiKeysCount: db.apiKeys.length,
             usersCount: db.users.length,
-            activeLicenses: active,
-            inactiveLicenses: db.licenses.length - active,
+            productsCount: db.products.length,
         };
-    }
-    if (method === "GET" && barePath === "/dashboard/license-trend") {
-        const days = Math.min(90, Math.max(1, Number(query.get("days")) || 14));
-        const points = [];
-        const today = new Date();
-        for (let i = days - 1; i >= 0; i--) {
-            const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-            const next = new Date(d);
-            next.setDate(next.getDate() + 1);
-            const count = db.licenses.filter((l) => {
-                const c = new Date(l.created_at);
-                return c >= d && c < next;
-            }).length;
-            points.push({date: d.toISOString().slice(0, 10), count});
-        }
-        return {points};
-    }
-    if (method === "GET" && barePath === "/dashboard/activations-trend") {
-        const days = Math.min(90, Math.max(1, Number(query.get("days")) || 14));
-        const points = [];
-        const today = new Date();
-        for (let i = days - 1; i >= 0; i--) {
-            const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-            const next = new Date(d);
-            next.setDate(next.getDate() + 1);
-            const count = (db.activations || []).filter((a) => {
-                const c = new Date(a.created_at);
-                return c >= d && c < next;
-            }).length;
-            points.push({date: d.toISOString().slice(0, 10), count});
-        }
-        return {points};
     }
     if (method === "GET" && barePath === "/dashboard/webhook-stats") {
         const deliveries = db.deliveries || [];
@@ -2201,22 +2314,38 @@ export async function mockRequest(method, endpoint, body) {
     // ---- Products -----------------------------------------------------------
     if (parts[0] === "products") {
         if (method === "GET" && parts.length === 1) {
-            let list = db.products.map((p) => ({
-                ...p,
-                license_count: db.licenses.filter((l) => l.product_id === p.id).length,
-            }));
+            let list = db.products.map((p) => serializeDemoProduct(p));
             const groupId = query.get("group_id");
-            if (groupId != null) list = list.filter((p) => String(p.group_id) === String(groupId));
+            if (groupId != null) {
+                list = String(groupId) === "0"
+                    ? list.filter((p) => p.group_id == null)
+                    : list.filter((p) => String(p.group_id) === String(groupId));
+            }
             const slug = query.get("slug");
             if (slug != null) list = list.filter((p) => p.slug === slug);
+            const status = query.get("status");
+            if (status != null) list = list.filter((p) => p.status === status);
+            const productType = query.get("product_type");
+            if (productType != null) list = list.filter((p) => (p.product_type || "license") === productType);
+            const search = (query.get("search") || "").trim().toLowerCase();
+            if (search) {
+                list = list.filter((p) => [p.name, p.slug, p.description]
+                    .some((value) => (value || "").toLowerCase().includes(search)));
+            }
+            const hasPeriods = query.get("has_periods");
+            if (hasPeriods != null) list = list.filter((p) => (p.period_count > 0) === (hasPeriods === "true"));
+            const hasFiles = query.get("has_files");
+            if (hasFiles != null) list = list.filter((p) => (p.file_count > 0) === (hasFiles === "true"));
             return paginate(list, query);
         }
         if (method === "POST" && parts.length === 1) {
             requireRole(ADMIN_MANAGER);
             if (!body || !body.name) fail(400, "Product name is required");
+            if (body.product_type && body.product_type !== "license") fail(400, `Invalid product_type: ${body.product_type}`);
+            if (body.periods != null) requirePermission("products:pricing");
             // v3.0: notes are rejected while the notes feature is disabled.
             if (body.notes && db.settings.product_notes_enabled === "off") {
-                fail(400, "Product & license notes are disabled in Settings → General");
+                fail(400, "Product & license notes are disabled in Settings \u2192 General");
             }
             const cycles = (body.billing_cycles || []).filter((c) => BILLING_CYCLES.includes(c));
             const created = {
@@ -2225,23 +2354,35 @@ export async function mockRequest(method, endpoint, body) {
                 slug: body.slug || body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
                 description: body.description || null,
                 status: body.status || "active",
+                product_type: body.product_type || "license",
                 billing_cycles: cycles,
                 webhook_url: body.webhook_url || null,
                 webhook_events: (body.webhook_events || []).filter((e) => WEBHOOK_EVENTS.includes(e)),
                 webhook_secret: body.webhook_secret || null,
                 group_id: body.group_id != null ? Number(body.group_id) : null,
-                key_prefix: body.key_prefix || null,
+                key_prefix: body.key_prefix ? String(body.key_prefix).replace(/-+$/, "") : null,
                 key_segments: Number(body.key_segments) || 4,
                 key_segment_length: Number(body.key_segment_length) || 4,
+                license_key_length: body.license_key_length ? Number(body.license_key_length) : null,
+                lock_ip: body.lock_ip !== false,
+                lock_domain: body.lock_domain !== false,
+                lock_install_path: body.lock_install_path !== false,
+                user_can_view_install_path: !!body.user_can_view_install_path,
+                periods: [],
                 max_reissues: Number(body.max_reissues) || 0,
+                security_overrides: body.security_overrides || null,
                 notes: body.notes || null,
                 created_at: new Date().toISOString(),
                 updated_at: new Date().toISOString(),
             };
+            if (body.periods != null) {
+                created.periods = normalizeDemoPeriods(body.periods, created.id);
+                syncDemoBillingCycles(created);
+            }
             db.products.push(created);
             logAudit("product.create", "product", created.id, {name: created.name});
             save();
-            return {...created, license_count: 0};
+            return serializeDemoProduct(created);
         }
         if (parts.length === 3 && parts[2] === "test-webhook" && /^\d+$/.test(parts[1])) {
             requireRole(ADMIN_MANAGER);
@@ -2252,25 +2393,118 @@ export async function mockRequest(method, endpoint, body) {
             save();
             return {success: true, status_code: 200};
         }
+        // Priced periods (products:pricing).
+        if (parts.length >= 3 && parts[2] === "periods" && /^\d+$/.test(parts[1])) {
+            requirePermission("products:pricing");
+            const product = db.products.find((p) => p.id === Number(parts[1]));
+            if (!product) fail(404, "Product not found");
+            product.periods = product.periods || [];
+            if (method === "GET" && parts.length === 3) {
+                return [...product.periods].sort((a, b) => a.sort_order - b.sort_order);
+            }
+            if (method === "POST" && parts.length === 3) {
+                const rows = normalizeDemoPeriods([...product.periods, body || {}], product.id);
+                product.periods = rows;
+                syncDemoBillingCycles(product);
+                logAudit("product.period.create", "product", product.id, {cycle: body && body.cycle});
+                save();
+                return rows[rows.length - 1];
+            }
+            if (parts.length === 4 && /^\d+$/.test(parts[3])) {
+                const periodId = Number(parts[3]);
+                const index = product.periods.findIndex((row) => row.id === periodId);
+                if (index < 0) fail(404, "Product period not found");
+                if (method === "PUT") {
+                    const others = product.periods.filter((_, i) => i !== index);
+                    const rows = normalizeDemoPeriods([...others, {...(body || {}), id: periodId}], product.id);
+                    product.periods = rows;
+                    syncDemoBillingCycles(product);
+                    logAudit("product.period.update", "product", product.id, {period_id: periodId});
+                    save();
+                    return rows.find((row) => row.id === periodId);
+                }
+                if (method === "DELETE") {
+                    product.periods = product.periods.filter((_, i) => i !== index);
+                    syncDemoBillingCycles(product);
+                    logAudit("product.period.delete", "product", product.id, {period_id: periodId});
+                    save();
+                    return {message: "Product period deleted"};
+                }
+            }
+        }
+        // Downloadable version files (products:files; metadata only in demo).
+        if (parts.length >= 3 && parts[2] === "files" && /^\d+$/.test(parts[1])) {
+            requirePermission("products:files");
+            const product = db.products.find((p) => p.id === Number(parts[1]));
+            if (!product) fail(404, "Product not found");
+            db.productFiles = db.productFiles || [];
+            if (method === "GET" && parts.length === 3) {
+                return db.productFiles.filter((f) => f.product_id === product.id)
+                    .sort((a, b) => b.id - a.id);
+            }
+            if (method === "POST" && parts.length === 3) {
+                const filename = String((body && body.filename) || "");
+                const ext = (filename.split(".").pop() || "").toLowerCase();
+                const allowed = ["zip", "tar", "gz", "tgz", "bz2", "xz", "rar", "7z", "pdf", "txt", "md", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "exe", "msi", "dmg", "pkg", "deb", "rpm", "apk", "ipa", "whl", "jar", "war", "nupkg", "gem", "iso", "img"];
+                if (!allowed.includes(ext)) fail(400, "File type not allowed");
+                if (!body || !String(body.version_label || "").trim()) fail(400, "version_label is required");
+                const created = {
+                    id: db.nextProductFileId++, product_id: product.id,
+                    version_label: String(body.version_label).trim(),
+                    original_filename: filename.split(/[\\/]/).pop(),
+                    content_type: body.content_type || null,
+                    size_bytes: Number(body.size_bytes) || 0,
+                    uploaded_by: currentUser().email,
+                    created_at: new Date().toISOString(),
+                };
+                db.productFiles.push(created);
+                logAudit("product.file.upload", "product", product.id, {file_id: created.id, filename: created.original_filename});
+                save();
+                return created;
+            }
+            if (parts.length >= 4 && /^\d+$/.test(parts[3])) {
+                const fileId = Number(parts[3]);
+                const file = db.productFiles.find((f) => f.id === fileId && f.product_id === product.id);
+                if (!file) fail(404, "Product file not found");
+                if (method === "GET" && parts.length === 5 && parts[4] === "download") {
+                    return {demo: true, ...file};
+                }
+                if (method === "DELETE" && parts.length === 4) {
+                    db.productFiles = db.productFiles.filter((f) => f.id !== fileId);
+                    logAudit("product.file.delete", "product", product.id, {file_id: fileId});
+                    save();
+                    return {message: "Product file deleted"};
+                }
+            }
+        }
         if (parts.length === 2 && /^\d+$/.test(parts[1])) {
             const id = Number(parts[1]);
             const product = db.products.find((p) => p.id === id);
             if (!product) fail(404, "Product not found");
             if (method === "GET") {
-                return {...product, license_count: db.licenses.filter((l) => l.product_id === id).length};
+                return serializeDemoProduct(product);
             }
             if (method === "PUT") {
                 requireRole(ADMIN_MANAGER);
+                if (body && body.product_type && body.product_type !== "license") fail(400, `Invalid product_type: ${body.product_type}`);
+                if (body && "periods" in body && body.periods != null) requirePermission("products:pricing");
                 if (body && body.notes && db.settings.product_notes_enabled === "off") {
-                    fail(400, "Product & license notes are disabled in Settings → General");
+                    fail(400, "Product & license notes are disabled in Settings \u2192 General");
                 }
-                Object.assign(product, body || {}, {updated_at: new Date().toISOString()});
+                const periods = body && "periods" in body ? body.periods : undefined;
+                const rest = {...(body || {})};
+                delete rest.periods;
+                Object.assign(product, rest, {updated_at: new Date().toISOString()});
                 if (body && body.billing_cycles) {
                     product.billing_cycles = body.billing_cycles.filter((c) => BILLING_CYCLES.includes(c));
                 }
+                if (periods != null) {
+                    product.periods = normalizeDemoPeriods(periods, id);
+                    syncDemoBillingCycles(product);
+                }
                 logAudit("product.update", "product", id, {name: product.name});
                 save();
-                return {...product, license_count: db.licenses.filter((l) => l.product_id === id).length};
+                return serializeDemoProduct(product);
             }
             if (method === "DELETE") {
                 requireRole(ADMIN_MANAGER);
@@ -2278,6 +2512,7 @@ export async function mockRequest(method, endpoint, body) {
                     fail(400, "Cannot delete product: licenses still reference this product");
                 }
                 db.products = db.products.filter((p) => p.id !== id);
+                db.productFiles = (db.productFiles || []).filter((f) => f.product_id !== id);
                 logAudit("product.delete", "product", id, {name: product.name});
                 save();
                 return {message: "Product deleted"};
@@ -2332,6 +2567,283 @@ export async function mockRequest(method, endpoint, body) {
                 db.product_groups = db.product_groups.filter((g) => g.id !== id);
                 save();
                 return {message: "Product group deleted"};
+            }
+        }
+    }
+
+
+    // ---- Support departments + tickets (tickets round) ----------------------
+    if (parts[0] === "departments" || parts[0] === "tickets") {
+        const serializeDepartment = (dept) => ({
+            ...dept,
+            ticket_count: (db.tickets || []).filter((t) => t.department_id === dept.id).length,
+            open_ticket_count: (db.tickets || []).filter((t) => t.department_id === dept.id && t.status !== "closed").length,
+        });
+        const serializeAttachment = (a) => ({...a});
+        const serializeMessage = (m) => ({
+            ...m,
+            attachments: (db.ticketAttachments || []).filter((a) => a.message_id === m.id).map(serializeAttachment),
+        });
+        const serializeTicket = (ticket) => {
+            const dept = (db.departments || []).find((d) => d.id === ticket.department_id);
+            const assignee = db.users.find((u) => u.id === ticket.assignee_id);
+            const creator = db.users.find((u) => u.id === ticket.created_by_id);
+            return {
+                ...ticket,
+                department_name_fa: dept ? dept.name_fa : null,
+                department_name_en: dept ? dept.name_en : null,
+                assignee_name: assignee ? (assignee.display_name || assignee.email) : null,
+                created_by_name: creator ? (creator.display_name || creator.email) : null,
+                message_count: (db.ticketMessages || []).filter((m) => m.ticket_id === ticket.id).length,
+                attachment_count: (db.ticketAttachments || []).filter((a) => a.ticket_id === ticket.id).length,
+            };
+        };
+        const serializeTicketDetail = (ticket) => ({
+            ...serializeTicket(ticket),
+            messages: (db.ticketMessages || []).filter((m) => m.ticket_id === ticket.id)
+                .sort((a, b) => a.id - b.id).map(serializeMessage),
+            attachments: (db.ticketAttachments || []).filter((a) => a.ticket_id === ticket.id).map(serializeAttachment),
+        });
+        const findTicket = (id) => {
+            const ticket = (db.tickets || []).find((t) => t.id === id);
+            if (!ticket) fail(404, "Ticket not found");
+            return ticket;
+        };
+        const notifyStatus = (ticket, body) => {
+            const outcomes = [];
+            if (body && body.notify_sms) outcomes.push(ticket.customer_mobile ? "sms:sent" : "sms:no_contact");
+            if (body && body.notify_email) outcomes.push(ticket.customer_email ? "email:sent" : "email:no_contact");
+            return outcomes.length ? outcomes.join(",") : null;
+        };
+
+        if (parts[0] === "departments") {
+            if (method === "GET" && parts.length === 1) {
+                if (!userHasPermission("departments:read") && !userHasPermission("tickets:read") && !userHasPermission("tickets:create")) {
+                    fail(403, "Permission 'departments:read' required");
+                }
+                let list = [...(db.departments || [])].sort((a, b) => (a.sort_order - b.sort_order) || a.id - b.id);
+                if (query.get("active_only") === "true") list = list.filter((d) => d.is_active);
+                return list.map(serializeDepartment);
+            }
+            if (method === "POST" && parts.length === 1) {
+                requirePermission("departments:write");
+                if (!body || !body.name_fa || !body.name_en) fail(400, "Both names are required");
+                const created = {
+                    id: db.nextDepartmentId++, name_fa: body.name_fa, name_en: body.name_en,
+                    description_fa: body.description_fa || null, description_en: body.description_en || null,
+                    is_active: body.is_active !== false, sort_order: Number(body.sort_order) || 0,
+                    default_priority: body.default_priority || "medium",
+                    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+                };
+                db.departments.push(created);
+                logAudit("department.create", "department", created.id, {name_fa: created.name_fa});
+                save();
+                return serializeDepartment(created);
+            }
+            if (parts.length === 2 && /^\d+$/.test(parts[1])) {
+                const dept = (db.departments || []).find((d) => d.id === Number(parts[1]));
+                if (!dept) fail(404, "Department not found");
+                if (method === "GET") return serializeDepartment(dept);
+                if (method === "PUT") {
+                    requirePermission("departments:write");
+                    Object.assign(dept, body || {}, {updated_at: new Date().toISOString()});
+                    logAudit("department.update", "department", dept.id, {name_fa: dept.name_fa});
+                    save();
+                    return serializeDepartment(dept);
+                }
+                if (method === "DELETE") {
+                    requirePermission("departments:delete");
+                    if ((db.tickets || []).some((t) => t.department_id === dept.id)) {
+                        fail(400, "Cannot delete department: tickets reference it");
+                    }
+                    db.departments = db.departments.filter((d) => d.id !== dept.id);
+                    logAudit("department.delete", "department", dept.id, {});
+                    save();
+                    return {message: "Department deleted successfully"};
+                }
+            }
+        }
+
+        if (parts[0] === "tickets") {
+            if (method === "GET" && parts.length === 2 && parts[1] === "stats") {
+                requirePermission("tickets:read");
+                const list = db.tickets || [];
+                const today = new Date().toISOString().slice(0, 10);
+                const count = (fn) => list.filter(fn).length;
+                return {
+                    total: list.length,
+                    open: count((t) => t.status === "open"),
+                    in_progress: count((t) => t.status === "in_progress"),
+                    answered: count((t) => t.status === "answered"),
+                    closed: count((t) => t.status === "closed"),
+                    closed_today: count((t) => t.status === "closed" && (t.closed_at || "").slice(0, 10) === today),
+                    created_today: count((t) => (t.created_at || "").slice(0, 10) === today),
+                    unread: count((t) => t.admin_unread),
+                    unassigned: count((t) => !t.assignee_id && t.status !== "closed"),
+                    urgent_open: count((t) => t.priority === "urgent" && t.status !== "closed"),
+                };
+            }
+            if (method === "GET" && parts.length === 2 && parts[1] === "assignees") {
+                requirePermission("tickets:read");
+                return db.users.filter((u) => u.is_active).map((u) => ({
+                    id: u.id, name: u.display_name || u.email, email: u.email,
+                }));
+            }
+            if (method === "GET" && parts.length === 1) {
+                requirePermission("tickets:read");
+                let list = [...(db.tickets || [])];
+                const status = query.get("status");
+                const priority = query.get("priority");
+                if (status && !["open", "in_progress", "answered", "closed"].includes(status)) fail(400, "Invalid status");
+                if (priority && !["low", "medium", "high", "urgent"].includes(priority)) fail(400, "Invalid priority");
+                if (status) list = list.filter((t) => t.status === status);
+                if (priority) list = list.filter((t) => t.priority === priority);
+                if (query.get("department_id")) list = list.filter((t) => t.department_id === Number(query.get("department_id")));
+                if (query.get("assignee_id")) {
+                    const assigneeId = Number(query.get("assignee_id"));
+                    list = list.filter((t) => assigneeId < 0 ? !t.assignee_id : t.assignee_id === assigneeId);
+                }
+                if (query.get("customer_id")) list = list.filter((t) => t.customer_id === Number(query.get("customer_id")));
+                if (query.get("unread_only") === "true") list = list.filter((t) => t.admin_unread);
+                if (query.get("date_from")) list = list.filter((t) => (t.created_at || "").slice(0, 10) >= query.get("date_from"));
+                if (query.get("date_to")) list = list.filter((t) => (t.created_at || "").slice(0, 10) <= query.get("date_to"));
+                const search = (query.get("search") || "").trim().toLowerCase();
+                if (search) {
+                    list = list.filter((t) => [t.subject, t.customer_name, t.customer_mobile, t.customer_email, String(t.id), String(t.customer_id || "")]
+                        .join(" ").toLowerCase().includes(search));
+                }
+                list.sort((a, b) => (b.admin_unread - a.admin_unread) || (new Date(b.updated_at) - new Date(a.updated_at)));
+                return paginate(list.map(serializeTicket), query);
+            }
+            if (method === "POST" && parts.length === 1) {
+                requirePermission("tickets:create");
+                if (!body || !body.subject || !body.message) fail(400, "Subject and message are required");
+                if (!body.customer_id && !body.customer_name) fail(400, "customer_name or customer_id is required");
+                const dept = body.department_id
+                    ? (db.departments || []).find((d) => d.id === body.department_id) : null;
+                if (body.department_id && !dept) fail(404, "Department not found");
+                if (dept && !dept.is_active) fail(400, "Department is not active");
+                const nowIso = new Date().toISOString();
+                const ticket = {
+                    id: db.nextTicketId++, subject: body.subject,
+                    department_id: body.department_id || null,
+                    customer_id: body.customer_id || null,
+                    customer_name: body.customer_name || null,
+                    customer_mobile: body.customer_mobile || null,
+                    customer_email: body.customer_email || null,
+                    status: "open",
+                    priority: body.priority || (dept ? dept.default_priority : "medium"),
+                    assignee_id: body.assignee_id || null,
+                    created_by_id: currentUser().id, source: "admin",
+                    admin_unread: false, customer_unread: true,
+                    last_reply_at: nowIso, last_reply_by: "admin", closed_at: null,
+                    created_at: nowIso, updated_at: nowIso,
+                };
+                db.tickets.push(ticket);
+                db.ticketMessages.push({
+                    id: db.nextTicketMessageId++, ticket_id: ticket.id,
+                    author_type: "admin", author_id: currentUser().id,
+                    author_name: currentUser().display_name || currentUser().email,
+                    body: body.message, is_internal_note: false,
+                    notification_status: notifyStatus(ticket, body), created_at: nowIso,
+                });
+                logAudit("ticket.create", "ticket", ticket.id, {subject: ticket.subject});
+                save();
+                return serializeTicketDetail(ticket);
+            }
+            if (parts.length >= 2 && /^\d+$/.test(parts[1])) {
+                const ticket = findTicket(Number(parts[1]));
+                if (method === "GET" && parts.length === 2) {
+                    requirePermission("tickets:read");
+                    return serializeTicketDetail(ticket);
+                }
+                if (method === "PUT" && parts.length === 2) {
+                    requirePermission("tickets:update");
+                    const patch = {...(body || {})};
+                    if (patch.status) {
+                        ticket.closed_at = patch.status === "closed" ? new Date().toISOString() : null;
+                    }
+                    Object.assign(ticket, patch, {updated_at: new Date().toISOString()});
+                    logAudit("ticket.update", "ticket", ticket.id, {status: ticket.status});
+                    save();
+                    return serializeTicket(ticket);
+                }
+                if (method === "DELETE" && parts.length === 2) {
+                    requirePermission("tickets:delete");
+                    db.tickets = db.tickets.filter((t) => t.id !== ticket.id);
+                    db.ticketMessages = db.ticketMessages.filter((m) => m.ticket_id !== ticket.id);
+                    db.ticketAttachments = db.ticketAttachments.filter((a) => a.ticket_id !== ticket.id);
+                    logAudit("ticket.delete", "ticket", ticket.id, {});
+                    save();
+                    return {message: "Ticket deleted successfully"};
+                }
+                if (method === "POST" && parts.length === 3 && parts[2] === "read") {
+                    requirePermission("tickets:read");
+                    ticket.admin_unread = false;
+                    save();
+                    return serializeTicket(ticket);
+                }
+                if (method === "POST" && parts.length === 3 && parts[2] === "messages") {
+                    requirePermission("tickets:reply");
+                    if (!body || !body.body) fail(400, "Message body is required");
+                    const isNote = !!body.is_internal_note;
+                    if (ticket.status === "closed" && !isNote) fail(400, "Ticket is closed; reopen it before replying");
+                    const nowIso = new Date().toISOString();
+                    const message = {
+                        id: db.nextTicketMessageId++, ticket_id: ticket.id,
+                        author_type: "admin", author_id: currentUser().id,
+                        author_name: currentUser().display_name || currentUser().email,
+                        body: body.body, is_internal_note: isNote,
+                        notification_status: isNote ? null : notifyStatus(ticket, body),
+                        created_at: nowIso,
+                    };
+                    db.ticketMessages.push(message);
+                    if (!isNote) {
+                        ticket.status = "answered";
+                        ticket.closed_at = null;
+                        ticket.customer_unread = true;
+                        ticket.admin_unread = false;
+                        ticket.last_reply_at = nowIso;
+                        ticket.last_reply_by = "admin";
+                    }
+                    ticket.updated_at = nowIso;
+                    logAudit(isNote ? "ticket.internal_note" : "ticket.reply", "ticket", ticket.id, {message_id: message.id});
+                    save();
+                    return serializeMessage(message);
+                }
+                if (method === "POST" && parts.length === 3 && parts[2] === "attachments") {
+                    if (!userHasPermission("tickets:create") && !userHasPermission("tickets:reply")) {
+                        fail(403, "Permission 'tickets:reply' required");
+                    }
+                    const filename = (body && body.filename) || "file";
+                    const extension = filename.includes(".") ? filename.split(".").pop().toLowerCase() : "";
+                    if (!["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "zip", "doc", "docx", "xls", "xlsx", "csv", "log"].includes(extension)) {
+                        fail(400, "File type is not allowed for ticket attachments");
+                    }
+                    if ((body.size_bytes || 0) > 10 * 1024 * 1024) fail(400, "Attachment exceeds the 10 MB limit");
+                    const attachment = {
+                        id: db.nextTicketAttachmentId++, ticket_id: ticket.id,
+                        message_id: body.message_id || null, filename,
+                        content_type: body.content_type || null,
+                        size_bytes: body.size_bytes || 0,
+                        created_at: new Date().toISOString(),
+                    };
+                    db.ticketAttachments.push(attachment);
+                    save();
+                    return serializeAttachment(attachment);
+                }
+                if (parts.length === 5 && parts[2] === "attachments" && /^\d+$/.test(parts[3]) && parts[4] === "download" && method === "GET") {
+                    requirePermission("tickets:read");
+                    const attachment = (db.ticketAttachments || []).find((a) => a.id === Number(parts[3]) && a.ticket_id === ticket.id);
+                    if (!attachment) fail(404, "Attachment not found");
+                    return {filename: attachment.filename, content: "Demo attachment: " + attachment.filename};
+                }
+                if (parts.length === 4 && parts[2] === "attachments" && /^\d+$/.test(parts[3]) && method === "DELETE") {
+                    requirePermission("tickets:update");
+                    db.ticketAttachments = db.ticketAttachments.filter((a) => !(a.id === Number(parts[3]) && a.ticket_id === ticket.id));
+                    save();
+                    return {message: "Attachment deleted successfully"};
+                }
             }
         }
     }
@@ -2418,29 +2930,32 @@ export async function mockRequest(method, endpoint, body) {
         }
     }
 
-    // ---- Downloads ----------------------------------------------------------
-    // The self-hosted app streams a ZIP of the installed module files;
-    // the demo cannot build ZIPs, so download_url stays null and the
-    // page shows the demo note instead of a dead external link.
-    if (parts[0] === "downloads") {
-        if (method === "GET" && parts.length === 1) {
-            return MODULES.map((m) => ({
-                ...m,
-                download_url: null,
-                zip_url: `/api/downloads/${m.id}`,
-                updated_at: db.settings.last_updated,
-            }));
-        }
-        if (method === "GET" && parts.length === 2 && parts[1] === "versions") {
-            const out = {};
-            for (const m of MODULES) {
-                out[m.id] = {local: m.version, latest: m.version, update_available: false};
+    // ---- Licenses: verification ONLY (2026-12-15) -------------------------
+    // No license CRUD in the demo either; seed license records stay so
+    // product license counts and this public check keep working.
+    if (parts[0] === "licenses") {
+        if (method === "POST" && parts.length === 2 && parts[1] === "validate") {
+            if (isBlacklisted(body && body.ip, body && body.domain)) {
+                return {valid: false, detail: "blocked: blacklisted", license: null, grace: false, warnings: []};
             }
-            return out;
-        }
-        if (method === "GET" && parts.length === 2) {
-            // The in-browser mock cannot build a ZIP.
-            fail(404, "Download available in the self-hosted app");
+            const found = db.licenses.find((l) => l.key === (body && body.key));
+            if (!found) return {valid: false, detail: "License key not found", license: null, grace: false, warnings: []};
+            const failWith = (detail) => {
+                const product = found.product_id ? db.products.find((p) => p.id === found.product_id) : null;
+                if (product && product.webhook_url) recordDelivery(product.id, "license.validated_failed", product.webhook_url);
+                save();
+                return {valid: false, detail, license: publicLicense(found), grace: false, warnings: []};
+            };
+            const status = effectiveStatus(found);
+            if (status === "expired") return failWith("License has expired");
+            if (status !== "active") return failWith(`License is ${status}`);
+            if (body && body.domain && found.allowed_domains && found.allowed_domains.length && !found.allowed_domains.includes(body.domain)) {
+                return failWith("domain not allowed");
+            }
+            if (body && body.install_path && found.install_path && found.install_path !== body.install_path) {
+                return failWith("install path not allowed");
+            }
+            return {valid: true, detail: "License is valid", license: publicLicense(found), grace: false, warnings: []};
         }
     }
 
@@ -2451,341 +2966,6 @@ export async function mockRequest(method, endpoint, body) {
         let list = [...db.deliveries];
         if (productId) list = list.filter((d) => d.product_id === Number(productId));
         return list.slice(0, limit);
-    }
-
-    // ---- Licenses -----------------------------------------------------------
-    if (parts[0] === "licenses") {
-        if (method === "GET" && parts.length === 1) {
-            const filter = query.get("filter") || "all";
-            const productFilter = query.get("product");
-            const now = new Date();
-            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            const startOfWeek = new Date(startOfToday);
-            startOfWeek.setDate(startOfWeek.getDate() - 6);
-            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-            let list = db.licenses.map(withEffectiveStatus);
-            if (productFilter) list = list.filter((l) => String(l.product_id) === String(productFilter));
-            if (filter === "active") list = list.filter((l) => l.status === "active");
-            if (filter === "inactive") list = list.filter((l) => l.status !== "active");
-            if (filter === "daily") list = list.filter((l) => new Date(l.created_at) >= startOfToday);
-            if (filter === "weekly") list = list.filter((l) => new Date(l.created_at) >= startOfWeek);
-            if (filter === "monthly") list = list.filter((l) => new Date(l.created_at) >= startOfMonth);
-            // M8 (v3.0.37): viewer gets no keys, server-side (demo layer).
-            list = list.map(hideLicenseKeyForViewer);
-            return paginate(list, query);
-        }
-        if (method === "POST" && parts.length === 1) {
-            requireRole(ADMIN_MANAGER_SUPPORT);
-            // v3.0: notes are rejected while the notes feature is disabled.
-            if (body && body.notes && db.settings.product_notes_enabled === "off") {
-                fail(400, "Product & license notes are disabled in Settings → General");
-            }
-            const productId = body && body.product_id ? Number(body.product_id) : null;
-            let product = null;
-            let expiresAt = null;
-            let cycle = (body && body.billing_cycle) || null;
-            if (productId) {
-                product = db.products.find((p) => p.id === productId);
-                if (!product) fail(400, "Product not found");
-                if (cycle && !BILLING_CYCLES.includes(cycle)) {
-                    fail(422, `Unknown billing cycle: ${cycle}`);
-                }
-                if (!cycle) fail(400, "billing_cycle is required when product_id is given");
-                // Billing-cycle sync (v2.3): a cycle the product does not
-                // list yet is ADDED to the product, and the license expiry
-                // follows the cycle the module sent.
-                if (!product.billing_cycles.includes(cycle)) {
-                    product.billing_cycles = [...product.billing_cycles, cycle];
-                }
-                expiresAt = expiryForCycle(cycle, new Date());
-            } else {
-                if (!body || !body.product) fail(400, "Product name is required");
-                const days = Number(body.expires_in_days) || 365;
-                expiresAt = isoDaysFromNow(days);
-            }
-            const created = {
-                id: db.nextLicenseId++,
-                key: (body && body.key) || randomLicenseKey(product),
-                product: product ? product.name : body.product,
-                product_id: productId,
-                billing_cycle: cycle,
-                owner_email: (body && body.owner_email) || null,
-                status: "active",
-                expires_at: expiresAt,
-                max_activations: Number(body && body.max_activations) || 1,
-                activations: 0,
-                allowed_domains: splitList(body && body.allowed_domains),
-                allowed_ips: splitList(body && body.allowed_ips),
-                install_path: (body && body.install_path) || null,
-                reissue_count: 0,
-                notes: (body && body.notes) || null,
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-            };
-            db.licenses.unshift(created);
-            logAudit("license.create", "license", created.id, {product: created.product, owner_email: created.owner_email});
-            // v3.0.7: pass the same context the backend sends, so the
-            // editable SMS/Telegram texts (and pattern params) render
-            // the real values in the demo too.
-            notifyEvent("license_created", "License created", `License ${created.key} (${created.product}) was created.`, "success", "/admin/licenses", {license_key: created.key, product_name: created.product, expiry_date: created.expires_at, user_email: created.owner_email});
-            if (product && product.webhook_url) recordDelivery(product.id, "license.created", product.webhook_url);
-            save();
-            return {...created};
-        }
-        if (parts.length === 2 && /^\d+$/.test(parts[1])) {
-            const id = Number(parts[1]);
-            const license = db.licenses.find((l) => l.id === id);
-            if (!license) fail(404, "License not found");
-            if (method === "GET") return hideLicenseKeyForViewer(withEffectiveStatus(license));
-            if (method === "PUT") {
-                requireRole(ADMIN_MANAGER_SUPPORT);
-                if (body && body.notes && db.settings.product_notes_enabled === "off") {
-                    fail(400, "Product & license notes are disabled in Settings → General");
-                }
-                const updates = {...(body || {})};
-                if (updates.allowed_domains !== undefined) updates.allowed_domains = splitList(updates.allowed_domains);
-                if (updates.allowed_ips !== undefined) updates.allowed_ips = splitList(updates.allowed_ips);
-                Object.assign(license, updates, {updated_at: new Date().toISOString()});
-                logAudit("license.update", "license", id, {product: license.product});
-                save();
-                return withEffectiveStatus(license);
-            }
-            if (method === "DELETE") {
-                requireRole(ADMIN_MANAGER);
-                db.licenses = db.licenses.filter((l) => l.id !== id);
-                logAudit("license.delete", "license", id, {product: license.product});
-                save();
-                return {message: "License deleted"};
-            }
-        }
-        if (method === "POST" && parts.length === 3 && parts[2] === "renew" && /^\d+$/.test(parts[1])) {
-            requireRole(ADMIN_MANAGER_SUPPORT);
-            const id = Number(parts[1]);
-            const license = db.licenses.find((l) => l.id === id);
-            if (!license) fail(404, "License not found");
-            const base = license.expires_at && new Date(license.expires_at) > new Date()
-                ? new Date(license.expires_at)
-                : new Date();
-            // Billing-cycle switch (v2.3 sync): ?billing_cycle=... or the
-            // body's billing_cycle — expiry follows that cycle and the
-            // product gains it when missing.
-            const newCycle = query.get("billing_cycle") || (body && body.billing_cycle) || null;
-            if (newCycle) {
-                if (!BILLING_CYCLES.includes(newCycle)) fail(422, `Unknown billing cycle: ${newCycle}`);
-                const product = license.product_id ? db.products.find((p) => p.id === license.product_id) : null;
-                if (product && !product.billing_cycles.includes(newCycle)) {
-                    product.billing_cycles = [...product.billing_cycles, newCycle];
-                }
-                const months = CYCLE_MONTHS[newCycle];
-                if (months == null) fail(400, "Lifetime licenses do not expire and cannot be renewed");
-                license.billing_cycle = newCycle;
-                license.expires_at = addMonths(base, months).toISOString();
-                license.status = "active";
-                license.updated_at = new Date().toISOString();
-                logAudit("license.renew", "license", id, {billing_cycle: newCycle});
-                save();
-                return withEffectiveStatus(license);
-            }
-            if (body && body.extend_days != null) {
-                base.setDate(base.getDate() + Number(body.extend_days));
-            } else if (license.billing_cycle) {
-                const months = CYCLE_MONTHS[license.billing_cycle];
-                if (months == null) fail(400, "Lifetime licenses do not expire and cannot be renewed");
-                license.expires_at = addMonths(base, months).toISOString();
-                license.status = "active";
-                license.updated_at = new Date().toISOString();
-                logAudit("license.renew", "license", id, {billing_cycle: license.billing_cycle});
-                save();
-                return withEffectiveStatus(license);
-            } else {
-                base.setDate(base.getDate() + 365);
-            }
-            license.expires_at = base.toISOString();
-            license.status = "active";
-            license.updated_at = new Date().toISOString();
-            logAudit("license.renew", "license", id, {billing_cycle: license.billing_cycle});
-            save();
-            return withEffectiveStatus(license);
-        }
-        if (method === "POST" && parts.length === 3 && parts[2] === "reissue" && /^\d+$/.test(parts[1])) {
-            requireRole(ADMIN_MANAGER_SUPPORT);
-            const id = Number(parts[1]);
-            const license = db.licenses.find((l) => l.id === id);
-            if (!license) fail(404, "License not found");
-            const product = license.product_id ? db.products.find((p) => p.id === license.product_id) : null;
-            const maxReissues = product ? (product.max_reissues || 0) : 0;
-            if ((license.reissue_count || 0) >= maxReissues) {
-                fail(400, "This license has reached its maximum number of reissues");
-            }
-            license.key = randomLicenseKey(product);
-            license.reissue_count = (license.reissue_count || 0) + 1;
-            license.updated_at = new Date().toISOString();
-            logAudit("license.reissue", "license", id, {product: license.product});
-            notifyEvent("license_reissued", "License reissued", `License ${license.key} (${license.product}) was reissued.`, "info", "/admin/licenses");
-            save();
-            return withEffectiveStatus(license);
-        }
-        if (parts.length === 3 && parts[2] === "activations" && /^\d+$/.test(parts[1])) {
-            const licenseId = Number(parts[1]);
-            const license = db.licenses.find((l) => l.id === licenseId);
-            if (!license) fail(404, "License not found");
-            if (method === "GET") {
-                return (db.activations || []).filter((a) => a.license_id === licenseId);
-            }
-            if (method === "POST") {
-                requireRole(ADMIN_MANAGER_SUPPORT);
-                const fp = body && body.fingerprint;
-                if (!fp) fail(400, "fingerprint is required");
-                const existing = (db.activations || []).find((a) => a.license_id === licenseId && a.fingerprint === fp);
-                if (existing) return {...existing};
-                const count = (db.activations || []).filter((a) => a.license_id === licenseId).length;
-                if (count >= (license.max_activations || 1)) fail(400, "Maximum activations reached for this license");
-                const created = {
-                    id: db.nextActivationId++,
-                    license_id: licenseId,
-                    fingerprint: fp,
-                    label: (body && body.label) || null,
-                    created_at: new Date().toISOString(),
-                };
-                db.activations.push(created);
-                license.activations = count + 1;
-                save();
-                return {...created};
-            }
-        }
-        if (method === "DELETE" && parts.length === 4 && parts[2] === "activations" && /^\d+$/.test(parts[1]) && /^\d+$/.test(parts[3])) {
-            requireRole(ADMIN_MANAGER_SUPPORT);
-            const licenseId = Number(parts[1]);
-            const activationId = Number(parts[3]);
-            const found = (db.activations || []).find((a) => a.id === activationId && a.license_id === licenseId);
-            if (!found) fail(404, "Activation not found");
-            db.activations = db.activations.filter((a) => a.id !== activationId);
-            const license = db.licenses.find((l) => l.id === licenseId);
-            if (license) license.activations = Math.max(0, (license.activations || 1) - 1);
-            save();
-            return {message: "Activation removed"};
-        }
-        if (method === "POST" && parts.length === 2 && parts[1] === "validate") {
-            const found = db.licenses.find((l) => l.key === (body && body.key));
-            if (!found) return {valid: false, detail: "License key not found", reason: "License key not found", license: null};
-            if (isBlacklisted(body && body.ip, body && body.domain)) {
-                return {valid: false, detail: "blocked: blacklisted", reason: "blocked: blacklisted", license: publicLicense(found)};
-            }
-            const failWith = (reason) => {
-                const product = found.product_id ? db.products.find((p) => p.id === found.product_id) : null;
-                if (product && product.webhook_url) recordDelivery(product.id, "license.validated_failed", product.webhook_url);
-                save();
-                return {valid: false, detail: reason, reason, license: publicLicense(found)};
-            };
-            const status = effectiveStatus(found);
-            if (status !== "active") return failWith(`License is ${status}`);
-            if (body && body.domain && found.allowed_domains && found.allowed_domains.length && !found.allowed_domains.includes(body.domain)) {
-                return failWith(`Domain ${body.domain} is not allowed for this license`);
-            }
-            if (body && body.ip && found.allowed_ips && found.allowed_ips.length && !found.allowed_ips.includes(body.ip)) {
-                return failWith(`IP ${body.ip} is not allowed for this license`);
-            }
-            if (body && body.install_path && found.install_path && found.install_path !== body.install_path) {
-                return failWith(`Install path ${body.install_path} does not match this license`);
-            }
-            return {valid: true, detail: "License is valid", reason: "License is valid", license: publicLicense(found)};
-        }
-    }
-
-    // ---- API keys -----------------------------------------------------------
-    if (parts[0] === "api-keys") {
-        if (method === "GET" && parts.length === 1) {
-            const paged = paginate(db.apiKeys.map((k) => publicApiKey(k)), query);
-            if (Array.isArray(paged)) return {api_keys: paged};
-            return {api_keys: paged.items, total: paged.total};
-        }
-        if (method === "GET" && parts.length === 2 && parts[1] === "check-access") {
-            const domain = query.get("domain");
-            if (isBlacklisted(null, domain)) {
-                fail(403, "blocked: blacklisted");
-            }
-            return {valid: true, access_rights: ["get_license_info"], message: "Demo key is valid"};
-        }
-        if (method === "POST" && parts.length === 1) {
-            requireRole(ADMIN_MANAGER_SUPPORT);
-            const rights = (body && body.access_rights) || [];
-            for (const right of rights) {
-                if (!ACCESS_RIGHTS.includes(right)) fail(400, `Invalid access right: ${right}`);
-            }
-            const scopes = (body && body.scopes) || [];
-            if (scopes.includes("module")) {
-                const days = body && body.expires_in_days != null ? Number(body.expires_in_days) : 90;
-                if (![30, 90, 180, 365].includes(days)) {
-                    fail(400, "Module keys expire in one of 30/90/180/365 days");
-                }
-            }
-            const secret = (body && body.key) || `lmp_${randomToken(32)}`;
-            if (db.apiKeys.some((k) => k._secret === secret)) fail(400, "API Key already exists");
-            const created = {
-                id: db.nextApiKeyId++,
-                key: secret.slice(0, 12),
-                _secret: secret,
-                scopes,
-                require_signed_requests: !!(body && body.require_signed_requests),
-                access_rights: rights.length ? rights : (scopes.includes("module") ? ["create_license", "edit_license", "delete_license", "get_license_info", "renew_license"] : rights),
-                expires_at: body && body.expires_in_days ? isoDaysFromNow(Number(body.expires_in_days)) : (scopes.includes("module") ? isoDaysFromNow(90) : null),
-                associated_ip: (body && body.associated_ip) || null,
-                associated_domain: (body && body.associated_domain) || null,
-                associated_directory: (body && body.associated_directory) || null,
-                single_use: !!(body && body.single_use),
-                consumed: false,
-                created_at: new Date().toISOString(),
-            };
-            db.apiKeys.unshift(created);
-            logAudit("api_key.create", "api_key", created.id, {access_rights: created.access_rights});
-            save();
-            // The secret is shown ONCE, at creation.
-            return publicApiKey(created, secret);
-        }
-        if (method === "POST" && parts.length === 3 && parts[2] === "rotate" && /^\d+$/.test(parts[1])) {
-            requireRole(ADMIN_MANAGER);
-            const id = Number(parts[1]);
-            const key = db.apiKeys.find((k) => k.id === id);
-            if (!key) fail(404, "API Key not found");
-            const secret = `lmp_${randomToken(32)}`;
-            key._secret = secret;
-            key.key = secret.slice(0, 12);
-            key.consumed = false;
-            logAudit("api_key.rotate", "api_key", id, null);
-            save();
-            return publicApiKey(key, secret);
-        }
-        if (parts.length === 2 && /^\d+$/.test(parts[1])) {
-            const id = Number(parts[1]);
-            const key = db.apiKeys.find((k) => k.id === id);
-            if (!key) fail(404, "API Key not found");
-            if (method === "GET") return publicApiKey(key);
-            if (method === "PUT") {
-                requireRole(ADMIN_MANAGER_SUPPORT);
-                if (body && body.access_rights) {
-                    for (const right of body.access_rights) {
-                        if (!ACCESS_RIGHTS.includes(right)) fail(400, `Invalid access right: ${right}`);
-                    }
-                    key.access_rights = body.access_rights;
-                }
-                if (body && body.scopes) key.scopes = body.scopes;
-                if (body && body.require_signed_requests !== undefined) key.require_signed_requests = !!body.require_signed_requests;
-                if (body && body.expires_in_days != null) key.expires_at = isoDaysFromNow(Number(body.expires_in_days));
-                for (const field of ["associated_ip", "associated_domain", "associated_directory", "single_use"]) {
-                    if (body && body[field] !== undefined) key[field] = body[field];
-                }
-                logAudit("api_key.update", "api_key", id, null);
-                save();
-                return publicApiKey(key);
-            }
-            if (method === "DELETE") {
-                requireRole(ADMIN_MANAGER);
-                db.apiKeys = db.apiKeys.filter((k) => k.id !== id);
-                logAudit("api_key.delete", "api_key", id, null);
-                save();
-                return {message: "API Key deleted"};
-            }
-        }
     }
 
     // ---- Users --------------------------------------------------------------
@@ -2982,14 +3162,8 @@ export async function mockRequest(method, endpoint, body) {
     // ---- Global search (v2.3) ---------------------------------------------
     if (method === "GET" && barePath === "/search") {
         const q = (query.get("q") || "").trim().toLowerCase();
-        if (!q) return {licenses: [], products: [], users: []};
+        if (!q) return {products: [], users: []};
         const matches = (s) => (s || "").toLowerCase().includes(q);
-        const licenses = db.licenses
-            .filter((l) => matches(l.key) || matches(l.product) || matches(l.owner_email))
-            .slice(0, 5)
-            // M8 (v3.0.37): the search title is the license key — a
-            // viewer sees the product name instead, never the key.
-            .map((l) => ({type: "license", id: l.id, title: currentUser().role === "viewer" ? l.product : l.key, subtitle: l.product, link: "/admin/licenses"}));
         const products = db.products
             .filter((p) => matches(p.name) || matches(p.slug))
             .slice(0, 5)
@@ -2997,7 +3171,7 @@ export async function mockRequest(method, endpoint, body) {
         const users = (currentUser().role === "admin" || currentUser().role === "manager")
             ? db.users.filter((u) => matches(u.email)).slice(0, 5).map((u) => ({type: "user", id: u.id, title: u.email, subtitle: u.role, link: "/admin/users"}))
             : [];
-        return {licenses, products, users};
+        return {products, users};
     }
 
     // ---- Roles (v2.3) -------------------------------------------------------
@@ -3007,7 +3181,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["api_keys:create", "api_keys:write", "audit:delete", "audit:read", "blacklist:write", "cron:read", "dashboard:read", "database:read", "downloads:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "licenses:create", "licenses:delete", "licenses:renew", "licenses:write", "monitor:read", "network:read", "notifications:write", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "jibit:query", "jibit:read", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "users:write", "waf:read"];
+            return ["audit:delete", "audit:read", "blacklist:write", "cron:read", "customers:create", "customers:delete", "customers:read", "customers:update", "customers:verify", "dashboard:read", "database:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "monitor:read", "network:read", "notifications:write", "products:files", "products:pricing", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "jibit:query", "jibit:read", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "orders:read", "orders:create", "orders:update", "orders:delete", "invoices:read", "invoices:create", "invoices:update", "invoices:delete", "finance:read", "finance:write", "reports:read", "tickets:read", "tickets:create", "tickets:reply", "tickets:update", "tickets:delete", "departments:read", "departments:write", "departments:delete", "users:write", "waf:read"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -3247,7 +3421,7 @@ export async function mockRequest(method, endpoint, body) {
                 // main admin — a manager holds settings:write but gets 403.
                 // v3.0.16: the brute-force limits are main-admin-only too.
                 // The login SMS pattern/text is main-admin-only as well.
-                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
+                if (["twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours"].includes(key) && currentUser().role !== "admin") fail(403, "Only the main admin can change this setting");
                 if (SYSTEM_MANAGED_SETTINGS.includes(key)) fail(400, `Setting '${key}' is managed by the system and cannot be edited`);
                 if (!EDITABLE_SETTINGS.includes(key)) fail(404, "Setting not found");
                 validateSettingValue(key, body && body.value !== undefined ? body.value : "");
@@ -4246,7 +4420,7 @@ export async function mockRequest(method, endpoint, body) {
             return ticket;
         }
 
-        fail(404, `Demo API has no route ${method} ${path}`);
+    fail(404, `Demo API has no route ${method} ${path}`);
     }
 
     // ---- Firewall (2026-12-13) ------------------------------------------
@@ -6415,5 +6589,765 @@ export async function mockRequest(method, endpoint, body) {
         }
     }
 
+    // ---- Finance (2026-12-15): carts/orders/invoices/transactions/reports
+    if (["carts", "orders", "invoices", "transactions", "financial-reports", "customer-services", "email-logs"].includes(parts[0])) {
+        if (!Array.isArray(db.orders)) {
+            const fresh = seed();
+            for (const key of ["carts", "orders", "invoices", "transactions", "customerServices", "emailLogs",
+                "nextCartId", "nextOrderId", "nextInvoiceId", "nextTransactionId", "nextServiceId", "nextEmailLogId"]) {
+                db[key] = fresh[key];
+            }
+        }
+        const custName = (id) => {
+            const c = (db.customers || []).find((x) => x.id === id);
+            return c ? (c.company_name || c.full_name) : null;
+        };
+        const groupDiscount = (customerId) => {
+            const c = (db.customers || []).find((x) => x.id === customerId);
+            const g = c && (db.customer_groups || []).find((x) => x.id === c.group_id);
+            return g ? Number(g.discount_percent || 0) : 0;
+        };
+        const resolveItems = (raw) => (raw || []).map((item, index) => {
+            let product = null;
+            let period = null;
+            if (item.product_id) product = (db.products || []).find((p) => p.id === item.product_id);
+            if (item.period_id && product) period = (product.periods || []).find((p) => p.id === item.period_id);
+            return {
+                id: index + 1,
+                product_id: product ? product.id : (item.product_id || null),
+                period_id: period ? period.id : (item.period_id || null),
+                product_name: item.product_name || (product ? product.name : ""),
+                period_label: item.period_label || (period ? (period.label || period.cycle) : null),
+                cycle: period ? period.cycle : null,
+                duration_days: period ? period.duration_days : null,
+                quantity: Math.max(1, Number(item.quantity) || 1),
+                unit_price: item.unit_price != null ? Number(item.unit_price) : (period ? period.price : 0),
+                license_id: null, service_id: null,
+            };
+        });
+        const withTotals = (row) => {
+            const items = row.items.map((i) => ({...i, line_total: i.quantity * i.unit_price}));
+            const subtotal = items.reduce((s, i) => s + i.line_total, 0);
+            const discount = Math.round(subtotal * Number(row.discount_percent || 0) / 100);
+            return {...row, items, subtotal, discount_amount: discount,
+                total: subtotal - discount, customer_name: custName(row.customer_id)};
+        };
+        const paginate = (list) => {
+            const skip = Number(query.get("skip") || 0);
+            const limit = Number(query.get("limit") || 50);
+            return list.slice(skip, skip + limit);
+        };
+        const markPaid = (order) => {
+            if (order.payment_status === "paid") return order;
+            order.payment_status = "paid";
+            order.status = "paid";
+            order.paid_at = new Date().toISOString();
+            for (const item of order.items) {
+                for (let n = 0; n < item.quantity; n += 1) {
+                    const product = (db.products || []).find((p) => p.id === item.product_id);
+                    let licenseKey = null;
+                    if (product && (product.product_type || "license") === "license") {
+                        const prefix = product.key_prefix || "LIC";
+                        const length = product.license_key_length || 5;
+                        licenseKey = `${prefix}-${Math.random().toString(36).slice(2, 2 + length).toUpperCase()}`;
+                        if (item.license_id == null) item.license_id = db.nextServiceId;
+                    }
+                    const service = {
+                        id: db.nextServiceId++, customer_id: order.customer_id,
+                        order_id: order.id, product_id: item.product_id,
+                        license_id: item.license_id, license_key: licenseKey,
+                        name: item.product_name, period_label: item.period_label,
+                        status: "active", starts_at: new Date().toISOString(),
+                        expires_at: item.duration_days
+                            ? new Date(Date.now() + item.duration_days * 86400000).toISOString() : null,
+                        created_at: new Date().toISOString(),
+                    };
+                    db.customerServices.push(service);
+                    if (item.service_id == null) item.service_id = service.id;
+                }
+            }
+            return order;
+        };
+
+        if (parts[0] === "carts" || parts[0] === "orders") {
+            const isOrder = parts[0] === "orders";
+            const collection = isOrder ? db.orders : db.carts;
+            if (method === "GET" && parts.length === 1) {
+                requirePermission("orders:read");
+                let list = [...collection].sort((a, b) => b.id - a.id);
+                if (query.get("customer_id")) list = list.filter((r) => r.customer_id === Number(query.get("customer_id")));
+                if (query.get("status")) list = list.filter((r) => r.status === query.get("status"));
+                if (query.get("payment_status")) list = list.filter((r) => r.payment_status === query.get("payment_status"));
+                if (query.get("search")) {
+                    const term = query.get("search").toLowerCase();
+                    list = list.filter((r) => JSON.stringify(r).toLowerCase().includes(term)
+                        || String(custName(r.customer_id) || "").toLowerCase().includes(term));
+                }
+                return paginate(list).map(withTotals);
+            }
+            if (method === "POST" && parts.length === 1) {
+                requirePermission("orders:create");
+                const items = resolveItems(body && body.items);
+                if (isOrder && items.length === 0) fail(400, "سفارش باید حداقل یک قلم داشته باشد.");
+                const row = {
+                    id: isOrder ? db.nextOrderId++ : db.nextCartId++,
+                    customer_id: body.customer_id, items,
+                    discount_percent: body.discount_percent != null
+                        ? Number(body.discount_percent) : groupDiscount(body.customer_id),
+                    notes: body.notes || null, currency: db.settings.system_currency || "toman",
+                    status: isOrder ? (body.status || "pending") : "open",
+                    payment_status: "unpaid", paid_at: null, cart_id: null,
+                    converted_order_id: null,
+                    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+                };
+                if (isOrder) row.number = `ORD-${String(row.id).padStart(6, "0")}`;
+                collection.push(row);
+                if (isOrder && ["paid", "active", "completed"].includes(row.status)) markPaid(row);
+                logAudit(isOrder ? "order.create" : "cart.create", parts[0].slice(0, -1), row.id, {});
+                save();
+                return withTotals(row);
+            }
+            const row = collection.find((r) => r.id === Number(parts[1]));
+            if (!row) fail(404, isOrder ? "سفارش یافت نشد." : "سبد خرید یافت نشد.");
+            if (method === "GET" && parts.length === 2) {
+                requirePermission("orders:read");
+                return withTotals(row);
+            }
+            if (method === "PUT" && parts.length === 2) {
+                requirePermission("orders:update");
+                if (body && body.items) row.items = resolveItems(body.items);
+                if (body && body.discount_percent != null) row.discount_percent = Number(body.discount_percent);
+                if (body && "notes" in body) row.notes = body.notes;
+                if (body && body.customer_id) row.customer_id = body.customer_id;
+                row.updated_at = new Date().toISOString();
+                if (isOrder && body && body.status) {
+                    if (["paid", "active", "completed"].includes(body.status)) markPaid(row);
+                    row.status = body.status;
+                }
+                save();
+                return withTotals(row);
+            }
+            if (method === "DELETE" && parts.length === 2) {
+                requirePermission("orders:delete");
+                const index = collection.indexOf(row);
+                collection.splice(index, 1);
+                save();
+                return {message: "Deleted successfully"};
+            }
+            if (method === "POST" && parts[2] === "convert" && !isOrder) {
+                requirePermission("orders:create");
+                if (row.status === "converted") fail(400, "این سبد قبلاً به سفارش تبدیل شده است.");
+                const order = {
+                    id: db.nextOrderId++, number: "", customer_id: row.customer_id,
+                    cart_id: row.id, items: resolveItems(row.items),
+                    discount_percent: row.discount_percent, notes: row.notes,
+                    currency: db.settings.system_currency || "toman",
+                    status: "pending", payment_status: "unpaid", paid_at: null,
+                    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+                };
+                order.number = `ORD-${String(order.id).padStart(6, "0")}`;
+                db.orders.push(order);
+                row.status = "converted";
+                row.converted_order_id = order.id;
+                save();
+                return withTotals(order);
+            }
+            if (method === "POST" && parts[2] === "mark-paid" && isOrder) {
+                requirePermission("orders:update");
+                markPaid(row);
+                save();
+                return withTotals(row);
+            }
+            if (method === "POST" && parts[2] === "cancel" && isOrder) {
+                requirePermission("orders:update");
+                row.status = "cancelled";
+                save();
+                return withTotals(row);
+            }
+        }
+        if (parts[0] === "customer-services" && method === "GET") {
+            requirePermission("orders:read");
+            let list = [...db.customerServices].sort((a, b) => b.id - a.id);
+            if (query.get("customer_id")) list = list.filter((s) => s.customer_id === Number(query.get("customer_id")));
+            if (query.get("status")) list = list.filter((s) => s.status === query.get("status"));
+            return paginate(list);
+        }
+        if (parts[0] === "invoices") {
+            const publicInvoice = (invoice) => ({...invoice, customer_name: custName(invoice.customer_id),
+                order_number: invoice.order_id
+                    ? ((db.orders.find((o) => o.id === invoice.order_id) || {}).number || null) : null});
+            if (method === "GET" && parts.length === 1) {
+                requirePermission("invoices:read");
+                let list = [...db.invoices].sort((a, b) => b.id - a.id);
+                if (query.get("kind")) list = list.filter((i) => i.kind === query.get("kind"));
+                if (query.get("status")) list = list.filter((i) => i.status === query.get("status"));
+                if (query.get("customer_id")) list = list.filter((i) => i.customer_id === Number(query.get("customer_id")));
+                if (query.get("order_id")) list = list.filter((i) => i.order_id === Number(query.get("order_id")));
+                if (query.get("search")) {
+                    const term = query.get("search").toLowerCase();
+                    list = list.filter((i) => i.serial.toLowerCase().includes(term)
+                        || String(custName(i.customer_id) || "").toLowerCase().includes(term));
+                }
+                return paginate(list).map(publicInvoice);
+            }
+            if (method === "POST" && parts.length === 1) {
+                requirePermission("invoices:create");
+                const kind = (body && body.kind) || "general";
+                const order = body && body.order_id
+                    ? db.orders.find((o) => o.id === body.order_id) : null;
+                const customerId = (body && body.customer_id) || (order && order.customer_id);
+                const customer = (db.customers || []).find((c) => c.id === customerId);
+                if (!customer) fail(404, "کاربر یافت نشد.");
+                if (kind === "official") {
+                    const group = (db.customer_groups || []).find((g) => g.id === customer.group_id);
+                    const allowed = db.settings.official_invoice_enabled !== "off"
+                        && (customer.official_invoice_allowed != null
+                            ? customer.official_invoice_allowed
+                            : (!group || group.official_invoice_allowed !== false));
+                    if (!allowed) fail(403, "صدور فاکتور رسمی برای این کاربر غیرفعال است.");
+                }
+                const rawItems = body && body.items ? resolveItems(body.items)
+                    : (order ? resolveItems(order.items) : []);
+                if (!rawItems.length) fail(400, "فاکتور باید حداقل یک قلم داشته باشد.");
+                const discountPercent = body && body.discount_percent != null
+                    ? Number(body.discount_percent)
+                    : (order ? order.discount_percent : groupDiscount(customerId));
+                const subtotal = rawItems.reduce((s, i) => s + i.quantity * i.unit_price, 0);
+                const discount = Math.round(subtotal * discountPercent / 100);
+                const vatPercent = body && body.vat_percent != null ? Number(body.vat_percent)
+                    : (kind === "official" ? Number(db.settings.vat_percent || 10) : 0);
+                const vat = Math.round((subtotal - discount) * vatPercent / 100);
+                const number = Math.max(0, ...db.invoices.filter((i) => i.kind === kind).map((i) => i.number)) + 1;
+                const prefix = {proforma: "PF", general: "INV", official: "OFF"}[kind];
+                const legal = customer.customer_type === "legal";
+                const invoice = {
+                    id: db.nextInvoiceId++, kind, number, serial: `${prefix}-${number}`,
+                    order_id: order ? order.id : null, customer_id: customerId,
+                    status: order && order.payment_status === "paid" && kind !== "proforma" ? "paid" : "unpaid",
+                    subtotal, discount_amount: discount, vat_percent: vatPercent,
+                    vat_amount: vat, total: subtotal - discount + vat,
+                    currency: db.settings.system_currency || "toman",
+                    seller: {
+                        name: db.settings.seller_name || db.settings.site_name_fa || "",
+                        economic_code: db.settings.seller_economic_code || "",
+                        national_id: db.settings.seller_national_id || "",
+                        register_number: db.settings.seller_register_number || "",
+                        province: db.settings.seller_province || "",
+                        county: db.settings.seller_county || "",
+                        city: db.settings.seller_city || "",
+                        address: db.settings.seller_address || "",
+                        postal_code: db.settings.seller_postal_code || "",
+                        phone: db.settings.seller_phone || "",
+                    },
+                    buyer: {
+                        name: legal && customer.company_name ? customer.company_name : customer.full_name,
+                        customer_type: customer.customer_type || "natural",
+                        province: customer.province, county: customer.county,
+                        city: customer.city, address: customer.address,
+                        economic_code: legal ? customer.economic_code : null,
+                        postal_code: customer.postal_code,
+                        national_id: legal ? customer.legal_national_code : customer.national_code,
+                        register_number: legal ? customer.company_register_number : null,
+                        phone: customer.mobile, email: customer.email,
+                    },
+                    notes: (body && body.notes) || db.settings.invoice_notes || null,
+                    validity_days: kind === "proforma"
+                        ? Number((body && body.validity_days) || db.settings.proforma_validity_days || 7) : null,
+                    due_date: null, paid_at: null, amount_in_words: "",
+                    items: rawItems.map((i, index) => {
+                        const line = i.quantity * i.unit_price;
+                        const share = subtotal ? line / subtotal : 0;
+                        const lineDiscount = Math.round(discount * share);
+                        const lineVat = Math.round(vat * share);
+                        return {id: index + 1,
+                            description: i.product_name + (i.period_label ? ` — ${i.period_label}` : ""),
+                            quantity: i.quantity, unit_price: i.unit_price,
+                            discount_amount: lineDiscount, vat_amount: lineVat,
+                            total: line - lineDiscount + lineVat, line_total: line};
+                    }),
+                    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+                };
+                db.invoices.push(invoice);
+                logAudit("invoice.create", "invoice", invoice.id, {serial: invoice.serial});
+                save();
+                return publicInvoice(invoice);
+            }
+            const invoice = db.invoices.find((i) => i.id === Number(parts[1]));
+            if (!invoice) fail(404, "فاکتور یافت نشد.");
+            if (method === "GET" && parts.length === 2) {
+                requirePermission("invoices:read");
+                return publicInvoice(invoice);
+            }
+            if (method === "PUT" && parts.length === 2) {
+                requirePermission("invoices:update");
+                if (body && body.status) {
+                    invoice.status = body.status;
+                    invoice.paid_at = body.status === "paid" ? new Date().toISOString() : null;
+                }
+                if (body && "notes" in body) invoice.notes = body.notes;
+                save();
+                return publicInvoice(invoice);
+            }
+            if (method === "DELETE" && parts.length === 2) {
+                requirePermission("invoices:delete");
+                db.invoices = db.invoices.filter((i) => i.id !== invoice.id);
+                save();
+                return {message: "Invoice deleted successfully"};
+            }
+            if (method === "POST" && parts[2] === "send-email") {
+                requirePermission("invoices:update");
+                const customer = (db.customers || []).find((c) => c.id === invoice.customer_id);
+                if (!customer || !customer.email) fail(400, "برای این کاربر ایمیلی ثبت نشده است.");
+                db.emailLogs.push({id: db.nextEmailLogId++, customer_id: customer.id,
+                    recipient: customer.email, subject: `فاکتور ${invoice.serial}`,
+                    body: "", status: "sent", error: null,
+                    created_at: new Date().toISOString()});
+                save();
+                return {sent: true, error: null};
+            }
+            if (method === "GET" && parts[2] === "pdf") {
+                requirePermission("invoices:read");
+                fail(400, "دانلود PDF در نسخه نمایشی در دسترس نیست.");
+            }
+        }
+        if (parts[0] === "transactions") {
+            if (method === "GET" && parts.length === 1) {
+                requirePermission("finance:read");
+                let list = [...db.transactions].sort((a, b) => b.id - a.id);
+                if (query.get("kind")) list = list.filter((t) => t.kind === query.get("kind"));
+                if (query.get("customer_id")) list = list.filter((t) => t.customer_id === Number(query.get("customer_id")));
+                if (query.get("order_id")) list = list.filter((t) => t.order_id === Number(query.get("order_id")));
+                if (query.get("invoice_id")) list = list.filter((t) => t.invoice_id === Number(query.get("invoice_id")));
+                if (query.get("search")) {
+                    const term = query.get("search").toLowerCase();
+                    list = list.filter((t) => JSON.stringify(t).toLowerCase().includes(term));
+                }
+                return paginate(list).map((t) => ({...t, customer_name: custName(t.customer_id)}));
+            }
+            if (method === "POST" && parts.length === 1) {
+                requirePermission("finance:write");
+                const tx = {id: db.nextTransactionId++, kind: body.kind,
+                    amount: Number(body.amount) || 0,
+                    currency: db.settings.system_currency || "toman",
+                    customer_id: body.customer_id || null, order_id: body.order_id || null,
+                    invoice_id: body.invoice_id || null, method: body.method || null,
+                    reference: body.reference || null, description: body.description || null,
+                    occurred_at: body.occurred_at || new Date().toISOString(),
+                    created_at: new Date().toISOString()};
+                db.transactions.push(tx);
+                save();
+                return {...tx, customer_name: custName(tx.customer_id)};
+            }
+            if (method === "DELETE" && parts.length === 2) {
+                requirePermission("finance:write");
+                db.transactions = db.transactions.filter((t) => t.id !== Number(parts[1]));
+                save();
+                return {message: "Transaction deleted successfully"};
+            }
+        }
+        if (parts[0] === "financial-reports" && method === "GET") {
+            requirePermission("reports:read");
+            const granularity = query.get("granularity") || "month";
+            const yearFilter = query.get("year") ? Number(query.get("year")) : null;
+            const buckets = {};
+            const jalaliOf = (iso) => {
+                const d = new Date(iso);
+                const partsFa = new Intl.DateTimeFormat("fa-IR-u-nu-latn", {
+                    year: "numeric", month: "numeric", day: "numeric",
+                }).formatToParts(d);
+                const get = (type) => Number(partsFa.find((p) => p.type === type).value);
+                return {jy: get("year"), jm: get("month"), jd: get("day")};
+            };
+            for (const order of db.orders.filter((o) => o.status !== "cancelled")) {
+                const {jy, jm, jd} = jalaliOf(order.paid_at || order.created_at);
+                if (yearFilter && jy !== yearFilter) continue;
+                let key = `${jy}`;
+                if (granularity === "quarter") key = `${jy} Q${Math.floor((jm - 1) / 3) + 1}`;
+                else if (granularity === "month") key = `${jy}/${String(jm).padStart(2, "0")}`;
+                else if (granularity === "week") key = `${jy} W${Math.ceil(((jm - 1) * 30 + jd) / 7)}`;
+                else if (granularity === "day") key = `${jy}/${String(jm).padStart(2, "0")}/${String(jd).padStart(2, "0")}`;
+                const total = withTotals(order).total;
+                const bucket = buckets[key] || (buckets[key] = {key, year: jy, orders: 0,
+                    paid_orders: 0, unpaid_orders: 0, revenue: 0, paid_amount: 0, unpaid_amount: 0});
+                bucket.orders += 1;
+                bucket.revenue += total;
+                if (order.payment_status === "paid") { bucket.paid_orders += 1; bucket.paid_amount += total; }
+                else { bucket.unpaid_orders += 1; bucket.unpaid_amount += total; }
+            }
+            const rows = Object.values(buckets).sort((a, b) => a.key.localeCompare(b.key));
+            const txIncome = db.transactions.filter((t) => t.kind === "income")
+                .reduce((s, t) => s + t.amount, 0);
+            const txExpense = db.transactions.filter((t) => t.kind !== "income")
+                .reduce((s, t) => s + t.amount, 0);
+            return {granularity, year: yearFilter,
+                currency: db.settings.system_currency || "toman", rows,
+                totals: {orders: rows.reduce((s, r) => s + r.orders, 0),
+                    paid_orders: rows.reduce((s, r) => s + r.paid_orders, 0),
+                    unpaid_orders: rows.reduce((s, r) => s + r.unpaid_orders, 0),
+                    revenue: rows.reduce((s, r) => s + r.revenue, 0),
+                    paid_amount: rows.reduce((s, r) => s + r.paid_amount, 0),
+                    unpaid_amount: rows.reduce((s, r) => s + r.unpaid_amount, 0),
+                    transaction_income: txIncome, transaction_expense: txExpense},
+                years: [...new Set(db.orders.map((o) => jalaliOf(o.paid_at || o.created_at).jy))].sort().reverse()};
+        }
+        if (parts[0] === "email-logs" && method === "GET") {
+            requirePermission("customers:read");
+            let list = [...db.emailLogs].sort((a, b) => b.id - a.id);
+            if (query.get("customer_id")) list = list.filter((e) => e.customer_id === Number(query.get("customer_id")));
+            return paginate(list);
+        }
+    }
+
+    // ---- Customers (کاربران, Reza 2026-12-15) ---------------------------
+    // Demo parity for /customers/*: CRUD + groups + filters, postal
+    // + legal-identity lookups (Jibit gates; inactive company
+    // registration rejected), mobile OTP (demo code 123456) then
+    // Shahkar, email verification, password + TOTP provisioning.
+    // Categorized permissions, default none (admin "*" passes).
+    if (parts[0] === "customers") {
+        if (!Array.isArray(db.customers)) { const fresh = seed(); db.customers = fresh.customers; db.customer_groups = fresh.customer_groups; db.nextCustomerId = fresh.nextCustomerId; db.nextCustomerGroupId = fresh.nextCustomerGroupId; }
+        const publicCustomer = (c) => {
+            const { _otp_code, _email_code, _totp_secret, ...rest } = c;
+            const group = (db.customer_groups || []).find((g) => g.id === c.group_id);
+            let age = null;
+            if (c.birth_date) {
+                const birth = new Date(`${c.birth_date}T00:00:00`);
+                const today = new Date();
+                age = today.getFullYear() - birth.getFullYear();
+                if (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) age -= 1;
+                if (age < 0) age = null;
+            }
+            return {customer_type: "natural", legal_national_code: null, economic_code: null, company_name: null, company_state: null, ...rest, age, group_name: group ? group.name : null};
+        };
+        const publicGroup = (g) => ({
+            ...g,
+            customers_count: db.customers.filter((c) => c.group_id === g.id).length,
+        });
+        const findCustomer = (id) => {
+            const customer = db.customers.find((c) => c.id === Number(id));
+            if (!customer) fail(404, "کاربر یافت نشد.");
+            return customer;
+        };
+        const normalizeMobile = (value) => {
+            if (value == null || !String(value).trim()) return null;
+            let v = String(value).replace(/[\s-]/g, "").replace("+", "");
+            if (v.startsWith("0098")) v = `0${v.slice(4)}`;
+            else if (v.startsWith("98") && v.length === 12) v = `0${v.slice(2)}`;
+            if (!/^09\d{9}$/.test(v)) fail(400, "شماره موبایل معتبر نیست.");
+            return v;
+        };
+        const applyCustomerFields = (customer, data, creating) => {
+            const fields = ["full_name", "father_name", "birth_date", "national_code", "status", "postal_code", "province", "county", "city", "village", "district", "street", "plaque", "floor", "address", "notes"];
+            for (const field of fields) {
+                if (field in data) customer[field] = data[field] === "" ? null : data[field];
+            }
+            if (creating && !(customer.full_name || "").trim()) fail(400, "نام و نام خانوادگی الزامی است.");
+            if (customer.status && !["active", "inactive", "suspended"].includes(customer.status)) fail(400, "وضعیت کاربر معتبر نیست.");
+            if ("group_id" in data) customer.group_id = data.group_id == null || data.group_id === "" ? null : Number(data.group_id);
+            if ("permissions" in data && data.permissions) customer.permissions = {...data.permissions};
+            if ("official_invoice_allowed" in data) customer.official_invoice_allowed = data.official_invoice_allowed;
+            if ("email" in data) {
+                const email = data.email ? String(data.email).trim().toLowerCase() : null;
+                if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail(400, "ایمیل معتبر نیست.");
+                if (email !== customer.email) { customer.email = email; customer.email_verified = false; customer.email_verified_at = null; }
+            }
+            if ("mobile" in data) {
+                const mobile = normalizeMobile(data.mobile);
+                if (mobile !== customer.mobile) {
+                    customer.mobile = mobile;
+                    customer.mobile_verified = false;
+                    customer.mobile_verified_at = null;
+                    customer.shahkar_status = "not_checked";
+                    customer.shahkar_matched = null;
+                    customer.shahkar_checked_at = null;
+                    customer.shahkar_message = null;
+                }
+            }
+            if ("customer_type" in data && data.customer_type != null) {
+                if (!["natural", "legal"].includes(data.customer_type)) fail(400, "نوع کاربر معتبر نیست.");
+                customer.customer_type = data.customer_type;
+            }
+            if (!customer.customer_type) customer.customer_type = "natural";
+            const companyFields = ["legal_national_code", "economic_code", "company_name", "company_register_number", "company_register_date", "company_registration_unit", "company_type", "company_state", "company_address", "company_total_stock", "company_signature_authority", "company_province", "company_city", "company_postal_code", "company_checked_at"];
+            if (customer.customer_type === "legal") {
+                for (const field of companyFields) {
+                    if (field in data) customer[field] = data[field] === "" ? null : data[field];
+                }
+                if (customer.legal_national_code) customer.legal_national_code = String(customer.legal_national_code).replace(/[\s-]/g, "");
+                if (customer.economic_code) customer.economic_code = String(customer.economic_code).replace(/[\s-]/g, "");
+                if (!customer.legal_national_code) fail(400, "شناسه ملی شرکت الزامی است.");
+                if (!/^\d{11}$/.test(customer.legal_national_code)) fail(400, "شناسه ملی شرکت معتبر نیست.");
+                if (!customer.economic_code) fail(400, "شناسه مالیاتی شرکت (کد اقتصادی) الزامی است.");
+                if (!customer.company_name) fail(400, "نام شرکت الزامی است؛ ابتدا استعلام اطلاعات حقوقی را انجام دهید.");
+                if (!customer.company_state) fail(400, "وضعیت شرکت مشخص نیست؛ ابتدا استعلام اطلاعات حقوقی را انجام دهید.");
+                if (String(customer.company_state).trim() !== "فعال") fail(400, `وضعیت شرکت «فعال» نیست (وضعیت فعلی: ${customer.company_state})؛ ثبت کاربر حقوقی برای شرکت غیرفعال ممکن نیست.`);
+            } else {
+                for (const field of companyFields) customer[field] = null;
+            }
+            for (const field of ["email", "mobile", "national_code", "legal_national_code", "economic_code"]) {
+                if (customer[field] && db.customers.some((c) => c.id !== customer.id && c[field] === customer[field])) {
+                    fail(409, "کاربری با این مشخصات از قبل وجود دارد.");
+                }
+            }
+            customer.updated_at = new Date().toISOString();
+        };
+
+        if (method === "GET" && barePath === "/customers/groups") {
+            requirePermission("customers:read");
+            return db.customer_groups.map(publicGroup);
+        }
+        if (method === "POST" && barePath === "/customers/groups") {
+            requirePermission("customers:create");
+            const name = String((body && body.name) || "").trim();
+            if (!name) fail(400, "نام گروه الزامی است.");
+            if (db.customer_groups.some((g) => g.name === name)) fail(409, "گروهی با این نام از قبل وجود دارد.");
+            const group = {id: db.nextCustomerGroupId++, name, description: (body && body.description) || null, discount_percent: Number((body && body.discount_percent) || 0), official_invoice_allowed: !body || body.official_invoice_allowed !== false, created_at: new Date().toISOString(), updated_at: new Date().toISOString()};
+            db.customer_groups.push(group);
+            logAudit("customer_group.create", "customer_group", group.id, {name});
+            save();
+            return publicGroup(group);
+        }
+        if (parts[1] === "groups" && parts[2]) {
+            const group = db.customer_groups.find((g) => g.id === Number(parts[2]));
+            if (!group) fail(404, "گروه یافت نشد.");
+            if (method === "PUT") {
+                requirePermission("customers:update");
+                if (body && body.name != null) group.name = String(body.name).trim();
+                if (body && "description" in body) group.description = body.description || null;
+                if (body && body.discount_percent != null) group.discount_percent = Number(body.discount_percent);
+                if (body && body.official_invoice_allowed != null) group.official_invoice_allowed = !!body.official_invoice_allowed;
+                group.updated_at = new Date().toISOString();
+                logAudit("customer_group.update", "customer_group", group.id, {name: group.name});
+                save();
+                return publicGroup(group);
+            }
+            if (method === "DELETE") {
+                requirePermission("customers:delete");
+                db.customers.forEach((c) => { if (c.group_id === group.id) c.group_id = null; });
+                db.customer_groups = db.customer_groups.filter((g) => g.id !== group.id);
+                logAudit("customer_group.delete", "customer_group", group.id, {name: group.name});
+                save();
+                return {message: "Customer group deleted successfully"};
+            }
+        }
+        if (method === "POST" && barePath === "/customers/postal-lookup") {
+            if (!userHasPermission("customers:create") && !userHasPermission("customers:update")) {
+                fail(403, "Permission 'customers:create' or 'customers:update' required");
+            }
+            requirePermission("jibit:query");
+            if (db.settings.feature_jibit_enabled === "off") {
+                fail(403, "سیستم استعلام جیبیت غیرفعال است.", {code: "feature_disabled", feature: "jibit", message: "سیستم استعلام جیبیت غیرفعال است. مدیر اصلی می‌تواند آن را از تنظیمات ← امنیت فعال کند."});
+            }
+            const code = String((body && body.postal_code) || "").replace(/[\s-]/g, "");
+            if (!/^\d{10}$/.test(code)) fail(400, "کدپستی باید ۱۰ رقم باشد.");
+            logAudit("customer.postal_lookup", "customer", null, {});
+            save();
+            return {address: {
+                postal_code: code, province: "تهران", county: "تهران",
+                city: "تهران", village: null, district: "مرکزی",
+                street: "خیابان ولیعصر", plaque: "۱۲", floor: "۳",
+                address: "تهران، خیابان ولیعصر، پلاک ۱۲، طبقه ۳",
+            }, track_id: "demo-postal"};
+        }
+        if (method === "POST" && barePath === "/customers/legal-lookup") {
+            if (!userHasPermission("customers:create") && !userHasPermission("customers:update")) {
+                fail(403, "Permission 'customers:create' or 'customers:update' required");
+            }
+            requirePermission("jibit:query");
+            if (db.settings.feature_jibit_enabled === "off") {
+                fail(403, "سیستم استعلام جیبیت غیرفعال است.", {code: "feature_disabled", feature: "jibit", message: "سیستم استعلام جیبیت غیرفعال است. مدیر اصلی می‌تواند آن را از تنظیمات ← امنیت فعال کند."});
+            }
+            const code = String((body && body.legal_national_code) || "").replace(/[\s-]/g, "");
+            if (!/^\d{11}$/.test(code)) fail(400, "شناسه ملی شرکت معتبر نیست.");
+            logAudit("customer.legal_lookup", "customer", null, {});
+            save();
+            return {company: {
+                legal_national_code: code, economic_code: "411234567890",
+                company_name: "شرکت نمونه", company_register_number: "123456",
+                company_register_date: "13900101",
+                company_registration_unit: "اداره ثبت شرکت‌های تهران",
+                company_type: "سهامی خاص", company_state: "فعال",
+                company_address: "تهران، خیابان ولیعصر، پلاک ۱۲",
+                company_total_stock: "1000000",
+                company_signature_authority: "مدیرعامل",
+                company_province: "تهران", company_city: "تهران",
+                company_postal_code: "1234567890",
+                company_checked_at: new Date().toISOString(),
+            }, active: true, track_id: "demo-legal"};
+        }
+        if (method === "GET" && barePath === "/customers") {
+            requirePermission("customers:read");
+            let list = [...db.customers].sort((a, b) => b.id - a.id);
+            const search = (query.get("search") || "").trim().toLowerCase();
+            if (search) {
+                list = list.filter((c) => [c.full_name, c.father_name, c.email, c.mobile, c.national_code, c.postal_code, c.company_name, c.legal_national_code, c.economic_code]
+                    .some((v) => (v || "").toLowerCase().includes(search)));
+            }
+            if (query.get("customer_type")) list = list.filter((c) => (c.customer_type || "natural") === query.get("customer_type"));
+            if (query.get("status")) list = list.filter((c) => c.status === query.get("status"));
+            if (query.get("mobile_verified")) list = list.filter((c) => c.mobile_verified === (query.get("mobile_verified") === "true"));
+            if (query.get("email_verified")) list = list.filter((c) => c.email_verified === (query.get("email_verified") === "true"));
+            if (query.get("group_id")) list = list.filter((c) => c.group_id === Number(query.get("group_id")));
+            return paginate(list.map(publicCustomer), query);
+        }
+        if (method === "POST" && barePath === "/customers") {
+            requirePermission("customers:create");
+            const customer = {
+                id: db.nextCustomerId++, customer_type: "natural",
+                legal_national_code: null, economic_code: null,
+                company_name: null, company_state: null,
+                full_name: "", father_name: null,
+                birth_date: null, email: null, mobile: null,
+                national_code: null, status: "active", group_id: null,
+                postal_code: null, province: null, county: null, city: null,
+                village: null, district: null, street: null, plaque: null,
+                floor: null, address: null, permissions: {}, notes: null,
+                has_password: false, totp_enabled: false,
+                backup_codes_remaining: 0, mobile_verified: false,
+                mobile_verified_at: null, shahkar_status: "not_checked",
+                shahkar_matched: null, shahkar_checked_at: null,
+                shahkar_message: null, email_verified: false,
+                email_verified_at: null,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+            };
+            applyCustomerFields(customer, body || {}, true);
+            if (body && body.password) customer.has_password = true;
+            db.customers.push(customer);
+            logAudit("customer.create", "customer", customer.id, {full_name: customer.full_name});
+            save();
+            return publicCustomer(customer);
+        }
+        if (parts[1] && /^\d+$/.test(parts[1])) {
+            const customer = findCustomer(parts[1]);
+            if (method === "GET" && parts.length === 2) {
+                requirePermission("customers:read");
+                return publicCustomer(customer);
+            }
+            if (method === "PUT" && parts.length === 2) {
+                requirePermission("customers:update");
+                applyCustomerFields(customer, body || {}, false);
+                logAudit("customer.update", "customer", customer.id, {full_name: customer.full_name, status: customer.status});
+                save();
+                return publicCustomer(customer);
+            }
+            if (method === "DELETE" && parts.length === 2) {
+                requirePermission("customers:delete");
+                db.customers = db.customers.filter((c) => c.id !== customer.id);
+                logAudit("customer.delete", "customer", customer.id, {full_name: customer.full_name});
+                save();
+                return {message: "Customer deleted successfully"};
+            }
+            // Security + verification (customers:verify).
+            if (method === "POST" && parts[2] === "password") {
+                requirePermission("customers:verify");
+                if (!body || !body.new_password || body.new_password.length < 8) fail(400, "رمز عبور باید دست‌کم ۸ نویسه باشد.");
+                customer.has_password = true;
+                logAudit("customer.password_change", "customer", customer.id, {});
+                save();
+                return publicCustomer(customer);
+            }
+            if (method === "POST" && parts[2] === "2fa" && parts[3] === "setup") {
+                requirePermission("customers:verify");
+                customer._totp_secret = "JBSWY3DPEHPK3PXP";
+                customer.totp_enabled = false;
+                customer.backup_codes_remaining = 0;
+                logAudit("customer.2fa_setup", "customer", customer.id, {});
+                save();
+                return {
+                    secret: customer._totp_secret,
+                    otpauth_url: `otpauth://totp/LicenseManagerPro:${customer.email || customer.id}?secret=${customer._totp_secret}&issuer=LicenseManagerPro`,
+                    qr_data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+                };
+            }
+            if (method === "POST" && parts[2] === "2fa" && parts[3] === "enable") {
+                requirePermission("customers:verify");
+                // Demo: any 6-digit code enables (no real TOTP in the mock).
+                if (!body || !/^\d{6}$/.test(String(body.code || ""))) fail(400, "کد تأیید دومرحله‌ای درست نیست.");
+                customer.totp_enabled = true;
+                customer.backup_codes_remaining = 8;
+                logAudit("customer.2fa_enable", "customer", customer.id, {});
+                save();
+                return {customer: publicCustomer(customer),
+                        backup_codes: ["DEMO1234", "DEMO5678", "DEMO9012", "DEMO3456", "DEMO7890", "DEMO2345", "DEMO6789", "DEMO0123"]};
+            }
+            if (method === "POST" && parts[2] === "2fa" && parts[3] === "disable") {
+                requirePermission("customers:verify");
+                customer.totp_enabled = false;
+                customer.backup_codes_remaining = 0;
+                delete customer._totp_secret;
+                logAudit("customer.2fa_disable", "customer", customer.id, {});
+                save();
+                return {customer: publicCustomer(customer)};
+            }
+            if (method === "POST" && parts[2] === "impersonate") {
+                requirePermission("customers:read");
+                logAudit("customer.impersonate", "customer", customer.id, {});
+                save();
+                return {message: "ناحیه کاربری مشتری هنوز فعال نشده است؛ این درخواست در تاریخچه فعالیت‌ها ثبت شد.", customer_id: customer.id};
+            }
+            if (method === "POST" && parts[2] === "mobile" && parts[3] === "send-otp") {
+                requirePermission("customers:verify");
+                if (!customer.mobile) fail(400, "برای این کاربر شماره موبایلی ثبت نشده است.");
+                customer._otp_code = "123456";
+                logAudit("customer.mobile_otp_send", "customer", customer.id, {});
+                save();
+                return {sent: true, expires_in: 300, resend_cooldown_seconds: 60, resends_remaining: 3};
+            }
+            if (method === "POST" && parts[2] === "mobile" && parts[3] === "confirm") {
+                requirePermission("customers:verify");
+                if (!customer._otp_code) fail(400, "کد تأییدی برای این کاربر ارسال نشده است.");
+                if (String((body && body.code) || "") !== customer._otp_code) fail(400, "کد تأیید درست نیست.");
+                delete customer._otp_code;
+                customer.mobile_verified = true;
+                customer.mobile_verified_at = new Date().toISOString();
+                // Shahkar after the correct OTP (demo: matched when a
+                // national code exists and Jibit is on + permitted).
+                let shahkar;
+                if (!customer.national_code) {
+                    shahkar = {status: "unavailable", matched: null, message: "کدملی کاربر ثبت نشده است؛ استعلام شاهکار انجام نشد.", checked_at: new Date().toISOString()};
+                } else if (db.settings.feature_jibit_enabled === "off" || !userHasPermission("jibit:query")) {
+                    shahkar = {status: "unavailable", matched: null, message: "سیستم استعلام جیبیت غیرفعال است؛ استعلام شاهکار انجام نشد.", checked_at: new Date().toISOString()};
+                } else {
+                    shahkar = {status: "matched", matched: true, message: "کدملی و شماره موبایل با هم تطابق دارند (شاهکار).", checked_at: new Date().toISOString()};
+                }
+                customer.shahkar_status = shahkar.status;
+                customer.shahkar_matched = shahkar.matched;
+                customer.shahkar_checked_at = shahkar.checked_at;
+                customer.shahkar_message = shahkar.message;
+                logAudit("customer.mobile_verify", "customer", customer.id, {shahkar_status: shahkar.status, shahkar_matched: shahkar.matched});
+                save();
+                return {customer: publicCustomer(customer), shahkar};
+            }
+            if (method === "POST" && parts[2] === "email" && parts[3] === "send") {
+                requirePermission("customers:verify");
+                if (!customer.email) fail(400, "برای این کاربر ایمیلی ثبت نشده است.");
+                customer._email_code = "123456";
+                logAudit("customer.email_verify_send", "customer", customer.id, {});
+                save();
+                return {sent: true, expires_in: 86400};
+            }
+            if (method === "POST" && parts[2] === "email" && parts[3] === "confirm") {
+                requirePermission("customers:verify");
+                if (!customer._email_code) fail(400, "ایمیل تأییدی برای این کاربر ارسال نشده است.");
+                if (String((body && body.code) || "") !== customer._email_code) fail(400, "کد تأیید ایمیل درست نیست.");
+                delete customer._email_code;
+                customer.email_verified = true;
+                customer.email_verified_at = new Date().toISOString();
+                logAudit("customer.email_verify", "customer", customer.id, {method: "code"});
+                save();
+                return {customer: publicCustomer(customer)};
+            }
+            if (method === "POST" && parts[2] === "email" && parts[3] === "mark-verified") {
+                requirePermission("customers:verify");
+                if (!customer.email) fail(400, "برای این کاربر ایمیلی ثبت نشده است.");
+                customer.email_verified = true;
+                customer.email_verified_at = new Date().toISOString();
+                logAudit("customer.email_verify", "customer", customer.id, {method: "manual"});
+                save();
+                return {customer: publicCustomer(customer)};
+            }
+        }
+    }
     fail(404, `Demo API has no route ${method} ${path}`);
 }

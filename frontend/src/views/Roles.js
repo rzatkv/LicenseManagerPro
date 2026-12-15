@@ -23,7 +23,7 @@ const ICONS = {
 /** Map a permission string to its roles.perm.* i18n key suffix.
  * "products:write" -> "productsWrite",
  * "system:check-expiring" -> "systemCheckExpiring",
- * "api_keys:create" -> "apiKeysCreate".
+ * "users:write" -> "usersWrite".
  * Returns null for "*" (no label exists; never offered in the checklist). */
 function permLabelKey(perm) {
     if (!perm || perm === "*" || !perm.includes(":")) return null;
@@ -48,12 +48,14 @@ function permLabelKey(perm) {
  * unlisted lands in "other" so a new backend permission is never
  * hidden from the checklist. Labels: roles.permGroup.* i18n keys. */
 const PERM_GROUPS = [
-    ["licenses", ["licenses", "products"]],
-    ["access", ["users", "roles", "api_keys", "blacklist", "audit"]],
+    ["products", ["products"]],
+    ["access", ["customers", "users", "roles", "blacklist", "audit"]],
     ["settings", ["settings", "security", "sms", "email", "telegram", "notifications", "languages"]],
-    ["system", ["system", "dashboard", "downloads"]],
+    ["system", ["system", "dashboard"]],
     ["control", ["monitor", "waf", "cron", "ftp", "ssl", "firewall", "network", "database", "terminal"]],
     ["addons", ["jibit"]],
+    ["support", ["tickets", "departments"]],
+    ["finance", ["orders", "invoices", "finance", "reports"]],
 ];
 
 function groupPermissions(permissions) {

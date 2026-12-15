@@ -2,13 +2,11 @@
 key and no JWT — any server may call it. The blacklist, the license
 locks and the 60/min per-IP rate limit still apply."""
 
+from conftest import create_license_record
+
 
 def _make_license(client, auth_headers, key="LIC-PUB-0001", **overrides):
-    body = {"product": "Widget", "key": key}
-    body.update(overrides)
-    response = client.post("/api/licenses", json=body, headers=auth_headers)
-    assert response.status_code == 201, response.text
-    return response.json()
+    return create_license_record(product="Widget", key=key, **overrides)
 
 
 def test_validate_works_with_no_auth_at_all(client, auth_headers):

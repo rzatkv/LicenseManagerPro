@@ -17,6 +17,7 @@ endpoint, whatever permissions they hold.
 
 import json
 
+from conftest import create_license_record
 from database import SessionLocal
 from models import AuditLog, Notification
 
@@ -42,16 +43,11 @@ def _login(client, email, password="userpass123"):
 
 
 def _setup(client, auth_headers):
-    """One license (creates a broadcast notification + an audit row
-    carrying the key) + viewer/support/manager users."""
-    response = client.post(
-        "/api/licenses",
-        json={"key": KEY, "product": "M8 Product", "expires_in_days": 30},
-        headers=auth_headers,
-    )
-    assert response.status_code == 201, response.text
-    lic = response.json()
-    assert lic["key"] == KEY  # admin sees the full key on create
+    """One license record + viewer/support/manager users. The
+    key-carrying notification/audit rows are seeded directly below
+    (license CRUD over HTTP was removed 2026-12-15)."""
+    lic = create_license_record(key=KEY, product="M8 Product", expires_in_days=30)
+    assert lic["key"] == KEY
     viewer = _create_user(client, auth_headers, "view@example.com", "viewer")
     support = _create_user(client, auth_headers, "supp@example.com", "support")
     _create_user(client, auth_headers, "mgr@example.com", "manager")
@@ -66,7 +62,7 @@ def _setup(client, auth_headers):
                 title="License expiring soon",
                 message=f"License {KEY} for M8 Product expires in 15 days.",
                 type="warning",
-                link="/admin/licenses",
+                link="/admin/products",
             )
         )
         db.add(
@@ -75,12 +71,32 @@ def _setup(client, auth_headers):
                 title="License created",
                 message=f"License {KEY} for M8 Product was created.",
                 type="success",
-                link="/admin/licenses",
+                link="/admin/products",
             )
         )
         # An audit row whose details carry the key both as a structured
         # field and inside free text (mirrors the demo's rendered
         # channel text in details.text).
+        # Broadcast license_created notification + license.create audit
+        # row (formerly written by the deleted license CRUD router).
+        db.add(
+            Notification(
+                user_id=None,
+                title="License created",
+                message=f"License {KEY} for M8 Product was created.",
+                type="success",
+                link="/admin/products",
+            )
+        )
+        db.add(
+            AuditLog(
+                actor_email="admin@example.com",
+                action="license.create",
+                entity="license",
+                entity_id=lic["id"],
+                details=json.dumps({"key": KEY, "product": "M8 Product"}),
+            )
+        )
         db.add(
             AuditLog(
                 actor_email="system",

@@ -10,9 +10,9 @@ model, which is main-admin-only by user decision:
   update-check + check-expiring keep working; NO 2FA-model change,
   NO notification-channels change, NO blacklist, NO roles/users
   management, NO self-update, NO dashboard stats, NO SMS balance.
-- support: read everything + create/renew licenses + create API keys
-  + download modules (downloads:read).
-- viewer: read-only + download modules (downloads:read).
+- support: dashboard + SMS balance read.
+- viewer: dashboard read only.
+(Licenses/Downloads/API-keys permissions removed 2026-12-15.)
 """
 
 
@@ -218,7 +218,7 @@ def test_dashboard_stats_need_dashboard_read(client, auth_headers):
     # A custom role without dashboard:read is still refused.
     role = client.post(
         "/api/roles",
-        json={"name": "No Dashboard", "permissions": ["licenses:create"]},
+        json={"name": "No Dashboard", "permissions": ["products:write"]},
         headers=auth_headers,
     )
     assert role.status_code == 201, role.text
@@ -268,25 +268,13 @@ def test_users_list_delete_need_users_write(client, auth_headers):
     assert client.get("/api/users", headers=auth_headers).status_code == 200
 
 
-def test_downloads_require_downloads_read(client, auth_headers):
-    """Viewer keeps module downloads (downloads:read in its defaults);
-    a custom role without the permission gets 403."""
+def test_downloads_endpoints_are_gone(client, auth_headers):
+    """Downloads/addons were removed 2026-12-15: every role gets 404."""
     viewer_headers = _headers_for(client, auth_headers, "view@example.com", "viewer")
-    assert client.get("/api/downloads", headers=viewer_headers).status_code == 200
-    assert client.get("/api/downloads/versions", headers=viewer_headers).status_code == 200
-    # Custom role with no permissions at all.
-    role = client.post(
-        "/api/roles", json={"name": "NoDownloads", "permissions": []}, headers=auth_headers
-    )
-    assert role.status_code == 201, role.text
-    user = client.post(
-        "/api/users",
-        json={"email": "nodl@example.com", "password": "userpass123", "role_id": role.json()["id"]},
-        headers=auth_headers,
-    )
-    assert user.status_code == 201, user.text
-    nodl_headers = _login(client, "nodl@example.com")
-    assert client.get("/api/downloads", headers=nodl_headers).status_code == 403
+    for headers in (viewer_headers, auth_headers):
+        assert client.get("/api/downloads", headers=headers).status_code == 404
+        assert client.get("/api/downloads/versions", headers=headers).status_code == 404
+        assert client.get("/api/downloads/whmcs", headers=headers).status_code == 404
 
 
 def test_check_expiring_needs_permission(client, auth_headers):
@@ -313,7 +301,7 @@ def test_sms_balance_needs_sms_read(client, auth_headers):
 def test_all_permissions_listed(client, auth_headers):
     perms = client.get("/api/roles/permissions", headers=auth_headers).json()
     assert isinstance(perms, list)
-    assert len(perms) == 43  # + ftp:* (6) + ssl:* (3)
+    assert len(perms) == 64  # +finance orders/invoices/finance/reports (11)
     for key in (
         "security:twofa-model",
         "security:license-locking",
@@ -345,8 +333,18 @@ def test_all_permissions_listed(client, auth_headers):
         "ftp:service", "ftp:logs",
         # SSL page round (categorized).
         "ssl:read", "ssl:apply", "ssl:settings",
+        # Jibit round (categorized).
+        "jibit:read", "jibit:query",
+        # Tickets round (categorized, default none).
+        "tickets:read", "tickets:create", "tickets:reply",
+        "tickets:update", "tickets:delete",
+        "departments:read", "departments:write", "departments:delete",
     ):
         assert key in perms, key
+    for gone in ("licenses:create", "licenses:renew", "licenses:write",
+                 "licenses:delete", "api_keys:create", "api_keys:write",
+                 "downloads:read"):
+        assert gone not in perms, gone
 
 
 def test_custom_role_with_granted_permission_can_use_it(client, auth_headers):

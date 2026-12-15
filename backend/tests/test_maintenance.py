@@ -47,13 +47,13 @@ def test_maintenance_blocks_visitors_admin_bypass(client, auth_headers):
     assert resp.json()["message"] == "Down for upgrades — back soon."
 
     # A visitor (no token) is blocked with the custom message.
-    resp = client.get("/api/licenses")
+    resp = client.get("/api/products")
     assert resp.status_code == 503
     assert resp.json()["message"] == "Down for upgrades — back soon."
 
     # A non-admin user is blocked too.
     mgr = _manager_headers(client, auth_headers)
-    resp = client.get("/api/licenses", headers=mgr)
+    resp = client.get("/api/products", headers=mgr)
     assert resp.status_code == 503
 
     # Admin login still works during maintenance...
@@ -63,12 +63,12 @@ def test_maintenance_blocks_visitors_admin_bypass(client, auth_headers):
     )
     assert resp.status_code == 200, resp.text
     # ...and the admin bypass lets the admin use the panel.
-    resp = client.get("/api/licenses", headers=auth_headers)
+    resp = client.get("/api/products", headers=auth_headers)
     assert resp.status_code == 200
 
     # Turning it off restores normal access.
     _set_maintenance(client, auth_headers, "off")
-    resp = client.get("/api/licenses")
+    resp = client.get("/api/products")
     assert resp.status_code in (200, 401)  # no longer 503
     assert resp.status_code != 503
 

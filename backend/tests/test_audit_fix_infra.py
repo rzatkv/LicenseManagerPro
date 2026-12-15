@@ -25,7 +25,6 @@ import pytest
 
 from database import SessionLocal, engine
 from models import ApiKey
-from services import api_keys as api_key_service
 from services import database_admin as db_admin
 from services import updates as update_service
 
@@ -309,7 +308,7 @@ def test_svg_upload_smuggled_vectors_rejected(client, auth_headers):
         assert response.status_code == 400, response.text
 
 
-def test_svg_upload_clean_served_as_attachment(client, auth_headers):
+def test_svg_upload_clean_served_inline_sandboxed(client, auth_headers):
     from services import logo_upload as lu
 
     response = client.post(
@@ -322,16 +321,17 @@ def test_svg_upload_clean_served_as_attachment(client, auth_headers):
         assert got.status_code == 200
         assert got.headers["content-type"].startswith("image/svg+xml")
         assert got.content == SVG_CLEAN
-        # Served as a download, never inline: a browser navigating to
-        # the URL must not execute the document.
-        assert "attachment" in got.headers.get("content-disposition", "")
+        # Inline (attachment breaks favicons — branding round) under a
+        # sandbox CSP, so direct navigation cannot execute the document.
+        assert "attachment" not in got.headers.get("content-disposition", "")
+        assert "sandbox" in got.headers.get("content-security-policy", "")
     finally:
         name = url.rsplit("/", 1)[-1]
         os.unlink(os.path.join(lu.LOGO_DIR, name))
 
 
 def test_raster_logo_still_served_inline(client, auth_headers):
-    """The attachment disposition is SVG-only; raster logos stay inline."""
+    """Raster logos stay inline too."""
     from services import logo_upload as lu
 
     response = client.post(
@@ -414,80 +414,6 @@ def test_docs_enabled_with_flag(tmp_path):
 
 # ===========================================================================
 # D#10 (LOW): API-key secrets unsalted fast SHA-256
-# ===========================================================================
-
-def test_api_key_hash_is_hmac_not_plain_sha256():
-    secret = "lmp_test_secret_123"
-    assert api_key_service.hash_api_key(secret) != hashlib.sha256(
-        secret.encode("utf-8")).hexdigest()
-    # Deterministic for the same pepper.
-    assert (api_key_service.hash_api_key(secret)
-            == api_key_service.hash_api_key(secret))
-
-
-def test_new_api_key_verifies_via_hmac(client, auth_headers):
-    created = client.post(
-        "/api/api-keys", headers=auth_headers,
-        json={"access_rights": ["get_license_info"],
-              "expires_in_days": 30})
-    assert created.status_code == 201, created.text
-    plain = created.json()["plain_key"]
-    response = client.get("/api/api-keys/check-access",
-                          headers={"api-key": plain})
-    assert response.status_code == 200, response.text
-
-
-def test_legacy_sha256_key_verifies_and_upgrades(client, auth_headers):
-    """A pre-HMAC row (plain SHA-256) still validates, and the stored
-    hash is upgraded to HMAC on first use. Existing keys keep working."""
-    secret = "lmp_legacy_key_456"
-    legacy_hash = hashlib.sha256(secret.encode("utf-8")).hexdigest()
-    db = SessionLocal()
-    try:
-        db.add(ApiKey(key=api_key_service.key_prefix(secret),
-                      key_hash=legacy_hash, scopes="[]",
-                      access_rights="get_license_info"))
-        db.commit()
-    finally:
-        db.close()
-    response = client.get("/api/api-keys/check-access",
-                          headers={"api-key": secret})
-    assert response.status_code == 200, response.text
-    db = SessionLocal()
-    try:
-        row = db.query(ApiKey).filter(
-            ApiKey.key == api_key_service.key_prefix(secret)).first()
-        assert row is not None
-        assert row.key_hash == api_key_service.hash_api_key(secret)
-        assert row.key_hash != legacy_hash
-    finally:
-        db.close()
-    # Still valid after the upgrade (HMAC path now).
-    response = client.get("/api/api-keys/check-access",
-                          headers={"api-key": secret})
-    assert response.status_code == 200, response.text
-
-
-def test_duplicate_of_legacy_key_rejected(client, auth_headers):
-    secret = "lmp_legacy_key_789"
-    legacy_hash = hashlib.sha256(secret.encode("utf-8")).hexdigest()
-    db = SessionLocal()
-    try:
-        db.add(ApiKey(key=api_key_service.key_prefix(secret),
-                      key_hash=legacy_hash, scopes="[]",
-                      access_rights="get_license_info"))
-        db.commit()
-    finally:
-        db.close()
-    response = client.post(
-        "/api/api-keys", headers=auth_headers,
-        json={"key": secret, "access_rights": ["get_license_info"],
-              "expires_in_days": 30})
-    assert response.status_code == 400, response.text
-
-
-# ===========================================================================
-# D#12 (LOW): no size cap on tarball download
 # ===========================================================================
 
 def test_tarball_size_cap_constant():

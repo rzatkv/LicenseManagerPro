@@ -16,7 +16,6 @@ from pathlib import Path
 
 from config import APP_VERSION
 from schemas import BILLING_CYCLES
-from services.downloads import KNOWN_MODULES
 from services.settings import EDITABLE_VIA_API, SYSTEM_MANAGED, validate_setting_value
 from services.sms import PROVIDERS
 from services.users import USER_ROLES
@@ -50,75 +49,26 @@ def _function_body(text, start_marker, end_marker="\n}\n"):
     return text[start:end]
 
 
-def test_known_modules_match_manifest():
-    """F15: the downloads fallback (used when modules.json is missing)
-    must say the same names/descriptions as modules.json."""
-    manifest = json.loads((REPO / "modules.json").read_text())
-    assert set(KNOWN_MODULES) == set(manifest)
-    for mid, info in manifest.items():
-        assert KNOWN_MODULES[mid]["name"] == info["name"], mid
-        assert KNOWN_MODULES[mid]["description"] == info["description"], mid
-
-
-def test_module_versions_parity():
-    """F20: every module manifest, version.json and the release manifest
-    carry the running app version (version parity)."""
-    manifest = json.loads((REPO / "modules.json").read_text())
-    assert set(manifest) == {
-        "whmcs", "woocommerce", "wordpress", "joomla", "prestashop",
-        "magento", "opencart", "shopware", "drupal", "odoo",
-    }
-    for mid, info in manifest.items():
-        assert info["version"] == APP_VERSION, mid
-        assert f"/v{APP_VERSION}/licensemanagerpro-{mid}-{APP_VERSION}.zip" in info["download"], mid
-        version_json = json.loads((REPO / "modules" / mid / "version.json").read_text())
-        assert version_json["version"] == APP_VERSION, mid
-    dist_manifest_path = REPO / "dist" / "manifest.json"
-    if dist_manifest_path.exists():
-        # dist/ is gitignored (release assets); when present (after
-        # scripts/build-module-zips.sh) it must agree too.
-        dist_manifest = json.loads(dist_manifest_path.read_text())
-        assert dist_manifest["app_version"] == APP_VERSION
-        assert {m["id"] for m in dist_manifest["modules"]} == set(manifest)
-        assert {m["version"] for m in dist_manifest["modules"]} == {APP_VERSION}
-
-
-def test_demo_module_copy_matches_manifest():
-    """F15: the demo mock's module names/descriptions must copy
-    modules.json verbatim (7 of 10 had drifted into paraphrases)."""
-    manifest = json.loads((REPO / "modules.json").read_text())
-    demo = _read(FRONTEND / "utils" / "demoData.js")
-    for mid, info in manifest.items():
-        m = re.search(
-            r'\{id: "' + re.escape(mid) + r'", name: "([^"]*)", version: APP_VERSION, description: "([^"]*)"\}',
-            demo,
-        )
-        assert m, f"demo module entry missing: {mid}"
-        assert m.group(1) == info["name"], mid
-        assert m.group(2) == info["description"], mid
-
-
 def test_permissions_match_demo_mock():
-    """F14: the 34 permission keys exist once in the backend and once in
+    """F14: the permission keys exist once in the backend and once in
     the demo mock (GET /roles/permissions list)."""
     demo = _read(FRONTEND / "utils" / "demoData.js")
-    m = re.search(r'return \["api_keys:create"((?:, "[^"]+")*)\];', demo)
+    m = re.search(r'return \["audit:delete"((?:, "[^"]+")*)\];', demo)
     assert m, "demo permission list not found"
-    demo_perms = {"api_keys:create"} | set(re.findall(r'"([^"]+)"', m.group(1)))
+    demo_perms = {"audit:delete"} | set(re.findall(r'"([^"]+)"', m.group(1)))
     assert sorted(demo_perms) == ALL_PERMISSIONS
-    assert len(demo_perms) == 43  # + ftp:* (6) + ssl:* (3)
+    assert len(demo_perms) == 64  # +finance: orders/invoices (8) + finance/reports (3)
 
 
 def test_manager_seed_matches_demo():
     """F14: the manager builtin role seeds the same permissions in the
-    backend and in the demo mock (20 since the security audit, B-F7:
-    sms:read)."""
+    backend and in the demo mock."""
     demo = _read(FRONTEND / "utils" / "demoData.js")
     m = re.search(r'slug: "manager".*?permissions: \[([^\]]+)\]', demo)
     assert m, "demo manager seed not found"
     demo_manager = set(re.findall(r'"([^"]+)"', m.group(1)))
     assert demo_manager == ROLE_PERMISSIONS["manager"]
-    assert len(demo_manager) == 20
+    assert len(demo_manager) == 13  # licenses/api_keys/downloads removed 2026-12-15
 
 
 def test_permission_additions_subset():
@@ -127,7 +77,8 @@ def test_permission_additions_subset():
     stay a subset of the current defaults, so editing one list without
     the other fails here instead of diverging fresh vs upgraded installs."""
     for role, additions in ROLE_PERMISSION_ADDITIONS_V304.items():
-        assert additions, f"{role}: empty additions"
+        # support/viewer additions were only downloads:read, removed
+        # 2026-12-15 — empty is correct for them now.
         assert additions <= ROLE_PERMISSIONS[role], role
         assert additions <= set(ALL_PERMISSIONS), role
     # v3.0.6 (security, L14): the same subset rule for the new additions.
@@ -162,7 +113,7 @@ def test_settings_validation_keys_match_demo():
     demo_body = _function_body(demo, "function validateSettingValue(key, value) {")
     demo_keys = set(re.findall(r'key === "([^"]+)"', demo_body))
     assert backend_keys == demo_keys, f"backend={sorted(backend_keys)} demo={sorted(demo_keys)}"
-    assert len(backend_keys) == 37  # was 28 before this round (the old 25 pin was already stale); + 5 login-SMS policy keys (code length / TTL / resend cooldown / max resends / block) + 1 site_meta_description (Next.js migration, 2026-12-13) + 2 web-terminal keys (terminal_gate_mode / terminal_blocked_commands, 2026-12-14; pin caught up in the WAF round) + 1 session_duration_hours (2026-12-14)
+    assert len(backend_keys) == 56  # +16 finance settings keys
 
 
 def test_sms_providers_match():
@@ -207,7 +158,9 @@ def test_billing_cycles_match():
     assert len(BILLING_CYCLES) == 6
     translations = _read(FRONTEND / "i18n" / "translations.js")
     i18n_cycles = {c for c in re.findall(r'"cycle\.([a-z]+)"', translations)}
-    assert i18n_cycles == set(BILLING_CYCLES)
+    # cycle.custom is the priced-period-only cycle (2026-12-15); the
+    # six billing cycles themselves are unchanged.
+    assert i18n_cycles == set(BILLING_CYCLES) | {"custom"}
 
 
 def test_audit_channels_match():
@@ -242,15 +195,13 @@ def test_version_agreement():
 
 
 def test_dashboard_layout_covers_all_blocks():
-    """v3.0.11: the dashboard layout order holds ALL 16 blocks (summary
-    first, pinned) and the S/M/L size map covers every one of them —
-    sections are widgets now, not a fixed tail below the charts."""
+    """The dashboard layout order holds ALL blocks (summary first,
+    pinned) and the S/M/L size map covers every one of them. License /
+    API-key blocks were removed 2026-12-15."""
     dashboard = _read(FRONTEND / "views" / "Dashboard.js")
     expected = [
         "summary", "actions", "highlights", "news",
-        "trend", "status", "perMonth", "byProduct",
-        "activations", "webhooks", "services", "sending",
-        "expiring", "recentLicenses", "recentApiKeys", "recentUsers",
+        "webhooks", "services", "sending", "recentUsers",
     ]
     assert set(_quoted_list(dashboard, r"const ALL_BLOCK_IDS")) == set(expected)
     assert dashboard.index('"summary"') < dashboard.index('"actions"')
@@ -398,23 +349,9 @@ def test_template_variables_match_frontend():
 # notification settings). These tests pin the docs to the real backend
 # so the next drift fails loudly instead of shipping stale samples.
 
-def _apidocs_endpoints():
-    """Parse the [method, path, i18n-key] rows of ApiDocs.js ENDPOINTS."""
-    docs = _read(FRONTEND / "views" / "ApiDocs.js")
-    start = docs.index("const ENDPOINTS = [")
-    end = docs.index("];", start)
-    body = docs[start:end]
-    rows = re.findall(r'\["(GET|POST|PUT|DELETE|PATCH)",\s*"([^"]+)",\s*"([^"]+)"\]', body)
-    assert rows, "no ENDPOINTS rows parsed from ApiDocs.js"
-    return rows, docs
-
-
 def _backend_routes():
-    """(method, normalised path) for every real route — `{param}` names
-    are normalised away, so docs `{id}` matches backend `{license_id}`.
-    Uses app.openapi(): app.routes holds the 20 routers as lazy
-    _IncludedRouter entries (no .path/.methods of their own), so a
-    plain app.routes walk only sees the 5 top-level routes."""
+    """(method, normalised path) for every real route. Uses
+    app.openapi(): app.routes holds routers as lazy entries."""
     from main import app
 
     routes = set()
@@ -426,73 +363,36 @@ def _backend_routes():
     return routes
 
 
-def test_apidocs_endpoints_exist_in_backend():
-    """Every row of the ApiDocs endpoint table must be a real route."""
-    rows, _ = _apidocs_endpoints()
-    routes = _backend_routes()
-    for method, path, _key in rows:
-        bare = path.split("?")[0]
-        norm = re.sub(r"\{[^}]+\}", "{}", bare)
-        assert (method, norm) in routes, f"docs endpoint missing in backend: {method} {path}"
-
-
-def test_apidocs_covers_new_v309_endpoints():
-    """The v3.0.9 additions (2FA, captcha, roles, search, news, SMS,
-    notification settings, key rotation) must all be in the table."""
-    rows, _ = _apidocs_endpoints()
-    have = {(m, p.split("?")[0]) for m, p, _ in rows}
-    expected = {
-        ("POST", "/api/auth/verify-2fa"),
-        ("GET", "/api/auth/2fa/status"),
-        ("POST", "/api/auth/2fa/setup"),
-        ("POST", "/api/auth/2fa/verify"),
-        ("POST", "/api/auth/2fa/disable"),
-        ("GET", "/api/captcha/config"),
-        ("POST", "/api/captcha/challenge"),
-        ("POST", "/api/api-keys/{id}/rotate"),
-        ("GET", "/api/roles"),
-        ("POST", "/api/roles"),
-        ("GET", "/api/roles/permissions"),
-        ("PUT", "/api/roles/{id}"),
-        ("DELETE", "/api/roles/{id}"),
-        ("GET", "/api/news"),
-        ("GET", "/api/search"),
-        ("GET", "/api/sms/balance"),
-        ("POST", "/api/sms/test"),
-        ("GET", "/api/settings/notification-texts"),
-        ("PUT", "/api/settings/notification-texts"),
-        ("GET", "/api/settings/notification-channels"),
-        ("PUT", "/api/settings/notification-channels"),
-        ("GET", "/api/settings/notification-patterns"),
-        ("PUT", "/api/settings/notification-patterns"),
-        ("GET", "/api/settings/captcha-config"),
-        ("PUT", "/api/settings/captcha-config"),
-    }
-    missing = expected - have
-    assert not missing, f"endpoints missing from ApiDocs table: {sorted(missing)}"
+def test_apidocs_documents_only_public_validate():
+    """2026-12-15: the public API is ONLY product license verification.
+    ApiDocs must document POST /api/licenses/validate and must not
+    document license CRUD, API keys or downloads endpoints."""
+    docs = _read(FRONTEND / "views" / "ApiDocs.js")
+    assert "POST /api/licenses/validate" in docs
+    for gone in ("/api/api-keys", "/api/downloads", "check-access",
+                 "/api/licenses/{", "GET /api/licenses", "DELETE /api/licenses"):
+        assert gone not in docs, gone
+    # Every /api/... path mentioned in the docs is the validate endpoint.
+    mentioned = set(re.findall(r"/api/[a-z0-9/_\-{}]+", docs))
+    assert mentioned == {"/api/licenses/validate"}, mentioned
+    # And that endpoint really exists in the backend.
+    assert ("POST", "/api/licenses/validate") in _backend_routes()
 
 
 def test_apidocs_validate_samples_show_minimal_response():
-    """The validate samples must show the real 7-field LicenseValidateInfo
-    (v3.0.6) — never the full record — and the observed-IP note in every
-    language. The webhook payload sample must be the flat shape the
-    backend actually sends (license_key, not a nested license object)."""
-    _, docs = _apidocs_endpoints()
-    # No stale "full record" shapes anywhere in the docs source.
+    """The validate samples show the real response shape (valid/detail/
+    license/grace/warnings with the 7-field minimal license view) and
+    the observed-IP note; never the full record or the key."""
+    docs = _read(FRONTEND / "views" / "ApiDocs.js")
     assert '"license": {...}' not in docs
-    assert '"license": {"id": 12' not in docs
-    assert '"product": {"id": 1, "name": "CloudPanel Pro"' not in docs
-    # The cURL validate sample shows all 7 fields of the real response.
-    start = docs.index("validate: {")
-    curl = docs[start:docs.index("python:", start)]
-    for field in ("product", "product_id", "billing_cycle", "status", "expires_at", "max_activations", "activations"):
-        assert f'"{field}"' in curl, f"validate cURL sample missing field: {field}"
-    # The observed-IP note is in every validate sample language (8x).
-    assert docs.count("connection IP, not this field") == 8
-    # The webhook payload is the flat license_payload shape.
-    payload = docs[docs.index("const WEBHOOK_PAYLOAD"):docs.index("`;", docs.index("const WEBHOOK_PAYLOAD"))]
-    assert '"license_key"' in payload
-    assert '"license": {' not in payload
+    for field in ("valid", "detail", "license", "grace", "warnings",
+                  "product", "product_id", "billing_cycle", "status",
+                  "expires_at", "max_activations", "activations"):
+        assert f'"{field}"' in docs, f"ApiDocs missing field: {field}"
+    assert "License is valid" in docs
+    assert "License key not found" in docs
+    assert "blocked: blacklisted" in docs
+    assert "429" in docs and "422" in docs
 
 
 def test_calendar_events_frontend_paths_exist_in_backend():
