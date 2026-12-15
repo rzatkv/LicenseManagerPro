@@ -106,11 +106,61 @@ TMP_DIR="$(mktemp -d)"
 # a setuid bit in a crafted tarball would survive into the install.
 tar -xzf "$TARBALL" -C "$TMP_DIR" --strip-components=1 --no-same-owner --no-same-permissions
 
-# Copy everything except live config/data. (rsync is preferred when
-# available; plain cp -a is the fallback.)
-EXCLUDES=(--exclude=.env --exclude=*.db --exclude=license_manager.db --exclude=updates)
+# Copy everything except live config/data, DELETING files that no
+# longer exist in the new tree (--delete): a plain overlay leaves
+# renamed/removed files behind (2026-12-15: stale
+# frontend/src/app/(protected)/ beside the new /admin tree broke the
+# Next.js build with parallel-page errors). Runtime state is excluded
+# from both copy and deletion: .env files, *.db, venv, node_modules,
+# build output, uploads, waf/, backups/, cron/, updates/, .installed.
+EXCLUDES=(--exclude=.env --exclude=backend/.env --exclude=frontend/.env
+    --exclude=*.db --exclude=license_manager.db --exclude=updates
+    --exclude=backups --exclude=cron --exclude=waf --exclude=.installed
+    --exclude=backend/venv --exclude=backend/uploads
+    --exclude=frontend/node_modules --exclude=frontend/out
+    --exclude=frontend/.next --exclude=frontend/build)
 if command -v rsync >/dev/null 2>&1; then
-    rsync -a --no-perms --no-owner --no-group "${EXCLUDES[@]}" "$TMP_DIR"/ "$INSTALL_DIR"/
+    rsync -a --delete --no-perms --no-owner --no-group "${EXCLUDES[@]}" "$TMP_DIR"/ "$INSTALL_DIR"/
+elif command -v python3 >/dev/null 2>&1; then
+    # Same delete-sync without rsync (mirrors install.sh sync_tree_delete).
+    python3 - "$TMP_DIR" "$INSTALL_DIR" <<'PYEOF'
+import os, shutil, sys
+src, dst = sys.argv[1], sys.argv[2]
+PRESERVE = {".env", "backend/.env", "frontend/.env", ".installed"}
+PRESERVE_DIRS = ("backend/venv", "backend/uploads", "frontend/node_modules",
+                 "frontend/out", "frontend/.next", "frontend/build",
+                 "waf", "backups", "cron", "updates", ".git")
+def preserved(rel):
+    return (rel in PRESERVE or rel.endswith(".db")
+            or any(rel == d or rel.startswith(d + "/") for d in PRESERVE_DIRS))
+src_files = set()
+for root, dirs, files in os.walk(src):
+    dirs[:] = [d for d in dirs
+               if not preserved(os.path.relpath(os.path.join(root, d), src))]
+    for name in files:
+        rel = os.path.relpath(os.path.join(root, name), src)
+        if not preserved(rel):
+            src_files.add(rel)
+for rel in sorted(src_files):
+    target = os.path.join(dst, rel)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if os.path.islink(target):
+        os.remove(target)
+    elif os.path.isdir(target):
+        shutil.rmtree(target)
+    shutil.copy2(os.path.join(src, rel), target)
+for root, dirs, files in os.walk(dst, topdown=False):
+    for name in files:
+        rel = os.path.relpath(os.path.join(root, name), dst)
+        if rel not in src_files and not preserved(rel):
+            os.remove(os.path.join(root, name))
+    for name in dirs:
+        path = os.path.join(root, name)
+        rel = os.path.relpath(path, dst)
+        if not preserved(rel) and os.path.isdir(path) \
+                and not os.path.islink(path) and not os.listdir(path):
+            os.rmdir(path)
+PYEOF
 else
     # cp fallback: back up the protected files first, copy, then restore.
     BACKUP_DIR="$(mktemp -d)"

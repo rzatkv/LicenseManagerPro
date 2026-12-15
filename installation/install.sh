@@ -384,11 +384,81 @@ Remove them from the source tree (or from the exclusion lists in install.sh if o
     info "Production-tree check passed: no tests, skills, AI traces, dev/CI configs or .git in $dir."
 }
 
+# sync_tree_delete SRC DST - make DST match SRC exactly (rsync --delete
+# semantics without depending on rsync, which Step 1 does not install):
+# copy every SRC file over DST, then DELETE every DST file that is not
+# in SRC - except the runtime paths below, which hold live server state
+# and must survive every repair. A plain overlay copy (the old cp -a)
+# left deleted/renamed repo files behind: when the admin panel moved
+# under /admin (2026-12-15), the stale frontend/src/app/(protected)/
+# tree stayed next to the new legacy-redirect pages and Next.js refused
+# to build ("two parallel pages that resolve to the same path", 27
+# errors, repair Step 7). Deleting stale files also self-heals a tree
+# already broken that way on the next repair.
+# Preserved (never copied over, never deleted):
+#   .env, backend/.env, frontend/.env  - live configuration/secrets
+#   .installed                          - install marker
+#   backend/venv, frontend/node_modules - installed dependencies
+#   frontend/out, frontend/.next, frontend/build - build output/cache
+#   backend/uploads                     - uploaded logos (user data)
+#   waf/                                - generated WAF confs/logs/GeoIP
+#   backups/, cron/, updates/           - update snapshots, cron logs,
+#                                         staged update tarballs
+#   *.db anywhere                       - local databases
+#   .git                                - never synced either way
+sync_tree_delete() {
+    local src="$1" dst="$2"
+    [ -n "$src" ] && [ -n "$dst" ] && [ "$dst" != "/" ] \
+        || die "Refusing to sync into an empty or root path (src='$src' dst='$dst')."
+    [ -f "$src/backend/main.py" ] && [ -f "$src/frontend/package.json" ] \
+        || die "Refusing to sync from '$src': not a LicenseManagerPro tree."
+    python3 - "$src" "$dst" <<'PYEOF'
+import os, shutil, sys
+src, dst = sys.argv[1], sys.argv[2]
+PRESERVE = {".env", "backend/.env", "frontend/.env", ".installed"}
+PRESERVE_DIRS = ("backend/venv", "backend/uploads", "frontend/node_modules",
+                 "frontend/out", "frontend/.next", "frontend/build",
+                 "waf", "backups", "cron", "updates", ".git")
+def preserved(rel):
+    return (rel in PRESERVE or rel.endswith(".db")
+            or any(rel == d or rel.startswith(d + "/") for d in PRESERVE_DIRS))
+src_files = set()
+for root, dirs, files in os.walk(src):
+    dirs[:] = [d for d in dirs
+               if not preserved(os.path.relpath(os.path.join(root, d), src))]
+    for name in files:
+        rel = os.path.relpath(os.path.join(root, name), src)
+        if not preserved(rel):
+            src_files.add(rel)
+for rel in sorted(src_files):
+    target = os.path.join(dst, rel)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if os.path.islink(target) or (os.path.exists(target)
+                                  and not os.path.isfile(target)):
+        os.remove(target) if os.path.islink(target) else shutil.rmtree(target)
+    shutil.copy2(os.path.join(src, rel), target)
+removed = 0
+for root, dirs, files in os.walk(dst, topdown=False):
+    for name in files:
+        rel = os.path.relpath(os.path.join(root, name), dst)
+        if rel not in src_files and not preserved(rel):
+            os.remove(os.path.join(root, name)); removed += 1
+    for name in dirs:
+        path = os.path.join(root, name)
+        rel = os.path.relpath(path, dst)
+        if not preserved(rel) and os.path.isdir(path) \
+                and not os.path.islink(path) and not os.listdir(path):
+            os.rmdir(path)
+print(f"Synced {len(src_files)} file(s); removed {removed} stale file(s) "
+      f"not in the new tree (runtime state preserved).")
+PYEOF
+}
+
 # sync_runtime_from_clone - refresh a deployed tree that has no .git
-# (a previous install already pruned it). Clones to a temp dir, copies
-# the runtime files over the install dir (untracked files - .env, venv,
-# node_modules, build, .installed - are not in the clone, so they are
-# left alone), then prunes. Used by --repair only.
+# (a previous install already pruned it). Clones to a temp dir, prunes
+# the clone, then syncs it over the install dir WITH deletion of stale
+# files (sync_tree_delete; live runtime state is preserved). Used by
+# --repair only.
 sync_runtime_from_clone() {
     local tmp_clone=""
     tmp_clone="$(mktemp -d /tmp/lmp-clone-XXXXXX)" \
@@ -402,15 +472,18 @@ sync_runtime_from_clone() {
     chmod 755 "$tmp_clone" \
         || { rm -rf "$tmp_clone"; die "Step 2 failed: could not chmod the temp clone directory."; }
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would refresh from a fresh clone (no .git in the deployed tree): git clone --depth 1 --branch $BRANCH $REPO_URL <temp dir>, copy runtime files into $INSTALL_DIR, then prune tests/skills/AI files."
+        info "Would refresh from a fresh clone (no .git in the deployed tree): git clone --depth 1 --branch $BRANCH $REPO_URL <temp dir>, prune it, then sync into $INSTALL_DIR deleting stale files (runtime state preserved)."
         rm -rf "$tmp_clone"
         return 0
     fi
     info "No .git in the deployed tree (pruned by an earlier install); refreshing from a fresh clone..."
     git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$tmp_clone" \
         || { rm -rf "$tmp_clone"; die "Step 2 failed: 'git clone $REPO_URL' did not succeed. Check the URL and network access to github.com."; }
-    cp -a "$tmp_clone/." "$INSTALL_DIR/" \
-        || { rm -rf "$tmp_clone"; die "Step 2 failed: could not copy the fresh clone into $INSTALL_DIR."; }
+    # Prune the CLONE first so the delete-sync below also removes any
+    # test/skill/AI files an older overlay left in the install dir.
+    prune_production_tree "$tmp_clone"
+    sync_tree_delete "$tmp_clone" "$INSTALL_DIR" \
+        || { rm -rf "$tmp_clone"; die "Step 2 failed: could not sync the fresh clone into $INSTALL_DIR."; }
     rm -rf "$tmp_clone"
     prune_production_tree "$INSTALL_DIR"
 }
@@ -1121,6 +1194,9 @@ ipsum|ipsum.txt|10000|https://raw.githubusercontent.com/stamparm/ipsum/master/ip
 # shown in --help):
 #   --verify-production-tree=DIR  read-only check, exit 0 = clean, 1 = dirty
 #   --prune-production-tree=DIR   prune DIR in place, then exit
+#   --sync-tree-src=DIR --sync-tree-dst=DIR  delete-sync SRC into DST
+#                                 (stale files removed, runtime state
+#                                 preserved), then exit
 #   --waf-http-include=FILE       insert the WAF http include into FILE
 #                                 (an nginx.conf), print inserted/
 #                                 already-present, then exit
@@ -1135,6 +1211,8 @@ CHECK_TREE=""
 PRUNE_TREE=""
 WAF_HTTP_INCLUDE_FILE=""
 WAF_VHOST_INCLUDE_FILE=""
+SYNC_TREE_SRC=""
+SYNC_TREE_DST=""
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
@@ -1149,6 +1227,8 @@ for arg in "$@"; do
         --prune-production-tree=*) PRUNE_TREE="${arg#--prune-production-tree=}" ;;
         --waf-http-include=*) WAF_HTTP_INCLUDE_FILE="${arg#--waf-http-include=}" ;;
         --waf-vhost-include=*) WAF_VHOST_INCLUDE_FILE="${arg#--waf-vhost-include=}" ;;
+        --sync-tree-src=*) SYNC_TREE_SRC="${arg#--sync-tree-src=}" ;;
+        --sync-tree-dst=*) SYNC_TREE_DST="${arg#--sync-tree-dst=}" ;;
         --help|-h) ;; # handled above
         --admin-password=*|--db-password=*)
             die "Option '${arg%%=*}' was removed (security): a password on the command line is visible in 'ps' output and shell history. Set LMP_ADMIN_PASSWORD / LMP_DB_PASSWORD in the environment instead, or let the wizard ask for it with hidden input." ;;
@@ -1165,6 +1245,12 @@ fi
 if [ -n "$PRUNE_TREE" ]; then
     prune_production_tree "$PRUNE_TREE"
     verify_production_tree "$PRUNE_TREE"
+    exit 0
+fi
+if [ -n "$SYNC_TREE_SRC" ] || [ -n "$SYNC_TREE_DST" ]; then
+    [ -n "$SYNC_TREE_SRC" ] && [ -n "$SYNC_TREE_DST" ] \
+        || die "--sync-tree needs both --sync-tree-src=DIR and --sync-tree-dst=DIR."
+    sync_tree_delete "$SYNC_TREE_SRC" "$SYNC_TREE_DST"
     exit 0
 fi
 if [ -n "$WAF_HTTP_INCLUDE_FILE" ]; then
@@ -1569,6 +1655,18 @@ if [ -d "$INSTALL_DIR/.git" ]; then
             || die "Step 2 failed: could not fetch the latest code from GitHub."
         run git -C "$INSTALL_DIR" reset --hard "origin/$BRANCH" \
             || die "Step 2 failed: could not update the checkout to origin/$BRANCH."
+        # reset --hard removes tracked files deleted upstream, but not
+        # UNTRACKED leftovers an earlier overlay copy may have dropped
+        # into code directories (2026-12-15: stale
+        # frontend/src/app/(protected)/ beside the new /admin tree
+        # broke the Next.js build). Clean untracked files from code
+        # dirs only - runtime state (backend/uploads, waf/, backups/,
+        # cron/, updates/, .env, venv, node_modules, out) is outside
+        # these paths and untouched.
+        run git -C "$INSTALL_DIR" clean -fd -- frontend/src frontend/public \
+            backend/routers backend/services backend/utils backend/assets \
+            installation scripts modules docs \
+            || die "Step 2 failed: could not remove stale untracked code files."
     fi
 elif [ "$REPAIR" -eq 1 ]; then
     # No .git: an earlier install already pruned it (the deployed tree
