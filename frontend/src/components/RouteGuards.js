@@ -54,5 +54,11 @@ export function PermissionRoute({permission, children}) {
         if (!authed) redirectToLogin(router);
     }, [authed, router]);
     if (!authed) return null;
-    return hasPermission(permission) ? children : <AccessDenied />;
+    // `permission` may be one key or an array (any-of, e.g. the
+    // departments page: departments:read OR tickets:read, matching
+    // the menu + the backend department-list gate). The main admin
+    // passes everything via hasPermission.
+    const allowed = (Array.isArray(permission) ? permission : [permission])
+        .some((perm) => hasPermission(perm));
+    return allowed ? children : <AccessDenied />;
 }

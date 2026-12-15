@@ -172,6 +172,10 @@ class ProductGroupResponse(BaseModel):
     description: str | None = None
     color: str
     sort_order: int
+    product_count: int = 0
+    active_product_count: int = 0
+    # Derived: active / inactive / empty (see services.product_groups).
+    status: str = "empty"
     created_at: datetime
     updated_at: datetime
 
@@ -1284,7 +1288,7 @@ class TicketAssigneeResponse(BaseModel):
     email: str
 
 
-# --- Finance: carts / orders / invoices / transactions (2026-12-15) ------
+# --- Finance: orders / invoices / transactions (2026-12-15) -------------
 
 class FinanceItemRequest(BaseModel):
     product_id: int | None = None
@@ -1293,21 +1297,6 @@ class FinanceItemRequest(BaseModel):
     period_label: str | None = Field(default=None, max_length=255)
     quantity: int = Field(default=1, ge=1, le=10000)
     unit_price: int | None = Field(default=None, ge=0)
-
-
-class CartCreateRequest(BaseModel):
-    customer_id: int
-    items: list[FinanceItemRequest] = Field(default_factory=list)
-    discount_percent: float | None = Field(default=None, ge=0, le=100)
-    notes: str | None = Field(default=None, max_length=4000)
-
-
-class CartUpdateRequest(BaseModel):
-    customer_id: int | None = None
-    items: list[FinanceItemRequest] | None = None
-    discount_percent: float | None = Field(default=None, ge=0, le=100)
-    notes: str | None = Field(default=None, max_length=4000)
-    status: str | None = Field(default=None, max_length=32)
 
 
 class OrderCreateRequest(BaseModel):

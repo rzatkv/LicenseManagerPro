@@ -1581,13 +1581,16 @@ function check(name, cond, extra) {
   check("customers legal type filter + company seed", custLegalList.length === 1 && custLegalList[0].company_name === "شرکت نمونه" && custLegalList[0].company_state === "فعال");
   const custLegalLookup = await mockRequest("POST", "/customers/legal-lookup", {legal_national_code: "10300000001"});
   check("customer legal lookup maps company", custLegalLookup.active === true && custLegalLookup.company.company_name === "شرکت نمونه" && custLegalLookup.company.economic_code === "411234567890");
-  let custLegalInactive = false;
+  // Provenance: without a recorded lookup a legal create is
+  // rejected even with a hand-typed «فعال» state; after a lookup the
+  // state comes from the lookup (a hand-typed «منحل شده» is ignored).
+  let custLegalNoLookup = false;
   try {
-    await mockRequest("POST", "/customers", {full_name: "نماینده", customer_type: "legal", legal_national_code: "10300000001", economic_code: "411234567891", company_name: "شرکت منحل", company_state: "منحل شده"});
-  } catch (e) { custLegalInactive = e.status === 400 && e.message.includes("فعال"); }
-  check("customer legal inactive company rejected", custLegalInactive);
-  const custLegalCreated = await mockRequest("POST", "/customers", {full_name: "نماینده شرکت", customer_type: "legal", legal_national_code: "10300000001", economic_code: "411234567891", company_name: "شرکت آزمایشی", company_state: "فعال"});
-  check("customer legal create active company", custLegalCreated.customer_type === "legal" && custLegalCreated.company_name === "شرکت آزمایشی");
+    await mockRequest("POST", "/customers", {full_name: "نماینده", customer_type: "legal", legal_national_code: "10300000002", economic_code: "411234567892", company_name: "شرکت بدون استعلام", company_state: "فعال"});
+  } catch (e) { custLegalNoLookup = e.status === 400 && e.message.includes("استعلام"); }
+  check("customer legal create without lookup rejected", custLegalNoLookup);
+  const custLegalCreated = await mockRequest("POST", "/customers", {full_name: "نماینده شرکت", customer_type: "legal", legal_national_code: "10300000001", economic_code: "411234567891", company_name: "شرکت آزمایشی", company_state: "منحل شده"});
+  check("customer legal create state from lookup, not body", custLegalCreated.customer_type === "legal" && custLegalCreated.company_name === "شرکت آزمایشی" && custLegalCreated.company_state === "فعال" && !!custLegalCreated.company_checked_at);
   await mockRequest("DELETE", `/customers/${custLegalCreated.id}`);
   // Manager holds no customers:* permission (default none).
   await mockRequest("POST", "/auth/login", {email: "manager@demo.com"});
@@ -1633,13 +1636,11 @@ function check(name, cond, extra) {
   check("viewer without tickets:read gets 403", viewerTickets403);
   await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
 
-  // Finance round: carts/orders/invoices/transactions/reports.
+  // Finance round: orders/invoices/transactions/reports.
   const finOrders = await mockRequest("GET", "/orders?skip=0&limit=50");
   check("finance orders seeded with totals", finOrders.length >= 2 && finOrders.some((o) => o.total === 135000), JSON.stringify(finOrders.map((o) => o.total)));
-  const finCart = await mockRequest("POST", "/carts", {customer_id: 1, items: [{product_name: "خدمت", quantity: 1, unit_price: 100000}]});
-  check("finance cart group discount", finCart.total === 90000, JSON.stringify(finCart.total));
-  const finOrder = await mockRequest("POST", `/carts/${finCart.id}/convert`);
-  check("finance cart converts to order", finOrder.status === "pending" && finOrder.total === 90000);
+  const finOrder = await mockRequest("POST", "/orders", {customer_id: 1, items: [{product_name: "خدمت", quantity: 1, unit_price: 100000}]});
+  check("finance direct order group discount", finOrder.status === "pending" && finOrder.total === 90000, JSON.stringify(finOrder.total));
   const finPaid = await mockRequest("POST", `/orders/${finOrder.id}/mark-paid`);
   check("finance order mark paid", finPaid.payment_status === "paid");
   const finServices = await mockRequest("GET", "/customer-services?customer_id=1");

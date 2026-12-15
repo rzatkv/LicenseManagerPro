@@ -1,5 +1,5 @@
 "use client";
-import React, {useState} from "react";
+import React, {useState, useEffect} from "react";
 import Link from "next/link";
 import {get, getList, post, put, del} from "../utils/api";
 import {useLanguage} from "../i18n";
@@ -35,15 +35,31 @@ function ProductGroups() {
     const [groupBusy, setGroupBusy] = useState(false);
     const [editingGroupId, setEditingGroupId] = useState(null);
     const [search, setSearch] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
+    useEffect(() => {
+        const timer = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+        return () => clearTimeout(timer);
+    }, [search]);
+    // Derived-status filter (backend: ?status=active|inactive|empty —
+    // active = has an active product, empty = no products).
+    const [statusFilter, setStatusFilter] = useState("");
     const [pendingGroupDelete, setPendingGroupDelete] = useState(null);
 
     // v3.0.6: shared list fetch (loading + toast + empty fallback).
+    // Search + status filter are server-side (BE+FE parity with demo).
+    const groupsPath = `/product-groups${(() => {
+        const params = new URLSearchParams();
+        if (debouncedSearch) params.set("search", debouncedSearch);
+        if (statusFilter) params.set("status", statusFilter);
+        const query = params.toString();
+        return query ? `?${query}` : "";
+    })()}`;
     const {loading, reloadQuiet: fetchAllQuiet, lastUpdated} = useListFetch(
         async () => Promise.all([
-            get("/product-groups"),
+            get(groupsPath),
             getList("/products", {skip: 0, limit: 100}),
         ]),
-        [],
+        [groupsPath],
         {
             onData: ([groupData, productData]) => {
                 setGroups(Array.isArray(groupData) ? groupData : []);
@@ -152,21 +168,29 @@ function ProductGroups() {
                 <div className="search-wrap">
                     <input type="text" className="search-input" placeholder={t("groups.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} />
                 </div>
+                <div className="filter-container">
+                    <label htmlFor="group-status-filter">{t("groups.filterStatus")}:</label>
+                    <select id="group-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                        <option value="">{t("common.all")}</option>
+                        {["active", "inactive", "empty"].map((status) => (
+                            <option key={status} value={status}>{t(`groups.status.${status}`)}</option>
+                        ))}
+                    </select>
+                </div>
                 {loading ? (
                     <p className="dashboard-empty">{t("common.loading")}</p>
                 ) : groups.length === 0 ? (
-                    <EmptyState title={t("groups.noGroups")} />
+                    <EmptyState title={(debouncedSearch || statusFilter)
+                        ? t("groups.noMatching") : t("groups.noGroups")} />
                 ) : (
                     <ul className="groups-list">
-                        {groups.filter((g) => {
-                            const q = search.trim().toLowerCase();
-                            return !q || (g.name || "").toLowerCase().includes(q) || (g.slug || "").toLowerCase().includes(q);
-                        }).map((g) => (
+                        {groups.map((g) => (
                             <li key={g.id}>
                                 <span className="group-color-dot" style={{background: g.color || "#7B6CFF"}} />
                                 <span className="group-name">{g.name}</span>
                                 <span className="group-slug">{g.slug}</span>
-                                <span className="group-count">{products.filter((p) => p.group_id === g.id).length} {t("groups.products")}</span>
+                                <span className="group-count">{g.product_count != null ? g.product_count : products.filter((p) => p.group_id === g.id).length} {t("groups.products")}</span>
+                                {g.status && <span className="badge badge-sm">{t(`groups.status.${g.status}`)}</span>}
                                 <span className="row-actions">
                                     <button className="edit-btn" onClick={() => { setEditingGroupId(g.id); setGroupForm({name: g.name, slug: g.slug || "", description: g.description || "", color: g.color || "#7B6CFF", sort_order: g.sort_order ?? 0}); setGroupStep(0); setShowGroupWizard(true); }}>{t("common.edit")}</button>
                                     <button className="delete-btn" onClick={() => setPendingGroupDelete(g.id)}>{t("common.delete")}</button>

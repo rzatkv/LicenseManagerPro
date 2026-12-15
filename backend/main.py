@@ -384,7 +384,6 @@ app.include_router(tickets.router, prefix="/api/tickets", tags=["Tickets"])
 app.include_router(
     tickets.departments_router, prefix="/api/departments", tags=["Departments"]
 )
-app.include_router(finance.carts_router, prefix="/api/carts", tags=["Carts"])
 app.include_router(finance.orders_router, prefix="/api/orders", tags=["Orders"])
 app.include_router(finance.invoices_router, prefix="/api/invoices", tags=["Invoices"])
 app.include_router(finance.transactions_router, prefix="/api/transactions", tags=["Transactions"])

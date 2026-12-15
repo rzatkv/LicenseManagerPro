@@ -533,6 +533,27 @@ def test_email_verification_code_token_and_manual(
         headers=auth_headers)
     assert marked.json()["customer"]["email_verified"] is True
 
+    # The emailed token LINK alone confirms (no customer id in the
+    # link): POST /customers/email/confirm-token, replay rejected.
+    third = _create(client, auth_headers, email="e@example.com",
+                    mobile="09120000003", national_code=None)
+    sent = client.post(f"/api/customers/{third['id']}/email/send",
+                       headers=auth_headers)
+    assert sent.status_code == 200, sent.text
+    token = re.search(r"email_token=([A-Za-z0-9_\-]+)",
+                      mail_outbox[-1]["body"]).group(1)
+    bad = client.post("/api/customers/email/confirm-token",
+                      json={"code": "not-the-token"}, headers=auth_headers)
+    assert bad.status_code == 400
+    ok = client.post("/api/customers/email/confirm-token",
+                     json={"code": token}, headers=auth_headers)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["customer"]["id"] == third["id"]
+    assert ok.json()["customer"]["email_verified"] is True
+    replay = client.post("/api/customers/email/confirm-token",
+                         json={"code": token}, headers=auth_headers)
+    assert replay.status_code == 400
+
 
 def test_email_template_editable_in_settings(client, auth_headers):
     resp = client.get("/api/settings/email-config", headers=auth_headers)
@@ -628,9 +649,25 @@ def test_legal_lookup_maps_company_and_gates(
     assert resp.status_code == 403
 
 
-def test_legal_customer_create_filter_and_detail(client, auth_headers):
+def test_legal_customer_create_filter_and_detail(
+        client, auth_headers, transport):
+    # No lookup yet: a hand-typed «فعال» state is NOT provenance.
     resp = client.post("/api/customers", json=LEGAL_PAYLOAD,
                        headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert "استعلام" in resp.text
+    # Record the Jibit lookup, then registration succeeds and the
+    # state/checked-at come from the lookup, not the body (the body
+    # below even tries to fake both).
+    _configure_jibit(client, auth_headers)
+    lookup = client.post("/api/customers/legal-lookup",
+                         json={"legal_national_code": "14012463917"},
+                         headers=auth_headers)
+    assert lookup.status_code == 200, lookup.text
+    resp = client.post("/api/customers", json={
+        **LEGAL_PAYLOAD, "company_state": "منحل شده",
+        "company_checked_at": "1999-01-01T00:00:00"},
+        headers=auth_headers)
     assert resp.status_code == 201, resp.text
     customer = resp.json()
     assert customer["customer_type"] == "legal"
@@ -638,6 +675,8 @@ def test_legal_customer_create_filter_and_detail(client, auth_headers):
     assert customer["company_state"] == "فعال"
     assert customer["legal_national_code"] == "14012463917"
     assert customer["economic_code"] == "411234567890"
+    assert customer["company_checked_at"]
+    assert not customer["company_checked_at"].startswith("1999")
     # Representative fields kept.
     assert customer["full_name"] == "علی رضایی"
     # Type filter + company search.
@@ -681,22 +720,43 @@ def test_legal_inactive_company_registration_rejected(
     # Nothing was created.
     assert client.get("/api/customers?customer_type=legal",
                       headers=auth_headers).json() == []
-    # Missing state / missing economic code also rejected.
-    for missing in ("company_state", "economic_code",
-                    "legal_national_code", "company_name"):
+    # Missing economic code / legal id / company name also rejected
+    # (company_state is no longer a body field at all).
+    for missing in ("economic_code", "legal_national_code",
+                    "company_name"):
         bad = {k: v for k, v in LEGAL_PAYLOAD.items() if k != missing}
         resp = client.post("/api/customers", json=bad,
                            headers=auth_headers)
         assert resp.status_code == 400, (missing, resp.text)
-    # Update to an inactive state is rejected too.
+    # A later ACTIVE lookup lets the same payload register; a manual
+    # state edit afterwards cannot fake «منحل شده» (or anything) —
+    # the stored state stays the lookup's «فعال».
+    transport.legal = {**transport.legal, "state": "فعال"}
+    lookup = client.post("/api/customers/legal-lookup",
+                         json={"legal_national_code": "14012463917"},
+                         headers=auth_headers)
+    assert lookup.json()["active"] is True
     created = client.post("/api/customers", json=LEGAL_PAYLOAD,
                           headers=auth_headers)
     assert created.status_code == 201, created.text
     cid = created.json()["id"]
     resp = client.put(f"/api/customers/{cid}",
-                      json={"company_state": "منحل شده"},
+                      json={"company_state": "منحل شده",
+                            "company_checked_at": "1999-01-01T00:00:00"},
                       headers=auth_headers)
-    assert resp.status_code == 400, resp.text
+    assert resp.status_code == 200, resp.text
     detail = client.get(f"/api/customers/{cid}",
                         headers=auth_headers).json()
     assert detail["company_state"] == "فعال"
+    assert not detail["company_checked_at"].startswith("1999")
+    # But if the LATEST lookup turns inactive, further updates of
+    # the legal record are rejected until it is active again.
+    transport.legal = {**transport.legal, "state": "منحل شده"}
+    client.post("/api/customers/legal-lookup",
+                json={"legal_national_code": "14012463917"},
+                headers=auth_headers)
+    resp = client.put(f"/api/customers/{cid}",
+                      json={"notes": "یادداشت"},
+                      headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert "فعال" in resp.text

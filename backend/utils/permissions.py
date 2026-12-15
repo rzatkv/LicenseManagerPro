@@ -226,7 +226,7 @@ ALL_PERMISSIONS: list[str] = sorted(
         "departments:read",
         "departments:write",
         "departments:delete",
-        # Finance round (2026-12-15): orders/carts, invoices,
+        # Finance round (2026-12-15): orders, invoices,
         # transactions + financial reports. Default none.
         "orders:read", "orders:create", "orders:update", "orders:delete",
         "invoices:read", "invoices:create", "invoices:update",

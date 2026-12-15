@@ -175,7 +175,7 @@ export default function UserDetail({customerId}) {
                         <span className="finance-row-main">
                             <span className="finance-row-title">{ticket.subject}</span>
                             <span className="finance-meta">
-                                {ticket.status} · {formatDate(ticket.created_at, lang)}
+                                {t(`tickets.status.${ticket.status}`)} · {formatDate(ticket.created_at, lang)}
                             </span>
                         </span>
                         <Link className="btn-ghost" href="/admin/tickets">{t("finance.details")}</Link>
@@ -188,7 +188,7 @@ export default function UserDetail({customerId}) {
                         <span className="finance-row-main">
                             <span className="finance-row-title">{email.subject}</span>
                             <span className="finance-meta">
-                                {email.recipient} · {email.status} · {formatDate(email.created_at, lang)}
+                                {email.recipient} · {t(`userDetail.emailStatus.${email.status}`)} · {formatDate(email.created_at, lang)}
                             </span>
                         </span>
                     </li>

@@ -48,9 +48,14 @@ export function getCurrentPermissions() {
 
 /** True when the logged-in user holds `perm` ("*" holds everything). */
 export function hasPermission(perm) {
+    // Main admin sees everything: role "admin" holds "*" server-side,
+    // and a stale cached permission list from an older login (before a
+    // new permission key existed) must never hide new sections from
+    // the main admin (Reza, 2026-12-15: کاربران/سفارش‌ها/... vanished).
+    if (getCurrentRole() === "admin") return true;
     const perms = getCurrentPermissions();
     if (perms) return perms.includes("*") || perms.includes(perm);
-    return getCurrentRole() === "admin";
+    return false;
 }
 
 function storeUser(user) {

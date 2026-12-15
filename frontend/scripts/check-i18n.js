@@ -47,6 +47,33 @@ if (uncovered.size) {
   uncovered.forEach((s) => console.error(`  - ${s}`));
 }
 
+// Every static t("...") key used in src must exist in both dictionaries,
+// otherwise the raw key renders in the UI (e.g. the removed licenses.all).
+const srcDir = path.join(__dirname, "..", "src");
+const walk = (dir) => fs.readdirSync(dir, {withFileTypes: true}).flatMap((e) => {
+  const p = path.join(dir, e.name);
+  if (e.isDirectory()) return walk(p);
+  return /\.(js|jsx)$/.test(e.name) && !/\.test\.js$/.test(e.name) ? [p] : [];
+});
+const usedMissing = new Map();
+for (const f of walk(srcDir)) {
+  const text = fs.readFileSync(f, "utf8");
+  for (const m of text.matchAll(/\bt\(\s*(["'])([A-Za-z0-9_.-]+)\1/g)) {
+    const k = m[2];
+    if (en[k] === undefined || fa[k] === undefined) {
+      if (!usedMissing.has(k)) usedMissing.set(k, []);
+      usedMissing.get(k).push(path.relative(srcDir, f));
+    }
+  }
+}
+if (usedMissing.size) {
+  failures += usedMissing.size;
+  console.error(`Keys used in src but missing from dictionaries (${usedMissing.size}):`);
+  for (const [k, files] of [...usedMissing].sort()) {
+    console.error(`  - ${k} (${[...new Set(files)].join(", ")})`);
+  }
+}
+
 console.log(`en keys: ${Object.keys(en).length}, fa keys: ${Object.keys(fa).length}`);
 if (failures) {
   console.error(`i18n parity check FAILED (${failures} problem(s)).`);

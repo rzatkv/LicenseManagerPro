@@ -222,6 +222,45 @@ _COMPANY_TEXT_FIELDS = (
 )
 
 
+def _latest_legal_lookup(db: Session, legal_national_code: str):
+    """(company_state, checked_at) from the LATEST successful
+    Jibit identity.legal inquiry for this شناسه ملی, or None.
+
+    This is the provenance a legal registration must carry: the
+    company state + check time are taken from the recorded inquiry,
+    never from the request body, so an admin cannot fake «فعال» (or
+    a check time) by typing it into the form/API."""
+    from models import JibitInquiryHistory
+
+    if not legal_national_code:
+        return None
+    rows = (
+        db.query(JibitInquiryHistory)
+        .filter(JibitInquiryHistory.operation == "identity.legal",
+                JibitInquiryHistory.status == "success",
+                JibitInquiryHistory.inputs_json.contains(
+                    legal_national_code))
+        .order_by(JibitInquiryHistory.id.desc())
+        .limit(50)
+        .all()
+    )
+    for row in rows:
+        try:
+            inputs = json.loads(row.inputs_json or "{}")
+            result = json.loads(row.result_json or "{}")
+        except (ValueError, TypeError):
+            continue
+        if str(inputs.get("nationalCode") or "") != legal_national_code:
+            continue
+        info = (result or {}).get("legalIdentityInfo") or {}
+        state = _legal_value_text(info.get("state"))
+        if not state:
+            continue
+        # company_checked_at is a DateTime column.
+        return state, row.created_at
+    return None
+
+
 def _apply_fields(db: Session, customer: Customer, data: dict,
                   creating: bool) -> None:
     """Validate + apply the editable fields present in ``data``.
@@ -299,6 +338,9 @@ def _apply_fields(db: Session, customer: Customer, data: dict,
     if creating and not customer.customer_type:
         customer.customer_type = "natural"
     if customer.customer_type == "legal":
+        prior_code = customer.legal_national_code
+        prior_state = customer.company_state
+        prior_checked_at = customer.company_checked_at
         if "legal_national_code" in data:
             customer.legal_national_code = normalize_legal_national_code(
                 data.get("legal_national_code"))
@@ -306,23 +348,44 @@ def _apply_fields(db: Session, customer: Customer, data: dict,
             customer.economic_code = normalize_economic_code(
                 data.get("economic_code"))
         for field in _COMPANY_TEXT_FIELDS:
-            if field in data:
+            # company_state is NOT manually editable: it comes from
+            # the Jibit lookup provenance below, whatever was sent.
+            if field != "company_state" and field in data:
                 setattr(customer, field, _clean_text(data.get(field)))
         if "company_postal_code" in data:
             customer.company_postal_code = normalize_postal_code(
                 data.get("company_postal_code"))
-        if "company_checked_at" in data:
-            customer.company_checked_at = data.get("company_checked_at")
+        # company_checked_at in the body is ignored for the same
+        # reason — only a recorded lookup sets it.
         # Registration requirements (Reza 2026-12-15): شناسه ملی +
-        # شناسه مالیاتی + company name/state, and the company MUST
-        # be active — an inactive company is rejected here in the
-        # backend, whatever the UI sent.
+        # شناسه مالیاتی + company name, a recorded Jibit lookup for
+        # that شناسه ملی (provenance), and the company MUST be
+        # active per that lookup — an inactive company, or one that
+        # was never looked up, is rejected here in the backend,
+        # whatever the UI sent. Other company fields stay editable
+        # after the lookup (the admin may correct address etc.);
+        # state + checked-at never are. A pre-existing legal record
+        # whose شناسه ملی is unchanged and which already carries a
+        # check time keeps it (records created before provenance was
+        # enforced are not locked out of unrelated edits).
         if not customer.legal_national_code:
             raise _bad("شناسه ملی شرکت الزامی است.")
         if not customer.economic_code:
             raise _bad("شناسه مالیاتی شرکت (کد اقتصادی) الزامی است.")
         if not customer.company_name:
             raise _bad("نام شرکت الزامی است؛ ابتدا استعلام اطلاعات حقوقی را انجام دهید.")
+        provenance = _latest_legal_lookup(db, customer.legal_national_code)
+        if provenance is not None:
+            customer.company_state, customer.company_checked_at = provenance
+        elif (not creating and prior_code == customer.legal_national_code
+              and prior_checked_at and prior_state):
+            customer.company_state = prior_state
+            customer.company_checked_at = prior_checked_at
+        else:
+            raise _bad(
+                "برای این شرکت استعلام اطلاعات حقوقی ثبت نشده است؛ "
+                "ابتدا استعلام را انجام دهید. وضعیت شرکت فقط از "
+                "نتیجه استعلام ثبت می‌شود و دستی قابل ثبت نیست.")
         if not customer.company_state:
             raise _bad("وضعیت شرکت مشخص نیست؛ ابتدا استعلام اطلاعات حقوقی را انجام دهید.")
         if customer.company_state.strip() != COMPANY_ACTIVE_STATE:
@@ -1038,6 +1101,39 @@ def confirm_email_code(db: Session, customer_id: int, code: str) -> dict:
         db.commit()
         raise _bad("کد تأیید ایمیل درست نیست.")
     return _mark_email_verified(db, customer)
+
+
+def confirm_email_token(db: Session, token: str) -> dict:
+    """Confirm from the emailed token link alone (no customer id in
+    the link): find the customer whose stored token hash matches.
+    The token is 32 random bytes, so scanning pending hashes is not
+    a guessing oracle; attempts are not charged to non-matching
+    customers. Expiry is enforced exactly like the code path."""
+    entered = str(token or "").strip()
+    if not entered:
+        raise _bad("لینک تأیید ایمیل معتبر نیست.")
+    pending = (
+        db.query(Customer)
+        .filter(Customer.email_token_hash.isnot(None))
+        .all()
+    )
+    for customer in pending:
+        if not _code_matches(customer.id, "email_token", entered,
+                             customer.email_token_hash):
+            continue
+        if (customer.email_code_expires_at
+                and utcnow() > customer.email_code_expires_at):
+            customer.email_code_hash = None
+            customer.email_token_hash = None
+            db.commit()
+            raise _bad("لینک تأیید ایمیل منقضی شده است؛ دوباره ارسال کنید.")
+        if customer.email_code_attempts >= MAX_CODE_ATTEMPTS:
+            customer.email_code_hash = None
+            customer.email_token_hash = None
+            db.commit()
+            raise _bad("تعداد تلاش‌ها به سقف رسیده است؛ ایمیل را دوباره ارسال کنید.")
+        return _mark_email_verified(db, customer)
+    raise _bad("لینک تأیید ایمیل معتبر نیست یا قبلاً استفاده شده است.")
 
 
 def mark_email_verified(db: Session, customer_id: int) -> dict:

@@ -1,6 +1,6 @@
 """Finance business logic (Reza 2026-12-15, domain D).
 
-Carts, orders, customer services, invoices (پیش‌فاکتور / فاکتور عمومی /
+Orders, customer services, invoices (پیش‌فاکتور / فاکتور عمومی /
 فاکتور رسمی), manual financial transactions and Shamsi financial
 reports. Admin-only, manual payment — there is NO payment gateway.
 Money is whole amounts in the system currency; item prices/names are
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from database import escape_like, utcnow
 from models import (
-    Cart, CartItem, Customer, CustomerService, EmailLog,
+    Customer, CustomerService, EmailLog,
     FinancialTransaction, Invoice, InvoiceItem, Order, OrderItem,
     Product, ProductPeriod,
 )
@@ -27,7 +27,6 @@ ORDER_STATUSES = ["pending", "paid", "active", "completed",
 INVOICE_KINDS = ["proforma", "general", "official"]
 INVOICE_STATUSES = ["unpaid", "paid", "cancelled"]
 TRANSACTION_KINDS = ["income", "expense", "refund"]
-CART_STATUSES = ["open", "converted", "abandoned"]
 
 
 def _bad(message):
@@ -66,7 +65,7 @@ def totals(items, discount_percent):
 
 
 def resolve_items(db, raw_items):
-    """Validate + snapshot cart/order/invoice items."""
+    """Validate + snapshot order/invoice items."""
     items = []
     for raw in raw_items or []:
         data = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw)
@@ -120,69 +119,6 @@ def item_dict(item):
     return data
 
 
-# --- Carts -------------------------------------------------------------------
-
-def cart_dict(cart):
-    items = [item_dict(i) for i in cart.items]
-    subtotal, discount, total = totals(items, cart.discount_percent)
-    return {
-        "id": cart.id, "customer_id": cart.customer_id,
-        "customer_name": customer_name(cart.customer),
-        "status": cart.status, "discount_percent": cart.discount_percent,
-        "notes": cart.notes, "converted_order_id": cart.converted_order_id,
-        "items": items, "subtotal": subtotal,
-        "discount_amount": discount, "total": total,
-        "created_at": cart.created_at, "updated_at": cart.updated_at,
-    }
-
-
-def create_cart(db, data, actor_id=None):
-    customer = get_customer_or_404(db, data["customer_id"])
-    items = resolve_items(db, data.get("items"))
-    discount = data.get("discount_percent")
-    if discount is None:
-        discount = group_discount(customer)
-    cart = Cart(customer_id=customer.id, discount_percent=float(discount),
-                notes=data.get("notes"), created_by_id=actor_id)
-    cart.items = [CartItem(**i) for i in items]
-    db.add(cart)
-    db.commit()
-    db.refresh(cart)
-    return cart
-
-
-def update_cart(db, cart_id, data):
-    cart = db.get(Cart, cart_id)
-    if cart is None:
-        raise _not_found("سبد خرید یافت نشد.")
-    if cart.status == "converted":
-        raise _bad("سبد تبدیل‌شده به سفارش قابل ویرایش نیست.")
-    if data.get("customer_id"):
-        get_customer_or_404(db, data["customer_id"])
-        cart.customer_id = data["customer_id"]
-    if data.get("items") is not None:
-        cart.items = [CartItem(**i) for i in resolve_items(db, data["items"])]
-    if data.get("discount_percent") is not None:
-        cart.discount_percent = float(data["discount_percent"])
-    if "notes" in data:
-        cart.notes = data.get("notes")
-    if data.get("status"):
-        if data["status"] not in CART_STATUSES:
-            raise _bad("وضعیت سبد معتبر نیست.")
-        cart.status = data["status"]
-    db.commit()
-    db.refresh(cart)
-    return cart
-
-
-def delete_cart(db, cart_id):
-    cart = db.get(Cart, cart_id)
-    if cart is None:
-        raise _not_found("سبد خرید یافت نشد.")
-    db.delete(cart)
-    db.commit()
-
-
 # --- Orders ------------------------------------------------------------------
 
 def order_dict(order):
@@ -190,7 +126,7 @@ def order_dict(order):
         "id": order.id, "number": order.number,
         "customer_id": order.customer_id,
         "customer_name": customer_name(order.customer),
-        "cart_id": order.cart_id, "status": order.status,
+        "status": order.status,
         "payment_status": order.payment_status,
         "discount_percent": order.discount_percent,
         "subtotal": order.subtotal, "discount_amount": order.discount_amount,
@@ -216,7 +152,7 @@ def _apply_order_totals(order):
         items, order.discount_percent)
 
 
-def create_order(db, data, actor_id=None, cart=None):
+def create_order(db, data, actor_id=None):
     customer = get_customer_or_404(db, data["customer_id"])
     items = resolve_items(db, data.get("items"))
     if not items:
@@ -229,7 +165,7 @@ def create_order(db, data, actor_id=None, cart=None):
         raise _bad("وضعیت سفارش معتبر نیست.")
     order = Order(
         number=_next_order_number(db), customer_id=customer.id,
-        cart_id=cart.id if cart else None, status=status,
+        status=status,
         discount_percent=float(discount), currency=system_currency(db),
         notes=data.get("notes"), created_by_id=actor_id)
     order.items = [OrderItem(**i) for i in items]
@@ -242,25 +178,6 @@ def create_order(db, data, actor_id=None, cart=None):
         db.refresh(order)
     return order
 
-
-def convert_cart(db, cart_id, actor_id=None):
-    cart = db.get(Cart, cart_id)
-    if cart is None:
-        raise _not_found("سبد خرید یافت نشد.")
-    if cart.status == "converted" and cart.converted_order_id:
-        raise _bad("این سبد قبلاً به سفارش تبدیل شده است.")
-    if not cart.items:
-        raise _bad("سبد خالی قابل تبدیل به سفارش نیست.")
-    order = create_order(db, {
-        "customer_id": cart.customer_id,
-        "items": [item_dict(i) for i in cart.items],
-        "discount_percent": cart.discount_percent,
-        "notes": cart.notes,
-    }, actor_id=actor_id, cart=cart)
-    cart.status = "converted"
-    cart.converted_order_id = order.id
-    db.commit()
-    return order
 
 
 def update_order(db, order_id, data):
@@ -414,13 +331,17 @@ def vat_percent(db):
 
 
 def official_invoice_allowed(db, customer):
-    """Global switch -> group flag -> per-customer override."""
+    """Any level OFF disables: global switch, customer group, or the
+    per-customer flag. A per-customer True never re-enables what the
+    group/global switched off (and vice versa)."""
     if get_setting_default(db, "official_invoice_enabled", "on") != "on":
         return False
-    if customer is not None and customer.official_invoice_allowed is not None:
-        return bool(customer.official_invoice_allowed)
-    if customer is not None and customer.group is not None:
-        return bool(customer.group.official_invoice_allowed)
+    if customer is not None:
+        if customer.official_invoice_allowed is False:
+            return False
+        group = getattr(customer, "group", None)
+        if group is not None and not group.official_invoice_allowed:
+            return False
     return True
 
 

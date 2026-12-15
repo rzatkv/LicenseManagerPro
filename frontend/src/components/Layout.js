@@ -20,7 +20,7 @@ import {
   BookOpen, Settings as SettingsIcon, Info, ScrollText, Ban,
   Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
   ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
-  Gauge, Activity, ShieldAlert, Clock, FolderUp, LockKeyhole, SearchCheck, UserCheck, LifeBuoy, Building2, ShoppingCart, ReceiptText, Wallet, BarChart3, ClipboardList,
+  Gauge, Activity, ShieldAlert, Clock, FolderUp, LockKeyhole, SearchCheck, UserCheck, LifeBuoy, Building2, ReceiptText, Wallet, BarChart3, ClipboardList,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -57,18 +57,20 @@ const ICONS = {
   tickets: <LifeBuoy size={18} />,
   departments: <Building2 size={18} />,
   orders: <ClipboardList size={18} />,
-  carts: <ShoppingCart size={18} />,
   invoices: <ReceiptText size={18} />,
   transactions: <Wallet size={18} />,
   reports: <BarChart3 size={18} />,
 };
 
-/** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections. */
+/** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections.
+ * Permission-gated items (customers/tickets) follow the same rule as
+ * the sidebar: hidden without the :read key; the main admin (role
+ * "admin", "*" server-side) always sees all five. */
 const BOTTOM_NAV = [
   {to: "/admin/dashboard", labelKey: "nav.dashboard", icon: ICONS.dashboard},
   {to: "/admin/products", labelKey: "nav.products", icon: ICONS.products},
-  {to: "/admin/docs", labelKey: "nav.apiDocs", icon: ICONS.docs},
-  {to: "/admin/notifications", labelKey: "nav.notifications", icon: ICONS.notifications},
+  {to: "/admin/customers", labelKey: "nav.customers", icon: ICONS.customers, permission: "customers:read"},
+  {to: "/admin/tickets", labelKey: "nav.tickets", icon: ICONS.tickets, permission: "tickets:read"},
   {to: "/admin/settings", labelKey: "nav.settings", icon: ICONS.settings},
 ];
 
@@ -307,8 +309,7 @@ function Layout({children}) {
       {to: "/admin/products", label: t("nav.products"), icon: ICONS.products, show: true},
       {to: "/admin/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
     ]},
-    {id: "access", label: t("nav.groupAccess"), icon: ICONS.roles, routes: ["/admin/customers", "/admin/users", "/admin/roles", "/admin/blacklist"], items: [
-      {to: "/admin/customers", label: t("nav.customers"), icon: ICONS.customers, show: hasPermission("customers:read")},
+    {id: "access", label: t("nav.groupAccess"), icon: ICONS.roles, routes: ["/admin/users", "/admin/roles", "/admin/blacklist"], items: [
       {to: "/admin/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
       {to: "/admin/roles", label: t("nav.roles"), icon: ICONS.roles, show: canManageUsers},
       {to: "/admin/blacklist", label: t("nav.blacklist"), icon: ICONS.blacklist, show: canManageUsers},
@@ -324,18 +325,13 @@ function Layout({children}) {
       {to: "/admin/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage && features.ippanel},
       {to: "/admin/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
     ]},
-    // Finance (2026-12-15): orders/carts/invoices/transactions/reports.
-    {id: "finance", label: t("nav.groupFinance"), icon: ICONS.invoices, routes: ["/admin/orders", "/admin/carts", "/admin/invoices", "/admin/transactions", "/admin/financial-reports"], items: [
-      {to: "/admin/orders", label: t("nav.orders"), icon: ICONS.orders, show: hasPermission("orders:read")},
-      {to: "/admin/carts", label: t("nav.carts"), icon: ICONS.carts, show: hasPermission("orders:read")},
-      {to: "/admin/invoices", label: t("nav.invoices"), icon: ICONS.invoices, show: hasPermission("invoices:read")},
+    // Finance (2026-12-15): orders/invoices/transactions/reports.
+    {id: "finance", label: t("nav.groupFinance"), icon: ICONS.invoices, routes: ["/admin/transactions"], items: [
       {to: "/admin/transactions", label: t("nav.transactions"), icon: ICONS.transactions, show: hasPermission("finance:read")},
-      {to: "/admin/financial-reports", label: t("nav.financialReports"), icon: ICONS.reports, show: hasPermission("reports:read")},
     ]},
     // Support (tickets round, 2026-12-15): tickets + departments,
     // permission-gated (default none; the main admin grants per role).
-    {id: "support", label: t("nav.groupSupport"), icon: ICONS.tickets, routes: ["/admin/tickets", "/admin/departments"], items: [
-      {to: "/admin/tickets", label: t("nav.tickets"), icon: ICONS.tickets, show: hasPermission("tickets:read")},
+    {id: "support", label: t("nav.groupSupport"), icon: ICONS.tickets, routes: ["/admin/departments"], items: [
       {to: "/admin/departments", label: t("nav.departments"), icon: ICONS.departments, show: hasPermission("departments:read") || hasPermission("tickets:read")},
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
@@ -454,6 +450,20 @@ function Layout({children}) {
             <span className="layout-nav-icon">{ICONS.notifications}</span>
             <span>{t("nav.notifications")}</span>
           </Link>
+          {/* Core business sections are flat top-level links, never
+              buried in accordion groups (Reza, 2026-12-15). */}
+          {[
+            {to: "/admin/customers", label: t("nav.customers"), icon: ICONS.customers, show: hasPermission("customers:read")},
+            {to: "/admin/orders", label: t("nav.orders"), icon: ICONS.orders, show: hasPermission("orders:read")},
+            {to: "/admin/invoices", label: t("nav.invoices"), icon: ICONS.invoices, show: hasPermission("invoices:read")},
+            {to: "/admin/tickets", label: t("nav.tickets"), icon: ICONS.tickets, show: hasPermission("tickets:read")},
+            {to: "/admin/financial-reports", label: t("nav.financialReports"), icon: ICONS.reports, show: hasPermission("reports:read")},
+          ].filter((i) => i.show).map((item) => (
+            <Link key={item.to} href={item.to} className={`layout-nav-link${pathname === item.to || pathname.startsWith(`${item.to}/`) ? " active" : ""}`} title={sidebarCollapsed ? item.label : undefined} onClick={() => setSidebarOpen(false)}>
+              <span className="layout-nav-icon">{item.icon}</span>
+              <span>{item.label}</span>
+            </Link>
+          ))}
           {GROUPS.map((group) => renderGroup(group.id, group.label, group.icon, group.items, groupActive(group)))}
           {/* Settings is a top-level link, not a group (v3.0.6): it is
               the one configuration area, a different kind of thing from
@@ -534,7 +544,7 @@ function Layout({children}) {
         {navPill.visible && (
           <span className="layout-bottomnav-indicator" aria-hidden="true" style={{transform: `translateX(${navPill.left}px)`, width: navPill.width}} />
         )}
-        {BOTTOM_NAV.map((item) => (
+        {BOTTOM_NAV.filter((item) => !item.permission || hasPermission(item.permission)).map((item) => (
           <Link key={item.to} href={item.to} className={`layout-bottomnav-link${pathname === item.to ? " active" : ""}`}>
             <span className="layout-bottomnav-icon">{item.icon}</span>
             <span className="layout-bottomnav-label">{t(item.labelKey)}</span>

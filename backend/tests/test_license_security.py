@@ -74,15 +74,40 @@ def test_missing_lock_allow(client, auth_headers):
 
 
 def test_domain_lock_toggle_off(client, auth_headers):
-    _product, lic = _make_locked_license(client, auth_headers)
-    client.put(
-        "/api/settings/license-security",
-        json={"enforce_domain_lock": False},
+    # Product lock OFF disables the lock even though the global
+    # config enforces it (product setting wins).
+    product, lic = _make_locked_license(client, auth_headers)
+    updated = client.put(
+        f"/api/products/{product['id']}",
+        json={"lock_domain": False},
         headers=auth_headers,
     )
+    assert updated.status_code == 200, updated.text
     bad = _validate(client, auth_headers, lic["key"], domain="evil.com")
     assert bad.json()["valid"] is True
     assert bad.json()["warnings"] == []
+
+
+def test_product_lock_on_enforces_despite_global_off(client, auth_headers):
+    # Product lock ON (the default) enforces even when the global
+    # switch is off — and even when a security override says off.
+    product, lic = _make_locked_license(client, auth_headers)
+    client.put(
+        "/api/settings/license-security",
+        json={"enforce_domain_lock": False, "enforce_ip_lock": False,
+              "enforce_install_path_lock": False},
+        headers=auth_headers,
+    )
+    client.put(
+        f"/api/products/{product['id']}",
+        json={"security_overrides": {"enforce_domain_lock": False}},
+        headers=auth_headers,
+    )
+    bad = _validate(client, auth_headers, lic["key"], domain="evil.com")
+    assert bad.json()["valid"] is False
+    assert bad.json()["detail"] == "domain not allowed"
+    ok = _validate(client, auth_headers, lic["key"], domain="example.com")
+    assert ok.json()["valid"] is True
 
 
 def test_per_product_override_beats_global(client, auth_headers):

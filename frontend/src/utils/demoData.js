@@ -465,12 +465,9 @@ function seed() {
         nextTicketMessageId: 6,
         nextTicketAttachmentId: 2,
         // Finance round seed.
-        carts: [
-            {id: 1, customer_id: 1, status: "open", discount_percent: 10, notes: null, converted_order_id: null, currency: "toman", items: [{id: 1, product_id: 1, period_id: 1, product_name: "CloudPanel Pro", period_label: "ماهانه", cycle: "monthly", duration_days: 30, quantity: 1, unit_price: 150000, license_id: null, service_id: null}], created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
-        ],
         orders: [
-            {id: 1, number: "ORD-000001", customer_id: 1, cart_id: null, status: "paid", payment_status: "paid", discount_percent: 10, currency: "toman", notes: null, paid_at: isoDaysAgo(2), items: [{id: 1, product_id: 1, period_id: 1, product_name: "CloudPanel Pro", period_label: "ماهانه", cycle: "monthly", duration_days: 30, quantity: 1, unit_price: 150000, license_id: 1, service_id: 1}], created_at: isoDaysAgo(2), updated_at: isoDaysAgo(2)},
-            {id: 2, number: "ORD-000002", customer_id: 4, cart_id: null, status: "pending", payment_status: "unpaid", discount_percent: 10, currency: "toman", notes: null, paid_at: null, items: [{id: 1, product_id: 2, period_id: null, product_name: "CRM Suite", period_label: null, cycle: null, duration_days: null, quantity: 2, unit_price: 200000, license_id: null, service_id: null}], created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
+            {id: 1, number: "ORD-000001", customer_id: 1, status: "paid", payment_status: "paid", discount_percent: 10, currency: "toman", notes: null, paid_at: isoDaysAgo(2), items: [{id: 1, product_id: 1, period_id: 1, product_name: "CloudPanel Pro", period_label: "ماهانه", cycle: "monthly", duration_days: 30, quantity: 1, unit_price: 150000, license_id: 1, service_id: 1}], created_at: isoDaysAgo(2), updated_at: isoDaysAgo(2)},
+            {id: 2, number: "ORD-000002", customer_id: 4, status: "pending", payment_status: "unpaid", discount_percent: 10, currency: "toman", notes: null, paid_at: null, items: [{id: 1, product_id: 2, period_id: null, product_name: "CRM Suite", period_label: null, cycle: null, duration_days: null, quantity: 2, unit_price: 200000, license_id: null, service_id: null}], created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
         ],
         invoices: [
             {id: 1, kind: "official", number: 1, serial: "OFF-1", order_id: 1, customer_id: 1, status: "paid", subtotal: 150000, discount_amount: 15000, vat_percent: 10, vat_amount: 13500, total: 148500, currency: "toman", seller: {name: "فروشنده نمونه", economic_code: "", national_id: "", register_number: "", province: "تهران", county: "تهران", city: "تهران", address: "", postal_code: "", phone: ""}, buyer: {name: "علی رضایی", customer_type: "natural", province: "تهران", county: "تهران", city: "تهران", address: "تهران، خیابان ولیعصر، پلاک ۱۲", economic_code: null, postal_code: "1234567890", national_id: "0012345679", register_number: null, phone: "09123456789", email: "ali@example.com"}, notes: null, validity_days: null, due_date: null, paid_at: isoDaysAgo(2), amount_in_words: "", items: [{id: 1, description: "CloudPanel Pro — ماهانه", quantity: 1, unit_price: 150000, discount_amount: 15000, vat_amount: 13500, total: 148500, line_total: 150000}], created_at: isoDaysAgo(2), updated_at: isoDaysAgo(2)},
@@ -485,7 +482,7 @@ function seed() {
         emailLogs: [
             {id: 1, customer_id: 1, recipient: "ali@example.com", subject: "فاکتور OFF-1", body: "", status: "sent", error: null, created_at: isoDaysAgo(2)},
         ],
-        nextCartId: 2, nextOrderId: 3, nextInvoiceId: 3, nextTransactionId: 2,
+        nextOrderId: 3, nextInvoiceId: 3, nextTransactionId: 2,
         nextServiceId: 2, nextEmailLogId: 2,
         nextLicenseId: 9,
         nextUserId: 5,
@@ -1064,7 +1061,7 @@ function loadDb() {
                 if (parsed.settings.customer_sms_pattern === undefined) parsed.settings.customer_sms_pattern = "";
                 if (parsed.settings.customer_sms_pattern_var === undefined) parsed.settings.customer_sms_pattern_var = "";
                 if (parsed.settings.customer_sms_text === undefined) parsed.settings.customer_sms_text = "کد تأیید شماره موبایل شما: %code%";
-                if (!parsed.orders) { parsed.carts = fresh.carts; parsed.orders = fresh.orders; parsed.invoices = fresh.invoices; parsed.transactions = fresh.transactions; parsed.customerServices = fresh.customerServices; parsed.emailLogs = fresh.emailLogs; parsed.nextCartId = fresh.nextCartId; parsed.nextOrderId = fresh.nextOrderId; parsed.nextInvoiceId = fresh.nextInvoiceId; parsed.nextTransactionId = fresh.nextTransactionId; parsed.nextServiceId = fresh.nextServiceId; parsed.nextEmailLogId = fresh.nextEmailLogId; }
+                if (!parsed.orders) { parsed.orders = fresh.orders; parsed.invoices = fresh.invoices; parsed.transactions = fresh.transactions; parsed.customerServices = fresh.customerServices; parsed.emailLogs = fresh.emailLogs; parsed.nextOrderId = fresh.nextOrderId; parsed.nextInvoiceId = fresh.nextInvoiceId; parsed.nextTransactionId = fresh.nextTransactionId; parsed.nextServiceId = fresh.nextServiceId; parsed.nextEmailLogId = fresh.nextEmailLogId; }
                 for (const key of ["vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"]) {
                     if (parsed.settings[key] === undefined) parsed.settings[key] = fresh.settings[key];
                 }
@@ -2522,8 +2519,29 @@ export async function mockRequest(method, endpoint, body) {
 
     // ---- Product groups -----------------------------------------------------
     if (parts[0] === "product-groups") {
+        const publicProductGroup = (g) => {
+            const inGroup = db.products.filter((pr) => pr.group_id === g.id);
+            const activeCount = inGroup.filter((pr) => pr.status === "active").length;
+            return {...g, product_count: inGroup.length,
+                active_product_count: activeCount,
+                status: inGroup.length === 0 ? "empty" : (activeCount ? "active" : "inactive")};
+        };
         if (method === "GET" && parts.length === 1) {
-            return paginate([...db.product_groups].sort((a, b) => (a.sort_order - b.sort_order) || a.id - b.id), query);
+            let list = [...db.product_groups].sort((a, b) => (a.sort_order - b.sort_order) || a.id - b.id)
+                .map(publicProductGroup);
+            const search = (query.get("search") || "").trim().toLowerCase();
+            if (search) {
+                list = list.filter((g) => [g.name, g.slug, g.description]
+                    .some((v) => (v || "").toLowerCase().includes(search)));
+            }
+            const statusFilter = query.get("status");
+            if (statusFilter) {
+                if (!["active", "inactive", "empty"].includes(statusFilter)) {
+                    fail(400, `Invalid status: ${statusFilter} (expected one of active, inactive, empty)`);
+                }
+                list = list.filter((g) => g.status === statusFilter);
+            }
+            return paginate(list, query);
         }
         if (method === "POST" && parts.length === 1) {
             requireRole(ADMIN_MANAGER);
@@ -2543,13 +2561,13 @@ export async function mockRequest(method, endpoint, body) {
             };
             db.product_groups.push(created);
             save();
-            return {...created};
+            return publicProductGroup(created);
         }
         if (parts.length === 2 && /^\d+$/.test(parts[1])) {
             const id = Number(parts[1]);
             const group = db.product_groups.find((g) => g.id === id);
             if (!group) fail(404, "Product group not found");
-            if (method === "GET") return {...group};
+            if (method === "GET") return publicProductGroup(group);
             if (method === "PUT") {
                 requireRole(ADMIN_MANAGER);
                 if (body && body.slug && body.slug !== group.slug && db.product_groups.some((g) => g.slug === body.slug)) {
@@ -2557,7 +2575,7 @@ export async function mockRequest(method, endpoint, body) {
                 }
                 Object.assign(group, body || {}, {updated_at: new Date().toISOString()});
                 save();
-                return {...group};
+                return publicProductGroup(group);
             }
             if (method === "DELETE") {
                 requireRole(ADMIN_MANAGER);
@@ -2949,10 +2967,21 @@ export async function mockRequest(method, endpoint, body) {
             const status = effectiveStatus(found);
             if (status === "expired") return failWith("License has expired");
             if (status !== "active") return failWith(`License is ${status}`);
-            if (body && body.domain && found.allowed_domains && found.allowed_domains.length && !found.allowed_domains.includes(body.domain)) {
+            // Product lock toggles win over the global config (ON
+            // enforces even when global is off; OFF disables even
+            // when global is on) — mirrors license_security.py.
+            const lockProduct = found.product_id ? db.products.find((p) => p.id === found.product_id) : null;
+            const sec = db.licenseSecurity || {};
+            const enforceDomain = lockProduct ? lockProduct.lock_domain !== false : sec.enforce_domain_lock !== false;
+            const enforceIp = lockProduct ? lockProduct.lock_ip !== false : sec.enforce_ip_lock !== false;
+            const enforcePath = lockProduct ? lockProduct.lock_install_path !== false : sec.enforce_install_path_lock !== false;
+            if (enforceDomain && body && body.domain && found.allowed_domains && found.allowed_domains.length && !found.allowed_domains.includes(body.domain)) {
                 return failWith("domain not allowed");
             }
-            if (body && body.install_path && found.install_path && found.install_path !== body.install_path) {
+            if (enforceIp && body && body.ip && found.allowed_ips && found.allowed_ips.length && !found.allowed_ips.includes(body.ip)) {
+                return failWith("ip not allowed");
+            }
+            if (enforcePath && body && body.install_path && found.install_path && found.install_path !== body.install_path) {
                 return failWith("install path not allowed");
             }
             return {valid: true, detail: "License is valid", license: publicLicense(found), grace: false, warnings: []};
@@ -6589,12 +6618,12 @@ export async function mockRequest(method, endpoint, body) {
         }
     }
 
-    // ---- Finance (2026-12-15): carts/orders/invoices/transactions/reports
-    if (["carts", "orders", "invoices", "transactions", "financial-reports", "customer-services", "email-logs"].includes(parts[0])) {
+    // ---- Finance (2026-12-15): orders/invoices/transactions/reports
+    if (["orders", "invoices", "transactions", "financial-reports", "customer-services", "email-logs"].includes(parts[0])) {
         if (!Array.isArray(db.orders)) {
             const fresh = seed();
-            for (const key of ["carts", "orders", "invoices", "transactions", "customerServices", "emailLogs",
-                "nextCartId", "nextOrderId", "nextInvoiceId", "nextTransactionId", "nextServiceId", "nextEmailLogId"]) {
+            for (const key of ["orders", "invoices", "transactions", "customerServices", "emailLogs",
+                "nextOrderId", "nextInvoiceId", "nextTransactionId", "nextServiceId", "nextEmailLogId"]) {
                 db[key] = fresh[key];
             }
         }
@@ -6669,9 +6698,8 @@ export async function mockRequest(method, endpoint, body) {
             return order;
         };
 
-        if (parts[0] === "carts" || parts[0] === "orders") {
-            const isOrder = parts[0] === "orders";
-            const collection = isOrder ? db.orders : db.carts;
+        if (parts[0] === "orders") {
+            const collection = db.orders;
             if (method === "GET" && parts.length === 1) {
                 requirePermission("orders:read");
                 let list = [...collection].sort((a, b) => b.id - a.id);
@@ -6688,27 +6716,26 @@ export async function mockRequest(method, endpoint, body) {
             if (method === "POST" && parts.length === 1) {
                 requirePermission("orders:create");
                 const items = resolveItems(body && body.items);
-                if (isOrder && items.length === 0) fail(400, "سفارش باید حداقل یک قلم داشته باشد.");
+                if (items.length === 0) fail(400, "سفارش باید حداقل یک قلم داشته باشد.");
                 const row = {
-                    id: isOrder ? db.nextOrderId++ : db.nextCartId++,
+                    id: db.nextOrderId++,
                     customer_id: body.customer_id, items,
                     discount_percent: body.discount_percent != null
                         ? Number(body.discount_percent) : groupDiscount(body.customer_id),
                     notes: body.notes || null, currency: db.settings.system_currency || "toman",
-                    status: isOrder ? (body.status || "pending") : "open",
-                    payment_status: "unpaid", paid_at: null, cart_id: null,
-                    converted_order_id: null,
+                    status: body.status || "pending",
+                    payment_status: "unpaid", paid_at: null,
                     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
                 };
-                if (isOrder) row.number = `ORD-${String(row.id).padStart(6, "0")}`;
+                row.number = `ORD-${String(row.id).padStart(6, "0")}`;
                 collection.push(row);
-                if (isOrder && ["paid", "active", "completed"].includes(row.status)) markPaid(row);
-                logAudit(isOrder ? "order.create" : "cart.create", parts[0].slice(0, -1), row.id, {});
+                if (["paid", "active", "completed"].includes(row.status)) markPaid(row);
+                logAudit("order.create", "order", row.id, {});
                 save();
                 return withTotals(row);
             }
             const row = collection.find((r) => r.id === Number(parts[1]));
-            if (!row) fail(404, isOrder ? "سفارش یافت نشد." : "سبد خرید یافت نشد.");
+            if (!row) fail(404, "سفارش یافت نشد.");
             if (method === "GET" && parts.length === 2) {
                 requirePermission("orders:read");
                 return withTotals(row);
@@ -6720,7 +6747,7 @@ export async function mockRequest(method, endpoint, body) {
                 if (body && "notes" in body) row.notes = body.notes;
                 if (body && body.customer_id) row.customer_id = body.customer_id;
                 row.updated_at = new Date().toISOString();
-                if (isOrder && body && body.status) {
+                if (body && body.status) {
                     if (["paid", "active", "completed"].includes(body.status)) markPaid(row);
                     row.status = body.status;
                 }
@@ -6734,31 +6761,13 @@ export async function mockRequest(method, endpoint, body) {
                 save();
                 return {message: "Deleted successfully"};
             }
-            if (method === "POST" && parts[2] === "convert" && !isOrder) {
-                requirePermission("orders:create");
-                if (row.status === "converted") fail(400, "این سبد قبلاً به سفارش تبدیل شده است.");
-                const order = {
-                    id: db.nextOrderId++, number: "", customer_id: row.customer_id,
-                    cart_id: row.id, items: resolveItems(row.items),
-                    discount_percent: row.discount_percent, notes: row.notes,
-                    currency: db.settings.system_currency || "toman",
-                    status: "pending", payment_status: "unpaid", paid_at: null,
-                    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-                };
-                order.number = `ORD-${String(order.id).padStart(6, "0")}`;
-                db.orders.push(order);
-                row.status = "converted";
-                row.converted_order_id = order.id;
-                save();
-                return withTotals(order);
-            }
-            if (method === "POST" && parts[2] === "mark-paid" && isOrder) {
+            if (method === "POST" && parts[2] === "mark-paid") {
                 requirePermission("orders:update");
                 markPaid(row);
                 save();
                 return withTotals(row);
             }
-            if (method === "POST" && parts[2] === "cancel" && isOrder) {
+            if (method === "POST" && parts[2] === "cancel") {
                 requirePermission("orders:update");
                 row.status = "cancelled";
                 save();
@@ -6800,10 +6809,10 @@ export async function mockRequest(method, endpoint, body) {
                 if (!customer) fail(404, "کاربر یافت نشد.");
                 if (kind === "official") {
                     const group = (db.customer_groups || []).find((g) => g.id === customer.group_id);
+                    // Any level OFF disables (global OR group OR user).
                     const allowed = db.settings.official_invoice_enabled !== "off"
-                        && (customer.official_invoice_allowed != null
-                            ? customer.official_invoice_allowed
-                            : (!group || group.official_invoice_allowed !== false));
+                        && customer.official_invoice_allowed !== false
+                        && (!group || group.official_invoice_allowed !== false);
                     if (!allowed) fail(403, "صدور فاکتور رسمی برای این کاربر غیرفعال است.");
                 }
                 const rawItems = body && body.items ? resolveItems(body.items)
@@ -7007,7 +7016,7 @@ export async function mockRequest(method, endpoint, body) {
     if (parts[0] === "customers") {
         if (!Array.isArray(db.customers)) { const fresh = seed(); db.customers = fresh.customers; db.customer_groups = fresh.customer_groups; db.nextCustomerId = fresh.nextCustomerId; db.nextCustomerGroupId = fresh.nextCustomerGroupId; }
         const publicCustomer = (c) => {
-            const { _otp_code, _email_code, _totp_secret, ...rest } = c;
+            const { _otp_code, _email_code, _email_token, _totp_secret, ...rest } = c;
             const group = (db.customer_groups || []).find((g) => g.id === c.group_id);
             let age = null;
             if (c.birth_date) {
@@ -7070,7 +7079,13 @@ export async function mockRequest(method, endpoint, body) {
             if (!customer.customer_type) customer.customer_type = "natural";
             const companyFields = ["legal_national_code", "economic_code", "company_name", "company_register_number", "company_register_date", "company_registration_unit", "company_type", "company_state", "company_address", "company_total_stock", "company_signature_authority", "company_province", "company_city", "company_postal_code", "company_checked_at"];
             if (customer.customer_type === "legal") {
+                const priorCode = customer.legal_national_code;
+                const priorState = customer.company_state;
+                const priorCheckedAt = customer.company_checked_at;
                 for (const field of companyFields) {
+                    // State + checked-at are lookup provenance, never
+                    // taken from the request body (backend parity).
+                    if (field === "company_state" || field === "company_checked_at") continue;
                     if (field in data) customer[field] = data[field] === "" ? null : data[field];
                 }
                 if (customer.legal_national_code) customer.legal_national_code = String(customer.legal_national_code).replace(/[\s-]/g, "");
@@ -7079,6 +7094,17 @@ export async function mockRequest(method, endpoint, body) {
                 if (!/^\d{11}$/.test(customer.legal_national_code)) fail(400, "شناسه ملی شرکت معتبر نیست.");
                 if (!customer.economic_code) fail(400, "شناسه مالیاتی شرکت (کد اقتصادی) الزامی است.");
                 if (!customer.company_name) fail(400, "نام شرکت الزامی است؛ ابتدا استعلام اطلاعات حقوقی را انجام دهید.");
+                const lookups = (db.legal_lookups || []).filter((l) => l.code === customer.legal_national_code);
+                const latest = lookups[lookups.length - 1];
+                if (latest) {
+                    customer.company_state = latest.state;
+                    customer.company_checked_at = latest.checked_at;
+                } else if (!creating && priorCode === customer.legal_national_code && priorCheckedAt && priorState) {
+                    customer.company_state = priorState;
+                    customer.company_checked_at = priorCheckedAt;
+                } else {
+                    fail(400, "برای این شرکت استعلام اطلاعات حقوقی ثبت نشده است؛ ابتدا استعلام را انجام دهید. وضعیت شرکت فقط از نتیجه استعلام ثبت می‌شود و دستی قابل ثبت نیست.");
+                }
                 if (!customer.company_state) fail(400, "وضعیت شرکت مشخص نیست؛ ابتدا استعلام اطلاعات حقوقی را انجام دهید.");
                 if (String(customer.company_state).trim() !== "فعال") fail(400, `وضعیت شرکت «فعال» نیست (وضعیت فعلی: ${customer.company_state})؛ ثبت کاربر حقوقی برای شرکت غیرفعال ممکن نیست.`);
             } else {
@@ -7149,6 +7175,19 @@ export async function mockRequest(method, endpoint, body) {
                 address: "تهران، خیابان ولیعصر، پلاک ۱۲، طبقه ۳",
             }, track_id: "demo-postal"};
         }
+        if (method === "POST" && barePath === "/customers/email/confirm-token") {
+            requirePermission("customers:verify");
+            const token = String((body && body.code) || "");
+            const customer = db.customers.find((c) => c._email_token && c._email_token === token);
+            if (!customer) fail(400, "لینک تأیید ایمیل معتبر نیست یا قبلاً استفاده شده است.");
+            delete customer._email_code;
+            delete customer._email_token;
+            customer.email_verified = true;
+            customer.email_verified_at = new Date().toISOString();
+            logAudit("customer.email_verify", "customer", customer.id, {method: "token_link"});
+            save();
+            return {customer: publicCustomer(customer)};
+        }
         if (method === "POST" && barePath === "/customers/legal-lookup") {
             if (!userHasPermission("customers:create") && !userHasPermission("customers:update")) {
                 fail(403, "Permission 'customers:create' or 'customers:update' required");
@@ -7159,6 +7198,8 @@ export async function mockRequest(method, endpoint, body) {
             }
             const code = String((body && body.legal_national_code) || "").replace(/[\s-]/g, "");
             if (!/^\d{11}$/.test(code)) fail(400, "شناسه ملی شرکت معتبر نیست.");
+            if (!Array.isArray(db.legal_lookups)) db.legal_lookups = [];
+            db.legal_lookups.push({code, state: "فعال", checked_at: new Date().toISOString()});
             logAudit("customer.legal_lookup", "customer", null, {});
             save();
             return {company: {
@@ -7323,6 +7364,7 @@ export async function mockRequest(method, endpoint, body) {
                 requirePermission("customers:verify");
                 if (!customer.email) fail(400, "برای این کاربر ایمیلی ثبت نشده است.");
                 customer._email_code = "123456";
+                customer._email_token = `demo-email-token-${customer.id}`;
                 logAudit("customer.email_verify_send", "customer", customer.id, {});
                 save();
                 return {sent: true, expires_in: 86400};

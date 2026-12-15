@@ -12,6 +12,48 @@ import EmptyState from "../components/EmptyState";
 import "../styles/Finance.css";
 import {Plus} from "lucide-react";
 
+/** Demo-mode invoice PDF: the static demo has no backend to render
+ * the official PDF, so generate a small valid PDF client-side from
+ * the invoice row instead of fetch()-ing a dead API URL. Exported
+ * for the Jest test. */
+export function buildDemoInvoicePdf(invoice) {
+    const esc = (value) => String(value == null ? "" : value)
+        .replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)")
+        .replace(/[^\x20-\x7E]/g, "?");
+    const lines = [
+        `Invoice ${esc(invoice && invoice.serial)}`,
+        `Kind: ${esc(invoice && invoice.kind)}`,
+        `Status: ${esc(invoice && invoice.status)}`,
+        `Customer: ${esc(invoice && invoice.customer_name)}`,
+        `Total: ${esc(invoice && invoice.total)} ${esc(invoice && invoice.currency)}`,
+        "Demo invoice - generated in the browser (no backend).",
+    ];
+    const stream = ["BT /F1 16 Tf 56 780 Td",
+        ...lines.flatMap((line, i) => [
+            ...(i ? ["0 -26 Td"] : []), `(${line}) Tj`]),
+        "ET"].join("\n");
+    const objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            + "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets = [];
+    objects.forEach((body, i) => {
+        offsets.push(pdf.length);
+        pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+        + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")
+        + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n`
+        + `startxref\n${xref}\n%%EOF`;
+    return new Blob([pdf], {type: "application/pdf"});
+}
+
 export function useCurrency() {
     const [currency, setCurrency] = useState("toman");
     useEffect(() => {
@@ -205,18 +247,15 @@ function useFinanceList(path) {
     return {rows, loading, reload};
 }
 
-/* ---------------- Orders + Carts (shared editor) ---------------- */
+/* ---------------- Orders ---------------- */
 
-function OrderCartPage({kind}) {
-    const isOrder = kind === "orders";
+function OrdersPage() {
     const {t, lang} = useLanguage();
     const {toast} = useToast();
     const currency = useCurrency();
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState("");
-    const path = isOrder
-        ? `/orders?skip=0&limit=50${search ? `&search=${encodeURIComponent(search)}` : ""}${status ? `&status=${status}` : ""}`
-        : `/carts?skip=0&limit=50${status ? `&status=${status}` : ""}`;
+    const path = `/orders?skip=0&limit=50${search ? `&search=${encodeURIComponent(search)}` : ""}${status ? `&status=${status}` : ""}`;
     const {rows, loading, reload} = useFinanceList(path);
     const [showForm, setShowForm] = useState(false);
     const [editing, setEditing] = useState(null);
@@ -247,8 +286,8 @@ function OrderCartPage({kind}) {
         const payload = {customer_id: customer.id, items: cleanItems(items),
             discount_percent: Number(discount) || 0, notes: notes || null};
         try {
-            if (editing) await put(`/${kind}/${editing.id}`, payload);
-            else await post(`/${kind}`, payload);
+            if (editing) await put(`/orders/${editing.id}`, payload);
+            else await post("/orders", payload);
             toast.success(editing ? t("finance.updated") : t("finance.created"));
             setShowForm(false); reload();
         } catch (err) { toast.error(err.message || t("common.error")); }
@@ -257,38 +296,36 @@ function OrderCartPage({kind}) {
         try { await fn(); if (message) toast.success(message); reload(); }
         catch (err) { toast.error(err.message || t("common.error")); }
     };
-    const statuses = isOrder
-        ? ["pending", "paid", "active", "completed", "cancelled", "refunded"]
-        : ["open", "converted", "abandoned"];
+    const statuses = ["pending", "paid", "active", "completed", "cancelled", "refunded"];
 
     return (
         <div className="finance-container page-enter">
-            <h1 className="gradient-text">{t(isOrder ? "orders.title" : "carts.title")}</h1>
-            <p className="finance-subtitle">{t(isOrder ? "orders.subtitle" : "carts.subtitle")}</p>
+            <h1 className="gradient-text">{t("orders.title")}</h1>
+            <p className="finance-subtitle">{t("orders.subtitle")}</p>
             <div className="toolbar">
-                {canCreate && <button onClick={openCreate}><Plus size={16} />{t(isOrder ? "orders.create" : "carts.create")}</button>}
+                {canCreate && <button onClick={openCreate}><Plus size={16} />{t("orders.create")}</button>}
             </div>
             <div className="finance-filters">
-                {isOrder && <input type="search" value={search} placeholder={t("finance.search")}
-                    onChange={(e) => setSearch(e.target.value)} />}
+                <input type="search" value={search} placeholder={t("finance.search")}
+                    onChange={(e) => setSearch(e.target.value)} />
                 <select value={status} onChange={(e) => setStatus(e.target.value)}>
                     <option value="">{t("finance.all")}</option>
-                    {statuses.map((s) => <option key={s} value={s}>{t(`${kind}.status.${s}`)}</option>)}
+                    {statuses.map((s) => <option key={s} value={s}>{t(`orders.status.${s}`)}</option>)}
                 </select>
             </div>
             {loading ? <p className="dashboard-empty">{t("common.loading")}</p>
-                : rows.length === 0 ? <EmptyState title={t(isOrder ? "orders.noOrders" : "carts.noCarts")} />
+                : rows.length === 0 ? <EmptyState title={t("orders.noOrders")} />
                 : (
                 <ul className="finance-list">
                     {rows.map((row) => (
                         <li key={row.id} className="finance-row glass-card">
                             <span className="finance-row-main">
                                 <span className="finance-row-title">
-                                    {isOrder ? row.number : `#${formatAmount(row.id, lang)}`} · {row.customer_name || "—"}
+                                    {row.number} · {row.customer_name || "—"}
                                 </span>
                                 <span className="finance-meta">
-                                    {t(`${kind}.status.${row.status}`)}
-                                    {isOrder ? ` · ${row.payment_status === "paid" ? t("orders.paid") : t("orders.unpaid")}` : ""}
+                                    {t(`orders.status.${row.status}`)}
+                                    {` · ${row.payment_status === "paid" ? t("orders.paid") : t("orders.unpaid")}`}
                                     {` · ${formatPrice(row.total, row.currency || currency, lang, t)}`}
                                     {` · ${formatDate(row.created_at, lang)}`}
                                 </span>
@@ -296,17 +333,14 @@ function OrderCartPage({kind}) {
                             <span className="finance-actions">
                                 <button type="button" className="btn-ghost" onClick={() => setDetail(row)}>{t("finance.details")}</button>
                                 {canUpdate && <button type="button" className="btn-ghost" onClick={() => openEdit(row)}>{t("common.edit")}</button>}
-                                {isOrder && canUpdate && row.payment_status !== "paid" && row.status !== "cancelled" && (
+                                {canUpdate && row.payment_status !== "paid" && row.status !== "cancelled" && (
                                     <button type="button" onClick={() => act(() => post(`/orders/${row.id}/mark-paid`), t("orders.paid"))}>{t("orders.markPaid")}</button>
                                 )}
-                                {isOrder && canUpdate && row.status !== "cancelled" && (
+                                {canUpdate && row.status !== "cancelled" && (
                                     <button type="button" className="btn-ghost" onClick={() => act(() => post(`/orders/${row.id}/cancel`), t("finance.updated"))}>{t("orders.cancel")}</button>
                                 )}
-                                {isOrder && hasPermission("invoices:create") && (
+                                {hasPermission("invoices:create") && (
                                     <button type="button" className="btn-ghost" onClick={() => setInvoiceKind(row)}>{t("orders.issueInvoice")}</button>
-                                )}
-                                {!isOrder && canCreate && row.status === "open" && (
-                                    <button type="button" onClick={() => act(() => post(`/carts/${row.id}/convert`), t("finance.created"))}>{t("carts.convert")}</button>
                                 )}
                                 {canDelete && <button type="button" className="btn-ghost" onClick={() => setPendingDelete(row.id)}>{t("common.delete")}</button>}
                             </span>
@@ -315,7 +349,7 @@ function OrderCartPage({kind}) {
                 </ul>
             )}
             <Modal open={showForm} wide
-                title={editing ? t(isOrder ? "orders.edit" : "carts.edit") : t(isOrder ? "orders.create" : "carts.create")}
+                title={editing ? t("orders.edit") : t("orders.create")}
                 onClose={() => setShowForm(false)}>
                 <div className="finance-form">
                     <CustomerSelector value={customer} onChange={setCustomer}
@@ -367,14 +401,13 @@ function OrderCartPage({kind}) {
             </Modal>
             <ConfirmModal open={pendingDelete !== null} message={t("finance.confirmDelete")}
                 confirmLabel={t("common.delete")}
-                onConfirm={() => { const id = pendingDelete; setPendingDelete(null); act(() => del(`/${kind}/${id}`), t("finance.deleted")); }}
+                onConfirm={() => { const id = pendingDelete; setPendingDelete(null); act(() => del(`/orders/${id}`), t("finance.deleted")); }}
                 onCancel={() => setPendingDelete(null)} />
         </div>
     );
 }
 
-export function Orders() { return <OrderCartPage kind="orders" />; }
-export function Carts() { return <OrderCartPage kind="carts" />; }
+export function Orders() { return <OrdersPage />; }
 
 /* ---------------- Invoices ---------------- */
 
@@ -406,8 +439,12 @@ export function InvoicePrintView({invoice, settings}) {
                     <div>{t("finance.date")}: {formatDate(invoice.created_at, lang)}</div>
                 </div>
                 <h2>{t(`invoices.kind.${invoice.kind}`)}</h2>
-                {settings && settings.logo_url && settings.logo_url !== "./logo.svg"
-                    ? <img className="invoice-logo" src={settings.logo_url} alt="" /> : <span />}
+                {settings && (settings.logo_url || settings.logo_url_light)
+                    ? <img className="invoice-logo" alt=""
+                        src={(settings.logo_url && settings.logo_url !== "./logo.svg")
+                            ? settings.logo_url
+                            : `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/logo.svg`} />
+                    : <span />}
             </div>
             {party(t("invoices.seller"), seller)}
             {party(t("invoices.buyer"), buyer)}
@@ -481,13 +518,21 @@ export function Invoices() {
     };
     const downloadPdf = async (invoice) => {
         try {
-            const token = localStorage.getItem("token");
-            const {API_BASE_URL} = await import("../config");
-            const response = await fetch(`${API_BASE_URL}/invoices/${invoice.id}/pdf`, {
-                headers: token ? {Authorization: `Bearer ${token}`} : {},
-            });
-            if (!response.ok) throw new Error(t("common.error"));
-            const blob = await response.blob();
+            let blob;
+            // Demo build: no backend PDF endpoint exists — generate
+            // the PDF in the browser (build-time literal so the
+            // branch folds away in production builds).
+            if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
+                blob = buildDemoInvoicePdf(invoice);
+            } else {
+                const token = localStorage.getItem("token");
+                const {API_BASE_URL} = await import("../config");
+                const response = await fetch(`${API_BASE_URL}/invoices/${invoice.id}/pdf`, {
+                    headers: token ? {Authorization: `Bearer ${token}`} : {},
+                });
+                if (!response.ok) throw new Error(t("common.error"));
+                blob = await response.blob();
+            }
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.href = url; link.download = `${invoice.serial}.pdf`; link.click();

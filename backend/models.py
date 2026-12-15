@@ -879,7 +879,7 @@ class CustomerGroup(Base):
         String(255), unique=True, index=True, nullable=False
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Finance round (2026-12-15): group discount % applied to carts/
+    # Finance round (2026-12-15): group discount % applied to
     # orders, and whether members may receive an official invoice.
     discount_percent: Mapped[float] = mapped_column(
         Float, default=0, nullable=False)
@@ -1298,61 +1298,10 @@ class TicketAttachment(Base):
     )
 
 
-# --- Finance: carts / orders / services / invoices / transactions ---------
+# --- Finance: orders / services / invoices / transactions ------------------
 # (Reza 2026-12-15, domain D) Admin-only, manual payment, no gateway.
 # Money is whole amounts in the system currency (toman/rial), BigInteger.
 # New tables: create_all() creates them on existing installs too.
-
-
-class Cart(Base):
-    """An admin-built cart for one customer; converts to an Order."""
-
-    __tablename__ = "carts"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    customer_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("customers.id", ondelete="CASCADE"),
-        nullable=False, index=True)
-    status: Mapped[str] = mapped_column(
-        String(32), default="open", nullable=False, index=True)
-    discount_percent: Mapped[float] = mapped_column(
-        Float, default=0, nullable=False)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    converted_order_id: Mapped[int | None] = mapped_column(
-        Integer, nullable=True)
-    created_by_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
-
-    customer: Mapped["Customer"] = relationship("Customer")
-    items: Mapped[list["CartItem"]] = relationship(
-        "CartItem", back_populates="cart", cascade="all, delete-orphan")
-
-
-class CartItem(Base):
-    __tablename__ = "cart_items"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    cart_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("carts.id", ondelete="CASCADE"),
-        nullable=False, index=True)
-    product_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
-    period_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("product_periods.id", ondelete="SET NULL"),
-        nullable=True)
-    # Snapshots: the cart/order stays correct if the product changes.
-    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    period_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    cycle: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    duration_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
-    unit_price: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
-
-    cart: Mapped["Cart"] = relationship("Cart", back_populates="items")
 
 
 class Order(Base):
@@ -1366,8 +1315,6 @@ class Order(Base):
     customer_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("customers.id", ondelete="CASCADE"),
         nullable=False, index=True)
-    cart_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("carts.id", ondelete="SET NULL"), nullable=True)
     status: Mapped[str] = mapped_column(
         String(32), default="pending", nullable=False, index=True)
     payment_status: Mapped[str] = mapped_column(

@@ -1,6 +1,6 @@
 """Product group routes (v2.2; JWT; writes need products:write)."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -22,10 +22,18 @@ _write = require_permission("products:write")
 
 @router.get("", response_model=list[ProductGroupResponse])
 def list_groups(
+    search: str | None = Query(None),
+    status: str | None = Query(
+        None, description="Derived status: active (has an active "
+                          "product) / inactive / empty"),
     db: Session = Depends(get_db),
     _current_user=Depends(get_current_user),
 ):
-    return [group_service.serialize_group(g) for g in group_service.list_groups(db)]
+    return [
+        group_service.serialize_group(group, total, active)
+        for group, total, active in group_service.list_groups(
+            db, search=search, status=status)
+    ]
 
 
 @router.post("", response_model=ProductGroupResponse, status_code=201)
@@ -39,7 +47,7 @@ def create_group(
         db, current_user.email, "product_group.create", "product_group", group.id,
         {"slug": group.slug, "name": group.name},
     )
-    return group_service.serialize_group(group)
+    return group_service.serialize_group_with_counts(db, group)
 
 
 @router.get("/{group_id}", response_model=ProductGroupResponse)
@@ -48,7 +56,8 @@ def get_group(
     db: Session = Depends(get_db),
     _current_user=Depends(get_current_user),
 ):
-    return group_service.serialize_group(group_service.get_group(group_id, db))
+    return group_service.serialize_group_with_counts(
+        db, group_service.get_group(group_id, db))
 
 
 @router.put("/{group_id}", response_model=ProductGroupResponse)
@@ -63,7 +72,7 @@ def update_group(
         db, current_user.email, "product_group.update", "product_group", group.id,
         {"slug": group.slug},
     )
-    return group_service.serialize_group(group)
+    return group_service.serialize_group_with_counts(db, group)
 
 
 @router.delete("/{group_id}", response_model=MessageResponse)

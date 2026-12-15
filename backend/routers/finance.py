@@ -1,6 +1,6 @@
 """Finance routes (Reza 2026-12-15, domain D) — admin only.
 
-Mounts: /api/carts, /api/orders, /api/invoices, /api/transactions,
+Mounts: /api/orders, /api/invoices, /api/transactions,
 /api/financial-reports, /api/customer-services, /api/email-logs.
 Categorized permissions, default none. Manual payment only.
 Every mutation is audit-logged.
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Customer, CustomerService, EmailLog, Invoice, Order, User
 from schemas import (
-    CartCreateRequest, CartUpdateRequest, InvoiceCreateRequest,
+    InvoiceCreateRequest,
     InvoiceUpdateRequest, MessageResponse, OrderCreateRequest,
     OrderUpdateRequest, TransactionCreateRequest,
 )
@@ -22,7 +22,6 @@ from services.mail import send_mail_detailed
 from utils.pagination import Pagination, pagination_params
 from utils.permissions import require_permission
 
-carts_router = APIRouter()
 orders_router = APIRouter()
 invoices_router = APIRouter()
 transactions_router = APIRouter()
@@ -36,69 +35,6 @@ def _page(response, query, page):
     rows = query.offset(page.skip).limit(page.limit).all()
     response.headers["X-Total-Count"] = str(total)
     return rows
-
-
-# --- Carts ---------------------------------------------------------------------
-
-@carts_router.get("")
-def list_carts(response: Response, customer_id: int | None = Query(None),
-               status: str | None = Query(None),
-               page: Pagination = Depends(pagination_params),
-               db: Session = Depends(get_db),
-               _u: User = Depends(require_permission("orders:read"))):
-    from models import Cart
-    query = db.query(Cart)
-    if customer_id:
-        query = query.filter(Cart.customer_id == customer_id)
-    if status:
-        query = query.filter(Cart.status == status)
-    rows = _page(response, query.order_by(Cart.id.desc()), page)
-    return [fin.cart_dict(c) for c in rows]
-
-
-@carts_router.post("", status_code=201)
-def create_cart(request: CartCreateRequest, db: Session = Depends(get_db),
-                user: User = Depends(require_permission("orders:create"))):
-    cart = fin.create_cart(db, request.model_dump(), actor_id=user.id)
-    log_audit(db, user.email, "cart.create", "cart", cart.id,
-              {"customer_id": cart.customer_id})
-    return fin.cart_dict(cart)
-
-
-@carts_router.get("/{cart_id}")
-def get_cart(cart_id: int, db: Session = Depends(get_db),
-             _u: User = Depends(require_permission("orders:read"))):
-    from models import Cart
-    cart = db.get(Cart, cart_id)
-    if cart is None:
-        raise fin._not_found("سبد خرید یافت نشد.")
-    return fin.cart_dict(cart)
-
-
-@carts_router.put("/{cart_id}")
-def update_cart(cart_id: int, request: CartUpdateRequest,
-                db: Session = Depends(get_db),
-                user: User = Depends(require_permission("orders:update"))):
-    cart = fin.update_cart(db, cart_id, request.model_dump(exclude_unset=True))
-    log_audit(db, user.email, "cart.update", "cart", cart_id, {})
-    return fin.cart_dict(cart)
-
-
-@carts_router.delete("/{cart_id}", response_model=MessageResponse)
-def delete_cart(cart_id: int, db: Session = Depends(get_db),
-                user: User = Depends(require_permission("orders:delete"))):
-    fin.delete_cart(db, cart_id)
-    log_audit(db, user.email, "cart.delete", "cart", cart_id, {})
-    return {"message": "Cart deleted successfully"}
-
-
-@carts_router.post("/{cart_id}/convert", status_code=201)
-def convert_cart(cart_id: int, db: Session = Depends(get_db),
-                 user: User = Depends(require_permission("orders:create"))):
-    order = fin.convert_cart(db, cart_id, actor_id=user.id)
-    log_audit(db, user.email, "cart.convert", "order", order.id,
-              {"cart_id": cart_id, "number": order.number})
-    return fin.order_dict(order)
 
 
 # --- Orders ----------------------------------------------------------------------

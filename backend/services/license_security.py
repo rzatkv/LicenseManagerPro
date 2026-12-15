@@ -89,11 +89,13 @@ def set_license_security_config(db: Session, raw: dict) -> dict:
 def effective_license_security(db: Session, product=None) -> dict:
     """Global config merged with a product's overrides (if any).
 
-    The per-product lock toggles (2026-12-15) are opt-outs: a toggle
-    switched OFF disables that lock for this product whatever the
-    global config/overrides say; a toggle left ON follows the global
-    config and overrides exactly as before (so existing products keep
-    their historical behaviour after the upgrade)."""
+    The per-product lock toggles (2026-12-15) WIN over the global
+    config and the product's own security_overrides: a toggle ON
+    enforces that lock even when the global switch is off, and a
+    toggle OFF disables it even when the global switch is on. The
+    product setting is the specific decision; the global config only
+    governs products/licenses with no product toggle (and the other
+    keys: strictness, activation limit, missing-lock behaviour)."""
     cfg = get_license_security_config(db)
     if product is not None and getattr(product, "security_overrides", None):
         try:
@@ -103,10 +105,12 @@ def effective_license_security(db: Session, product=None) -> dict:
         if isinstance(overrides, dict):
             cfg = _clean({**cfg, **overrides})
     if product is not None:
-        if getattr(product, "lock_ip", True) is False:
-            cfg["enforce_ip_lock"] = False
-        if getattr(product, "lock_domain", True) is False:
-            cfg["enforce_domain_lock"] = False
-        if getattr(product, "lock_install_path", True) is False:
-            cfg["enforce_install_path_lock"] = False
+        for attr, key in (
+            ("lock_ip", "enforce_ip_lock"),
+            ("lock_domain", "enforce_domain_lock"),
+            ("lock_install_path", "enforce_install_path_lock"),
+        ):
+            value = getattr(product, attr, None)
+            if value is not None:
+                cfg[key] = bool(value)
     return cfg

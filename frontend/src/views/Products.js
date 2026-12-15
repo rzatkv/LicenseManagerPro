@@ -659,7 +659,7 @@ function Products() {
         <div className="filter-container">
           <label htmlFor="period-filter">{t("products.periodPresence")}:</label>
           <select id="period-filter" value={periodFilter} onChange={(e) => { setPeriodFilter(e.target.value); setPage(1); }}>
-            <option value="">{t("licenses.all")}</option>
+            <option value="">{t("products.allPeriods")}</option>
             <option value="true">{t("products.withPeriods")}</option>
             <option value="false">{t("products.withoutPeriods")}</option>
           </select>

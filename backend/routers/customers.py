@@ -356,6 +356,22 @@ def confirm_mobile_otp(
 
 # --- Email verification --------------------------------------------------------
 
+@router.post("/email/confirm-token")
+def confirm_email_token(
+    request: CustomerCodeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("customers:verify")),
+):
+    """The emailed verification link lands on
+    /admin/customers?email_token=…; the page posts the token here
+    (the link carries no customer id) and the matching customer's
+    email is verified."""
+    result = customer_service.confirm_email_token(db, request.code)
+    _audit(db, current_user, "customer.email_verify",
+           result["customer"]["id"], {"method": "token_link"})
+    return result
+
+
 @router.post("/{customer_id}/email/send")
 def send_email_verification(
     customer_id: int,

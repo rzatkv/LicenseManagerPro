@@ -1,5 +1,5 @@
 "use client";
-import React, {useState, useEffect, useMemo} from "react";
+import React, {useState, useEffect, useMemo, useRef} from "react";
 import Link from "next/link";
 import {get, getList, post, put, del} from "../utils/api";
 import {useLanguage} from "../i18n";
@@ -143,6 +143,30 @@ function Customers() {
     },
   );
 
+  // Email verification link: /admin/customers?email_token=… (the
+  // link emailed by POST /customers/{id}/email/send). Confirm the
+  // token once, strip it from the URL so a refresh/bookmark cannot
+  // replay it, and refresh the list so the verified badge updates.
+  const emailTokenHandled = useRef(false);
+  useEffect(() => {
+    if (emailTokenHandled.current) return;
+    let token = null;
+    try {
+      token = new URLSearchParams(window.location.search).get("email_token");
+    } catch (e) { /* no URL (SSR/test) */ }
+    if (!token) return;
+    emailTokenHandled.current = true;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("email_token");
+      window.history.replaceState(null, "", url.toString());
+    } catch (e) { /* stripping is best-effort */ }
+    post("/customers/email/confirm-token", {code: token})
+      .then(() => { toast.success(t("customers.emailVerifyDone")); reload(); })
+      .catch((err) => toast.error(err.message || t("common.error")));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const loadGroups = () => {
     get("/customers/groups")
       .then((data) => setGroups(Array.isArray(data) ? data : []))
@@ -229,7 +253,11 @@ function Customers() {
     if (form.customer_type !== "legal") {
       for (const field of COMPANY_FIELDS) delete payload[field];
     } else {
-      payload.company_checked_at = form.company_checked_at || null;
+      // Company state + check time are lookup provenance: the
+      // backend derives both from the recorded Jibit inquiry and
+      // ignores anything sent, so don't send them at all.
+      delete payload.company_state;
+      delete payload.company_checked_at;
     }
     payload.group_id = form.group_id === "" ? null : Number(form.group_id);
     payload.official_invoice_allowed = form.official_invoice_allowed === ""
@@ -550,7 +578,13 @@ function Customers() {
                   <span className="customers-group-row">
                     <input type="text" inputMode="numeric" dir="ltr" required
                       value={form.legal_national_code}
-                      onChange={(e) => setField("legal_national_code", e.target.value)} />
+                      onChange={(e) => setForm((prev) => ({
+                        ...prev, legal_national_code: e.target.value,
+                        // A different شناسه ملی invalidates the previous
+                        // lookup's state until a fresh lookup runs.
+                        ...(e.target.value.trim() !== (prev.legal_national_code || "").trim()
+                          ? {company_state: "", company_checked_at: ""} : {}),
+                      }))} />
                     <button type="button" className="btn-ghost"
                       disabled={busy === "legal" || !form.legal_national_code.trim()}
                       onClick={handleLegalLookup}>
@@ -560,7 +594,7 @@ function Customers() {
                 </label>
                 {textField("economic_code", "customers.economicCode", {inputMode: "numeric", dir: "ltr", required: true})}
                 {textField("company_name", "customers.companyName", {required: true})}
-                {textField("company_state", "customers.companyState", {required: true})}
+                {textField("company_state", "customers.companyState", {required: true, readOnly: true})}
                 {textField("company_type", "customers.companyType")}
                 {textField("company_register_number", "customers.companyRegisterNumber", {dir: "ltr"})}
                 {textField("company_register_date", "customers.companyRegisterDate", {dir: "ltr"})}

@@ -324,6 +324,7 @@ PRODUCTION_PRUNE_STALE_PATHS=(
     "backend/tests/test_module_keys.py"
     "backend/utils/module_auth.py"
     "frontend/src/app/admin/(protected)/api-keys/page.js"
+    "frontend/src/app/admin/(protected)/carts/page.js"
     "frontend/src/app/admin/(protected)/downloads/page.js"
     "frontend/src/app/admin/(protected)/licenses/page.js"
     "frontend/src/app/api-keys/page.js"
