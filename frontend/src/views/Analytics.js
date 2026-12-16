@@ -62,6 +62,7 @@ const ERROR_KEYS = {
     permission: "analytics.errorPermission",
     quota: "analytics.errorQuota",
     invalid_property: "analytics.errorInvalidProperty",
+    api_not_enabled: "analytics.errorApiNotEnabled",
     upstream: "analytics.errorUpstream",
     oauth_not_configured: "analytics.errorOauthNotConfigured",
     oauth_bad_state: "analytics.errorOauthBadState",
@@ -73,13 +74,18 @@ const ERROR_KEYS = {
 };
 function errorText(err, t) {
     const code = err && err.detail && err.detail.code;
+    let text;
     if (code === "permission" && err.detail.auth_method === "oauth") {
-        return t("analytics.errorPermissionOauth");
+        text = t("analytics.errorPermissionOauth");
+    } else if (code === "permission" && err.detail.auth_method === "service_account") {
+        text = t("analytics.errorPermissionServiceAccount");
+    } else {
+        text = t(ERROR_KEYS[code] || "analytics.loadFailed");
     }
-    if (code === "permission" && err.detail.auth_method === "service_account") {
-        return t("analytics.errorPermissionServiceAccount");
-    }
-    return t(ERROR_KEYS[code] || "analytics.loadFailed");
+    const d = (err && err.detail) || {};
+    const detail = [d.http_status, d.google_status, d.google_reason,
+        d.google_service, d.google_message].filter(Boolean).join(" · ");
+    return detail ? `${text} (${detail})` : text;
 }
 
 function StatCard({label, value, sub, deltaText}) {
@@ -146,6 +152,8 @@ export function AnalyticsSettingsForm({onSaved}) {
     });
     const [saving, setSaving] = useState(false);
     const [testing, setTesting] = useState(false);
+    const [properties, setProperties] = useState([]);
+    const [loadingProperties, setLoadingProperties] = useState(false);
     const ga4FileRef = useRef(null);
     const gscFileRef = useRef(null);
 
@@ -341,6 +349,27 @@ export function AnalyticsSettingsForm({onSaved}) {
         }
     };
 
+    const loadProperties = useCallback(async () => {
+        setLoadingProperties(true);
+        try {
+            const result = await get("/analytics/ga4/properties");
+            setProperties(result.properties || []);
+            const match = (result.properties || []).find((p) => p.measurement_match);
+            if (match) {
+                setForm((prev) => ({...prev, ga4_property_id: match.property_id}));
+            }
+        } catch (err) {
+            toast.error(errorText(err, t));
+        } finally {
+            setLoadingProperties(false);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    useEffect(() => {
+        if (cfg && (cfg.google_oauth_connected || cfg.ga4_configured)) loadProperties();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cfg && cfg.google_oauth_connected, cfg && cfg.ga4_configured]);
+
     const purge = async () => {
         try {
             const result = await post("/analytics/purge", {});
@@ -462,9 +491,33 @@ export function AnalyticsSettingsForm({onSaved}) {
                 <input type="number" min="1" max="3650" value={form.retention_days}
                     onChange={(e) => setForm({...form, retention_days: e.target.value})} />)}
             {field(t("analytics.ga4Property"), t("analytics.ga4PropertyHint"),
-                <input dir="ltr" inputMode="numeric" value={form.ga4_property_id}
-                    aria-invalid={!!propTyped && !propReady && !propIsMeasurement}
-                    onChange={(e) => setForm({...form, ga4_property_id: e.target.value})} />,
+                <span className="analytics-property-picker">
+                    <select value={form.ga4_property_id}
+                        onChange={(e) => setForm({...form, ga4_property_id: e.target.value})}>
+                        <option value="">{t("analytics.propertySelect")}</option>
+                        {properties.map((p) => (
+                            <option key={p.property_id} value={p.property_id}>
+                                {p.display_name} — {num(p.property_id, lang)}
+                                {p.account_display_name ? ` (${p.account_display_name})` : ""}
+                                {p.measurement_match ? ` ✓ ${t("analytics.propertyMeasurementMatch")}` : ""}
+                                {(p.streams || []).map((s) => s.measurement_id).filter(Boolean).length
+                                    ? ` · ${(p.streams || []).map((s) => s.measurement_id).filter(Boolean).join(", ")}` : ""}
+                            </option>
+                        ))}
+                        {form.ga4_property_id
+                            && !properties.some((p) => p.property_id === form.ga4_property_id) && (
+                            <option value={form.ga4_property_id}>{num(form.ga4_property_id, lang)}</option>
+                        )}
+                    </select>
+                    <button type="button" className="analytics-btn"
+                        disabled={loadingProperties} onClick={loadProperties}>
+                        {t("analytics.propertyLoad")}
+                    </button>
+                    <input dir="ltr" inputMode="numeric" value={form.ga4_property_id}
+                        aria-label={t("analytics.ga4Property")}
+                        aria-invalid={!!propTyped && !propReady && !propIsMeasurement}
+                        onChange={(e) => setForm({...form, ga4_property_id: e.target.value})} />
+                </span>,
                 propIsMeasurement
                     ? t("analytics.errorMeasurementInProperty")
                     : propTyped && !/^(properties\/)?\d{4,20}$/.test(propTyped)

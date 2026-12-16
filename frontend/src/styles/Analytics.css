@@ -90,3 +90,5 @@
 .analytics-wizard li.done .analytics-wizard-num { background: rgba(5, 150, 105, 0.16); color: #059669; border-color: transparent; }
 .analytics-field-error { color: #DC2626 !important; font-weight: 600; }
 .analytics-field input[aria-invalid="true"] { border-color: #DC2626; }
+.analytics-property-picker { display: flex; flex-direction: column; gap: 8px; }
+.analytics-property-picker select { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; max-width: 100%; }

@@ -60,6 +60,10 @@ class AnalyticsSettingsRequest(BaseModel):
     # OAuth alternative: client id plain, secret write-only.
     google_oauth_client_id: str | None = Field(default=None, max_length=255)
     google_oauth_client_secret: str | None = Field(default=None, max_length=255)
+    clarity_project_id: str | None = Field(default=None, max_length=32)
+    matomo_url: str | None = Field(default=None, max_length=255)
+    matomo_site_id: str | None = Field(default=None, max_length=16)
+    matomo_token: str | None = Field(default=None, max_length=255)
 
 
 def _rate_limit_collect(request: Request) -> None:
@@ -232,6 +236,25 @@ def put_settings(
                        "" if raw_secret == "__CLEAR__"
                        else analytics_service.encrypt_secret(raw_secret))
         changed.append("google_oauth_client_secret")
+    if payload.clarity_project_id is not None:
+        cid = payload.clarity_project_id.strip().lower()
+        if cid and not analytics_service.CLARITY_PROJECT_ID_RE.match(cid):
+            raise HTTPException(status_code=400, detail={"code": "invalid_clarity_project_id", "field": "clarity_project_id"})
+        update_setting(db, "clarity_project_id", cid); changed.append("clarity_project_id")
+    if payload.matomo_url is not None:
+        murl = payload.matomo_url.strip().rstrip("/")
+        if murl and not murl.startswith("https://"):
+            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_url", "field": "matomo_url"})
+        update_setting(db, "matomo_url", murl); changed.append("matomo_url")
+    if payload.matomo_site_id is not None:
+        msid = payload.matomo_site_id.strip()
+        if msid and not analytics_service.MATOMO_SITE_ID_RE.match(msid):
+            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_site_id", "field": "matomo_site_id"})
+        update_setting(db, "matomo_site_id", msid); changed.append("matomo_site_id")
+    if payload.matomo_token:
+        raw_token = payload.matomo_token.strip()
+        update_setting(db, "matomo_token", "" if raw_token == "__CLEAR__" else analytics_service.encrypt_secret(raw_token))
+        changed.append("matomo_token")
     if payload.ai_bot_block_enabled is not None:
         update_setting(db, "ai_bot_block_enabled",
                        "on" if payload.ai_bot_block_enabled else "off")
@@ -317,6 +340,73 @@ def get_gsc(
         ) from None
 
 
+class ClaritySettingsRequest(BaseModel):
+    clarity_project_id: str | None = Field(default=None, max_length=32)
+
+
+@router.get("/clarity/settings")
+def get_clarity_settings(db: Session = Depends(get_db),
+                         _u: User = Depends(require_permission("analytics:settings"))):
+    cfg = analytics_service.analytics_config(db)
+    return {"clarity_project_id": cfg["clarity_project_id"]}
+
+
+@router.put("/clarity/settings")
+def put_clarity_settings(payload: ClaritySettingsRequest, db: Session = Depends(get_db),
+                         current_user: User = Depends(require_permission("analytics:settings"))):
+    cid = (payload.clarity_project_id or "").strip().lower()
+    if cid and not analytics_service.CLARITY_PROJECT_ID_RE.match(cid):
+        raise HTTPException(status_code=400, detail={"code": "invalid_clarity_project_id", "field": "clarity_project_id"})
+    update_setting(db, "clarity_project_id", cid)
+    log_audit(db, current_user.email, "setting.update", "setting", "clarity", {"changed": ["clarity_project_id"]})
+    return {"clarity_project_id": cid}
+
+
+class MatomoSettingsRequest(BaseModel):
+    matomo_url: str | None = Field(default=None, max_length=255)
+    matomo_site_id: str | None = Field(default=None, max_length=16)
+    matomo_token: str | None = Field(default=None, max_length=255)
+
+
+@router.get("/matomo/settings")
+def get_matomo_settings(db: Session = Depends(get_db),
+                        _u: User = Depends(require_permission("analytics:settings"))):
+    cfg = analytics_service.analytics_config(db)
+    return {"matomo_url": cfg["matomo_url"], "matomo_site_id": cfg["matomo_site_id"],
+            "matomo_token_configured": cfg["matomo_token_configured"]}
+
+
+@router.put("/matomo/settings")
+def put_matomo_settings(payload: MatomoSettingsRequest, db: Session = Depends(get_db),
+                        current_user: User = Depends(require_permission("analytics:settings"))):
+    changed = []
+    if payload.matomo_url is not None:
+        murl = payload.matomo_url.strip().rstrip("/")
+        if murl and not murl.startswith("https://"):
+            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_url", "field": "matomo_url"})
+        update_setting(db, "matomo_url", murl); changed.append("matomo_url")
+    if payload.matomo_site_id is not None:
+        msid = payload.matomo_site_id.strip()
+        if msid and not analytics_service.MATOMO_SITE_ID_RE.match(msid):
+            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_site_id", "field": "matomo_site_id"})
+        update_setting(db, "matomo_site_id", msid); changed.append("matomo_site_id")
+    if payload.matomo_token:
+        raw = payload.matomo_token.strip()
+        update_setting(db, "matomo_token", "" if raw == "__CLEAR__" else analytics_service.encrypt_secret(raw))
+        changed.append("matomo_token")
+    log_audit(db, current_user.email, "setting.update", "setting", "matomo", {"changed": changed})
+    return get_matomo_settings(db, current_user)
+
+
+@router.get("/matomo")
+def get_matomo(days: int = 28, db: Session = Depends(get_db),
+               _u: User = Depends(require_permission("analytics:read"))):
+    try:
+        return analytics_service.matomo_report(db, days=days)
+    except analytics_service.Ga4Error as exc:
+        raise _ga4_error_response(exc) from None
+
+
 @router.post("/purge")
 def purge(
     db: Session = Depends(get_db),
@@ -335,7 +425,12 @@ def _ga4_error_response(exc: analytics_service.Ga4Error):
     status = 409 if exc.code in setup_codes else 502
     return HTTPException(status_code=status, detail={
         "code": exc.code, "missing": exc.missing,
-        "auth_method": getattr(exc, "auth_method", "")})
+        "auth_method": getattr(exc, "auth_method", ""),
+        "google_status": getattr(exc, "google_status", ""),
+        "google_message": getattr(exc, "google_message", ""),
+        "google_reason": getattr(exc, "google_reason", ""),
+        "google_service": getattr(exc, "google_service", ""),
+        "http_status": getattr(exc, "http_status", 0)})
 
 
 @router.get("/ga4/report")
@@ -365,6 +460,17 @@ def get_ga4_realtime(
         if exc.missing:
             return {"configured": False, "code": exc.code,
                     "missing": exc.missing}
+        raise _ga4_error_response(exc) from None
+
+
+@router.get("/ga4/properties")
+def list_ga4_properties(
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_permission("analytics:settings")),
+):
+    try:
+        return analytics_service.list_ga4_properties(db)
+    except analytics_service.Ga4Error as exc:
         raise _ga4_error_response(exc) from None
 
 

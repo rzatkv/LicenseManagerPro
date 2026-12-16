@@ -1,11 +1,8 @@
 "use client";
-// سئو page: same analytics system opened on the crawler/SEO tab,
-// with its own prominent sidebar entry (Reza, 2026-12-16).
-import Analytics from "../../../../views/Analytics";
-import {PermissionRoute} from "../../../../components/RouteGuards";
+// Removed duplicate (Reza, 2026-12-16): SEO lives inside Analytics
+// (crawlers/SEO + Search Console tabs). Old links redirect there.
+import LegacyRedirect from "../../../../components/LegacyRedirect";
 
 export default function Page() {
-    return (
-        <PermissionRoute permission="analytics:read"><Analytics initialTab="crawlers" /></PermissionRoute>
-    );
+    return <LegacyRedirect to="/admin/analytics" />;
 }

@@ -308,9 +308,15 @@ function Layout({children}) {
      History is a record of what happened, not a setting. */
   const [openGroups, setOpenGroups] = useState({});
   const GROUPS = [
-    {id: "products", label: t("nav.groupProducts"), icon: ICONS.products, routes: ["/admin/products", "/admin/product-groups"], items: [
+    {id: "products", label: t("nav.groupProducts"), icon: ICONS.products, routes: ["/admin/products", "/admin/product-groups", "/admin/orders"], items: [
       {to: "/admin/products", label: t("nav.products"), icon: ICONS.products, show: true},
       {to: "/admin/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
+      {to: "/admin/orders", label: t("nav.orders"), icon: ICONS.orders, show: hasPermission("orders:read")},
+    ]},
+    // Magazine group (Reza, 2026-12-16): magazine + customers under it.
+    {id: "magazine", label: t("nav.magazine"), icon: ICONS.magazine, routes: ["/admin/magazine", "/admin/customers"], items: [
+      {to: "/admin/magazine", label: t("nav.magazine"), icon: ICONS.magazine, show: hasPermission("magazine:read")},
+      {to: "/admin/customers", label: t("nav.customers"), icon: ICONS.customers, show: hasPermission("customers:read")},
     ]},
     {id: "access", label: t("nav.groupAccess"), icon: ICONS.roles, routes: ["/admin/users", "/admin/roles", "/admin/blacklist"], items: [
       {to: "/admin/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
@@ -319,6 +325,12 @@ function Layout({children}) {
     ]},
     {id: "resources", label: t("nav.groupResources"), icon: ICONS.docs, routes: ["/admin/docs"], items: [
       {to: "/admin/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
+    ]},
+    // SEO Center (Reza, 2026-12-16): GA + Clarity + Matomo, above Add-ons.
+    {id: "seoCenter", label: t("nav.groupSeoCenter"), icon: ICONS.seo, routes: ["/admin/analytics", "/admin/clarity", "/admin/matomo"], items: [
+      {to: "/admin/analytics", label: t("nav.analytics"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
+      {to: "/admin/clarity", label: t("nav.clarity"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
+      {to: "/admin/matomo", label: t("nav.matomo"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
     ]},
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
@@ -329,12 +341,15 @@ function Layout({children}) {
       {to: "/admin/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
     ]},
     // Finance (2026-12-15): orders/invoices/transactions/reports.
-    {id: "finance", label: t("nav.groupFinance"), icon: ICONS.invoices, routes: ["/admin/transactions"], items: [
+    {id: "finance", label: t("nav.groupFinance"), icon: ICONS.invoices, routes: ["/admin/invoices", "/admin/financial-reports", "/admin/transactions"], items: [
+      {to: "/admin/invoices", label: t("nav.invoices"), icon: ICONS.invoices, show: hasPermission("invoices:read")},
+      {to: "/admin/financial-reports", label: t("nav.financialReports"), icon: ICONS.reports, show: hasPermission("reports:read")},
       {to: "/admin/transactions", label: t("nav.transactions"), icon: ICONS.transactions, show: hasPermission("finance:read")},
     ]},
     // Support (tickets round, 2026-12-15): tickets + departments,
     // permission-gated (default none; the main admin grants per role).
-    {id: "support", label: t("nav.groupSupport"), icon: ICONS.tickets, routes: ["/admin/departments"], items: [
+    {id: "support", label: t("nav.groupSupport"), icon: ICONS.tickets, routes: ["/admin/tickets", "/admin/departments"], items: [
+      {to: "/admin/tickets", label: t("nav.tickets"), icon: ICONS.tickets, show: hasPermission("tickets:read")},
       {to: "/admin/departments", label: t("nav.departments"), icon: ICONS.departments, show: hasPermission("departments:read") || hasPermission("tickets:read")},
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
@@ -453,28 +468,7 @@ function Layout({children}) {
             <span className="layout-nav-icon">{ICONS.notifications}</span>
             <span>{t("nav.notifications")}</span>
           </Link>
-          {/* Core business sections are flat top-level links, never
-              buried in accordion groups (Reza, 2026-12-15). */}
-          {[
-            {to: "/admin/customers", label: t("nav.customers"), icon: ICONS.customers, show: hasPermission("customers:read")},
-            {to: "/admin/orders", label: t("nav.orders"), icon: ICONS.orders, show: hasPermission("orders:read")},
-            {to: "/admin/invoices", label: t("nav.invoices"), icon: ICONS.invoices, show: hasPermission("invoices:read")},
-            {to: "/admin/tickets", label: t("nav.tickets"), icon: ICONS.tickets, show: hasPermission("tickets:read")},
-            {to: "/admin/financial-reports", label: t("nav.financialReports"), icon: ICONS.reports, show: hasPermission("reports:read")},
-            // Magazine (مجله, 2026-12-16): prominent flat link with
-            // the core sections, permission-gated (default none).
-            {to: "/admin/magazine", label: t("nav.magazine"), icon: ICONS.magazine, show: hasPermission("magazine:read")},
-            // SEO + Analytics (Reza, 2026-12-16: «هنوز هم ننشستن تو
-            // پنل من جایی ندیدم»): flat prominent links, never buried
-            // in the Control Center accordion.
-            {to: "/admin/seo", label: t("nav.seo"), icon: ICONS.seo, show: hasPermission("analytics:read")},
-            {to: "/admin/analytics", label: t("nav.analytics"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
-          ].filter((i) => i.show).map((item) => (
-            <Link key={item.to} href={item.to} className={`layout-nav-link${pathname === item.to || pathname.startsWith(`${item.to}/`) ? " active" : ""}`} title={sidebarCollapsed ? item.label : undefined} onClick={() => setSidebarOpen(false)}>
-              <span className="layout-nav-icon">{item.icon}</span>
-              <span>{item.label}</span>
-            </Link>
-          ))}
+          {/* Menu restructure (Reza, 2026-12-16): orders in products, customers under magazine, invoices+reports in finance, tickets in support, analytics in addons. */}
           {GROUPS.map((group) => renderGroup(group.id, group.label, group.icon, group.items, groupActive(group)))}
           {/* Settings is a top-level link, not a group (v3.0.6): it is
               the one configuration area, a different kind of thing from

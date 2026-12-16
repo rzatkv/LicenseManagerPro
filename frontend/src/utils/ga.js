@@ -47,7 +47,9 @@ export function shouldLoadGtm(config, consent, pathname) {
 export function shouldShowConsent(config, consent, pathname) {
     if (!config) return false;
     if (!isValidGaId(config.ga_measurement_id)
-        && !isValidGtmId(config.gtm_container_id)) return false;
+        && !isValidGtmId(config.gtm_container_id)
+        && !isValidClarityId(config.clarity_project_id)
+        && !isValidMatomo(config)) return false;
     if (!isPublicPath(pathname)) return false;
     return !!config.consent_enabled && consent !== "accepted" && consent !== "declined";
 }
@@ -179,5 +181,50 @@ export function loadGtm(config) {
         noscript.appendChild(iframe);
         document.body.insertBefore(noscript, document.body.firstChild);
     }
+    return true;
+}
+
+export const CLARITY_ID_RE = /^[a-z0-9]{6,20}$/;
+export function isValidClarityId(id) { return CLARITY_ID_RE.test(String(id || "").trim().toLowerCase()); }
+export function shouldLoadClarity(config, consent, pathname) {
+    if (!config || !isValidClarityId(config.clarity_project_id)) return false;
+    if (!isPublicPath(pathname)) return false;
+    if (config.consent_enabled && consent !== "accepted") return false;
+    return true;
+}
+let clarityLoadedFor = null;
+export function loadClarity(config) {
+    const id = String((config && config.clarity_project_id) || "").trim().toLowerCase();
+    if (!isValidClarityId(id) || clarityLoadedFor === id) return false;
+    clarityLoadedFor = id;
+    window.clarity = window.clarity || function () { (window.clarity.q = window.clarity.q || []).push(arguments); };
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = `https://www.clarity.ms/tag/${encodeURIComponent(id)}`;
+    document.head.appendChild(script);
+    return true;
+}
+export function isValidMatomo(config) {
+    return !!(config && /^https:\/\/[^\s]+$/.test(String(config.matomo_url || ""))
+        && /^\d{1,10}$/.test(String(config.matomo_site_id || "")));
+}
+export function shouldLoadMatomo(config, consent, pathname) {
+    if (!isValidMatomo(config) || !isPublicPath(pathname)) return false;
+    if (config.consent_enabled && consent !== "accepted") return false;
+    return true;
+}
+let matomoLoadedFor = null;
+export function loadMatomo(config) {
+    if (!isValidMatomo(config)) return false;
+    const base = String(config.matomo_url).replace(/\/$/, "") + "/";
+    const key = `${base}|${config.matomo_site_id}`;
+    if (matomoLoadedFor === key) return false;
+    matomoLoadedFor = key;
+    window._paq = window._paq || [];
+    window._paq.push(["trackPageView"], ["enableLinkTracking"],
+        ["setTrackerUrl", `${base}matomo.php`], ["setSiteId", String(config.matomo_site_id)]);
+    const script = document.createElement("script");
+    script.async = true; script.src = `${base}matomo.js`;
+    document.head.appendChild(script);
     return true;
 }

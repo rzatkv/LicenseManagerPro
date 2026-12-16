@@ -15,6 +15,7 @@ import {
     isPublicPath, isValidGaId, isValidGtmId, loadGa, loadGtm,
     pushConsentDefaultDenied, pushDataLayer, readConsent, shouldLoadGa,
     shouldLoadGtm, shouldShowConsent, storeConsent, updateConsent,
+    shouldLoadClarity, loadClarity, shouldLoadMatomo, loadMatomo,
 } from "../utils/ga";
 import "./AnalyticsGate.css";
 
@@ -60,6 +61,8 @@ export default function AnalyticsGate() {
     useEffect(() => {
         if (shouldLoadGtm(config, consent, pathname)) loadGtm(config);
         else if (shouldLoadGa(config, consent, pathname)) loadGa(config);
+        if (shouldLoadClarity(config, consent, pathname)) loadClarity(config);
+        if (shouldLoadMatomo(config, consent, pathname)) loadMatomo(config);
     }, [config, consent, pathname]);
 
     // SPA pageview for GTM: one per public route, only after a tag

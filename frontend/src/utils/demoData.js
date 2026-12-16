@@ -8228,6 +8228,9 @@ export async function mockRequest(method, endpoint, body) {
                 gtm_container_id: db.settings.gtm_container_id || "",
                 consent_enabled: db.settings.ga_consent_enabled !== "off",
                 ip_anonymize: db.settings.ga_ip_anonymize !== "off",
+                clarity_project_id: db.settings.clarity_project_id || "",
+                matomo_url: db.settings.matomo_url || "",
+                matomo_site_id: db.settings.matomo_site_id || "",
             };
         }
         if (method === "POST" && parts[2] === "collect") return null;
@@ -8258,6 +8261,10 @@ export async function mockRequest(method, endpoint, body) {
             ga4_configured: true,
             ga4_key_masked: "dem***@demo.iam.gserviceaccount.com",
             ai_bot_block_enabled: db.settings.ai_bot_block_enabled !== "off",
+            clarity_project_id: db.settings.clarity_project_id || "",
+            matomo_url: db.settings.matomo_url || "",
+            matomo_site_id: db.settings.matomo_site_id || "",
+            matomo_token_configured: !!db.settings.matomo_token,
             google_oauth_client_id: db.settings.google_oauth_client_id || "",
             google_oauth_secret_configured: !!db.settings.google_oauth_client_secret,
             google_oauth_connected: !!db.settings.google_oauth_connected,
@@ -8350,6 +8357,10 @@ export async function mockRequest(method, endpoint, body) {
                 }
             }
             if (b.gsc_site_url !== undefined) db.settings.gsc_site_url = b.gsc_site_url;
+            if (b.clarity_project_id !== undefined) db.settings.clarity_project_id = b.clarity_project_id;
+            if (b.matomo_url !== undefined) db.settings.matomo_url = b.matomo_url;
+            if (b.matomo_site_id !== undefined) db.settings.matomo_site_id = b.matomo_site_id;
+            if (b.matomo_token) db.settings.matomo_token = "stored";
             if (b.google_oauth_client_id !== undefined) db.settings.google_oauth_client_id = b.google_oauth_client_id;
             if (b.google_oauth_client_secret) db.settings.google_oauth_client_secret = "stored";
             save();
@@ -8371,9 +8382,35 @@ export async function mockRequest(method, endpoint, body) {
             db.settings.google_oauth_connected = ""; save();
             return {connected: false};
         }
+        if (parts[1] === "clarity" && parts[2] === "settings") {
+            requirePermission("analytics:settings");
+            if (method === "PUT") { db.settings.clarity_project_id = (body || {}).clarity_project_id || ""; save(); }
+            return {clarity_project_id: db.settings.clarity_project_id || ""};
+        }
+        if (parts[1] === "matomo" && parts[2] === "settings") {
+            requirePermission("analytics:settings");
+            if (method === "PUT") { const b = body || {};
+                if (b.matomo_url !== undefined) db.settings.matomo_url = b.matomo_url;
+                if (b.matomo_site_id !== undefined) db.settings.matomo_site_id = b.matomo_site_id;
+                if (b.matomo_token) db.settings.matomo_token = "stored"; save(); }
+            return {matomo_url: db.settings.matomo_url || "", matomo_site_id: db.settings.matomo_site_id || "",
+                matomo_token_configured: !!db.settings.matomo_token};
+        }
+        if (method === "GET" && parts[1] === "matomo") {
+            requirePermission("analytics:read");
+            return {configured: true, summary: {nb_visits: 4210, nb_uniq_visitors: 3100, nb_actions: 9800}};
+        }
         if (method === "POST" && parts[1] === "purge") {
             requirePermission("analytics:settings");
             return {deleted: 0};
+        }
+        if (method === "GET" && parts[1] === "ga4" && parts[2] === "properties") {
+            requirePermission("analytics:settings");
+            return {auth_method: "oauth", selected_property_id: analyticsCfg().ga4_property_id,
+                configured_measurement_id: db.settings.ga_measurement_id || "",
+                properties: [{property_id: "123456789", display_name: "Demo property",
+                    account_display_name: "Demo account", measurement_match: true,
+                    streams: [{stream_id: "987654321", measurement_id: db.settings.ga_measurement_id || "G-DEMO12345", default_uri: "https://example.com"}]}]};
         }
         if (method === "POST" && parts[1] === "ga4" && parts[2] === "test") {
             requirePermission("analytics:settings");

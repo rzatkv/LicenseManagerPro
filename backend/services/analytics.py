@@ -56,6 +56,8 @@ logger = logging.getLogger(__name__)
 
 GA_MEASUREMENT_ID_RE = re.compile(r"^G-[A-Z0-9]{4,20}$")
 GTM_CONTAINER_ID_RE = re.compile(r"^GTM-[A-Z0-9]{4,20}$")
+CLARITY_PROJECT_ID_RE = re.compile(r"^[a-z0-9]{6,20}$")
+MATOMO_SITE_ID_RE = re.compile(r"^\d{1,10}$")
 
 # (UA substring lowercased, display name). Order matters: specific
 # engines before the generic fallback at the end of detect_bot().
@@ -467,6 +469,12 @@ def analytics_config(db: Session) -> dict:
         "google_oauth_connected": oauth_connected(db),
         "google_oauth_email_masked": _masked_email(get_setting_default(db, "google_oauth_email", "")),
         # Anti-AI-scraping toggle (2026-12-16), default ON.
+        "clarity_project_id": (get_setting_default(db, "clarity_project_id", "").strip().lower()
+                               if CLARITY_PROJECT_ID_RE.match(get_setting_default(db, "clarity_project_id", "").strip().lower()) else ""),
+        "matomo_url": get_setting_default(db, "matomo_url", "").strip().rstrip("/"),
+        "matomo_site_id": (get_setting_default(db, "matomo_site_id", "").strip()
+                           if MATOMO_SITE_ID_RE.match(get_setting_default(db, "matomo_site_id", "").strip()) else ""),
+        "matomo_token_configured": bool(get_setting_default(db, "matomo_token", "").strip()),
         "ai_bot_block_enabled": ai_bots.block_enabled(db),
         "ai_crawlers_blocked": list(ai_bots.AI_CRAWLERS),
     }
@@ -481,6 +489,9 @@ def public_analytics_config(db: Session) -> dict:
         "gtm_container_id": cfg["gtm_container_id"],
         "consent_enabled": cfg["ga_consent_enabled"],
         "ip_anonymize": cfg["ga_ip_anonymize"],
+        "clarity_project_id": cfg["clarity_project_id"],
+        "matomo_url": cfg["matomo_url"],
+        "matomo_site_id": cfg["matomo_site_id"],
     }
 
 
@@ -1118,6 +1129,140 @@ GA4_SCOPE = "https://www.googleapis.com/auth/analytics.readonly"
 GA4_API_BASE = "https://analyticsdata.googleapis.com/v1beta"
 _GA4_CACHE: dict[str, tuple[float, dict]] = {}
 _GA4_CACHE_LOCK = threading.Lock()
+GA4_ADMIN_API_BASE = "https://analyticsadmin.googleapis.com/v1beta"
+
+
+def _google_error_details(response) -> dict:
+    """Sanitized Google error detail for diagnostics (no secrets)."""
+    try:
+        error = (response.json() or {}).get("error") or {}
+    except Exception:
+        error = {}
+    reason = service = ""
+    for detail in error.get("details") or []:
+        if isinstance(detail, dict):
+            reason = reason or str(detail.get("reason") or "")
+            metadata = detail.get("metadata") or {}
+            if isinstance(metadata, dict):
+                service = service or str(metadata.get("service") or "")
+    message = re.sub(r"\s+", " ", str(error.get("message") or "")).strip()[:500]
+    return {"google_status": str(error.get("status") or "")[:80],
+            "google_message": message, "google_reason": reason[:120],
+            "google_service": service[:160],
+            "http_status": int(getattr(response, "status_code", 0) or 0)}
+
+
+def _raise_google_error(response, auth_method: str = ""):
+    detail = _google_error_details(response)
+    text = (f"{detail['google_status']} {detail['google_reason']} "
+            f"{detail['google_message']}").lower()
+    if "service_disabled" in text or "has not been used" in text or "is disabled" in text:
+        code = "api_not_enabled"
+    elif response.status_code == 429:
+        code = "quota"
+    elif response.status_code in (401, 403):
+        code = "permission"
+    elif response.status_code in (400, 404):
+        code = "invalid_property"
+    else:
+        code = "upstream"
+    raise Ga4Error(code, auth_method=auth_method, **detail)
+
+
+def classify_ga4_id(value: str) -> str:
+    """measurement | property_or_stream | invalid. A bare numeric
+    stream ID is indistinguishable from a property ID by shape —
+    the picker/stream check is the authoritative validation."""
+    raw = (value or "").strip()
+    if GA_MEASUREMENT_ID_RE.match(raw.upper()):
+        return "measurement"
+    if normalize_ga4_property_id(raw):
+        return "property_or_stream"
+    return "invalid"
+
+
+def parse_account_summaries(payload: dict) -> list[dict]:
+    properties = []
+    for account in (payload or {}).get("accountSummaries") or []:
+        for prop in account.get("propertySummaries") or []:
+            property_id = normalize_ga4_property_id(str(prop.get("property") or ""))
+            if not property_id:
+                continue
+            properties.append({
+                "property_id": property_id,
+                "display_name": str(prop.get("displayName") or property_id),
+                "property_type": str(prop.get("propertyType") or ""),
+                "parent": str(prop.get("parent") or ""),
+                "account_id": str(account.get("account") or "").replace("accounts/", ""),
+                "account_display_name": str(account.get("displayName") or ""),
+            })
+    return properties
+
+
+def _admin_get(token: str, path: str, auth_method: str, params=None) -> dict:
+    import httpx
+    try:
+        with httpx.Client(timeout=25, trust_env=False) as client:
+            response = client.get(f"{GA4_ADMIN_API_BASE}/{path}",
+                                  headers={"Authorization": f"Bearer {token}"},
+                                  params=params or {})
+    except Exception:
+        raise Ga4Error("upstream", auth_method=auth_method) from None
+    if response.status_code != 200:
+        _raise_google_error(response, auth_method)
+    return response.json()
+
+
+def _property_streams(token: str, property_id: str, auth_method: str) -> list[dict]:
+    payload = _admin_get(token, f"properties/{property_id}/dataStreams", auth_method)
+    streams = []
+    for stream in payload.get("dataStreams") or []:
+        web = stream.get("webStreamData") or {}
+        streams.append({
+            "stream_id": str(stream.get("name") or "").rsplit("/", 1)[-1],
+            "display_name": str(stream.get("displayName") or ""),
+            "type": str(stream.get("type") or ""),
+            "measurement_id": str(web.get("measurementId") or ""),
+            "default_uri": str(web.get("defaultUri") or ""),
+        })
+    return streams
+
+
+def list_ga4_properties(db: Session) -> dict:
+    """Accessible properties via Admin API accountSummaries — the
+    picker replaces manual ID typing after OAuth/service-account."""
+    if not oauth_connected(db) and not get_setting_default(
+            db, "ga4_service_account_json", "").strip():
+        raise Ga4Error("missing_service_account_key",
+                       missing=["ga4_service_account_json"])
+    token, auth_method = _google_token_with_method(
+        db, GA4_SCOPE, "ga4_service_account_json")
+    properties, page_token = [], ""
+    for _ in range(10):
+        params = {"pageSize": 200}
+        if page_token:
+            params["pageToken"] = page_token
+        payload = _admin_get(token, "accountSummaries", auth_method, params)
+        properties.extend(parse_account_summaries(payload))
+        page_token = str(payload.get("nextPageToken") or "")
+        if not page_token:
+            break
+    configured_measurement = analytics_config(db)["ga_measurement_id"]
+    selected = normalize_ga4_property_id(
+        get_setting_default(db, "ga4_property_id", ""))
+    for prop in properties[:50]:
+        try:
+            prop["streams"] = _property_streams(token, prop["property_id"], auth_method)
+            prop["measurement_match"] = bool(configured_measurement) and any(
+                s["measurement_id"] == configured_measurement
+                for s in prop["streams"])
+        except Ga4Error as exc:
+            prop["streams"] = []
+            prop["measurement_match"] = False
+            prop["streams_error"] = exc.code
+    return {"properties": properties, "auth_method": auth_method,
+            "selected_property_id": selected,
+            "configured_measurement_id": configured_measurement}
 
 
 class Ga4Error(Exception):
@@ -1129,11 +1274,18 @@ class Ga4Error(Exception):
     "not connected" when the admin did enter something."""
 
     def __init__(self, code: str, missing: list[str] | None = None,
-                 auth_method: str = ""):
+                 auth_method: str = "", google_status: str = "",
+                 google_message: str = "", google_reason: str = "",
+                 google_service: str = "", http_status: int = 0):
         super().__init__(code)
         self.code = code
         self.missing = missing or []
         self.auth_method = auth_method
+        self.google_status = google_status
+        self.google_message = google_message
+        self.google_reason = google_reason
+        self.google_service = google_service
+        self.http_status = http_status
 
 
 def ga4_setup_status(db: Session) -> dict:
@@ -1206,13 +1358,7 @@ def _ga4_post(token: str, path: str, body: dict, auth_method: str = "") -> dict:
         raise Ga4Error("upstream") from None
     if response.status_code == 200:
         return response.json()
-    if response.status_code == 429:
-        raise Ga4Error("quota")
-    if response.status_code in (401, 403):
-        raise Ga4Error("permission", auth_method=auth_method)
-    if response.status_code == 400:
-        raise Ga4Error("invalid_property", auth_method=auth_method)
-    raise Ga4Error("upstream", auth_method=auth_method)
+    _raise_google_error(response, auth_method)
 
 
 def _report(dimensions, metrics, date_ranges, limit=25, order_metric=None):
@@ -1398,25 +1544,57 @@ def ga4_realtime(db: Session) -> dict:
 
 
 def ga4_test_connection(db: Session) -> dict:
-    """Metadata probe: proves property id + key + Viewer access."""
+    """Real report probe — same endpoint/auth/property as GA tab.
+
+    The old metadata GET could succeed without property Viewer
+    access, so test said OK while reports were denied (Reza).
+    A minimal runReport proves exactly what the tab needs."""
     property_id, service_account = _ga4_credentials(db)
     token, auth_method = _google_token_with_method(db, GA4_SCOPE, "ga4_service_account_json")
-    import httpx
+    end = utcnow().date()
+    _ga4_post(token, f"properties/{property_id}:runReport", {
+        "metrics": [{"name": "totalUsers"}],
+        "dateRanges": [{"startDate": (end - timedelta(days=6)).isoformat(),
+                        "endDate": end.isoformat()}],
+        "limit": "1",
+    }, auth_method)
+    result = {"ok": True, "property_id": property_id, "auth_method": auth_method}
+    configured = analytics_config(db)["ga_measurement_id"]
+    if configured:
+        try:
+            streams = _property_streams(token, property_id, auth_method)
+            result["streams"] = streams
+            result["measurement_match"] = any(
+                s["measurement_id"] == configured for s in streams)
+            result["configured_measurement_id"] = configured
+        except Ga4Error as exc:
+            result["measurement_match"] = None
+            result["streams_error"] = exc.code
+    return result
 
+
+def matomo_report(db: Session, days: int = 28) -> dict:
+    """Matomo Reporting API proxy (token stays server-side)."""
+    cfg = analytics_config(db)
+    try:
+        token = decrypt_secret(get_setting_default(db, "matomo_token", ""))
+    except Exception:
+        token = ""
+    if not cfg["matomo_url"] or not cfg["matomo_site_id"] or not token:
+        return {"configured": False, "rows": []}
+    import httpx
+    days = min(365, max(1, int(days or 28)))
     try:
         with httpx.Client(timeout=20, trust_env=False) as client:
-            response = client.get(
-                f"{GA4_API_BASE}/properties/{property_id}/metadata",
-                headers={"Authorization": f"Bearer {token}"},
-            )
+            response = client.get(f"{cfg['matomo_url']}/index.php", params={
+                "module": "API", "method": "VisitsSummary.get",
+                "idSite": cfg["matomo_site_id"], "period": "range",
+                "date": f"last{days}", "format": "JSON", "token_auth": token})
     except Exception:
         raise Ga4Error("upstream") from None
-    if response.status_code == 200:
-        return {"ok": True, "property_id": property_id, "auth_method": auth_method}
-    if response.status_code == 429:
-        raise Ga4Error("quota")
-    if response.status_code in (401, 403):
-        raise Ga4Error("permission", auth_method=auth_method)
-    if response.status_code == 400:
-        raise Ga4Error("invalid_property", auth_method=auth_method)
-    raise Ga4Error("upstream", auth_method=auth_method)
+    if response.status_code != 200:
+        _raise_google_error(response)
+    payload = response.json()
+    if isinstance(payload, dict) and payload.get("result") == "error":
+        raise Ga4Error("permission", google_message=str(payload.get("message") or "")[:300])
+    return {"configured": True, "summary": payload if isinstance(payload, dict) else {}}
