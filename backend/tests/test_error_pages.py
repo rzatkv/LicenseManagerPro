@@ -38,6 +38,9 @@ def test_nginx_maps_every_code():
     assert "license-manager-fingerprint.conf" in install
     assert "more_clear_headers Server X-Powered-By;" in install
     assert "lmp-fingerprint-redirect" in install
+    # Stock nginx.conf may already set server_tokens in http context;
+    # repeating it in conf.d is an emerg duplicate (live 2026-12-16).
+    assert "_fp_existing" in install
 
 
 def test_unknown_routes_return_404_not_spa_fallback():
