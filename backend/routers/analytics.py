@@ -57,6 +57,9 @@ class AnalyticsSettingsRequest(BaseModel):
     ga4_service_account_json: str | None = Field(default=None, max_length=20000)
     # «مسدودسازی ربات‌های هوش مصنوعی» toggle (default ON).
     ai_bot_block_enabled: bool | None = None
+    # OAuth alternative: client id plain, secret write-only.
+    google_oauth_client_id: str | None = Field(default=None, max_length=255)
+    google_oauth_client_secret: str | None = Field(default=None, max_length=255)
 
 
 def _rate_limit_collect(request: Request) -> None:
@@ -215,6 +218,20 @@ def put_settings(
     for key, value in key_updates:
         update_setting(db, key, value)
         changed.append(key)
+    if payload.google_oauth_client_id is not None:
+        cid = payload.google_oauth_client_id.strip()
+        if cid and not cid.endswith(".apps.googleusercontent.com"):
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_oauth_client_id",
+                "field": "google_oauth_client_id"})
+        update_setting(db, "google_oauth_client_id", cid)
+        changed.append("google_oauth_client_id")
+    if payload.google_oauth_client_secret:
+        raw_secret = payload.google_oauth_client_secret.strip()
+        update_setting(db, "google_oauth_client_secret",
+                       "" if raw_secret == "__CLEAR__"
+                       else analytics_service.encrypt_secret(raw_secret))
+        changed.append("google_oauth_client_secret")
     if payload.ai_bot_block_enabled is not None:
         update_setting(db, "ai_bot_block_enabled",
                        "on" if payload.ai_bot_block_enabled else "off")
@@ -361,4 +378,49 @@ def test_ga4_connection(
         raise _ga4_error_response(exc) from None
     log_audit(db, current_user.email, "analytics.ga4_test", "setting",
               "analytics", {"ok": True})
+    return result
+
+
+class OAuthStartRequest(BaseModel):
+    redirect_uri: str = Field(max_length=512)
+
+
+class OAuthCallbackRequest(BaseModel):
+    code: str = Field(max_length=2048)
+    state: str = Field(max_length=512)
+
+
+def _oauth_error(exc: analytics_service.Ga4Error):
+    return HTTPException(status_code=409, detail={"code": exc.code})
+
+
+@router.post("/oauth/start")
+def oauth_start(payload: OAuthStartRequest,
+                db: Session = Depends(get_db),
+                _u: User = Depends(require_permission("analytics:settings"))):
+    try:
+        return analytics_service.oauth_start(db, payload.redirect_uri)
+    except analytics_service.Ga4Error as exc:
+        raise _oauth_error(exc) from None
+
+
+@router.post("/oauth/callback")
+def oauth_callback(payload: OAuthCallbackRequest,
+                   db: Session = Depends(get_db),
+                   current_user: User = Depends(require_permission("analytics:settings"))):
+    try:
+        result = analytics_service.oauth_callback(db, payload.code, payload.state)
+    except analytics_service.Ga4Error as exc:
+        raise _oauth_error(exc) from None
+    log_audit(db, current_user.email, "analytics.oauth_connect", "setting",
+              "analytics", {"connected": True})
+    return result
+
+
+@router.post("/oauth/disconnect")
+def oauth_disconnect(db: Session = Depends(get_db),
+                     current_user: User = Depends(require_permission("analytics:settings"))):
+    result = analytics_service.oauth_disconnect(db)
+    log_audit(db, current_user.email, "analytics.oauth_disconnect", "setting",
+              "analytics", {"connected": False})
     return result

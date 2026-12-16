@@ -50,7 +50,7 @@ from config import SECRET_KEY
 from database import utcnow
 from models import AnalyticsEvent
 from services import ai_bots
-from services.settings import get_setting_default
+from services.settings import get_setting_default, update_setting
 
 logger = logging.getLogger(__name__)
 
@@ -460,6 +460,12 @@ def analytics_config(db: Session) -> dict:
             db, "ga4_service_account_json"),
         # Wizard state: exactly what is still missing (never generic).
         "ga4_setup": ga4_setup_status(db),
+        # OAuth alternative (service-account email sometimes rejected
+        # by GA4 UI): client id shown, secret/refresh never returned.
+        "google_oauth_client_id": get_setting_default(db, "google_oauth_client_id", "").strip(),
+        "google_oauth_secret_configured": bool(get_setting_default(db, "google_oauth_client_secret", "").strip()),
+        "google_oauth_connected": oauth_connected(db),
+        "google_oauth_email_masked": _masked_email(get_setting_default(db, "google_oauth_email", "")),
         # Anti-AI-scraping toggle (2026-12-16), default ON.
         "ai_bot_block_enabled": ai_bots.block_enabled(db),
         "ai_crawlers_blocked": list(ai_bots.AI_CRAWLERS),
@@ -824,6 +830,158 @@ def summary(db: Session, days: int = 30) -> dict:
     }
 
 
+
+# --- Google OAuth alternative -------------------------------------------
+# GA4 UI sometimes rejects a fresh service-account email with
+# "This email doesn't match a Google Account" (propagation/UI bug).
+# OAuth with the admin's own Google account bypasses that entirely:
+# analytics.readonly + webmasters.readonly, refresh token encrypted.
+GOOGLE_OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_OAUTH_SCOPES = (
+    "openid email "
+    "https://www.googleapis.com/auth/analytics.readonly "
+    "https://www.googleapis.com/auth/webmasters.readonly"
+)
+
+
+def _masked_email(email: str) -> str:
+    email = (email or "").strip()
+    if "@" not in email:
+        return ""
+    local, domain = email.split("@", 1)
+    return f"{local[:3]}***@{domain}"
+
+
+def oauth_connected(db: Session) -> bool:
+    return bool(get_setting_default(db, "google_oauth_refresh_token", "").strip())
+
+
+def _oauth_client(db: Session) -> tuple[str, str]:
+    client_id = get_setting_default(db, "google_oauth_client_id", "").strip()
+    try:
+        secret = decrypt_secret(get_setting_default(db, "google_oauth_client_secret", ""))
+    except Exception:
+        secret = ""
+    return client_id, secret
+
+
+def oauth_start(db: Session, redirect_uri: str) -> dict:
+    """Build consent URL; state is single-use, hashed, 10-min expiry."""
+    import secrets as _secrets
+    from urllib.parse import urlencode
+
+    client_id, secret = _oauth_client(db)
+    if not client_id or not secret:
+        raise Ga4Error("oauth_not_configured")
+    parsed = urlparse(redirect_uri or "")
+    if parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1"):
+        raise Ga4Error("oauth_bad_redirect")
+    state = _secrets.token_urlsafe(32)
+    update_setting(db, "google_oauth_state", json.dumps({
+        "hash": hashlib.sha256(state.encode()).hexdigest(),
+        "redirect_uri": redirect_uri,
+        "exp": int(time.time()) + 600,
+    }))
+    query = urlencode({
+        "client_id": client_id, "redirect_uri": redirect_uri,
+        "response_type": "code", "scope": GOOGLE_OAUTH_SCOPES,
+        "access_type": "offline", "prompt": "consent", "state": state,
+    })
+    return {"auth_url": f"{GOOGLE_OAUTH_AUTH_URL}?{query}"}
+
+
+def oauth_callback(db: Session, code: str, state: str) -> dict:
+    """Exchange code, store refresh token encrypted. Never echoes it."""
+    import httpx
+
+    try:
+        stored = json.loads(get_setting_default(db, "google_oauth_state", "") or "{}")
+    except ValueError:
+        stored = {}
+    update_setting(db, "google_oauth_state", "")  # single use, always
+    if (not stored.get("hash") or stored.get("exp", 0) < time.time()
+            or not hmac.compare_digest(
+                stored["hash"], hashlib.sha256((state or "").encode()).hexdigest())):
+        raise Ga4Error("oauth_bad_state")
+    client_id, secret = _oauth_client(db)
+    if not client_id or not secret:
+        raise Ga4Error("oauth_not_configured")
+    try:
+        with httpx.Client(timeout=20, trust_env=False) as client:
+            response = client.post(GSC_TOKEN_URL, data={
+                "code": code, "client_id": client_id, "client_secret": secret,
+                "redirect_uri": stored["redirect_uri"],
+                "grant_type": "authorization_code",
+            })
+            if response.status_code != 200:
+                raise Ga4Error("oauth_exchange_failed")
+            payload = response.json()
+            refresh = payload.get("refresh_token") or ""
+            if not refresh:
+                raise Ga4Error("oauth_no_refresh")
+            email = ""
+            access = payload.get("access_token") or ""
+            if access:
+                info = client.get(
+                    "https://openidconnect.googleapis.com/v1/userinfo",
+                    headers={"Authorization": f"Bearer {access}"})
+                if info.status_code == 200:
+                    email = info.json().get("email", "")
+    except Ga4Error:
+        raise
+    except Exception:
+        raise Ga4Error("upstream") from None
+    update_setting(db, "google_oauth_refresh_token", encrypt_secret(refresh))
+    update_setting(db, "google_oauth_email", email)
+    return {"connected": True, "email_masked": _masked_email(email)}
+
+
+def oauth_disconnect(db: Session) -> dict:
+    update_setting(db, "google_oauth_refresh_token", "")
+    update_setting(db, "google_oauth_email", "")
+    return {"connected": False}
+
+
+def _oauth_access_token(db: Session) -> str:
+    import httpx
+
+    client_id, secret = _oauth_client(db)
+    try:
+        refresh = decrypt_secret(
+            get_setting_default(db, "google_oauth_refresh_token", ""))
+    except Exception:
+        refresh = ""
+    if not client_id or not secret or not refresh:
+        raise Ga4Error("oauth_not_configured")
+    try:
+        with httpx.Client(timeout=20, trust_env=False) as client:
+            response = client.post(GSC_TOKEN_URL, data={
+                "client_id": client_id, "client_secret": secret,
+                "refresh_token": refresh, "grant_type": "refresh_token",
+            })
+    except Exception:
+        raise Ga4Error("upstream") from None
+    if response.status_code != 200:
+        raise Ga4Error("oauth_refresh_failed")
+    return response.json()["access_token"]
+
+
+def _google_token(db: Session, scope: str, sa_setting_key: str) -> str:
+    """Service account when stored, else OAuth refresh token."""
+    try:
+        raw = decrypt_secret(get_setting_default(db, sa_setting_key, ""))
+    except Exception:
+        raw = ""
+    if raw:
+        try:
+            sa = json.loads(raw)
+        except ValueError:
+            raise Ga4Error("bad_key") from None
+        if not sa.get("client_email") or not sa.get("private_key"):
+            raise Ga4Error("bad_key")
+        return _google_access_token(sa, scope)
+    return _oauth_access_token(db)
+
 # --- Google Search Console ---------------------------------------------
 # Service-account flow without google-api-python-client: mint an RS256
 # JWT (cryptography is already a dependency), exchange it at Google's
@@ -899,14 +1057,8 @@ def gsc_report(db: Session, days: int = 28) -> dict:
             get_setting_default(db, "gsc_service_account_json", ""))
     except Exception:
         raise ValueError("stored Search Console key cannot be decrypted (SECRET_KEY changed?) — re-upload it") from None
-    if not site_url or not raw_json:
+    if not site_url or (not raw_json and not oauth_connected(db)):
         return {"configured": False, "rows": [], "site_url": site_url}
-    try:
-        service_account = json.loads(raw_json)
-    except ValueError:
-        raise ValueError("stored Search Console credentials are not valid JSON") from None
-    if not service_account.get("client_email") or not service_account.get("private_key"):
-        raise ValueError("stored Search Console credentials are incomplete")
 
     days = min(365, max(1, int(days or 28)))
     end = utcnow().date() - timedelta(days=2)  # GSC data lags ~2 days
@@ -915,7 +1067,7 @@ def gsc_report(db: Session, days: int = 28) -> dict:
     import httpx
     from urllib.parse import quote
 
-    token = _google_access_token(service_account, GSC_SCOPE)
+    token = _google_token(db, GSC_SCOPE, "gsc_service_account_json")
     url = f"{GSC_API_BASE}/{quote(site_url, safe='')}/searchAnalytics/query"
     with httpx.Client(timeout=20, trust_env=False) as client:
         response = client.post(
@@ -980,10 +1132,11 @@ def ga4_setup_status(db: Session) -> dict:
     property_id = normalize_ga4_property_id(raw_property)
     key_stored = bool(
         get_setting_default(db, "ga4_service_account_json", "").strip())
+    oauth = oauth_connected(db)
     missing = []
     if not property_id:
         missing.append("ga4_property_id")
-    if not key_stored:
+    if not key_stored and not oauth:
         missing.append("ga4_service_account_json")
     if GA_MEASUREMENT_ID_RE.match(raw_property.upper()):
         status = "measurement_id_in_property_field"
@@ -996,26 +1149,16 @@ def ga4_setup_status(db: Session) -> dict:
     else:
         status = "ready"
     return {"status": status, "missing": missing,
-            "property_id": property_id, "key_stored": key_stored}
+            "property_id": property_id, "key_stored": key_stored,
+            "oauth_connected": oauth,
+            "auth_method": "service_account" if key_stored else ("oauth" if oauth else "")}
 
 
-def _ga4_credentials(db: Session) -> tuple[str, dict]:
+def _ga4_credentials(db: Session) -> tuple[str, dict | None]:
     setup = ga4_setup_status(db)
-    property_id = setup["property_id"]
-    try:
-        raw = decrypt_secret(
-            get_setting_default(db, "ga4_service_account_json", ""))
-    except Exception:
-        raise Ga4Error("bad_key") from None
     if setup["missing"]:
         raise Ga4Error(setup["status"], missing=setup["missing"])
-    try:
-        service_account = json.loads(raw)
-    except ValueError:
-        raise Ga4Error("bad_key") from None
-    if not service_account.get("client_email") or not service_account.get("private_key"):
-        raise Ga4Error("bad_key")
-    return property_id, service_account
+    return setup["property_id"], None
 
 
 def parse_ga4_report(payload: dict) -> list[dict]:
@@ -1096,7 +1239,7 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
                     "endDate": prev_end.isoformat(), "name": "previous"}
         ranges.append(previous)
 
-    token = _google_access_token(service_account, GA4_SCOPE)
+    token = _google_token(db, GA4_SCOPE, "ga4_service_account_json")
     totals_metrics = [
         "totalUsers", "newUsers", "sessions", "screenPageViews",
         "engagementRate", "bounceRate", "averageSessionDuration",
@@ -1202,7 +1345,7 @@ def ga4_realtime(db: Session) -> dict:
         cached = _GA4_CACHE.get(cache_key)
         if cached and time.monotonic() - cached[0] < 30:
             return cached[1]
-    token = _google_access_token(service_account, GA4_SCOPE)
+    token = _google_token(db, GA4_SCOPE, "ga4_service_account_json")
 
     def rt(dimensions, metrics, limit=15):
         return {
@@ -1244,7 +1387,7 @@ def ga4_realtime(db: Session) -> dict:
 def ga4_test_connection(db: Session) -> dict:
     """Metadata probe: proves property id + key + Viewer access."""
     property_id, service_account = _ga4_credentials(db)
-    token = _google_access_token(service_account, GA4_SCOPE)
+    token = _google_token(db, GA4_SCOPE, "ga4_service_account_json")
     import httpx
 
     try:
