@@ -347,14 +347,15 @@ def test_ga4_test_names_exact_missing_field(client, admin_token):
     assert resp.status_code == 409
     assert resp.json()["detail"] == {
         "code": "missing_both",
-        "missing": ["ga4_property_id", "ga4_service_account_json"]}
+        "missing": ["ga4_property_id", "ga4_service_account_json"],
+        "auth_method": ""}
     # Property only -> key named.
     client.put("/api/analytics/settings", headers=headers,
                json={"ga4_property_id": "123456789"})
     resp = client.post("/api/analytics/ga4/test", headers=headers)
     assert resp.json()["detail"] == {
         "code": "missing_service_account_key",
-        "missing": ["ga4_service_account_json"]}
+        "missing": ["ga4_service_account_json"], "auth_method": ""}
     # Key only -> property named; saved status shows masked email.
     _reset_ga4(client, headers)
     resp = client.put("/api/analytics/settings", headers=headers, json={
@@ -363,7 +364,8 @@ def test_ga4_test_names_exact_missing_field(client, admin_token):
     assert resp.json()["ga4_setup"]["status"] == "missing_property_id"
     resp = client.post("/api/analytics/ga4/test", headers=headers)
     assert resp.json()["detail"] == {
-        "code": "missing_property_id", "missing": ["ga4_property_id"]}
+        "code": "missing_property_id", "missing": ["ga4_property_id"],
+        "auth_method": ""}
     _reset_ga4(client, headers)
 
 
@@ -407,7 +409,8 @@ def test_ga4_save_then_test_reads_same_values(client, admin_token, monkeypatch):
     monkeypatch.setattr("httpx.Client", FakeClient)
     resp = client.post("/api/analytics/ga4/test", headers=headers)
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"ok": True, "property_id": "123456789"}
+    assert resp.json() == {"ok": True, "property_id": "123456789",
+                           "auth_method": "service_account"}
     assert seen["email"] == "ga4-reader@proj.iam.gserviceaccount.com"
     assert seen["url"].endswith("/properties/123456789/metadata")
     assert seen["auth"] == "Bearer fake-token"
@@ -552,4 +555,54 @@ def test_oauth_alternative_connect_and_reports(client, admin_token, monkeypatch)
     assert resp.status_code == 200, resp.text
     resp = client.post("/api/analytics/oauth/disconnect", headers=headers, json={})
     assert resp.json()["connected"] is False
+    _reset_ga4(client, headers)
+
+
+def test_oauth_wins_over_stored_service_account(client, admin_token, monkeypatch):
+    """Reza: OAuth connected but a stored SA key shadowed it."""
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    _reset_ga4(client, headers)
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_property_id": "123456789",
+        "ga4_service_account_json": json.dumps(_FAKE_KEY),
+        "google_oauth_client_id": "abc.apps.googleusercontent.com",
+        "google_oauth_client_secret": "shh-secret",
+    })
+    assert resp.status_code == 200, resp.text
+
+    from services import analytics as svc
+    from services.settings import update_setting
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        update_setting(db, "google_oauth_refresh_token",
+                       svc.encrypt_secret("refresh-xyz"))
+    finally:
+        db.close()
+
+    monkeypatch.setattr(svc, "_oauth_access_token", lambda db: "oauth-token")
+    def forbidden_sa(*a, **k):
+        raise AssertionError("service account must not shadow OAuth")
+    monkeypatch.setattr(svc, "_google_access_token", forbidden_sa)
+
+    class FakeResp:
+        status_code = 403
+        def json(self): return {}
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get(self, url, headers=None, **k):
+            assert headers["Authorization"] == "Bearer oauth-token"
+            return FakeResp()
+    import httpx
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+
+    resp = client.get("/api/analytics/settings", headers=headers)
+    assert resp.json()["ga4_setup"]["auth_method"] == "oauth"
+    resp = client.post("/api/analytics/ga4/test", headers=headers, json={})
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["detail"]["code"] == "permission"
+    assert resp.json()["detail"]["auth_method"] == "oauth"
+    client.post("/api/analytics/oauth/disconnect", headers=headers, json={})
     _reset_ga4(client, headers)

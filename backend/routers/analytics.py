@@ -334,7 +334,8 @@ def _ga4_error_response(exc: analytics_service.Ga4Error):
                    "missing_both", "measurement_id_in_property_field"}
     status = 409 if exc.code in setup_codes else 502
     return HTTPException(status_code=status, detail={
-        "code": exc.code, "missing": exc.missing})
+        "code": exc.code, "missing": exc.missing,
+        "auth_method": getattr(exc, "auth_method", "")})
 
 
 @router.get("/ga4/report")

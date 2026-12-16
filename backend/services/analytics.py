@@ -966,8 +966,15 @@ def _oauth_access_token(db: Session) -> str:
     return response.json()["access_token"]
 
 
-def _google_token(db: Session, scope: str, sa_setting_key: str) -> str:
-    """Service account when stored, else OAuth refresh token."""
+def _google_token_with_method(db: Session, scope: str, sa_setting_key: str) -> tuple[str, str]:
+    """Connected OAuth wins over a stored service account.
+
+    Reza connected his Google account after GA4 rejected the service
+    account email, but the old stored key still shadowed OAuth and
+    produced a misleading "give the service account Viewer" error.
+    """
+    if oauth_connected(db):
+        return _oauth_access_token(db), "oauth"
     try:
         raw = decrypt_secret(get_setting_default(db, sa_setting_key, ""))
     except Exception:
@@ -976,11 +983,15 @@ def _google_token(db: Session, scope: str, sa_setting_key: str) -> str:
         try:
             sa = json.loads(raw)
         except ValueError:
-            raise Ga4Error("bad_key") from None
+            raise Ga4Error("bad_key", auth_method="service_account") from None
         if not sa.get("client_email") or not sa.get("private_key"):
-            raise Ga4Error("bad_key")
-        return _google_access_token(sa, scope)
-    return _oauth_access_token(db)
+            raise Ga4Error("bad_key", auth_method="service_account")
+        return _google_access_token(sa, scope), "service_account"
+    return _oauth_access_token(db), "oauth"
+
+
+def _google_token(db: Session, scope: str, sa_setting_key: str) -> str:
+    return _google_token_with_method(db, scope, sa_setting_key)[0]
 
 # --- Google Search Console ---------------------------------------------
 # Service-account flow without google-api-python-client: mint an RS256
@@ -1067,7 +1078,7 @@ def gsc_report(db: Session, days: int = 28) -> dict:
     import httpx
     from urllib.parse import quote
 
-    token = _google_token(db, GSC_SCOPE, "gsc_service_account_json")
+    token, auth_method = _google_token_with_method(db, GSC_SCOPE, "gsc_service_account_json")
     url = f"{GSC_API_BASE}/{quote(site_url, safe='')}/searchAnalytics/query"
     with httpx.Client(timeout=20, trust_env=False) as client:
         response = client.post(
@@ -1083,7 +1094,7 @@ def gsc_report(db: Session, days: int = 28) -> dict:
     if response.status_code != 200:
         # Never echo Google's body verbatim (it can carry the site URL
         # and account hints); the status is enough to act on.
-        raise ValueError(f"Search Console API answered {response.status_code}")
+        raise ValueError(f"Search Console API answered {response.status_code} via {auth_method}")
     return {
         "configured": True,
         "site_url": site_url,
@@ -1117,10 +1128,12 @@ class Ga4Error(Exception):
     settings still empty, so the UI never shows a generic
     "not connected" when the admin did enter something."""
 
-    def __init__(self, code: str, missing: list[str] | None = None):
+    def __init__(self, code: str, missing: list[str] | None = None,
+                 auth_method: str = ""):
         super().__init__(code)
         self.code = code
         self.missing = missing or []
+        self.auth_method = auth_method
 
 
 def ga4_setup_status(db: Session) -> dict:
@@ -1151,7 +1164,7 @@ def ga4_setup_status(db: Session) -> dict:
     return {"status": status, "missing": missing,
             "property_id": property_id, "key_stored": key_stored,
             "oauth_connected": oauth,
-            "auth_method": "service_account" if key_stored else ("oauth" if oauth else "")}
+            "auth_method": "oauth" if oauth else ("service_account" if key_stored else "")}
 
 
 def _ga4_credentials(db: Session) -> tuple[str, dict | None]:
@@ -1179,7 +1192,7 @@ def parse_ga4_report(payload: dict) -> list[dict]:
     return rows
 
 
-def _ga4_post(token: str, path: str, body: dict) -> dict:
+def _ga4_post(token: str, path: str, body: dict, auth_method: str = "") -> dict:
     import httpx
 
     try:
@@ -1196,10 +1209,10 @@ def _ga4_post(token: str, path: str, body: dict) -> dict:
     if response.status_code == 429:
         raise Ga4Error("quota")
     if response.status_code in (401, 403):
-        raise Ga4Error("permission")
+        raise Ga4Error("permission", auth_method=auth_method)
     if response.status_code == 400:
-        raise Ga4Error("invalid_property")
-    raise Ga4Error("upstream")
+        raise Ga4Error("invalid_property", auth_method=auth_method)
+    raise Ga4Error("upstream", auth_method=auth_method)
 
 
 def _report(dimensions, metrics, date_ranges, limit=25, order_metric=None):
@@ -1239,7 +1252,7 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
                     "endDate": prev_end.isoformat(), "name": "previous"}
         ranges.append(previous)
 
-    token = _google_token(db, GA4_SCOPE, "ga4_service_account_json")
+    token, auth_method = _google_token_with_method(db, GA4_SCOPE, "ga4_service_account_json")
     totals_metrics = [
         "totalUsers", "newUsers", "sessions", "screenPageViews",
         "engagementRate", "bounceRate", "averageSessionDuration",
@@ -1289,7 +1302,7 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
     reports: list[dict] = []
     for batch in (batch1, batch2, batch3):
         payload = _ga4_post(
-            token, f"properties/{property_id}:batchRunReports", batch)
+            token, f"properties/{property_id}:batchRunReports", batch, auth_method)
         reports.extend(payload.get("reports") or [])
     parsed = [parse_ga4_report(r) for r in reports]
     while len(parsed) < 15:
@@ -1345,7 +1358,7 @@ def ga4_realtime(db: Session) -> dict:
         cached = _GA4_CACHE.get(cache_key)
         if cached and time.monotonic() - cached[0] < 30:
             return cached[1]
-    token = _google_token(db, GA4_SCOPE, "ga4_service_account_json")
+    token, auth_method = _google_token_with_method(db, GA4_SCOPE, "ga4_service_account_json")
 
     def rt(dimensions, metrics, limit=15):
         return {
@@ -1356,15 +1369,15 @@ def ga4_realtime(db: Session) -> dict:
 
     payloads = [
         _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
-                  rt([], ["activeUsers", "screenPageViews"], limit=1)),
+                  rt([], ["activeUsers", "screenPageViews"], limit=1), auth_method),
         _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
-                  rt(["unifiedScreenName"], ["activeUsers", "screenPageViews"])),
+                  rt(["unifiedScreenName"], ["activeUsers", "screenPageViews"]), auth_method),
         _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
-                  rt(["deviceCategory"], ["activeUsers"], limit=10)),
+                  rt(["deviceCategory"], ["activeUsers"], limit=10), auth_method),
         _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
-                  rt(["country"], ["activeUsers"])),
+                  rt(["country"], ["activeUsers"]), auth_method),
         _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
-                  rt(["minutesAgo"], ["activeUsers"], limit=30)),
+                  rt(["minutesAgo"], ["activeUsers"], limit=30), auth_method),
     ]
     parsed = [parse_ga4_report(p) for p in payloads]
     result = {
@@ -1387,7 +1400,7 @@ def ga4_realtime(db: Session) -> dict:
 def ga4_test_connection(db: Session) -> dict:
     """Metadata probe: proves property id + key + Viewer access."""
     property_id, service_account = _ga4_credentials(db)
-    token = _google_token(db, GA4_SCOPE, "ga4_service_account_json")
+    token, auth_method = _google_token_with_method(db, GA4_SCOPE, "ga4_service_account_json")
     import httpx
 
     try:
@@ -1399,11 +1412,11 @@ def ga4_test_connection(db: Session) -> dict:
     except Exception:
         raise Ga4Error("upstream") from None
     if response.status_code == 200:
-        return {"ok": True, "property_id": property_id}
+        return {"ok": True, "property_id": property_id, "auth_method": auth_method}
     if response.status_code == 429:
         raise Ga4Error("quota")
     if response.status_code in (401, 403):
-        raise Ga4Error("permission")
+        raise Ga4Error("permission", auth_method=auth_method)
     if response.status_code == 400:
-        raise Ga4Error("invalid_property")
-    raise Ga4Error("upstream")
+        raise Ga4Error("invalid_property", auth_method=auth_method)
+    raise Ga4Error("upstream", auth_method=auth_method)

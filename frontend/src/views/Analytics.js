@@ -73,6 +73,12 @@ const ERROR_KEYS = {
 };
 function errorText(err, t) {
     const code = err && err.detail && err.detail.code;
+    if (code === "permission" && err.detail.auth_method === "oauth") {
+        return t("analytics.errorPermissionOauth");
+    }
+    if (code === "permission" && err.detail.auth_method === "service_account") {
+        return t("analytics.errorPermissionServiceAccount");
+    }
     return t(ERROR_KEYS[code] || "analytics.loadFailed");
 }
 
