@@ -49,6 +49,7 @@ from sqlalchemy.orm import Session
 from config import SECRET_KEY
 from database import utcnow
 from models import AnalyticsEvent
+from services import ai_bots
 from services.settings import get_setting_default
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,11 @@ def detect_bot(user_agent: str | None) -> str | None:
     ua = (user_agent or "").lower()
     if not ua:
         return None
+    # AI crawlers first: Applebot-Extended (AI, blocked) must not be
+    # reported as Applebot (search, allowed), likewise FacebookBot.
+    ai_name = ai_bots.detect_ai_bot(ua)
+    if ai_name:
+        return ai_name
     for needle, name in BOT_SIGNATURES:
         if needle in ua:
             return name
@@ -449,6 +455,9 @@ def analytics_config(db: Session) -> dict:
         ),
         "ga4_key_masked": _masked_service_account_email(
             db, "ga4_service_account_json"),
+        # Anti-AI-scraping toggle (2026-12-16), default ON.
+        "ai_bot_block_enabled": ai_bots.block_enabled(db),
+        "ai_crawlers_blocked": list(ai_bots.AI_CRAWLERS),
     }
 
 

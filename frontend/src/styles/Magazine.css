@@ -219,3 +219,113 @@
 .mag-stat strong { display: block; font-size: 22px; }
 .mag-stat span { color: var(--muted); font-size: 13px; }
 .mag-cover-preview { max-width: 320px; width: 100%; border-radius: 12px; border: 1px solid var(--border); display: block; }
+
+/* ---------- redesign 2026-12-16: ParsPack clean + SimPart polish
+   + whmcsco grammar; same header language as the landing so SPA
+   navigation feels like one PWA, no visible reload flash. ---------- */
+.mag-shell { background: #f4f6fb; animation: mag-page-in .45s ease both; }
+html[data-theme="dark"] .mag-shell { background: var(--bg); }
+@keyframes mag-page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .mag-shell { animation: none; } }
+.mag-wrap { max-width: 1280px; padding-inline: 20px; }
+.mag-header {
+    background: rgba(255,255,255,.92); border-bottom: 1px solid #e2ebf2;
+    box-shadow: 0 8px 28px rgba(11,31,58,.07);
+}
+html[data-theme="dark"] .mag-header { background: var(--glass-menu); border-bottom-color: var(--border); }
+.mag-header-row { padding-block: 12px; }
+.mag-brand { font-size: 19px; }
+.mag-brand img { width: 44px; height: 44px; }
+.mag-nav a {
+    padding: 8px 18px; border-radius: 999px; font-size: 15.5px;
+}
+.mag-nav a:hover { background: #fdf0f0; color: #dc2626; }
+.mag-hero {
+    margin: 22px 0 8px; padding: 52px 44px; border-radius: 26px; color: #fff;
+    background:
+        radial-gradient(760px 420px at 85% 0%, rgba(56,130,246,.55), transparent 62%),
+        radial-gradient(560px 380px at 8% 110%, rgba(236,0,140,.34), transparent 60%),
+        radial-gradient(70% 110% at 50% 30%, #1450c8 0%, #1d2a7a 55%, #10163f 100%);
+    box-shadow: 0 30px 70px rgba(11,31,58,.28);
+    text-align: center;
+}
+.mag-hero h1 { color: #fff; font-size: clamp(32px, 4.6vw, 50px); font-weight: 800; margin-bottom: 12px; }
+.mag-hero p { color: rgba(235,242,255,.93); margin-inline: auto; font-size: 17px; }
+.mag-filters {
+    margin: 26px auto 18px; max-width: 1020px; padding: 12px;
+    border-radius: 999px; border: 1.5px solid #dbe5f1; background: #fff;
+    box-shadow: 0 14px 36px rgba(11,31,58,.09); justify-content: center;
+}
+html[data-theme="dark"] .mag-filters { background: var(--surface); border-color: var(--border); }
+.mag-filters input[type="search"], .mag-filters select {
+    border: 1.5px solid #e2ebf2; border-radius: 999px; padding: 11px 18px;
+    background: #f4f6fb; color: var(--text); font: inherit; font-size: 14.5px;
+}
+html[data-theme="dark"] .mag-filters input[type="search"],
+html[data-theme="dark"] .mag-filters select { background: var(--surface-2); border-color: var(--border); }
+.mag-filters input[type="search"]:focus, .mag-filters select:focus {
+    outline: none; border-color: #dc2626;
+}
+.mag-chips { justify-content: center; margin-bottom: 26px; }
+.mag-chip {
+    border: 1.5px solid #dbe5f1; background: #fff; padding: 9px 18px;
+    font-size: 14px; font-weight: 700; color: #64748b;
+    transition: all .2s ease;
+}
+html[data-theme="dark"] .mag-chip { background: var(--surface); border-color: var(--border); }
+.mag-chip:hover { color: #dc2626; border-color: #dc2626; }
+.mag-chip.is-active {
+    background: #dc2626; border-color: #dc2626; color: #fff;
+    box-shadow: 0 8px 20px rgba(220,38,38,.3);
+}
+.mag-grid { gap: 22px; }
+@media (min-width: 1024px) { .mag-grid { grid-template-columns: repeat(3, 1fr); } }
+.mag-card {
+    border-radius: 22px; border: 1.5px solid #e2ebf2; background: #fff;
+    box-shadow: 0 10px 30px rgba(11,31,58,.06);
+    transition: transform .25s ease, box-shadow .25s ease;
+}
+html[data-theme="dark"] .mag-card { background: var(--surface); border-color: var(--border); }
+.mag-card:hover { transform: translateY(-5px); box-shadow: 0 24px 48px rgba(11,31,58,.14); }
+.mag-card-cover { overflow: hidden; background: linear-gradient(140deg,#1d2a7a,#1450c8); }
+.mag-card-cover img { transition: transform .5s ease; }
+.mag-card:hover .mag-card-cover img { transform: scale(1.06); }
+.mag-card-body { padding: 22px; gap: 10px; }
+.mag-card h2, .mag-card h3 { font-size: 19.5px; font-weight: 800; color: #0b1f3a; }
+html[data-theme="dark"] .mag-card h2, html[data-theme="dark"] .mag-card h3 { color: var(--text); }
+.mag-card h2 a:hover, .mag-card h3 a:hover { color: #dc2626; }
+.mag-excerpt { font-size: 14.5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mag-badge { background: #fdf0f0; color: #dc2626; padding: 4px 12px; }
+.mag-badge-featured { background: #dc2626; }
+.mag-meta { border-top: 1px solid #eef2f7; padding-top: 13px; font-size: 12.5px; }
+html[data-theme="dark"] .mag-meta { border-top-color: var(--border); }
+.mag-state {
+    border: 1.5px dashed #dbe5f1; border-radius: 22px; background: #fff;
+    padding: 52px 24px; margin-bottom: 44px;
+}
+html[data-theme="dark"] .mag-state { background: var(--surface); border-color: var(--border); }
+/* article */
+.mag-article h1 { color: #0b1f3a; font-weight: 800; }
+html[data-theme="dark"] .mag-article h1 { color: var(--text); }
+.mag-article-cover { border-radius: 24px; border: 0; box-shadow: 0 24px 52px rgba(11,31,58,.16); }
+.mag-body { font-size: 17.5px; }
+.mag-body h2 { color: #0b1f3a; font-weight: 800; }
+html[data-theme="dark"] .mag-body h2 { color: var(--text); }
+.mag-body blockquote { border-inline-start-color: #dc2626; background: #fdf4f4; border-radius: 14px; padding: 16px 20px; }
+html[data-theme="dark"] .mag-body blockquote { background: var(--surface-2); }
+.mag-toc, .mag-engage, .mag-comment, .mag-comment-form {
+    border-radius: 20px; border: 1.5px solid #e2ebf2; background: #fff;
+    box-shadow: 0 10px 30px rgba(11,31,58,.06);
+}
+html[data-theme="dark"] .mag-toc, html[data-theme="dark"] .mag-engage,
+html[data-theme="dark"] .mag-comment, html[data-theme="dark"] .mag-comment-form {
+    background: var(--surface); border-color: var(--border);
+}
+.mag-progress { background: #dc2626; }
+@media (max-width: 640px) {
+    .mag-hero { padding: 38px 22px; border-radius: 20px; }
+    .mag-filters { border-radius: 22px; }
+    .mag-wrap { padding-inline: 16px; }
+}
+
+.mag-badge { line-height: 1.7; }

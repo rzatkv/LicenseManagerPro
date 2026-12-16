@@ -62,6 +62,7 @@ const ICONS = {
   reports: <BarChart3 size={18} />,
   magazine: <Newspaper size={18} />,
   analytics: <BarChart3 size={18} />,
+  seo: <SearchCheck size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections.
@@ -338,8 +339,7 @@ function Layout({children}) {
     ]},
     // Control Center (Reza, 2026-12-14): server-management pages in
     // their own dropdown directly above Settings.
-    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/admin/analytics", "/admin/monitor", "/admin/waf", "/admin/cron", "/admin/ftp", "/admin/ssl", "/admin/firewall", "/admin/network", "/admin/database", "/admin/terminal"], items: [
-      {to: "/admin/analytics", label: t("nav.analytics"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
+    {id: "control", label: t("nav.groupControl"), icon: ICONS.control, routes: ["/admin/monitor", "/admin/waf", "/admin/cron", "/admin/ftp", "/admin/ssl", "/admin/firewall", "/admin/network", "/admin/database", "/admin/terminal"], items: [
       {to: "/admin/monitor", label: t("nav.monitor"), icon: ICONS.monitor, show: hasPermission("monitor:read")},
       {to: "/admin/waf", label: t("nav.waf"), icon: ICONS.waf, show: hasPermission("waf:read")},
       {to: "/admin/cron", label: t("nav.cron"), icon: ICONS.cron, show: hasPermission("cron:read")},
@@ -464,6 +464,11 @@ function Layout({children}) {
             // Magazine (مجله, 2026-12-16): prominent flat link with
             // the core sections, permission-gated (default none).
             {to: "/admin/magazine", label: t("nav.magazine"), icon: ICONS.magazine, show: hasPermission("magazine:read")},
+            // SEO + Analytics (Reza, 2026-12-16: «هنوز هم ننشستن تو
+            // پنل من جایی ندیدم»): flat prominent links, never buried
+            // in the Control Center accordion.
+            {to: "/admin/seo", label: t("nav.seo"), icon: ICONS.seo, show: hasPermission("analytics:read")},
+            {to: "/admin/analytics", label: t("nav.analytics"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
           ].filter((i) => i.show).map((item) => (
             <Link key={item.to} href={item.to} className={`layout-nav-link${pathname === item.to || pathname.startsWith(`${item.to}/`) ? " active" : ""}`} title={sidebarCollapsed ? item.label : undefined} onClick={() => setSidebarOpen(false)}>
               <span className="layout-nav-icon">{item.icon}</span>

@@ -1633,7 +1633,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "system_currency", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -8252,6 +8252,8 @@ export async function mockRequest(method, endpoint, body) {
             ga4_property_id: db.settings.ga4_property_id || "123456789",
             ga4_configured: true,
             ga4_key_masked: "dem***@demo.iam.gserviceaccount.com",
+            ai_bot_block_enabled: db.settings.ai_bot_block_enabled !== "off",
+            ai_crawlers_blocked: ["GPTBot", "ClaudeBot", "CCBot", "PerplexityBot"],
         });
         if (method === "GET" && parts[1] === "summary") {
             requirePermission("analytics:read");
@@ -8283,7 +8285,7 @@ export async function mockRequest(method, endpoint, body) {
                      statuses: [{status: 200, count: 402}], top_pages: []},
                     {name: "GPTBot", visits: 170, last_seen: now, pages: 61,
                      verified: 0, unverified: 0, unknown: 170,
-                     statuses: [{status: 200, count: 170}], top_pages: []},
+                     statuses: [{status: 403, count: 170}], top_pages: []},
                     {name: "YandexBot", visits: 100, last_seen: now, pages: 44,
                      verified: 91, unverified: 0, unknown: 9,
                      statuses: [{status: 200, count: 98}, {status: 403, count: 2}], top_pages: []},
@@ -8291,7 +8293,7 @@ export async function mockRequest(method, endpoint, body) {
                 recent_crawlers: [
                     {bot_name: "Googlebot", path: "/sitemap.xml", status: 200,
                      verified: true, ip: "66.249.66.1", created_at: now},
-                    {bot_name: "GPTBot", path: "/magazine", status: 200,
+                    {bot_name: "GPTBot", path: "/magazine", status: 403,
                      verified: null, ip: "20.171.1.1", created_at: now},
                     {bot_name: "Bingbot", path: "/robots.txt", status: 200,
                      verified: true, ip: "157.55.39.1", created_at: now},
@@ -8313,6 +8315,7 @@ export async function mockRequest(method, endpoint, body) {
             }
             if (b.ga_consent_enabled !== undefined) db.settings.ga_consent_enabled = b.ga_consent_enabled ? "on" : "off";
             if (b.ga_ip_anonymize !== undefined) db.settings.ga_ip_anonymize = b.ga_ip_anonymize ? "on" : "off";
+            if (b.ai_bot_block_enabled !== undefined) db.settings.ai_bot_block_enabled = b.ai_bot_block_enabled ? "on" : "off";
             if (b.retention_days !== undefined) db.settings.analytics_retention_days = String(b.retention_days);
             if (b.ga4_property_id !== undefined) db.settings.ga4_property_id = String(b.ga4_property_id).replace("properties/", "");
             if (b.gsc_site_url !== undefined) db.settings.gsc_site_url = b.gsc_site_url;

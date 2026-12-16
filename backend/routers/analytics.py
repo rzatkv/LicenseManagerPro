@@ -54,6 +54,8 @@ class AnalyticsSettingsRequest(BaseModel):
     # GA4 Data API: numeric property id + write-only service-account key.
     ga4_property_id: str | None = Field(default=None, max_length=32)
     ga4_service_account_json: str | None = Field(default=None, max_length=20000)
+    # «مسدودسازی ربات‌های هوش مصنوعی» toggle (default ON).
+    ai_bot_block_enabled: bool | None = None
 
 
 def _rate_limit_collect(request: Request) -> None:
@@ -188,6 +190,19 @@ def put_settings(
             update_setting(db, "ga4_service_account_json",
                            analytics_service.encrypt_secret(_validate_gsc_json(raw)))
         changed.append("ga4_service_account_json")
+    if payload.ai_bot_block_enabled is not None:
+        update_setting(db, "ai_bot_block_enabled",
+                       "on" if payload.ai_bot_block_enabled else "off")
+        changed.append("ai_bot_block_enabled")
+        # The nginx half (static HTML) lives in the WAF-generated
+        # config; regenerate it so the toggle bites immediately.
+        # Fail-open: the app-layer block already follows the setting,
+        # and the next WAF apply / repair regenerates nginx anyway.
+        try:
+            from services import waf as waf_service
+            waf_service.apply_config(db)
+        except Exception:  # noqa: BLE001
+            pass
     # Audit the KEYS only — never the secret value.
     log_audit(db, current_user.email, "setting.update", "setting",
               "analytics", {"changed": changed})

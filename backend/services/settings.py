@@ -169,6 +169,8 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         "gsc_service_account_json",
         "ga4_property_id",
         "ga4_service_account_json",
+        # Anti-AI-scraping toggle (2026-12-16): same typed endpoint.
+        "ai_bot_block_enabled",
     }
 )
 

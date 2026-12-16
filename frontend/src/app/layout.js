@@ -51,6 +51,12 @@ export default function RootLayout({children}) {
                 <script src={`${BASE_PATH}/branding-init.js`} />
                 <script src={`${BASE_PATH}/theme-init.js`} />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
+                {/* Anti-AI-scraping rights reservation (2026-12-16):
+                    noai/noimageai + TDM reservation; enforcement is
+                    robots.txt + nginx/app UA blocking (SEO panel). */}
+                <meta name="robots" content="noai, noimageai" />
+                <meta name="tdm-reservation" content="1" />
+                <link rel="tdmrep" href="/.well-known/tdmrep.json" />
                 <meta name="theme-color" content="#111827" />
                 {/* Live: dynamic manifest so the installed app name/icon
                     follow the configured branding (2026-12-14). Demo has
