@@ -71,6 +71,9 @@ const ERROR_KEYS = {
     oauth_refresh_failed: "analytics.errorOauthRefresh",
     oauth_bad_redirect: "analytics.errorOauthBadRedirect",
     invalid_oauth_client_id: "analytics.invalidOauthClientId",
+    gsc_site_not_found: "analytics.errorGscSiteNotFound",
+    gsc_no_sites: "analytics.errorGscNoSites",
+    gsc_site_not_selected: "analytics.errorGscSiteNotSelected",
 };
 function errorText(err, t) {
     const code = err && err.detail && err.detail.code;
@@ -85,7 +88,9 @@ function errorText(err, t) {
     const d = (err && err.detail) || {};
     const detail = [d.http_status, d.google_status, d.google_reason,
         d.google_service, d.google_message].filter(Boolean).join(" · ");
-    return detail ? `${text} (${detail})` : text;
+    const sites = (d.available_sites || []).join("، ");
+    const suffix = [detail, sites].filter(Boolean).join(" — ");
+    return suffix ? `${text} (${suffix})` : text;
 }
 
 function StatCard({label, value, sub, deltaText}) {
@@ -154,6 +159,8 @@ export function AnalyticsSettingsForm({onSaved}) {
     const [testing, setTesting] = useState(false);
     const [properties, setProperties] = useState([]);
     const [loadingProperties, setLoadingProperties] = useState(false);
+    const [gscSites, setGscSites] = useState([]);
+    const [loadingGscSites, setLoadingGscSites] = useState(false);
     const ga4FileRef = useRef(null);
     const gscFileRef = useRef(null);
 
@@ -370,6 +377,36 @@ export function AnalyticsSettingsForm({onSaved}) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cfg && cfg.google_oauth_connected, cfg && cfg.ga4_configured]);
 
+    const loadGscSites = useCallback(async () => {
+        setLoadingGscSites(true);
+        try {
+            const result = await get("/analytics/gsc/sites");
+            const sites = result.sites || [];
+            setGscSites(sites);
+            // Exact identifier from Google beats whatever was typed:
+            // same host -> adopt Google's sc-domain:/https:// form.
+            const hostOf = (v) => (v || "").toLowerCase()
+                .replace(/^sc-domain:/, "").replace(/^https?:\/\//, "")
+                .replace(/^www\./, "").replace(/\/.*$/, "");
+            setForm((prev) => {
+                const typed = hostOf(prev.gsc_site_url);
+                const match = sites.find((s) => s.site_url === prev.gsc_site_url)
+                    || (typed && sites.find((s) => hostOf(s.site_url) === typed))
+                    || (sites.length === 1 ? sites[0] : null);
+                return match ? {...prev, gsc_site_url: match.site_url} : prev;
+            });
+        } catch (err) {
+            toast.error(errorText(err, t));
+        } finally {
+            setLoadingGscSites(false);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    useEffect(() => {
+        if (cfg && (cfg.google_oauth_connected || cfg.gsc_configured)) loadGscSites();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cfg && cfg.google_oauth_connected, cfg && cfg.gsc_configured]);
+
     const purge = async () => {
         try {
             const result = await post("/analytics/purge", {});
@@ -526,8 +563,29 @@ export function AnalyticsSettingsForm({onSaved}) {
                 keyBlock("ga4", cfg.ga4_configured, cfg.ga4_key_masked,
                     form.ga4_key, (v) => setForm({...form, ga4_key: v}), ga4FileRef))}
             {field(t("analytics.gscSite"), t("analytics.gscSiteHint"),
-                <input dir="ltr" value={form.gsc_site_url}
-                    onChange={(e) => setForm({...form, gsc_site_url: e.target.value})} />)}
+                <span className="analytics-property-picker">
+                    <select dir="ltr" value={form.gsc_site_url}
+                        aria-label={t("analytics.gscSite")}
+                        onChange={(e) => setForm({...form, gsc_site_url: e.target.value})}>
+                        <option value="">{t("analytics.gscSiteSelect")}</option>
+                        {gscSites.map((s) => (
+                            <option key={s.site_url} value={s.site_url}>
+                                {s.site_url}{s.permission_level ? ` (${s.permission_level})` : ""}
+                            </option>
+                        ))}
+                        {form.gsc_site_url
+                            && !gscSites.some((s) => s.site_url === form.gsc_site_url) && (
+                            <option value={form.gsc_site_url}>{form.gsc_site_url}</option>
+                        )}
+                    </select>
+                    <button type="button" className="analytics-btn"
+                        disabled={loadingGscSites} onClick={loadGscSites}>
+                        {t("analytics.gscSiteLoad")}
+                    </button>
+                    <input dir="ltr" value={form.gsc_site_url}
+                        aria-label={t("analytics.gscSite")}
+                        onChange={(e) => setForm({...form, gsc_site_url: e.target.value})} />
+                </span>)}
             {field(t("analytics.gscKey"), null,
                 keyBlock("gsc", cfg.gsc_configured, cfg.gsc_key_masked,
                     form.gsc_key, (v) => setForm({...form, gsc_key: v}), gscFileRef))}

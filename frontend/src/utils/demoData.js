@@ -8526,6 +8526,17 @@ export async function mockRequest(method, endpoint, body) {
                 ],
             };
         }
+        if (method === "GET" && parts[1] === "gsc" && parts[2] === "sites") {
+            requirePermission("analytics:settings");
+            return {
+                sites: [
+                    {site_url: "sc-domain:example.com", permission_level: "siteOwner"},
+                    {site_url: "https://example.com/", permission_level: "siteOwner"},
+                ],
+                auth_method: "oauth",
+                configured_site_url: db.settings.gsc_site_url || "https://example.com/",
+            };
+        }
         if (method === "GET" && parts[1] === "gsc") {
             requirePermission("analytics:read");
             return {

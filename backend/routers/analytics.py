@@ -34,7 +34,9 @@ from utils.rate_limit import _check, _key
 router = APIRouter()
 public_router = APIRouter()
 
-_GSC_SITE_URL_RE = re.compile(r"^(https?://[^\s/]+/?|sc-domain:[^\s/]+)$")
+_GSC_SITE_URL_RE = re.compile(
+    r"^(https?://[^\s/]+(/[^\s]*)?|sc-domain:[^\s/]+|"
+    r"(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+/?)$", re.IGNORECASE)
 
 
 class CollectRequest(BaseModel):
@@ -170,7 +172,8 @@ def put_settings(
         if site_url and not _GSC_SITE_URL_RE.match(site_url):
             raise HTTPException(status_code=400, detail={
                 "code": "invalid_gsc_site_url", "field": "gsc_site_url"})
-        updates.append(("gsc_site_url", site_url))
+        updates.append(("gsc_site_url",
+                        analytics_service.normalize_gsc_site_url(site_url)))
     property_id = None
     if payload.ga4_property_id is not None:
         raw_id = payload.ga4_property_id.strip()
@@ -331,13 +334,25 @@ def get_gsc(
 ):
     try:
         return analytics_service.gsc_report(db, days=days)
-    except ValueError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
-    except Exception:  # noqa: BLE001 - network/token failures, no detail leak
-        raise HTTPException(
-            status_code=502,
-            detail="Search Console request failed (check the stored key and site access)",
-        ) from None
+    except analytics_service.Ga4Error as exc:
+        # Same structured contract as GA4: exact Google
+        # status/message reaches the UI in fa/en — the old plain
+        # string detail rendered as generic «گزارش بارگذاری نشد».
+        raise _ga4_error_response(exc) from None
+
+
+@router.get("/gsc/sites")
+def get_gsc_sites(
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_permission("analytics:settings")),
+):
+    """Properties the connected account can read — settings picker,
+    so the exact sc-domain:/https:// identifier is chosen, never
+    guessed."""
+    try:
+        return analytics_service.list_gsc_sites(db)
+    except analytics_service.Ga4Error as exc:
+        raise _ga4_error_response(exc) from None
 
 
 class ClaritySettingsRequest(BaseModel):
@@ -465,7 +480,9 @@ def _ga4_error_response(exc: analytics_service.Ga4Error):
         "google_message": getattr(exc, "google_message", ""),
         "google_reason": getattr(exc, "google_reason", ""),
         "google_service": getattr(exc, "google_service", ""),
-        "http_status": getattr(exc, "http_status", 0)})
+        "http_status": getattr(exc, "http_status", 0),
+        "available_sites": getattr(exc, "available_sites", []),
+        "site_url": getattr(exc, "site_url", "")})
 
 
 @router.get("/ga4/report")

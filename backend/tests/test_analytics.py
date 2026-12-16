@@ -835,3 +835,124 @@ def test_ga4_no_invalid_exits_metric_and_estimate():
     assert rows[0] == {"pagePath": "/", "exits": 40.0,
                        "screenPageViews": 100.0, "estimated": True}
     assert rows[1]["exits"] == 0.0
+
+
+def test_gsc_site_url_normalize_and_resolve_domain_property():
+    assert svc.normalize_gsc_site_url("https://mrwhmcs.ir") == "https://mrwhmcs.ir/"
+    assert svc.normalize_gsc_site_url("mrwhmcs.ir") == "https://mrwhmcs.ir/"
+    assert svc.normalize_gsc_site_url("sc-domain:mrwhmcs.ir/") == "sc-domain:mrwhmcs.ir"
+    sites = [
+        {"site_url": "https://www.mrwhmcs.ir/", "permission_level": "siteOwner"},
+        {"site_url": "sc-domain:mrwhmcs.ir", "permission_level": "siteOwner"},
+        {"site_url": "sc-domain:other.ir", "permission_level": "siteOwner"},
+    ]
+    # Domain verified, URL-prefix typed: resolve to the domain property.
+    assert svc.resolve_gsc_site("https://mrwhmcs.ir", sites) == "sc-domain:mrwhmcs.ir"
+    assert svc.resolve_gsc_site("https://www.mrwhmcs.ir/", sites) == "https://www.mrwhmcs.ir/"
+    assert svc.resolve_gsc_site("https://nope.ir/", sites) == ""
+
+
+class _FakeGscResponse:
+    def __init__(self, status_code, payload=None):
+        self.status_code = status_code
+        self._payload = payload or {}
+    def json(self):
+        return self._payload
+
+
+def _gsc_monkeypatch(monkeypatch, configured, query, sites):
+    monkeypatch.setattr(svc, "analytics_config",
+                        lambda db: {"gsc_site_url": configured})
+    monkeypatch.setattr(svc, "get_setting_default", lambda db, k, d="": "")
+    monkeypatch.setattr(svc, "decrypt_secret", lambda v: "")
+    monkeypatch.setattr(svc, "oauth_connected", lambda db: True)
+    monkeypatch.setattr(svc, "_google_token_with_method",
+                        lambda db, scope, key: ("tok", "oauth"))
+    monkeypatch.setattr(svc, "_gsc_query", query)
+    monkeypatch.setattr(svc, "_fetch_gsc_sites",
+                        lambda token, method: sites)
+    saved = {}
+    monkeypatch.setattr(svc, "update_setting",
+                        lambda db, k, v: saved.__setitem__(k, v))
+    return saved
+
+
+def test_gsc_report_auto_resolves_domain_property(monkeypatch):
+    """Reza: GA tab fixed, Search Console tab «گزارش بارگذاری نشد» —
+    domain property verified but https:// identifier configured."""
+    calls = []
+    def query(token, site_url, start, end):
+        calls.append(site_url)
+        if site_url.startswith("sc-domain:"):
+            return _FakeGscResponse(200, {"rows": [{
+                "keys": ["whmcs"], "clicks": 3, "impressions": 10,
+                "ctr": 0.3, "position": 2.0}]})
+        return _FakeGscResponse(403, {"error": {
+            "status": "PERMISSION_DENIED",
+            "message": "User does not have sufficient permission for site"}})
+    saved = _gsc_monkeypatch(
+        monkeypatch, "https://mrwhmcs.ir", query,
+        [{"site_url": "sc-domain:mrwhmcs.ir",
+          "permission_level": "siteOwner"}])
+    result = svc.gsc_report(None, days=28)
+    assert result["configured"] is True
+    assert result["site_url"] == "sc-domain:mrwhmcs.ir"
+    assert result["rows"][0]["query"] == "whmcs"
+    assert saved["gsc_site_url"] == "sc-domain:mrwhmcs.ir"
+    assert calls == ["https://mrwhmcs.ir/", "sc-domain:mrwhmcs.ir"]
+
+
+def test_gsc_report_surfaces_exact_google_error(monkeypatch):
+    def query(token, site_url, start, end):
+        return _FakeGscResponse(403, {"error": {
+            "status": "PERMISSION_DENIED",
+            "message": "User does not have sufficient permission for site"}})
+    _gsc_monkeypatch(
+        monkeypatch, "https://mrwhmcs.ir/", query,
+        [{"site_url": "sc-domain:other.ir",
+          "permission_level": "siteOwner"}])
+    try:
+        svc.gsc_report(None)
+        raise AssertionError("expected Ga4Error")
+    except svc.Ga4Error as exc:
+        assert exc.code == "gsc_site_not_found"
+        assert exc.http_status == 403
+        assert "sufficient permission" in exc.google_message
+        assert exc.available_sites == ["sc-domain:other.ir"]
+
+
+def test_gsc_report_api_not_enabled_surfaces(monkeypatch):
+    def query(token, site_url, start, end):
+        return _FakeGscResponse(403, {"error": {"status": "PERMISSION_DENIED"}})
+    _gsc_monkeypatch(monkeypatch, "sc-domain:mrwhmcs.ir", query, [])
+    def fetch(token, method):
+        raise svc.Ga4Error("api_not_enabled", auth_method=method,
+                           google_status="PERMISSION_DENIED",
+                           google_reason="SERVICE_DISABLED",
+                           google_service="searchconsole.googleapis.com",
+                           http_status=403)
+    monkeypatch.setattr(svc, "_fetch_gsc_sites", fetch)
+    try:
+        svc.gsc_report(None)
+        raise AssertionError("expected Ga4Error")
+    except svc.Ga4Error as exc:
+        assert exc.code == "api_not_enabled"
+        assert exc.google_service == "searchconsole.googleapis.com"
+
+
+def test_gsc_endpoint_structured_error_not_generic(client, admin_token, monkeypatch):
+    def boom(db, days=28):
+        raise svc.Ga4Error("gsc_site_not_found", auth_method="oauth",
+                           google_status="PERMISSION_DENIED",
+                           google_message="exact google detail",
+                           http_status=403,
+                           available_sites=["sc-domain:mrwhmcs.ir"],
+                           site_url="https://mrwhmcs.ir/")
+    monkeypatch.setattr(svc, "gsc_report", boom)
+    resp = client.get("/api/analytics/gsc",
+                      headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert detail["code"] == "gsc_site_not_found"
+    assert detail["google_message"] == "exact google detail"
+    assert detail["available_sites"] == ["sc-domain:mrwhmcs.ir"]

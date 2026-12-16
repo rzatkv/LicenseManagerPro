@@ -1069,30 +1069,117 @@ def _google_access_token(service_account: dict, scope: str) -> str:
         return response.json()["access_token"]
 
 
-def gsc_report(db: Session, days: int = 28) -> dict:
-    """Keyword report from Search Console, or an honest not-configured
-    state. Raises ValueError with a safe message on API failure."""
-    cfg = analytics_config(db)
-    site_url = cfg["gsc_site_url"]
+def normalize_gsc_site_url(value: str) -> str:
+    """Canonical Search Console property identifier.
+
+    Domain properties are `sc-domain:example.com` (no scheme, no
+    trailing slash); URL-prefix properties are `https://example.com/`
+    (trailing slash required by the API). A bare domain typed by the
+    admin becomes the URL-prefix form; auto-resolution against the
+    account's real property list (below) corrects it to the domain
+    form when that is what was actually verified — the exact
+    mismatch behind «گزارش بارگذاری نشد» (domain verified, URL
+    entered, Google answered 403 and the UI hid it)."""
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    if raw.lower().startswith("sc-domain:"):
+        host = raw.split(":", 1)[1].strip().strip("/").lower()
+        return f"sc-domain:{host}" if host else ""
+    if "://" not in raw:
+        raw = f"https://{raw.strip('/')}"
+    parsed = urlparse(raw)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return ""
+    scheme = (parsed.scheme or "https").lower()
+    port = f":{parsed.port}" if parsed.port else ""
+    path = parsed.path or "/"
+    if not path.endswith("/"):
+        path += "/"
+    return f"{scheme}://{host}{port}{path}"
+
+
+def _gsc_host(site_url: str) -> str:
+    raw = (site_url or "").strip().lower()
+    if raw.startswith("sc-domain:"):
+        host = raw.split(":", 1)[1].strip("/")
+    else:
+        host = (urlparse(raw).hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def resolve_gsc_site(configured: str, sites: list[dict]) -> str:
+    """Pick the account's real property matching what was configured:
+    exact identifier first, then same host (www-insensitive),
+    preferring the domain property over URL-prefix ones."""
+    usable = [s for s in sites
+              if s.get("site_url")
+              and s.get("permission_level") != "siteUnverifiedUser"]
+    wanted = normalize_gsc_site_url(configured)
+    for site in usable:
+        if normalize_gsc_site_url(site["site_url"]) == wanted and wanted:
+            return site["site_url"]
+    host = _gsc_host(configured)
+    if not host:
+        return ""
+    matches = [s for s in usable if _gsc_host(s["site_url"]) == host]
+    for prefix in ("sc-domain:", "https://", "http://"):
+        for site in matches:
+            if site["site_url"].lower().startswith(prefix):
+                return site["site_url"]
+    return matches[0]["site_url"] if matches else ""
+
+
+def _fetch_gsc_sites(token: str, auth_method: str) -> list[dict]:
+    """Properties the connected account can actually read
+    (GET /webmasters/v3/sites) — the authoritative list, like the
+    GA4 property picker. Exact Google error surfaces on failure
+    (e.g. Search Console API not enabled -> api_not_enabled)."""
+    import httpx
+
     try:
-        raw_json = decrypt_secret(
-            get_setting_default(db, "gsc_service_account_json", ""))
+        with httpx.Client(timeout=20, trust_env=False) as client:
+            response = client.get(
+                GSC_API_BASE,
+                headers={"Authorization": f"Bearer {token}"})
     except Exception:
-        raise ValueError("stored Search Console key cannot be decrypted (SECRET_KEY changed?) — re-upload it") from None
-    if not site_url or (not raw_json and not oauth_connected(db)):
-        return {"configured": False, "rows": [], "site_url": site_url}
+        raise Ga4Error("upstream", auth_method=auth_method) from None
+    if response.status_code != 200:
+        _raise_google_error(response, auth_method,
+                            invalid_code="gsc_site_not_found")
+    sites = []
+    for entry in (response.json() or {}).get("siteEntry") or []:
+        site_url = str(entry.get("siteUrl") or "")
+        if site_url:
+            sites.append({
+                "site_url": site_url,
+                "permission_level": str(entry.get("permissionLevel") or ""),
+            })
+    return sites
 
-    days = min(365, max(1, int(days or 28)))
-    end = utcnow().date() - timedelta(days=2)  # GSC data lags ~2 days
-    start = end - timedelta(days=days - 1)
 
+def list_gsc_sites(db: Session) -> dict:
+    """Picker source for the settings form."""
+    if not oauth_connected(db) and not get_setting_default(
+            db, "gsc_service_account_json", "").strip():
+        raise Ga4Error("missing_service_account_key",
+                       missing=["gsc_service_account_json"])
+    token, auth_method = _google_token_with_method(
+        db, GSC_SCOPE, "gsc_service_account_json")
+    return {"sites": _fetch_gsc_sites(token, auth_method),
+            "auth_method": auth_method,
+            "configured_site_url": normalize_gsc_site_url(
+                analytics_config(db)["gsc_site_url"])}
+
+
+def _gsc_query(token: str, site_url: str, start, end):
     import httpx
     from urllib.parse import quote
 
-    token, auth_method = _google_token_with_method(db, GSC_SCOPE, "gsc_service_account_json")
     url = f"{GSC_API_BASE}/{quote(site_url, safe='')}/searchAnalytics/query"
     with httpx.Client(timeout=20, trust_env=False) as client:
-        response = client.post(
+        return client.post(
             url,
             headers={"Authorization": f"Bearer {token}"},
             json={
@@ -1102,13 +1189,88 @@ def gsc_report(db: Session, days: int = 28) -> dict:
                 "rowLimit": 100,
             },
         )
+
+
+def gsc_report(db: Session, days: int = 28) -> dict:
+    """Keyword report from Search Console. Failures raise Ga4Error
+    with the exact sanitized Google status/message (same contract
+    as the GA4 tab) — never a generic string the UI cannot render.
+    A configured identifier that does not match the verified
+    property (https://… entered, sc-domain:… verified) is
+    auto-resolved from the account's property list and persisted."""
+    cfg = analytics_config(db)
+    site_url = normalize_gsc_site_url(cfg["gsc_site_url"])
+    try:
+        raw_json = decrypt_secret(
+            get_setting_default(db, "gsc_service_account_json", ""))
+    except Exception:
+        raise Ga4Error("bad_key", auth_method="service_account") from None
+    if not raw_json and not oauth_connected(db):
+        return {"configured": False, "rows": [], "site_url": site_url}
+
+    days = min(365, max(1, int(days or 28)))
+    end = utcnow().date() - timedelta(days=2)  # GSC data lags ~2 days
+    start = end - timedelta(days=days - 1)
+
+    token, auth_method = _google_token_with_method(
+        db, GSC_SCOPE, "gsc_service_account_json")
+
+    if not site_url:
+        # Auth connected but no site typed: discover it. One usable
+        # property -> use + persist it; several -> ask via picker.
+        sites = _fetch_gsc_sites(token, auth_method)
+        usable = [s["site_url"] for s in sites
+                  if s["permission_level"] != "siteUnverifiedUser"]
+        if not usable:
+            raise Ga4Error("gsc_no_sites", auth_method=auth_method)
+        if len(usable) > 1:
+            raise Ga4Error("gsc_site_not_selected",
+                           auth_method=auth_method,
+                           available_sites=usable)
+        site_url = usable[0]
+        update_setting(db, "gsc_site_url", site_url)
+
+    try:
+        response = _gsc_query(token, site_url, start, end)
+    except Exception:
+        raise Ga4Error("upstream", auth_method=auth_method) from None
+
+    if response.status_code in (400, 403, 404):
+        # Most likely identifier mismatch (domain vs URL-prefix) or
+        # API-not-enabled. The sites list distinguishes them: if it
+        # also fails, ITS exact error (api_not_enabled / permission)
+        # is the one to show.
+        sites = _fetch_gsc_sites(token, auth_method)
+        resolved = resolve_gsc_site(site_url, sites)
+        if resolved and normalize_gsc_site_url(resolved) != site_url:
+            try:
+                retry = _gsc_query(token, resolved, start, end)
+            except Exception:
+                raise Ga4Error("upstream",
+                               auth_method=auth_method) from None
+            if retry.status_code == 200:
+                update_setting(db, "gsc_site_url", resolved)
+                response, site_url = retry, resolved
+            else:
+                _raise_google_error(retry, auth_method,
+                                    invalid_code="gsc_site_not_found")
+        elif not resolved:
+            detail = _google_error_details(response)
+            raise Ga4Error(
+                "gsc_site_not_found", auth_method=auth_method,
+                site_url=site_url,
+                available_sites=[s["site_url"] for s in sites
+                                 if s["permission_level"]
+                                 != "siteUnverifiedUser"],
+                **detail)
+
     if response.status_code != 200:
-        # Never echo Google's body verbatim (it can carry the site URL
-        # and account hints); the status is enough to act on.
-        raise ValueError(f"Search Console API answered {response.status_code} via {auth_method}")
+        _raise_google_error(response, auth_method,
+                            invalid_code="gsc_site_not_found")
     return {
         "configured": True,
         "site_url": site_url,
+        "auth_method": auth_method,
         "start_date": start.isoformat(),
         "end_date": end.isoformat(),
         "rows": parse_gsc_rows(response.json()),
@@ -1152,7 +1314,8 @@ def _google_error_details(response) -> dict:
             "http_status": int(getattr(response, "status_code", 0) or 0)}
 
 
-def _raise_google_error(response, auth_method: str = ""):
+def _raise_google_error(response, auth_method: str = "",
+                        invalid_code: str = "invalid_property"):
     detail = _google_error_details(response)
     text = (f"{detail['google_status']} {detail['google_reason']} "
             f"{detail['google_message']}").lower()
@@ -1163,7 +1326,7 @@ def _raise_google_error(response, auth_method: str = ""):
     elif response.status_code in (401, 403):
         code = "permission"
     elif response.status_code in (400, 404):
-        code = "invalid_property"
+        code = invalid_code
     else:
         code = "upstream"
     raise Ga4Error(code, auth_method=auth_method, **detail)
@@ -1276,7 +1439,9 @@ class Ga4Error(Exception):
     def __init__(self, code: str, missing: list[str] | None = None,
                  auth_method: str = "", google_status: str = "",
                  google_message: str = "", google_reason: str = "",
-                 google_service: str = "", http_status: int = 0):
+                 google_service: str = "", http_status: int = 0,
+                 available_sites: list[str] | None = None,
+                 site_url: str = ""):
         super().__init__(code)
         self.code = code
         self.missing = missing or []
@@ -1286,6 +1451,8 @@ class Ga4Error(Exception):
         self.google_reason = google_reason
         self.google_service = google_service
         self.http_status = http_status
+        self.available_sites = available_sites or []
+        self.site_url = site_url
 
 
 def ga4_setup_status(db: Session) -> dict:
