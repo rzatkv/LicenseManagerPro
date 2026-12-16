@@ -871,7 +871,7 @@ location @lmp_waf_challenge_failopen {
     if (\$arg__rsc) { set \$lmp_rsc "1"; }
     if (\$uri ~ \.txt\$) { set \$lmp_rsc ""; }
     if (\$lmp_rsc = "1") { rewrite ^(.*[^/])\$ \$1.txt last; rewrite ^(.*)/\$ \$1.txt last; }
-    rewrite ^(.+)/$ $1 break;
+    rewrite ^(.+)/\$ \$1 break;
     try_files \$uri \$uri.html /index.html;
 }
 EOF
@@ -2840,8 +2840,8 @@ $_more_clear_headers
         # Trailing slash on a static-export route (/admin/analytics/)
         # hits a directory with no index.html -> nginx 403 (OAuth
         # callback, 2026-12-16). Strip the slash internally so
-        # $uri.html resolves; query string is preserved.
-        rewrite ^(.+)/$ $1 break;
+        # \$uri.html resolves; query string is preserved.
+        rewrite ^(.+)/\$ \$1 break;
         try_files \$uri \$uri.html /index.html;
 
         # Security headers for nginx-served static files (audit fix
