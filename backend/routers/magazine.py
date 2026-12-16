@@ -33,6 +33,7 @@ from models import (
     Product,
     magazine_article_tags,
 )
+from services import ai_bots
 from services import magazine as mag
 from services.audit import log_audit
 from services.settings import get_setting_default
@@ -1106,15 +1107,10 @@ def _sitemap_xml(request: Request, db: Session) -> str:
 
 
 def _robots_txt(request: Request, db: Session) -> str:
-    base = _base_url(request, db)
-    return (
-        "User-agent: *\n"
-        "Allow: /\n"
-        "Allow: /magazine\n"
-        "Disallow: /admin\n"
-        "Disallow: /api/\n"
-        f"Sitemap: {base}/sitemap.xml\n"
-    )
+    # Anti-AI-scraping (2026-12-16): AI crawlers disallowed while
+    # Googlebot/Bingbot stay allowed — see services/ai_bots.py.
+    return ai_bots.robots_txt(_base_url(request, db),
+                              ai_bots.block_enabled(db))
 
 
 @seo_router.get("/sitemap.xml")
@@ -1141,3 +1137,30 @@ def public_sitemap(request: Request, db: Session = Depends(get_db),
 def public_robots(request: Request, db: Session = Depends(get_db),
                   _rl=Depends(rate_limit_magazine_public)):
     return PlainTextResponse(_robots_txt(request, db))
+
+
+@seo_router.get("/.well-known/tdmrep.json")
+@public_router.get("/.well-known/tdmrep.json")
+def tdmrep(request: Request, db: Session = Depends(get_db)):
+    """W3C TDM Reservation Protocol: text-and-data-mining (AI
+    training) rights reserved for the whole site."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse(ai_bots.tdmrep_json(_base_url(request, db)))
+
+
+@seo_router.get(ai_bots.HONEYPOT_PATH)
+def honeypot(request: Request, db: Session = Depends(get_db)):
+    """Trap link: hidden in the footer, disallowed in robots.txt.
+    Only a crawler ignoring robots.txt follows it. The hit is
+    logged to the crawler report and the IP is refused by the app
+    for 24h; known search engines are never banned."""
+    from services import analytics as analytics_service
+    ua = request.headers.get("user-agent", "")
+    ip = request.client.host if request.client else ""
+    analytics_service.record_event(
+        db, path=ai_bots.HONEYPOT_PATH, status=403,
+        referrer=request.headers.get("referer"),
+        user_agent=ua, ip=ip, source="honeypot", force=True)
+    if not ai_bots.is_seo_crawler(ua):
+        ai_bots.honeypot_ban(ip)
+    return PlainTextResponse("Forbidden", status_code=403)

@@ -527,3 +527,134 @@ html[data-theme="dark"] .cl-trust-icon, html[data-theme="dark"] .cl-product-icon
 .cl-product::before { content:""; position:absolute; inset-inline:0; top:0; height:4px; background: var(--cl-red); }
 .cl-card h3 { font-weight: 800; }
 .cl-card p { font-size: 14.5px; line-height: 1.8; }
+
+/* ---------- WebGL 3D hero (2026-12-16, replaces box videos) ----------
+   ParsPack hero grammar: deep indigo radial band, big white type,
+   generous air; SimPart: boxed rounded shell + magenta active dot;
+   whmcsco: hairline + 22px cards below. آقای WHMCS red identity. */
+.cl-hero {
+    background:
+        radial-gradient(1100px 620px at 78% 8%, rgba(56,130,246,.55), transparent 62%),
+        radial-gradient(820px 560px at 12% 96%, rgba(236,0,140,.34), transparent 60%),
+        radial-gradient(68% 90% at 50% 34%, #1450c8 0%, #1d2a7a 52%, #10163f 100%);
+    min-height: 560px;
+}
+.cl-hero-gl { position: absolute; inset: 0; }
+.cl-hero-gl canvas { display: block; width: 100%; height: 100%; }
+.cl-hero-slides { position: relative; z-index: 1; min-height: 560px; }
+.cl-hero-slide {
+    position: absolute; inset: 0; display: flex; align-items: center;
+    opacity: 0; visibility: hidden; transform: translateY(16px);
+    transition: opacity .55s ease, transform .55s ease, visibility .55s;
+    pointer-events: none;
+}
+.cl-hero-slide.is-active { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
+.cl-hero-slide .cl-wrap { width: 100%; padding-inline: 84px; }
+.cl-hero-slide h1 {
+    color: #fff; font-size: clamp(34px, 4.4vw, 54px); font-weight: 800;
+    line-height: 1.32; max-width: 600px; margin-bottom: 14px;
+    text-shadow: 0 3px 26px rgba(4,10,40,.55);
+}
+.cl-hero-slide p {
+    color: rgba(235,242,255,.94); font-size: clamp(15.5px, 1.6vw, 18.5px);
+    line-height: 1.85; max-width: 540px; margin: 0 0 26px;
+    text-shadow: 0 2px 16px rgba(4,10,40,.6);
+}
+.cl-hero .cl-btn { min-height: 52px; padding: 14px 30px; font-size: 16px; }
+.cl-hero-floats, .cl-hero-track, .cl-hero-overlay { display: none; }
+@media (max-width: 760px) {
+    .cl-hero, .cl-hero-slides { min-height: 600px; }
+    .cl-hero-slide { align-items: flex-end; padding-bottom: 74px; }
+    .cl-hero-slide .cl-wrap { padding-inline: 24px; text-align: center; }
+    .cl-hero-slide h1, .cl-hero-slide p { margin-inline: auto; }
+    .cl-hero-slide h1 { font-size: 31px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cl-hero-slide { transition: none; }
+}
+
+/* ---------- FAQ: search + categories + smooth accordion ---------- */
+.cl-faq-tools {
+    max-width: 880px; margin: 0 auto 22px;
+    display: grid; gap: 14px; justify-items: center;
+}
+.cl-faq-search {
+    width: min(560px, 100%); display: flex; align-items: center; gap: 9px;
+    background: var(--surface); border: 1.5px solid #dbe5f1;
+    border-radius: 999px; padding-inline: 18px; color: var(--cl-muted);
+    box-shadow: 0 10px 28px rgba(11,31,58,.07);
+    transition: border-color .2s ease, box-shadow .2s ease;
+}
+.cl-faq-search:focus-within {
+    border-color: var(--cl-red);
+    box-shadow: 0 12px 32px rgba(220,38,38,.14);
+}
+html[data-theme="dark"] .cl-faq-search { border-color: var(--border); }
+.cl-faq-search input {
+    flex: 1; min-width: 0; border: 0; background: transparent; outline: none;
+    color: var(--cl-ink); font: inherit; font-size: 15.5px; padding-block: 14px;
+}
+.cl-faq-cats { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.cl-faq-cats button {
+    font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+    background: var(--surface); color: var(--cl-muted);
+    border: 1.5px solid #dbe5f1; border-radius: 999px; padding: 9px 18px;
+    transition: all .2s ease;
+}
+html[data-theme="dark"] .cl-faq-cats button { border-color: var(--border); }
+.cl-faq-cats button:hover { color: var(--cl-red); border-color: var(--cl-red); }
+.cl-faq-cats button.is-active {
+    background: var(--cl-red); border-color: var(--cl-red); color: #fff;
+    box-shadow: 0 8px 20px rgba(220,38,38,.3);
+}
+.cl-faq { max-width: 880px; gap: 12px; }
+.cl-faq-item {
+    border-radius: 18px; border: 1.5px solid #e2ebf2;
+    box-shadow: 0 6px 20px rgba(11,31,58,.045);
+    transition: border-color .25s ease, box-shadow .25s ease;
+}
+html[data-theme="dark"] .cl-faq-item { border-color: var(--border); }
+.cl-faq-item.is-open {
+    border-color: rgba(220,38,38,.45);
+    box-shadow: 0 16px 38px rgba(11,31,58,.1);
+}
+.cl-faq-item > button { padding: 19px 22px; font-size: 16px; }
+.cl-faq-q { display: inline-flex; align-items: center; gap: 13px; }
+.cl-faq-num {
+    display: grid; place-items: center; flex: none;
+    width: 32px; height: 32px; border-radius: 10px;
+    background: #fdf0f0; color: var(--cl-red);
+    font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums;
+    transition: all .25s ease;
+}
+.cl-faq-item.is-open .cl-faq-num { background: var(--cl-red); color: #fff; }
+.cl-faq-body {
+    display: grid; grid-template-rows: 0fr;
+    transition: grid-template-rows .38s cubic-bezier(.4,0,.2,1);
+}
+.cl-faq-item.is-open .cl-faq-body { grid-template-rows: 1fr; }
+.cl-faq-body > div { overflow: hidden; min-height: 0; }
+.cl-faq-body p {
+    margin: 0; padding: 0 22px 21px 22px; padding-inline-start: 67px;
+    color: var(--cl-muted); font-size: 15px; line-height: 1.9;
+}
+@media (max-width: 640px) {
+    .cl-faq-body p { padding-inline-start: 22px; }
+    .cl-faq-item > button { padding: 16px; font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cl-faq-body { transition: none; }
+}
+
+/* ---------- whole-page polish from the three references ---------- */
+.cl { background: #f4f6fb; }
+html[data-theme="dark"] .cl { background: var(--bg); }
+.cl-header { background: rgba(255,255,255,.92); }
+html[data-theme="dark"] .cl-header { background: var(--glass-menu); }
+.cl-card { background: #fff; }
+html[data-theme="dark"] .cl-card { background: var(--surface); }
+.cl-trust { margin-top: -8px; }
+.cl-section-head p { max-width: 680px; margin-inline: auto; }
+.cl-stage-panel { border-top: 4px solid var(--cl-red); }
+.cl-voice { position: relative; }
+.cl-voice figcaption { color: var(--cl-red); }

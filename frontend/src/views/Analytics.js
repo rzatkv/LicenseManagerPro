@@ -114,6 +114,7 @@ export function AnalyticsSettingsForm({onSaved}) {
     const [cfg, setCfg] = useState(null);
     const [form, setForm] = useState({
         ga_measurement_id: "", ga_consent_enabled: true, ga_ip_anonymize: true,
+        ai_bot_block_enabled: true,
         retention_days: "90", ga4_property_id: "", gsc_site_url: "",
         ga4_key: "", gsc_key: "",
     });
@@ -129,6 +130,7 @@ export function AnalyticsSettingsForm({onSaved}) {
             ga_measurement_id: data.ga_measurement_id || "",
             ga_consent_enabled: !!data.ga_consent_enabled,
             ga_ip_anonymize: !!data.ga_ip_anonymize,
+            ai_bot_block_enabled: data.ai_bot_block_enabled !== false,
             retention_days: String(data.retention_days || 90),
             ga4_property_id: data.ga4_property_id || "",
             gsc_site_url: data.gsc_site_url || "",
@@ -147,6 +149,7 @@ export function AnalyticsSettingsForm({onSaved}) {
                 ga_measurement_id: form.ga_measurement_id.trim(),
                 ga_consent_enabled: form.ga_consent_enabled,
                 ga_ip_anonymize: form.ga_ip_anonymize,
+                ai_bot_block_enabled: form.ai_bot_block_enabled,
                 retention_days: Number(form.retention_days) || 90,
                 ga4_property_id: form.ga4_property_id.trim(),
                 gsc_site_url: form.gsc_site_url.trim(),
@@ -267,6 +270,12 @@ export function AnalyticsSettingsForm({onSaved}) {
                 <ToggleSwitch checked={form.ga_ip_anonymize}
                     onChange={(v) => setForm({...form, ga_ip_anonymize: v})} />
             </div>
+            <div className="analytics-toggle-row">
+                <span>{t("analytics.aiBotBlock")}</span>
+                <ToggleSwitch checked={form.ai_bot_block_enabled}
+                    onChange={(v) => setForm({...form, ai_bot_block_enabled: v})} />
+            </div>
+            <p className="analytics-note">{t("analytics.aiBotBlockHint")}</p>
             {field(t("analytics.retention"), null,
                 <input type="number" min="1" max="3650" value={form.retention_days}
                     onChange={(e) => setForm({...form, retention_days: e.target.value})} />)}
@@ -617,9 +626,9 @@ function GscTab({days}) {
     );
 }
 
-export default function Analytics() {
+export default function Analytics({initialTab = "overview"} = {}) {
     const {t} = useLanguage();
-    const [tab, setTab] = useState("overview");
+    const [tab, setTab] = useState(initialTab);
     const [days, setDays] = useState(28);
     const [compare, setCompare] = useState(true);
     const canSettings = hasPermission("analytics:settings");
