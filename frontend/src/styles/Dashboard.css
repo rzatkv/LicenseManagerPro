@@ -745,25 +745,36 @@ button.btn-icon svg { flex: 0 0 auto; width: 16px; height: 16px; }
 .news-item-title { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .news-item-body { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* Dariush widgets (Reza 2026-12-16): his WHMCS Dariush homepage
-   design in React/CSS — white panels radius 30px, heading padding
-   25px 30px, title #0f64d1 16px/600, pale-blue tools at the inline
-   end, icon-stats, zebra lists, dotted footer. Adapted to LMP tokens so dark mode works: panel
-   surface/border/shadow and text come from theme variables, the
-   Dariush palette stays as accents. No animations. */
+/* Dariush look (Reza 2026-12-16): the kept billing + support
+   panels and every original LMP widget (quick actions, highlights,
+   news, webhooks, service status, sending chart, recent users) in
+   his WHMCS Dariush design — theme-surface panels radius 30px,
+   heading padding 25px 30px with a blue 16px/600 title + plain
+   icon at the inline start, pale-blue faint tools at the inline
+   end, icon-stats, zebra lists. Panel surface/border/shadow and
+   text come from theme variables so dark mode works; the Dariush
+   palette stays as accents. The four stat cards above are
+   untouched. No animations. */
 .dariush-area { margin: 16px 0 0; }
 .dariush-area .dariush-c-blue { color: #3b82f6; } .dariush-area .dariush-c-green { color: #22c55e; }
 .dariush-area .dariush-c-orange { color: #f97316; } .dariush-area .dariush-c-pink { color: #ec4899; }
-.dariush-area .dariush-c-purple { color: #a855f7; } .dariush-area .dariush-c-cyan { color: #06b6d4; }
-.dariush-area .dariush-c-grey { color: #6b7280; } .dariush-area .dariush-c-magenta { color: #c300bb; }
-html[data-theme="dark"] .dariush-title { color: #6db3f2; }
-html[data-theme="dark"] .dariush-tools button { color: #7fa8cc; }
+html[data-theme="dark"] .dariush-title,
+html[data-theme="dark"] .block-head-title,
+html[data-theme="dark"] .chart-card h3,
+html[data-theme="dark"] .service-status-header h3,
+html[data-theme="dark"] .sms-balance-row h3,
+html[data-theme="dark"] .widget-collapsed-title,
+html[data-theme="dark"] .highlights-slider .slide h3 { color: #6db3f2; }
+html[data-theme="dark"] .dariush-tools button,
+html[data-theme="dark"] .widget-refresh-btn,
+html[data-theme="dark"] .widget-collapse-btn,
+html[data-theme="dark"] .service-status-actions .btn-icon,
+html[data-theme="dark"] .sms-balance-recheck { color: #7fa8cc; }
 
-/* Panel grid: 3 columns, spans 1/2, equal-height rows (stretch),
-   dense flow so permission-hidden widgets leave no holes. */
+/* Billing (span 1) + support (span 2): one equal-height row. */
 .dariush-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: stretch; }
 @media (min-width: 1024px) {
-    .dariush-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row dense; }
+    .dariush-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .dariush-span-2 { grid-column: span 2; }
 }
 .dariush-card {
@@ -800,7 +811,7 @@ html[data-theme="dark"] .dariush-tools button { color: #7fa8cc; }
 .dariush-billing-grid .dariush-bordered-top { border-top: 1px solid var(--glass-border); }
 .dariush-amount { font-size: 20px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; line-height: 1.5; }
 
-/* Icon-stats (Support / ClientActivity / Health). */
+/* Support icon-stats. */
 .dariush-icon-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; padding: 10px; }
 .dariush-icon-item { display: flex; align-items: center; gap: 6px; min-width: 0; color: inherit; text-decoration: none; }
 .dariush-icon-item:hover { text-decoration: none; }
@@ -814,9 +825,8 @@ html[data-theme="dark"] .dariush-tools button { color: #7fa8cc; }
 .dariush-icon-number b { font-size: 25px; font-weight: 700; }
 .dariush-icon-unit { font-size: 15px; }
 
-/* Zebra lists (tickets / customers). */
+/* Support zebra ticket list + dotted footer. */
 .dariush-zebra { margin: 4px 10px 12px; font-size: 14px; line-height: 1.6; }
-.dariush-zebra--scroll { max-height: 250px; overflow-y: auto; }
 .dariush-zebra-row {
     display: flex; align-items: center; gap: 12px; padding: 13px 20px; min-width: 0;
 }
@@ -836,138 +846,137 @@ html[data-theme="dark"] .dariush-tools button { color: #7fa8cc; }
 .dariush-link-blue { color: #0f64d1; } .dariush-link-orange { color: #f97316; }
 .dariush-link-green { color: #0acf10; }
 
-/* Automation sparklines, 2 per row. */
-.dariush-automation-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; flex: 1; align-content: center; }
-.dariush-automation-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 8px 2px; }
-.dariush-spark { width: 120px; max-width: 100%; height: 32px; }
-.dariush-automation-label { font-size: 15px; font-weight: 300; color: var(--text); text-align: center; line-height: 1.6; overflow-wrap: break-word; }
-.dariush-automation-figure { font-size: 28px; font-weight: 400; line-height: 1.4; }
-.dariush-automation-footer {
-    display: flex; align-items: center; justify-content: center; gap: 6px;
-    margin: 8px 0 0; font-size: 13px; color: #03b312; text-align: center; line-height: 1.7;
+/* Original widgets, same Dariush panels. The card carries 30px
+   inline padding; its header bleeds to the card edges so the
+   heading padding is exactly 25px 30px (5px under the title). */
+.chart-card, .dashboard-block {
+    background: var(--surface, var(--glass));
+    border: 1px solid var(--glass-border);
+    border-radius: 30px;
+    box-shadow: var(--shadow);
+    padding: 0 30px 20px;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: none;
 }
-html[data-theme="dark"] .dariush-automation-footer { color: #4ade80; }
-
-/* Overview period chooser. */
-.dariush-period-chooser { display: flex; justify-content: flex-end; gap: 0; margin-bottom: 6px; }
-.dariush-period-btn {
-    padding: 3px 12px; font-size: 13px; color: var(--muted); cursor: pointer;
+.dashboard-widget { display: flex; flex-direction: column; min-width: 0; }
+.dashboard-widget .chart-card { height: auto; flex: 1; display: flex; flex-direction: column; }
+.dashboard-widget .chart-card.sms-balance-card { flex: 0 0 auto; }
+.sending-tab { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.block-head, .chart-card h3.chart-title-with-action, .service-status-header, .sms-balance-row {
+    margin: 0 -30px 10px;
+    padding: 25px 30px 5px;
+    min-height: 0;
+    align-items: center;
+}
+.sms-balance-row { grid-template-columns: minmax(0, 1fr) auto; }
+.sms-balance-card .sms-balance-row h3 { grid-column: 1; justify-self: start; }
+.sms-balance-recheck { grid-column: 2; }
+.block-head-title, .chart-card h3, .service-status-header h3,
+.sms-balance-row h3, .widget-collapsed-title {
+    color: #0f64d1; font-size: 16px; font-weight: 600; line-height: 1.6;
+}
+.chart-title-icon {
+    width: auto; height: auto; border-radius: 0;
+    background: transparent; color: inherit;
+}
+.count-badge {
+    background: color-mix(in srgb, #0f64d1 12%, transparent);
+    color: #0f64d1; font-weight: 700;
+}
+html[data-theme="dark"] .count-badge { color: #6db3f2; }
+/* Faint Dariush tools: refresh / collapse / re-check. */
+.widget-refresh-btn, .widget-collapse-btn,
+.service-status-actions .btn-icon, .sms-balance-recheck {
+    width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px;
+    background: transparent; color: #aac5e1; box-shadow: none;
+}
+.widget-refresh-btn:hover, .widget-collapse-btn:hover,
+.service-status-actions .btn-icon:hover, .sms-balance-recheck:hover {
+    color: #888; background: var(--glass); border-color: transparent;
+}
+.widget-header-actions, .block-head-actions, .service-status-actions { gap: 2px; }
+/* Collapsed chart widget: the head alone is the panel. */
+.widget-collapsed-head {
+    gap: 8px; padding: 25px 30px;
     background: var(--surface, var(--glass)); border: 1px solid var(--glass-border);
+    border-radius: 30px; box-shadow: var(--shadow); box-sizing: border-box;
 }
-.dariush-period-btn:first-child { border-start-start-radius: 8px; border-end-start-radius: 8px; }
-.dariush-period-btn:last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
-.dariush-period-btn.active { color: var(--text); font-weight: 600; border-color: var(--muted); }
+.dashboard-block.widget-collapsed { padding-bottom: 20px; }
+/* Customize chrome stays, on the same surface rhythm. */
+.widget-controls-card { border-radius: 20px; }
 
-/* To-do list. */
-.dariush-todo-list { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; }
-.dariush-todo-item {
-    display: flex; align-items: center; gap: 8px; margin-top: 8px;
-    padding: 10px 16px; background: var(--glass); border-radius: 10px; line-height: 1.7;
+/* Quick actions: icon-stat tiles instead of gradient pills. */
+.action-buttons {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px; flex: 1; align-content: center;
 }
-.dariush-todo-item label {
-    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
-    cursor: pointer; font-size: 14px; color: var(--text); overflow-wrap: anywhere;
+.action-btn {
+    justify-content: flex-start; gap: 10px; padding: 14px 16px;
+    background: var(--glass); background-color: transparent;
+    color: var(--text); border: 1px solid var(--glass-border);
+    border-radius: 14px; font-size: 14px; overflow-wrap: anywhere;
 }
-.dariush-todo-item.done label span { text-decoration: line-through; color: var(--muted); }
-.dariush-todo-item input[type="checkbox"] { width: 17px; height: 17px; flex: 0 0 auto; accent-color: #0f64d1; }
-.dariush-todo-delete {
-    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
-    width: 28px; height: 28px; border: 0; border-radius: 8px; padding: 0;
-    background: transparent; color: var(--muted); cursor: pointer;
-}
-.dariush-todo-delete:hover { color: var(--danger); }
-.dariush-todo-add { display: flex; gap: 8px; margin-top: auto; padding-top: 14px; }
-.dariush-todo-add input {
-    flex: 1; min-width: 0; padding: 9px 14px; font-size: 14px; color: var(--text);
-    background: var(--glass); border: 1px solid var(--glass-border); border-radius: 12px;
-}
-.dariush-todo-add button {
-    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
-    padding: 9px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
-    color: #fff; background: #0f64d1; border: 1px solid #0750ad; border-radius: 12px;
-}
+.action-btn svg { color: #0f64d1; flex: 0 0 auto; }
+html[data-theme="dark"] .action-btn svg { color: #6db3f2; }
+.action-btn:hover { transform: none; box-shadow: none; border-color: #aac5e1; }
+.block-view-all { text-align: start; }
+.block-view-all-btn { color: #0f64d1; font-weight: 600; }
+html[data-theme="dark"] .block-view-all-btn { color: #6db3f2; }
 
-/* Activity feed. */
-.dariush-feed { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.dariush-feed-item {
-    position: relative; padding: 10px 16px; background: var(--glass);
-    border-radius: 14px; color: var(--muted); font-size: 14px; line-height: 1.8;
-    overflow-wrap: anywhere;
-}
-.dariush-feed-item strong { color: #054793; display: block; }
-html[data-theme="dark"] .dariush-feed-item strong { color: #6db3f2; }
-.dariush-feed-time { float: inline-end; color: #df0062; font-size: 13px; margin-inline-start: 12px; }
-.dariush-feed-fail { color: var(--danger); font-weight: 700; }
+/* Highlights: start-aligned slide, blue title. */
+.highlights-slider { text-align: start; }
+.highlights-slider .slide h3 { justify-content: flex-start; color: #0f64d1; font-size: 16px; font-weight: 600; }
+.slider-dots { justify-content: flex-start; }
 
-/* Health. */
-.dariush-health-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.dariush-health-link {
-    display: inline-flex; align-items: center; gap: 4px; padding: 6px 14px;
-    font-size: 13px; color: var(--text); text-decoration: none;
-    background: var(--glass); border: 1px solid var(--glass-border); border-radius: 10px;
+/* News + service status + recent users: Dariush zebra rows. */
+.news-list { gap: 0; }
+.news-item {
+    padding: 13px 20px; border: 0; border-radius: 10px;
+    background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-.dariush-progress {
-    height: 20px; margin: 14px 0 10px; overflow: hidden; border-radius: 10px;
-    background: var(--glass); box-shadow: inset 0 1px 2px rgb(0 0 0 / 10%);
-}
-.dariush-progress-bar {
-    display: block; height: 100%; border-radius: 10px; background-color: #5cb85c;
-    background-image: linear-gradient(45deg, rgb(255 255 255 / 15%) 25%, transparent 25%, transparent 50%, rgb(255 255 255 / 15%) 50%, rgb(255 255 255 / 15%) 75%, transparent 75%, transparent);
-    background-size: 40px 40px;
-}
-.dariush-progress-bar.bad { background-color: #ec4899; }
-.dariush-health-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center; font-size: 14px; color: var(--text); }
-.dariush-health-counts span { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.dariush-monitor-bars { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
-.dariush-monitor-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
-.dariush-monitor-label { flex: 0 0 74px; }
-.dariush-progress--small { flex: 1; height: 12px; margin: 0; }
-.dariush-monitor-value { flex: 0 0 44px; text-align: end; color: var(--text); font-weight: 600; }
+.news-item:nth-child(even) { background: var(--glass); }
+.news-item-link { color: #0f64d1; }
+html[data-theme="dark"] .news-item-link { color: #6db3f2; }
+.service-status-list { margin-top: 4px; }
+.service-status-row { padding: 13px 20px; border-bottom: 0; border-radius: 10px; }
+.service-status-row:nth-child(even) { background: var(--glass); }
+.service-status-meta { text-align: start; }
+.rich-table th, .rich-table td { padding: 13px 20px; border-bottom: 0; }
+.rich-table tbody tr:nth-child(even) td { background: var(--glass); }
+.rich-table tbody tr:nth-child(even) td:first-child { border-start-start-radius: 10px; border-end-start-radius: 10px; }
+.rich-table tbody tr:nth-child(even) td:last-child { border-start-end-radius: 10px; border-end-end-radius: 10px; }
 
-/* Staff avatar tiles. */
-.dariush-staff-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
-.dariush-staff-tile {
-    display: flex; flex-direction: column; align-items: center; gap: 3px;
-    padding: 12px 8px; text-align: center; min-width: 0;
-}
-.dariush-staff-tile img { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; }
-.dariush-staff-avatar {
-    width: 60px; height: 60px; border-radius: 50%; flex: 0 0 auto;
-    display: inline-flex; align-items: center; justify-content: center;
-    background: #e5f0ff; color: #0f64d1; font-size: 20px; font-weight: 700;
-}
-html[data-theme="dark"] .dariush-staff-avatar { background: rgb(15 100 209 / 25%); color: #6db3f2; }
-.dariush-staff-name { font-size: 14px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; line-height: 1.6; }
-.dariush-staff-note { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; line-height: 1.6; }
+/* Webhooks + sending + SMS balance: start-aligned figures. */
+.webhook-rate { justify-content: flex-start; }
+.webhook-rate-value { font-size: 25px; font-weight: 700; color: #22c55e; }
+html[data-theme="dark"] .webhook-rate-value { color: #4ade80; }
+.webhook-totals { justify-content: flex-start; text-align: start; }
+.chart-legend-line { text-align: start; }
+.sms-balance-value { font-size: 25px; text-align: start; }
+.sms-balance-meta, .sms-balance-empty { text-align: start; }
 
-/* Network status rows. */
-.dariush-network-list { display: flex; flex-direction: column; }
-.dariush-network-row {
-    display: flex; align-items: center; gap: 14px; padding: 14px 6px;
-    border-bottom: 1px solid var(--glass-border); min-width: 0;
-}
-.dariush-network-row:first-child { padding-top: 4px; }
-.dariush-network-row:last-child { border-bottom: 0; padding-bottom: 4px; }
-.dariush-network-name { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.dariush-network-iface { font-size: 16px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dariush-network-address { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dariush-network-stats { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.dariush-network-stats > div { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; text-align: center; }
-.dariush-network-value { font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; line-height: 1.5; }
-.dariush-network-label { font-size: 12px; color: var(--muted); }
-
-/* Mobile: panels full width, no clipping. */
+/* Mobile: panels full width, 20px rhythm, no clipping. */
 @media (max-width: 760px) {
     .dariush-head { padding: 20px 20px 4px; }
     .dariush-body { padding: 8px 14px 16px; }
     .dariush-icon-stats { grid-template-columns: 1fr; }
     .dariush-icon-holder { width: 56px; height: 56px; margin: 0 4px; }
     .dariush-zebra { margin-inline: 0; }
-    .dariush-zebra-row { padding: 12px 12px; }
-    .dariush-network-row { flex-wrap: wrap; }
-    .dariush-network-name { flex-basis: 100%; }
+    .dariush-zebra-row { padding: 12px; }
+    .chart-card, .dashboard-block { padding: 0 20px 16px; }
+    .block-head, .chart-card h3.chart-title-with-action,
+    .service-status-header, .sms-balance-row {
+        margin-inline: -20px; padding: 20px 20px 4px;
+    }
+    .widget-collapsed-head { padding: 20px; }
+    .news-item, .service-status-row { padding: 12px; }
+    .rich-table th, .rich-table td { padding: 12px; }
+    .service-status-row { flex-wrap: wrap; }
+    .service-status-detail { order: 3; flex-basis: 100%; }
+    .service-status-state { flex-basis: auto; margin-inline-start: auto; }
 }
 @media (max-width: 420px) {
-    .dariush-automation-grid { grid-template-columns: 1fr 1fr; }
-    .dariush-staff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .action-buttons { grid-template-columns: minmax(0, 1fr); }
+    .dariush-billing-grid { grid-template-columns: 1fr 1fr; }
 }

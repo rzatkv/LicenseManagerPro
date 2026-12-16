@@ -313,6 +313,7 @@ PRODUCTION_PRUNE_FILES=(
 PRODUCTION_PRUNE_STALE_PATHS=(
     "backend/routers/api_keys.py"
     "backend/routers/downloads.py"
+    "backend/routers/todos.py"
     "backend/services/api_keys.py"
     "backend/services/downloads.py"
     "backend/smoke_test_313.py"
@@ -320,6 +321,7 @@ PRODUCTION_PRUNE_STALE_PATHS=(
     "backend/smoke_test_315.py"
     "backend/smoke_test_316.py"
     "backend/tests/test_api_keys.py"
+    "backend/tests/test_dashboard_dariush.py"
     "backend/tests/test_license_keys_viewer.py"
     "backend/tests/test_module_keys.py"
     "backend/utils/module_auth.py"

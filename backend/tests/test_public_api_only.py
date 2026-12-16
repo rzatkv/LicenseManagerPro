@@ -57,7 +57,7 @@ def test_dashboard_summary_shape(client, auth_headers):
         headers=auth_headers,
     )
     body = client.get("/api/dashboard/summary", headers=auth_headers).json()
-    assert body == {"usersCount": 1, "productsCount": 1, "customersCount": 0, "ordersCount": 0, "activeServicesCount": 0, "pendingTicketsCount": 0, "billingToday": 0, "billingMonth": 0, "billingYear": 0, "billingTotal": 0, "currency": "toman", "ticketsAwaitingReply": 0, "ticketsAssignedToMe": 0, "activeCustomersCount": 0, "onlineCustomersLastHour": None, "invoicesCreatedCount": 0, "recentTickets": [], "recentCustomers": []}
+    assert body == {"usersCount": 1, "productsCount": 1, "customersCount": 0, "ordersCount": 0, "activeServicesCount": 0, "pendingTicketsCount": 0, "billingToday": 0, "billingMonth": 0, "billingYear": 0, "billingTotal": 0, "currency": "toman", "ticketsAwaitingReply": 0, "ticketsAssignedToMe": 0, "recentTickets": []}
 
 
 def test_search_has_no_licenses(client, auth_headers):

@@ -9,7 +9,6 @@ import {
     AreaChart as RAreaChart, Area,
     BarChart as RBarChart, Bar,
     PieChart as RPieChart, Pie, Cell,
-    ComposedChart,
     XAxis, YAxis, CartesianGrid, Tooltip,
 } from "recharts";
 import {
@@ -18,13 +17,11 @@ import {
     Sparkles, Zap, MessageSquare, Settings as SettingsIcon, SlidersHorizontal,
     GripVertical, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Check, X, BookOpen,
     Newspaper, ExternalLink, LayoutDashboard, ShoppingCart, Ticket,
-    MessagesSquare, UserRound, Clock3, CircleDollarSign, Plus,
-    HeartPulse, Globe, Landmark, ListTodo, Shuffle, Banknote,
-    CheckCircle2, TriangleAlert, Trash2, MessageSquarePlus, UsersRound,
+    MessagesSquare, Banknote, MessageSquarePlus,
 } from "lucide-react";
 import {DEMO_MODE} from "../config";
 import {APP_VERSION} from "../version";
-import {get, put, post, del} from "../utils/api";
+import {get, put} from "../utils/api";
 import {getCurrentUser, hasPermission} from "../utils/auth";
 import {refreshCurrentUser} from "../utils/auth";
 import {formatDateInSystem, formatDateTimeInSystem, formatDayShortInSystem, formatNumber} from "../utils/format";
@@ -402,12 +399,10 @@ function Dashboard() {
     const layoutServerReadyRef = useRef(false);
     const [customizing, setCustomizing] = useState(false);
     const [gearOpen, setGearOpen] = useState(false);
-    // Dariush widgets (Reza 2026-12-16): full-width widget grid in
-    // his WHMCS Dariush design — NO shortcuts/system-info side
-    // column (deleted on his correction; widgets only). Per-card
-    // collapse + hide (close tool, restored from the gear modal),
-    // each widget lazy-fetches its own real data with a catch and
-    // hides itself when its permission/data source is unavailable.
+    // Dariush billing + support widgets (Reza 2026-12-16): the two
+    // kept WHMCS Dariush panels, fed by the dashboard summary (no
+    // extra fetch). Per-card collapse + hide (close tool, restored
+    // from the gear modal).
     const [dariushCollapsed, setDariushCollapsed] = useState({});
     const [dariushHidden, setDariushHidden] = useState(() => {
         try { return JSON.parse(localStorage.getItem(`lmp-dariush-hidden-${getCurrentUser()?.id}`) || "{}") || {}; }
@@ -416,15 +411,6 @@ function Dashboard() {
     useEffect(() => {
         try { localStorage.setItem(`lmp-dariush-hidden-${getCurrentUser()?.id}`, JSON.stringify(dariushHidden)); } catch (e) {}
     }, [dariushHidden]);
-    const [overviewPeriod, setOverviewPeriod] = useState("month");
-    const [overview, setOverview] = useState(null);
-    const [automation, setAutomation] = useState(null);
-    const [todos, setTodos] = useState(null);
-    const [todoTitle, setTodoTitle] = useState("");
-    const [auditItems, setAuditItems] = useState(null);
-    const [monitorLatest, setMonitorLatest] = useState(null);
-    const [networkIfaces, setNetworkIfaces] = useState(null);
-    const [staffAssignees, setStaffAssignees] = useState(null);
     // v3.0.11: per-widget refresh — refreshing[id] spins ONLY that
     // block's refresh icon; refreshError[id] shows a brief error state
     // on that block (cleared after 4s), never a page crash. The ref
@@ -641,52 +627,6 @@ function Dashboard() {
     }, [router, t, toast]);
 
     useEffect(() => { fetchAll(); }, [fetchAll]);
-
-    // Dariush widgets: lazy, permission-gated, each with its own
-    // catch — a 403/failure hides that one widget (false sentinel),
-    // never the dashboard. Summary-driven widgets (billing,
-    // support, client activity) need no extra fetch.
-    const fetchDariush = useCallback(async () => {
-        const jobs = [
-            get("/dashboard/automation")
-                .then((d) => setAutomation(d && Array.isArray(d.metrics) ? d : false))
-                .catch(() => setAutomation(false)),
-            get("/todos")
-                .then((d) => setTodos(Array.isArray(d) ? d : false))
-                .catch(() => setTodos(false)),
-        ];
-        if (hasPermission("audit:read")) {
-            jobs.push(get("/audit-logs?limit=10")
-                .then((d) => setAuditItems(Array.isArray(d) ? d : (Array.isArray(d?.items) ? d.items : false)))
-                .catch(() => setAuditItems(false)));
-        }
-        if (hasPermission("monitor:read")) {
-            jobs.push(get("/monitor/status")
-                .then((d) => setMonitorLatest(d?.latest || false))
-                .catch(() => setMonitorLatest(false)));
-        }
-        if (hasPermission("network:read")) {
-            jobs.push(get("/network/interfaces")
-                .then((d) => setNetworkIfaces(Array.isArray(d?.interfaces) ? d.interfaces : false))
-                .catch(() => setNetworkIfaces(false)));
-        }
-        if (!hasPermission("users:write") && hasPermission("tickets:read")) {
-            jobs.push(get("/tickets/assignees")
-                .then((d) => setStaffAssignees(Array.isArray(d) ? d : false))
-                .catch(() => setStaffAssignees(false)));
-        }
-        await Promise.all(jobs);
-    }, []);
-    useEffect(() => { fetchDariush(); }, [fetchDariush]);
-    const fetchOverview = useCallback(async (period) => {
-        try {
-            const d = await get(`/dashboard/overview?period=${period}`);
-            setOverview(d && Array.isArray(d.points) ? d : false);
-        } catch (e) {
-            setOverview(false);
-        }
-    }, []);
-    useEffect(() => { fetchOverview(overviewPeriod); }, [fetchOverview, overviewPeriod]);
 
     // Live auto-refresh (v3.0.11): re-run fetchAll quietly every 60s
     // while the dashboard is mounted; pauses while the tab is hidden.
@@ -1755,16 +1695,12 @@ function Dashboard() {
             </>
             )}
 
-            {/* Dariush widgets (Reza 2026-12-16): his WHMCS Dariush
-                homepage widgets rebuilt in React —
-                a full-width 3-column panel grid (1/2-column spans,
-                equal-height rows) in Dariush weight order. NO
-                shortcuts/system-info side column: he deleted it —
-                widgets only. The four stat cards above stay
-                untouched; the existing customizable grid continues
-                below. Every value is real (summary aggregates or a
-                lazy permission-gated fetch); a widget with no
-                permission/data source hides itself. */}
+            {/* Dariush billing + support widgets (Reza 2026-12-16):
+                the two kept WHMCS Dariush panels (billing span 1,
+                support span 2) in one equal-height row, fed by the
+                real dashboard summary. The four stat cards above
+                stay untouched; the existing customizable grid
+                continues below in the same Dariush look. */}
             {(() => {
                 const num = (v) => Number(v || 0).toLocaleString(lang === "fa" ? "fa-IR" : "en-US");
                 const money = (v) => `${num(v)} ${t(`currency.${summary.currency || "toman"}`)}`;
@@ -1779,9 +1715,6 @@ function Dashboard() {
                 };
                 const refreshDariush = () => {
                     fetchAll({quiet: true}).catch(() => {});
-                    fetchDariush();
-                    fetchOverview(overviewPeriod);
-                    fetchServiceStatus({quiet: true});
                 };
                 const panel = (id, icon, title, span, body) => {
                     if (dariushHidden[id]) return null;
@@ -1811,76 +1744,6 @@ function Dashboard() {
                     return href
                         ? <Link className="dariush-icon-item" href={href}>{inner}</Link>
                         : <div className="dariush-icon-item">{inner}</div>;
-                };
-                const sparkline = (series, stroke, fill) => {
-                    const max = Math.max(1, ...series);
-                    const pts = series.map((v, i) => `${(i * 120) / Math.max(1, series.length - 1)},${30 - (v / max) * 26}`);
-                    return (
-                        <svg className="dariush-spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true">
-                            <polygon points={`0,32 ${pts.join(" ")} 120,32`} fill={fill} />
-                            <polyline points={pts.join(" ")} fill="none" stroke={stroke} strokeWidth="2" />
-                        </svg>
-                    );
-                };
-                const automationMeta = {
-                    invoicesCreated: {label: t("dashboard.invoicesCreated"), color: "blue", stroke: "rgba(64,186,189,0.7)", fill: "rgba(64,186,189,0.2)"},
-                    ordersCreated: {label: t("dashboard.ordersCreated"), color: "green", stroke: "rgba(132,217,145,0.7)", fill: "rgba(132,217,145,0.2)"},
-                    ticketsCreated: {label: t("dashboard.ticketsCreated"), color: "pink", stroke: "rgba(234,83,149,0.7)", fill: "rgba(234,83,149,0.2)"},
-                    ticketsClosed: {label: t("dashboard.ticketsClosed"), color: "orange", stroke: "rgba(248,161,63,0.7)", fill: "rgba(248,161,63,0.2)"},
-                    customersCreated: {label: t("dashboard.customersCreated"), color: "grey", stroke: "rgba(120,120,120,0.7)", fill: "rgba(120,120,120,0.2)"},
-                    servicesActivated: {label: t("dashboard.overviewServices"), color: "purple", stroke: "rgba(144,31,197,0.7)", fill: "rgba(144,31,197,0.2)"},
-                };
-                const auditLabel = (item) => {
-                    const entityKey = `dashboard.entity.${item.entity || "other"}`;
-                    const entity = t(entityKey) === entityKey ? t("dashboard.entity.other") : t(entityKey);
-                    const verbRaw = String(item.action || "").split(".").pop();
-                    const verbKey = `dashboard.auditVerb.${verbRaw}`;
-                    if (t(verbKey) === verbKey) {
-                        return lang === "fa" ? `${t("dashboard.auditVerb.other")} ${entity}` : `${t("dashboard.auditVerb.other")} ${entity}`;
-                    }
-                    return lang === "fa" ? `${entity} ${t(verbKey)}` : `${t(verbKey)} ${entity}`;
-                };
-                const healthServices = Array.isArray(serviceStatus) ? serviceStatus : [];
-                const healthSuccess = healthServices.filter((s) => s.status === "connected").length;
-                const healthWarnings = healthServices.filter((s) => ["not_configured", "degraded"].includes(s.status)).length;
-                const healthDanger = healthServices.filter((s) => ["auth_failed", "unreachable"].includes(s.status)).length;
-                const healthScore = healthSuccess + healthDanger > 0
-                    ? Math.round((100 * healthSuccess) / (healthSuccess + healthDanger)) : null;
-                const staffList = hasPermission("users:write")
-                    ? [...users].sort((a, b) => new Date(b.last_login_at || 0) - new Date(a.last_login_at || 0))
-                    : (Array.isArray(staffAssignees) ? staffAssignees : []);
-                const todoSubmit = async () => {
-                    const title = todoTitle.trim();
-                    if (!title) return;
-                    try {
-                        await post("/todos", {title});
-                        setTodoTitle("");
-                        const d = await get("/todos");
-                        if (Array.isArray(d)) setTodos(d);
-                    } catch (e) { toast.error(e.message || t("common.error")); }
-                };
-                const todoToggle = async (item) => {
-                    // Optimistic: the checkbox flips immediately, the
-                    // PUT confirms (and reverts on failure).
-                    setTodos((prev) => Array.isArray(prev) ? prev.map((x) => x.id === item.id ? {...x, done: !item.done} : x) : prev);
-                    try {
-                        const updated = await put(`/todos/${item.id}`, {done: !item.done});
-                        setTodos((prev) => Array.isArray(prev) ? prev.map((x) => x.id === item.id ? {...x, ...updated} : x) : prev);
-                    } catch (e) {
-                        setTodos((prev) => Array.isArray(prev) ? prev.map((x) => x.id === item.id ? {...x, done: item.done} : x) : prev);
-                        toast.error(e.message || t("common.error"));
-                    }
-                };
-                const todoDelete = async (item) => {
-                    try {
-                        await del(`/todos/${item.id}`);
-                        setTodos((prev) => Array.isArray(prev) ? prev.filter((x) => x.id !== item.id) : prev);
-                    } catch (e) { toast.error(e.message || t("common.error")); }
-                };
-                const overviewTick = (label) => {
-                    if (overviewPeriod === "today") return localizeDigits(`${label}:00`, lang);
-                    if (overviewPeriod === "month") return formatDayShortInSystem(new Date(`${label}T00:00:00`), calendarSystem, lang);
-                    return formatDateInSystem(label, calendarSystem, lang);
                 };
                 return (
                 <div className="dariush-area">
@@ -1916,199 +1779,6 @@ function Dashboard() {
                             </div>
                             )}
                         </>))}
-                        {panel("clientActivity", <Users size={16} />, t("dashboard.customerActivity"), 2, (<>
-                            <div className="dariush-icon-stats">
-                                {iconStat("orange", <UsersRound size={44} />, t("dashboard.activeCustomers"), num(summary.activeCustomersCount), t("dashboard.activeUnit"), hasPermission("customers:read") ? "/admin/customers" : null)}
-                                {iconStat("green", <UserRound size={44} />, t("dashboard.onlineCustomers"), summary.onlineCustomersLastHour == null ? "—" : num(summary.onlineCustomersLastHour), t("dashboard.lastHour"), null)}
-                            </div>
-                            {(summary.recentCustomers || []).length > 0 && (
-                                <div className="dariush-zebra dariush-zebra--scroll">
-                                    {summary.recentCustomers.map((customer) => (
-                                        <div key={customer.id} className="dariush-zebra-row">
-                                            <span className="dariush-zebra-time dariush-c-magenta">{relTime(customer.created_at)}</span>
-                                            <Link href="/admin/customers" className="dariush-zebra-main">
-                                                {customer.name}{customer.company_name ? ` (${customer.company_name})` : ""}
-                                            </Link>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </>))}
-                        {automation !== false && panel("automation", <Clock3 size={16} />, t("dashboard.automationOverview"), 1, automation ? (<>
-                            <div className="dariush-automation-grid">
-                                {automation.metrics.map((metric) => {
-                                    const meta = automationMeta[metric.key] || {label: metric.key, color: "grey", stroke: "#888", fill: "rgba(120,120,120,0.2)"};
-                                    return (
-                                        <div key={metric.key} className="dariush-automation-cell">
-                                            {sparkline(metric.series || [], meta.stroke, meta.fill)}
-                                            <span className="dariush-automation-label">{meta.label}</span>
-                                            <b className={`dariush-automation-figure dariush-c-${meta.color}`}>{num(metric.today)}</b>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                            <p className="dariush-automation-footer">
-                                <CheckCircle2 size={14} />
-                                {automation.last_activity_at
-                                    ? `${t("dashboard.automationLastActivity")}: ${relTime(automation.last_activity_at)}`
-                                    : t("dashboard.automationNever")}
-                            </p>
-                        </>) : <p className="dariush-empty">{t("common.loading")}</p>)}
-                        {overview !== false && panel("overview", <Landmark size={16} />, t("dashboard.overviewTitle"), 2, (<>
-                            <div className="dariush-period-chooser" role="group">
-                                {[["today", t("dashboard.billingToday")], ["month", t("dashboard.billingMonth")], ["year", t("dashboard.billingYear")]].map(([value, label]) => (
-                                    <button key={value} type="button" className={overviewPeriod === value ? "dariush-period-btn active" : "dariush-period-btn"} aria-pressed={overviewPeriod === value} onClick={() => setOverviewPeriod(value)}>{label}</button>
-                                ))}
-                            </div>
-                            {overview ? (
-                            <ResponsiveContainer width="100%" height={260}>
-                                <ComposedChart data={overview.points} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
-                                    <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="label" interval="preserveStartEnd" tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={overviewTick} />
-                                    <YAxis yAxisId="count" allowDecimals={false} domain={[0, "dataMax"]} width={36} tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={(v) => formatNumber(v, lang)} />
-                                    <YAxis yAxisId="income" orientation={lang === "fa" ? "left" : "right"} domain={[0, "dataMax"]} width={68} tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={(v) => formatNumber(v, lang)} />
-                                    <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={overviewTick}
-                                        formatter={(v, name) => [name === t("dashboard.overviewIncome") ? money(v) : formatNumber(v, lang), name]} />
-                                    <Bar yAxisId="count" dataKey="services" name={t("dashboard.overviewServices")} fill="rgba(51,92,249,0.5)" stroke="rgba(51,92,249,1)" maxBarSize={18} />
-                                    <Line yAxisId="count" type="monotone" dataKey="orders" name={t("dashboard.overviewOrders")} stroke="rgba(150,150,150,1)" strokeWidth={2} dot={false} />
-                                    <Line yAxisId="income" type="monotone" dataKey="income" name={t("dashboard.overviewIncome")} stroke="rgba(93,197,96,1)" strokeWidth={2} dot={false} />
-                                </ComposedChart>
-                            </ResponsiveContainer>
-                            ) : <p className="dariush-empty">{t("common.loading")}</p>}
-                            <p className="chart-legend-line">
-                                <span className="legend-dot" style={{background: "rgba(150,150,150,1)"}} /> {t("dashboard.overviewOrders")}
-                                {" · "}
-                                <span className="legend-dot" style={{background: "rgba(51,92,249,0.7)"}} /> {t("dashboard.overviewServices")}
-                                {" · "}
-                                <span className="legend-dot" style={{background: "rgba(93,197,96,1)"}} /> {t("dashboard.overviewIncome")}
-                            </p>
-                        </>))}
-                        {todos !== false && panel("todo", <ListTodo size={16} />, t("dashboard.todoTitle"), 1, (<>
-                            {todos === null ? <p className="dariush-empty">{t("common.loading")}</p> : todos.length === 0 ? (
-                                <p className="dariush-empty">{t("dashboard.todoEmpty")}</p>
-                            ) : (
-                                <div className="dariush-todo-list">
-                                    {todos.map((item) => (
-                                        <div key={item.id} className={`dariush-todo-item${item.done ? " done" : ""}`}>
-                                            <label>
-                                                <input type="checkbox" checked={!!item.done} onChange={() => todoToggle(item)} />
-                                                <span>{item.title}</span>
-                                            </label>
-                                            <button type="button" className="dariush-todo-delete" aria-label={t("dashboard.todoDelete")} title={t("dashboard.todoDelete")} onClick={() => todoDelete(item)}><Trash2 size={14} /></button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            <div className="dariush-todo-add">
-                                <input value={todoTitle} placeholder={t("dashboard.todoPlaceholder")} aria-label={t("dashboard.todoPlaceholder")}
-                                    onChange={(e) => setTodoTitle(e.target.value)}
-                                    onKeyDown={(e) => { if (e.key === "Enter") todoSubmit(); }} />
-                                <button type="button" onClick={todoSubmit}><Plus size={14} />{t("common.add")}</button>
-                            </div>
-                        </>))}
-                        {hasPermission("audit:read") && auditItems !== false && panel("activity", <Shuffle size={16} />, t("dashboard.activityTitle"), 2,
-                            auditItems === null ? <p className="dariush-empty">{t("common.loading")}</p>
-                            : auditItems.length === 0 ? <p className="dariush-empty">{t("dashboard.activityEmpty")}</p>
-                            : (
-                            <div className="dariush-feed">
-                                {auditItems.map((item) => (
-                                    <div key={item.id} className="dariush-feed-item">
-                                        <span className="dariush-feed-time">{relTime(item.created_at)}</span>
-                                        <strong>{item.actor_email === "system" ? t("dashboard.systemActor") : item.actor_email}</strong>
-                                        <span className="dariush-feed-text">
-                                            {auditLabel(item)}
-                                            {item.result && item.result !== "success" && <span className="dariush-feed-fail" title={t("common.error")}> ✕</span>}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        ))}
-                        {(healthServices.length > 0 || (monitorLatest && typeof monitorLatest === "object")) && panel("health", <HeartPulse size={16} />, t("dashboard.healthTitle"), 1, (<>
-                            <div className="dariush-health-top">
-                                <div className="dariush-icon-item">
-                                    <span className={`dariush-icon-holder ${healthScore != null && healthScore < 50 ? "dariush-c-pink" : "dariush-c-green"}`}><HeartPulse size={40} /></span>
-                                    <span className="dariush-icon-data">
-                                        <span className="dariush-icon-note">{t("dashboard.healthScore")}</span>
-                                        <span className="dariush-icon-number">
-                                            <b className={healthScore != null && healthScore < 50 ? "dariush-c-pink" : "dariush-c-green"}>
-                                                {healthScore == null ? "—" : (healthScore >= 50 ? t("dashboard.healthGood") : t("dashboard.healthBad"))}
-                                            </b>
-                                            {healthScore != null && <span className="dariush-icon-unit"> <bdi>{num(healthScore)}{lang === "fa" ? "٪" : "%"}</bdi></span>}
-                                        </span>
-                                    </span>
-                                </div>
-                                {hasPermission("monitor:read") && (
-                                    <Link href="/admin/monitor" className="dariush-health-link">
-                                        {lang === "fa" ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}{t("dashboard.healthViewIssues")}
-                                    </Link>
-                                )}
-                            </div>
-                            {healthScore != null && (
-                            <div className="dariush-progress" role="progressbar" aria-valuenow={healthScore} aria-valuemin={0} aria-valuemax={100}>
-                                <div className={`dariush-progress-bar${healthScore < 50 ? " bad" : ""}`} style={{width: `${healthScore}%`}} />
-                            </div>
-                            )}
-                            <div className="dariush-health-counts">
-                                <span><TriangleAlert size={14} /> {num(healthWarnings)} {t("dashboard.healthWarnings")}</span>
-                                <span className="dariush-c-magenta"><X size={14} /> {num(healthDanger)} {t("dashboard.healthCritical")}</span>
-                            </div>
-                            {monitorLatest && typeof monitorLatest === "object" && (
-                            <div className="dariush-monitor-bars">
-                                {[["monitor.cpu", monitorLatest.cpu_percent], ["monitor.memory", monitorLatest.memory_percent], ["dashboard.swap", monitorLatest.swap_percent]]
-                                    .filter(([, v]) => typeof v === "number")
-                                    .map(([labelKey, value]) => (
-                                    <div key={labelKey} className="dariush-monitor-row">
-                                        <span className="dariush-monitor-label">{t(labelKey)}</span>
-                                        <span className="dariush-progress dariush-progress--small">
-                                            <span className="dariush-progress-bar" style={{width: `${Math.min(100, Math.max(0, value))}%`}} />
-                                        </span>
-                                        <span className="dariush-monitor-value">{num(Math.round(value))}{lang === "fa" ? "٪" : "%"}</span>
-                                    </div>
-                                ))}
-                            </div>
-                            )}
-                        </>))}
-                        {staffList.length > 0 && panel("staff", <UserRound size={16} />, t("dashboard.staffTitle"), 1, (
-                            <div className="dariush-staff-grid">
-                                {staffList.slice(0, 8).map((member) => (
-                                    <div key={member.id} className="dariush-staff-tile">
-                                        {member.avatar_url
-                                            ? <img src={member.avatar_url} alt="" width={60} height={60} />
-                                            : <span className="dariush-staff-avatar">{userInitials(member)}</span>}
-                                        <span className="dariush-staff-name">{member.display_name || member.name || member.email}</span>
-                                        <span className="dariush-staff-note">
-                                            {member.last_login_at !== undefined
-                                                ? (member.last_login_at ? `${t("dashboard.staffLastLogin")}: ${relTime(member.last_login_at)}` : t("dashboard.staffNever"))
-                                                : member.email}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        ))}
-                        {hasPermission("network:read") && networkIfaces !== false && panel("network", <Globe size={16} />, t("dashboard.networkTitle"), 2,
-                            networkIfaces === null ? <p className="dariush-empty">{t("common.loading")}</p>
-                            : networkIfaces.length === 0 ? <p className="dariush-empty">{t("dashboard.networkEmpty")}</p>
-                            : (
-                            <div className="dariush-network-list">
-                                {networkIfaces.map((iface) => {
-                                    const address = iface.ipv4?.[0]?.address || iface.ipv6?.[0]?.address || "—";
-                                    const online = iface.state === "up";
-                                    return (
-                                        <div key={iface.name} className="dariush-network-row">
-                                            <div className="dariush-network-name">
-                                                <span className="dariush-network-iface" dir="ltr">{iface.name}</span>
-                                                <span className="dariush-network-address" dir="ltr">{address}</span>
-                                            </div>
-                                            <div className="dariush-network-stats">
-                                                <div><span className={`dariush-network-value ${online ? "dariush-c-green" : "dariush-c-pink"}`}>{online ? t("dashboard.networkOnline") : t("dashboard.networkOffline")}</span><span className="dariush-network-label">{t("network.state")}</span></div>
-                                                <div><span className="dariush-network-value" dir="ltr">{iface.gateway || "—"}</span><span className="dariush-network-label">{t("network.gateway")}</span></div>
-                                                <div><span className="dariush-network-value dariush-c-cyan">{iface.mtu != null ? num(iface.mtu) : "—"}</span><span className="dariush-network-label">{t("network.mtu")}</span></div>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        ))}
                     </div>
                 </div>
                 );
@@ -2153,14 +1823,6 @@ function Dashboard() {
                     {[
                         ["billing", t("dashboard.billing")],
                         ["support", t("dashboard.support")],
-                        ["clientActivity", t("dashboard.customerActivity")],
-                        ["automation", t("dashboard.automationOverview")],
-                        ["overview", t("dashboard.overviewTitle")],
-                        ["todo", t("dashboard.todoTitle")],
-                        ["activity", t("dashboard.activityTitle")],
-                        ["health", t("dashboard.healthTitle")],
-                        ["staff", t("dashboard.staffTitle")],
-                        ["network", t("dashboard.networkTitle")],
                     ].map(([id, label]) => (
                         <li key={id} className="widget-visibility-row">
                             <span>{label}</span>

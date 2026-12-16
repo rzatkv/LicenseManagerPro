@@ -5,15 +5,15 @@ license/activation trend endpoints were deleted with the Licenses menu."""
 def test_dashboard_summary_counts(client, auth_headers):
     response = client.get("/api/dashboard/summary", headers=auth_headers)
     assert response.status_code == 200, response.text
-    assert response.json() == {"usersCount": 1, "productsCount": 0, "customersCount": 0, "ordersCount": 0, "activeServicesCount": 0, "pendingTicketsCount": 0, "billingToday": 0, "billingMonth": 0, "billingYear": 0, "billingTotal": 0, "currency": "toman", "ticketsAwaitingReply": 0, "ticketsAssignedToMe": 0, "activeCustomersCount": 0, "onlineCustomersLastHour": None, "invoicesCreatedCount": 0, "recentTickets": [], "recentCustomers": []}
-    for path in ("/api/dashboard/license-trend", "/api/dashboard/activations-trend"):
+    assert response.json() == {"usersCount": 1, "productsCount": 0, "customersCount": 0, "ordersCount": 0, "activeServicesCount": 0, "pendingTicketsCount": 0, "billingToday": 0, "billingMonth": 0, "billingYear": 0, "billingTotal": 0, "currency": "toman", "ticketsAwaitingReply": 0, "ticketsAssignedToMe": 0, "recentTickets": []}
+    for path in ("/api/dashboard/license-trend", "/api/dashboard/activations-trend",
+                 "/api/dashboard/overview", "/api/dashboard/automation", "/api/todos"):
         assert client.get(path, headers=auth_headers).status_code == 404
 
 
-def test_dashboard_whmcs_aggregates(client, auth_headers):
-    """WHMCS widgets (2026-12-16): billing/support/activity counts
-    come from real rows; online customers stays null (no customer
-    login area yet)."""
+def test_dashboard_billing_support_aggregates(client, auth_headers):
+    """Billing/Support widgets (2026-12-16): billing + ticket counts
+    and the waiting-tickets list come from real rows."""
     from datetime import datetime, timedelta, timezone
 
     from database import SessionLocal
@@ -44,6 +44,4 @@ def test_dashboard_whmcs_aggregates(client, auth_headers):
     assert body["billingTotal"] == 500000
     assert body["ticketsAwaitingReply"] == 1
     assert body["ticketsAssignedToMe"] == 1
-    assert body["activeCustomersCount"] == 1
-    assert body["onlineCustomersLastHour"] is None
-    assert body["invoicesCreatedCount"] == 2
+    assert [t["subject"] for t in body["recentTickets"]] == ["کمک"]
