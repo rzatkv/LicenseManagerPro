@@ -1,0 +1,163 @@
+/* Public-page motion (2026-12-16): friendly animated background,
+   page-enter, scroll reveal, hover micro-motion, skeletons.
+   Transform/opacity only; fully off under prefers-reduced-motion. */
+
+/* ---- page enter (route transition feel on every public mount) ---- */
+.cl, .mag-shell { animation: pm-page-in .55s cubic-bezier(.22,.8,.3,1) both; }
+@keyframes pm-page-in {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* ---- scroll progress ---- */
+.pm-progress {
+    position: fixed; inset-block-start: 0; inset-inline: 0; height: 3px;
+    z-index: 1200; pointer-events: none; background: transparent;
+}
+.pm-progress-bar {
+    display: block; height: 100%; transform: scaleX(0);
+    transform-origin: left center;
+    background: linear-gradient(90deg, #d90429, #ec008c 55%, #14b8a6);
+}
+[dir="rtl"] .pm-progress-bar { transform-origin: right center; }
+
+/* ---- animated friendly background ---- */
+.pm-bg {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden;
+    pointer-events: none;
+}
+.cl > *:not(.pm-bg), .mag-shell > *:not(.pm-bg) { position: relative; z-index: 1; }
+.pm-orb {
+    position: absolute; border-radius: 50%; filter: blur(70px); opacity: .85;
+    will-change: transform;
+}
+.pm-orb--red {
+    width: 46vw; height: 46vw; min-width: 340px; min-height: 340px;
+    inset-block-start: -18vw; inset-inline-start: -12vw;
+    background: radial-gradient(circle at 35% 35%, rgba(217,4,41,.42), rgba(217,4,41,0) 68%);
+    animation: pm-drift-a 26s ease-in-out infinite alternate;
+}
+.pm-orb--magenta {
+    width: 40vw; height: 40vw; min-width: 300px; min-height: 300px;
+    inset-block-start: 22vh; inset-inline-end: -14vw;
+    background: radial-gradient(circle at 40% 40%, rgba(236,0,140,.34), rgba(124,58,237,0) 68%);
+    animation: pm-drift-b 32s ease-in-out infinite alternate;
+}
+.pm-orb--teal {
+    width: 38vw; height: 38vw; min-width: 280px; min-height: 280px;
+    inset-block-end: -16vw; inset-inline-start: 24vw;
+    background: radial-gradient(circle at 40% 40%, rgba(20,184,166,.32), rgba(20,184,166,0) 68%);
+    animation: pm-drift-a 38s ease-in-out infinite alternate-reverse;
+}
+@keyframes pm-drift-a {
+    from { transform: translate3d(0,0,0) scale(1); }
+    to { transform: translate3d(6vw,4vh,0) scale(1.12); }
+}
+@keyframes pm-drift-b {
+    from { transform: translate3d(0,0,0) scale(1.08); }
+    to { transform: translate3d(-5vw,6vh,0) scale(.96); }
+}
+.pm-grid {
+    position: absolute; inset: -60px;
+    background-image:
+        radial-gradient(rgba(15,42,84,.10) 1.2px, transparent 1.3px);
+    background-size: 34px 34px;
+    mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 62%);
+    -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 62%);
+    animation: pm-grid-pan 46s linear infinite;
+}
+@keyframes pm-grid-pan {
+    from { transform: translate3d(0,0,0); }
+    to { transform: translate3d(-34px,34px,0); }
+}
+.pm-ring {
+    position: absolute; border-radius: 50%;
+    border: 2px solid rgba(217,4,41,.20);
+    animation: pm-float 9s ease-in-out infinite;
+}
+.pm-ring--a { width: 120px; height: 120px; inset-block-start: 16vh; inset-inline-end: 7vw; }
+.pm-ring--b {
+    width: 64px; height: 64px; inset-block-start: 62vh; inset-inline-start: 5vw;
+    border-color: rgba(20,184,166,.30); animation-duration: 12s; animation-delay: -4s;
+}
+.pm-dot {
+    position: absolute; width: 10px; height: 10px; border-radius: 50%;
+    background: #ec008c; opacity: .55; animation: pm-float 7s ease-in-out infinite;
+}
+.pm-dot--a { inset-block-start: 30vh; inset-inline-start: 12vw; }
+.pm-dot--b { inset-block-start: 12vh; inset-inline-end: 22vw; background: #14b8a6; animation-delay: -2s; }
+.pm-dot--c { inset-block-start: 74vh; inset-inline-end: 12vw; background: #d90429; animation-delay: -5s; }
+.pm-dot--d { inset-block-start: 52vh; inset-inline-start: 46vw; width: 7px; height: 7px; animation-delay: -1s; }
+@keyframes pm-float {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-16px) rotate(8deg); }
+}
+
+/* ---- scroll reveal ---- */
+.pm-reveal {
+    opacity: 0; transform: translateY(26px) scale(.99);
+    transition: opacity .65s ease var(--pm-delay, 0ms),
+                transform .65s cubic-bezier(.22,.8,.3,1) var(--pm-delay, 0ms);
+}
+.pm-reveal.pm-in { opacity: 1; transform: none; }
+
+/* ---- hover / micro motion ---- */
+.cl-card, .mag-card, .legal-section {
+    transition: transform .28s cubic-bezier(.22,.8,.3,1), box-shadow .28s ease;
+}
+.cl-card:hover, .mag-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 18px 38px rgba(15,42,84,.14);
+}
+.cl-btn, .cl-consult, .mag-chips button, .cl-faq-cats button {
+    transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.cl-btn:hover, .cl-consult:hover { transform: translateY(-2px); }
+.cl-btn:active, .cl-consult:active { transform: translateY(0) scale(.98); }
+.cl-menu a, .mag-nav a { position: relative; }
+.cl-menu a::after, .mag-nav a::after {
+    content: ""; position: absolute; inset-inline: 0; bottom: -3px; height: 2px;
+    border-radius: 2px; background: #d90429;
+    transform: scaleX(0); transform-origin: center;
+    transition: transform .25s ease;
+}
+.cl-menu a:hover::after, .mag-nav a:hover::after { transform: scaleX(1); }
+.cl-trust-icon, .legal-hero-icon { animation: pm-float 6s ease-in-out infinite; }
+.cl-logo { transition: transform .3s ease; }
+.cl-brand:hover .cl-logo { transform: rotate(-6deg) scale(1.06); }
+
+/* ---- loading skeletons ---- */
+.pm-skeleton-grid {
+    display: grid; gap: 18px; margin: 8px 0;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+.pm-skeleton {
+    background: rgba(255,255,255,.75); border: 1px solid rgba(15,42,84,.08);
+    border-radius: 22px; padding: 18px; display: grid; gap: 12px;
+}
+.pm-skeleton-cover, .pm-skeleton-line {
+    display: block; border-radius: 12px;
+    background: linear-gradient(100deg, rgba(15,42,84,.08) 40%, rgba(236,0,140,.16) 50%, rgba(15,42,84,.08) 60%);
+    background-size: 220% 100%;
+    animation: pm-shimmer 1.4s ease-in-out infinite;
+}
+.pm-skeleton-cover { height: 130px; }
+.pm-skeleton-line { height: 14px; width: 78%; }
+.pm-skeleton-line--wide { width: 92%; height: 18px; }
+.pm-skeleton-line--short { width: 48%; }
+@keyframes pm-shimmer {
+    from { background-position: 120% 0; }
+    to { background-position: -120% 0; }
+}
+
+/* ---- reduced motion: everything still, nothing hidden ---- */
+@media (prefers-reduced-motion: reduce) {
+    .cl, .mag-shell { animation: none; }
+    .pm-orb, .pm-grid, .pm-ring, .pm-dot,
+    .cl-trust-icon, .legal-hero-icon, .pm-skeleton-cover, .pm-skeleton-line {
+        animation: none !important;
+    }
+    .pm-reveal { opacity: 1; transform: none; transition: none; }
+    .cl-card, .mag-card, .legal-section, .cl-btn, .cl-consult { transition: none; }
+    .cl-card:hover, .mag-card:hover, .cl-btn:hover { transform: none; }
+}

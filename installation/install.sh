@@ -871,7 +871,8 @@ location @lmp_waf_challenge_failopen {
     if (\$arg__rsc) { set \$lmp_rsc "1"; }
     if (\$uri ~ \.txt\$) { set \$lmp_rsc ""; }
     if (\$lmp_rsc = "1") { rewrite ^(.*[^/])\$ \$1.txt last; rewrite ^(.*)/\$ \$1.txt last; }
-    try_files \$uri \$uri.html \$uri/ /index.html;
+    rewrite ^(.+)/$ $1 break;
+    try_files \$uri \$uri.html /index.html;
 }
 EOF
 }
@@ -2759,6 +2760,30 @@ server {
 
     server_tokens off;
 $_more_clear_headers
+    # Fingerprinting (2026-12-16): stock error pages carry the
+    # web-server name in the body and the ETag format is a known
+    # fingerprint; serve a branded error page and drop ETags.
+    etag off;
+    # Branded themed page per code (Reza 2026-12-16): the stock error
+    # page must NEVER appear — it names the web server (fingerprint).
+    # Pages are self-contained static files, so they render even when
+    # the backend is down (502/503/504 included).
+    error_page 400 /errors/400.html;
+    error_page 401 /errors/401.html;
+    error_page 403 /errors/403.html;
+    error_page 404 /errors/404.html;
+    error_page 405 /errors/405.html;
+    error_page 408 /errors/408.html;
+    error_page 410 /errors/410.html;
+    error_page 413 /errors/413.html;
+    error_page 414 /errors/414.html;
+    error_page 429 /errors/429.html;
+    error_page 500 /errors/500.html;
+    error_page 502 /errors/502.html;
+    error_page 503 /errors/503.html;
+    error_page 504 /errors/504.html;
+    location = /lmp-error.html { internal; }
+    location ^~ /errors/ { internal; }
 
     # Browsers only honour HSTS over HTTPS, so this is a no-op on plain
     # HTTP and active once TLS is terminated.
@@ -2792,6 +2817,18 @@ $_more_clear_headers
         auth_request /__lmp_waf_challenge_check;
         error_page 401 = @lmp_waf_challenge;
         error_page 500 502 503 504 = @lmp_waf_challenge_failopen;
+        # Defining error_page here drops inheritance of the server
+        # block's list, so repeat every other code or the stock page
+        # (with the web-server name) would show for them.
+        error_page 400 /errors/400.html;
+        error_page 403 /errors/403.html;
+        error_page 404 /errors/404.html;
+        error_page 405 /errors/405.html;
+        error_page 408 /errors/408.html;
+        error_page 410 /errors/410.html;
+        error_page 413 /errors/413.html;
+        error_page 414 /errors/414.html;
+        error_page 429 /errors/429.html;
 
         # Next.js SPA navigation: RSC requests (?_rsc=) need the
         # static-export .txt flight file, not .html (Reza 2026-12-16:
@@ -2800,7 +2837,12 @@ $_more_clear_headers
         if (\$arg__rsc) { set \$lmp_rsc "1"; }
         if (\$uri ~ \.txt\$) { set \$lmp_rsc ""; }
         if (\$lmp_rsc = "1") { rewrite ^(.*[^/])\$ \$1.txt last; rewrite ^(.*)/\$ \$1.txt last; }
-        try_files \$uri \$uri.html \$uri/ /index.html;
+        # Trailing slash on a static-export route (/admin/analytics/)
+        # hits a directory with no index.html -> nginx 403 (OAuth
+        # callback, 2026-12-16). Strip the slash internally so
+        # $uri.html resolves; query string is preserved.
+        rewrite ^(.+)/$ $1 break;
+        try_files \$uri \$uri.html /index.html;
 
         # Security headers for nginx-served static files (audit fix
         # D#5 — the same clickjacking gap as the CRA meta CSP, worker
