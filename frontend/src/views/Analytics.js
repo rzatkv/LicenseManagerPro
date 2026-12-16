@@ -63,6 +63,13 @@ const ERROR_KEYS = {
     quota: "analytics.errorQuota",
     invalid_property: "analytics.errorInvalidProperty",
     upstream: "analytics.errorUpstream",
+    oauth_not_configured: "analytics.errorOauthNotConfigured",
+    oauth_bad_state: "analytics.errorOauthBadState",
+    oauth_exchange_failed: "analytics.errorOauthExchange",
+    oauth_no_refresh: "analytics.errorOauthNoRefresh",
+    oauth_refresh_failed: "analytics.errorOauthRefresh",
+    oauth_bad_redirect: "analytics.errorOauthBadRedirect",
+    invalid_oauth_client_id: "analytics.invalidOauthClientId",
 };
 function errorText(err, t) {
     const code = err && err.detail && err.detail.code;
@@ -129,6 +136,7 @@ export function AnalyticsSettingsForm({onSaved}) {
         ai_bot_block_enabled: true,
         retention_days: "90", ga4_property_id: "", gsc_site_url: "",
         ga4_key: "", gsc_key: "",
+        google_oauth_client_id: "", google_oauth_client_secret: "",
     });
     const [saving, setSaving] = useState(false);
     const [testing, setTesting] = useState(false);
@@ -155,11 +163,29 @@ export function AnalyticsSettingsForm({onSaved}) {
             ga4_property_id: data.ga4_property_id || "",
             gsc_site_url: data.gsc_site_url || "",
             ga4_key: "", gsc_key: "",
+            google_oauth_client_id: data.google_oauth_client_id || "",
+            google_oauth_client_secret: "",
         }));
     }, []);
 
     useEffect(() => {
-        get("/analytics/settings").then(apply).catch(() => setCfg({}));
+        const params = new URLSearchParams(window.location.search);
+        const code = params.get("code");
+        const state = params.get("state");
+        const load = () => get("/analytics/settings").then(apply).catch(() => setCfg({}));
+        if (code && state) {
+            // Returned from Google consent: exchange, clean URL, reload.
+            post("/analytics/oauth/callback", {code, state})
+                .then(() => toast.success(t("analytics.oauthConnectedToast")))
+                .catch((err) => toast.error(errorText(err, t)))
+                .finally(() => {
+                    window.history.replaceState(null, "", window.location.pathname);
+                    load();
+                });
+        } else {
+            load();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [apply]);
 
     // Inline validation, shared by save + test. Returns a
@@ -214,7 +240,11 @@ export function AnalyticsSettingsForm({onSaved}) {
                 retention_days: Number(form.retention_days) || 90,
                 ga4_property_id: form.ga4_property_id.trim(),
                 gsc_site_url: form.gsc_site_url.trim(),
+                google_oauth_client_id: form.google_oauth_client_id.trim(),
             };
+            if (form.google_oauth_client_secret.trim()) {
+                payload.google_oauth_client_secret = form.google_oauth_client_secret.trim();
+            }
             if (form.ga4_key.trim()) payload.ga4_service_account_json = form.ga4_key.trim();
             if (form.gsc_key.trim()) payload.gsc_service_account_json = form.gsc_key.trim();
             const saved = await put("/analytics/settings", payload);
@@ -283,6 +313,28 @@ export function AnalyticsSettingsForm({onSaved}) {
         }
     };
 
+    const oauthRedirectUri = () => `${window.location.origin}/admin/analytics/`;
+    const connectOauth = async () => {
+        const saved = await save();
+        if (!saved) return;
+        try {
+            const result = await post("/analytics/oauth/start",
+                {redirect_uri: oauthRedirectUri()});
+            window.location.href = result.auth_url;
+        } catch (err) {
+            toast.error(errorText(err, t));
+        }
+    };
+    const disconnectOauth = async () => {
+        try {
+            await post("/analytics/oauth/disconnect", {});
+            apply(await get("/analytics/settings"), true);
+            toast.success(t("analytics.saved"));
+        } catch (err) {
+            toast.error(errorText(err, t));
+        }
+    };
+
     const purge = async () => {
         try {
             const result = await post("/analytics/purge", {});
@@ -308,7 +360,7 @@ export function AnalyticsSettingsForm({onSaved}) {
     const propIsMeasurement = /^G-[A-Z0-9]{4,20}$/i.test(propTyped);
     const propReady = /^(properties\/)?\d{4,20}$/.test(propTyped)
         || !!(cfg.ga4_setup && cfg.ga4_setup.property_id);
-    const keyReady = !!cfg.ga4_configured || !!form.ga4_key.trim();
+    const keyReady = !!cfg.ga4_configured || !!cfg.google_oauth_connected || !!form.ga4_key.trim();
     const testMissing = !propReady && !keyReady
         ? "analytics.testMissingBoth"
         : !propReady ? "analytics.testMissingProperty"
@@ -420,6 +472,36 @@ export function AnalyticsSettingsForm({onSaved}) {
             {field(t("analytics.gscKey"), null,
                 keyBlock("gsc", cfg.gsc_configured, cfg.gsc_key_masked,
                     form.gsc_key, (v) => setForm({...form, gsc_key: v}), gscFileRef))}
+            <section className="analytics-wizard" aria-label={t("analytics.oauthTitle")}>
+                <h3>{t("analytics.oauthTitle")}</h3>
+                <p className="analytics-note">
+                    {fmt(t("analytics.oauthHint"), {uri: oauthRedirectUri()})}
+                </p>
+                <p className="analytics-keystatus">
+                    {cfg.google_oauth_connected
+                        ? fmt(t("analytics.oauthConnected"),
+                            {masked: cfg.google_oauth_email_masked || "•••"})
+                        : t("analytics.oauthNotConnected")}
+                </p>
+                {field(t("analytics.oauthClientId"), null,
+                    <input dir="ltr" value={form.google_oauth_client_id}
+                        placeholder="….apps.googleusercontent.com"
+                        onChange={(e) => setForm({...form, google_oauth_client_id: e.target.value})} />)}
+                {field(t("analytics.oauthClientSecret"), t("analytics.oauthSecretHint"),
+                    <input dir="ltr" type="password" value={form.google_oauth_client_secret}
+                        autoComplete="new-password"
+                        onChange={(e) => setForm({...form, google_oauth_client_secret: e.target.value})} />)}
+                <div className="analytics-actions">
+                    <button type="button" className="analytics-btn primary" onClick={connectOauth}>
+                        {t("analytics.oauthConnect")}
+                    </button>
+                    {cfg.google_oauth_connected && (
+                        <button type="button" className="analytics-btn danger" onClick={disconnectOauth}>
+                            {t("analytics.oauthDisconnect")}
+                        </button>
+                    )}
+                </div>
+            </section>
             <p className="analytics-note">{t("analytics.oauthNote")}</p>
             {testMissing && (
                 <p className="analytics-note analytics-field-error" role="alert">

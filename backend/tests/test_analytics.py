@@ -489,3 +489,67 @@ def test_bot_verification_background_and_cache(client, monkeypatch):
         assert event2.bot_verified is True
     finally:
         db.close()
+
+
+def test_oauth_alternative_connect_and_reports(client, admin_token, monkeypatch):
+    """OAuth path: no service-account email needed (GA4 UI bug)."""
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    _reset_ga4(client, headers)
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_property_id": "123456789",
+        "google_oauth_client_id": "abc.apps.googleusercontent.com",
+        "google_oauth_client_secret": "shh-secret",
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["google_oauth_secret_configured"] is True
+    assert "shh-secret" not in resp.text
+    resp = client.post("/api/analytics/oauth/start", headers=headers,
+                       json={"redirect_uri": "https://example.com/admin/analytics/"})
+    assert resp.status_code == 200, resp.text
+    from urllib.parse import parse_qs, urlparse
+    query = parse_qs(urlparse(resp.json()["auth_url"]).query)
+    assert "analytics.readonly" in query["scope"][0]
+    assert "webmasters.readonly" in query["scope"][0]
+    state = query["state"][0]
+
+    class FakeResp:
+        status_code = 200
+        def __init__(self, payload): self._p = payload
+        def json(self): return self._p
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def post(self, url, data=None, **k):
+            if data.get("grant_type") == "authorization_code":
+                return FakeResp({"refresh_token": "refresh-xyz",
+                                 "access_token": "access-1"})
+            assert data.get("grant_type") == "refresh_token"
+            assert data.get("refresh_token") == "refresh-xyz"
+            return FakeResp({"access_token": "access-2"})
+        def get(self, url, headers=None, **k):
+            if "userinfo" in url:
+                return FakeResp({"email": "reza@example.com"})
+            return FakeResp({"name": "metadata"})
+
+    import httpx
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    resp = client.post("/api/analytics/oauth/callback", headers=headers,
+                       json={"code": "code-1", "state": state})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["connected"] is True
+    assert "refresh-xyz" not in resp.text
+    # State is single-use.
+    resp = client.post("/api/analytics/oauth/callback", headers=headers,
+                       json={"code": "code-1", "state": state})
+    assert resp.status_code == 409
+    # Setup ready via OAuth alone; test connection uses refresh token.
+    resp = client.get("/api/analytics/settings", headers=headers)
+    assert resp.json()["ga4_setup"]["status"] == "ready"
+    assert resp.json()["ga4_setup"]["auth_method"] == "oauth"
+    resp = client.post("/api/analytics/ga4/test", headers=headers, json={})
+    assert resp.status_code == 200, resp.text
+    resp = client.post("/api/analytics/oauth/disconnect", headers=headers, json={})
+    assert resp.json()["connected"] is False
+    _reset_ga4(client, headers)
