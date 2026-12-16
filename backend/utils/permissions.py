@@ -232,6 +232,21 @@ ALL_PERMISSIONS: list[str] = sorted(
         "invoices:read", "invoices:create", "invoices:update",
         "invoices:delete",
         "finance:read", "finance:write", "reports:read",
+        # Magazine round (مجله, 2026-12-16): categorized permissions
+        # for articles/categories/tags + comment moderation. Same
+        # pattern — NO built-in role gets them by default; only the
+        # admin role holds them via "*"; the main admin grants them
+        # per role in Roles. magazine:read = admin list/detail +
+        # moderation queue view, magazine:write = create/edit/delete
+        # drafts, categories, tags and moderate comments,
+        # magazine:publish = publish/schedule/unpublish articles.
+        "magazine:read", "magazine:write", "magazine:publish",
+        # Analytics + SEO round (آمار و سئو, 2026-12-16): same
+        # pattern — NO built-in role gets them by default; only the
+        # admin role holds them via "*". analytics:read = the
+        # آمار و سئو page + Search Console report,
+        # analytics:settings = GA4/GSC/retention settings + purge.
+        "analytics:read", "analytics:settings",
     }
 )
 

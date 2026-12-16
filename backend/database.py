@@ -327,6 +327,17 @@ def seed_settings(db):
         "seller_address": "", "seller_postal_code": "", "seller_phone": "",
         "invoice_signature_url": "", "invoice_stamp_url": "",
         "invoice_notes": "",
+        # Analytics + SEO defaults (2026-12-16): no GA id = nothing
+        # injected on public pages; consent banner on; IP anonymize
+        # on; 90-day retention; Search Console unconfigured.
+        "ga_measurement_id": "",
+        "ga_consent_enabled": "on",
+        "ga_ip_anonymize": "on",
+        "analytics_retention_days": "90",
+        "gsc_site_url": "",
+        "gsc_service_account_json": "",
+        "ga4_property_id": "",
+        "ga4_service_account_json": "",
     }
     for key, value in defaults.items():
         existing = db.query(SystemSetting).filter(SystemSetting.key == key).first()

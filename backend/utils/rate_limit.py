@@ -215,3 +215,21 @@ def rate_limit_waf_challenge_verify(request: Request) -> None:
     """FastAPI dependency: WAF challenge verification attempts
     (15/min per IP) — captcha answers must not be brute-forceable."""
     _check(_key(request, "waf_challenge_verify"), 15)
+
+
+def rate_limit_magazine_public(request: Request) -> None:
+    """FastAPI dependency: public magazine reads (120/min per IP) —
+    its own bucket so magazine traffic never starves the landing."""
+    _check(_key(request, "magazine_public"), 120)
+
+
+def rate_limit_magazine_engage(request: Request) -> None:
+    """FastAPI dependency: guest engagement writes — comments,
+    reactions, ratings, bookmarks, views (30/min per IP)."""
+    _check(_key(request, "magazine_engage"), 30)
+
+
+def rate_limit_magazine_comment(request: Request) -> None:
+    """FastAPI dependency: comment submission (5/min per IP) — the
+    strictest magazine bucket; moderation is the second wall."""
+    _check(_key(request, "magazine_comment"), 5)

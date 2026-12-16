@@ -1,0 +1,321 @@
+"""Analytics + SEO round: UA detection, search-term extraction, GA
+gating, GSC parsing, privacy (no raw human IP), permissions."""
+import json
+from datetime import timedelta
+
+from database import SessionLocal, utcnow
+from models import AnalyticsEvent
+from services import analytics as svc
+
+GOOGLEBOT_UA = (
+    "Mozilla/5.0 (compatible; Googlebot/2.1; "
+    "+http://www.google.com/bot.html)"
+)
+HUMAN_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+)
+
+
+def test_detect_bot_known_engines():
+    assert svc.detect_bot(GOOGLEBOT_UA) == "Googlebot"
+    assert svc.detect_bot("Mozilla/5.0 (compatible; bingbot/2.0)") == "Bingbot"
+    assert svc.detect_bot("Mozilla/5.0 (compatible; YandexBot/3.0)") == "YandexBot"
+    assert svc.detect_bot("DuckDuckBot/1.1") == "DuckDuckBot"
+    assert svc.detect_bot("Mozilla/5.0 (compatible; Baiduspider/2.0)") == "Baiduspider"
+    assert svc.detect_bot("Mozilla/5.0 (compatible; Applebot/0.1)") == "Applebot"
+    assert svc.detect_bot("Mozilla/5.0 (compatible; GPTBot/1.2)") == "GPTBot"
+    assert svc.detect_bot("ClaudeBot/1.0") == "ClaudeBot"
+    assert svc.detect_bot("SomeRandomCrawler/9") == "Other bot"
+    assert svc.detect_bot(HUMAN_UA) is None
+    assert svc.detect_bot("") is None
+    assert svc.detect_bot(None) is None
+
+
+def test_extract_search_terms():
+    engine, term = svc.extract_search("https://www.google.com/search?q=whmcs+module")
+    assert engine == "Google" and term == "whmcs module"
+    # Google normally strips the term: engine known, term honestly None.
+    engine, term = svc.extract_search("https://www.google.com/")
+    assert engine == "Google" and term is None
+    engine, term = svc.extract_search("https://www.bing.com/search?q=licence")
+    assert engine == "Bing" and term == "licence"
+    engine, term = svc.extract_search("https://yandex.ru/search/?text=%D0%BB%D0%B8%D1%86")
+    assert engine == "Yandex" and term
+    engine, term = svc.extract_search("https://duckduckgo.com/?q=panel")
+    assert engine == "DuckDuckGo" and term == "panel"
+    assert svc.extract_search("https://example.com/blog") == (None, None)
+    assert svc.extract_search(None) == (None, None)
+    assert svc.extract_search("not a url") == (None, None)
+
+
+def test_visitor_hash_daily_salt_and_no_raw_ip(client):
+    db = SessionLocal()
+    try:
+        event = svc.record_event(
+            db, path="/", referrer="https://www.google.com/search?q=x",
+            user_agent=HUMAN_UA, ip="203.0.113.7",
+        )
+        assert event is not None
+        assert event.is_bot is False
+        assert event.bot_ip is None  # raw human IP never stored
+        assert "203.0.113.7" not in event.visitor_hash
+        assert event.search_engine == "Google" and event.search_term == "x"
+        # Same visitor same day -> same hash; another day -> different.
+        assert svc.visitor_hash("203.0.113.7", HUMAN_UA, "2026-12-16") == \
+            svc.visitor_hash("203.0.113.7", HUMAN_UA, "2026-12-16")
+        assert svc.visitor_hash("203.0.113.7", HUMAN_UA, "2026-12-16") != \
+            svc.visitor_hash("203.0.113.7", HUMAN_UA, "2026-12-17")
+        # Bot event keeps its IP.
+        bot = svc.record_event(
+            db, path="/magazine/post", user_agent=GOOGLEBOT_UA,
+            ip="66.249.66.1",
+        )
+        assert bot.is_bot and bot.bot_name == "Googlebot"
+        assert bot.bot_ip == "66.249.66.1"
+        # Non-pageview paths are rejected.
+        assert svc.record_event(db, path="/admin/dashboard",
+                                user_agent=HUMAN_UA, ip="1.2.3.4") is None
+        assert svc.record_event(db, path="/assets/app.js",
+                                user_agent=HUMAN_UA, ip="1.2.3.4") is None
+    finally:
+        db.close()
+
+
+def test_access_log_parse():
+    line = (
+        '66.249.66.1 - - [16/Dec/2026:10:00:00 +0330] '
+        '"GET /magazine/hello HTTP/1.1" 200 1234 '
+        '"https://www.google.com/" "' + GOOGLEBOT_UA + '"'
+    )
+    parsed = svc.parse_access_log_line(line)
+    assert parsed["ip"] == "66.249.66.1"
+    assert parsed["path"] == "/magazine/hello"
+    assert parsed["status"] == 200
+    assert svc.parse_access_log_line("garbage") is None
+
+
+def test_ga_settings_gating(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    # No ID: public config carries nothing to inject.
+    resp = client.get("/api/public/analytics/config")
+    assert resp.status_code == 200
+    assert resp.json()["ga_measurement_id"] == ""
+    # Invalid ID rejected.
+    resp = client.put("/api/analytics/settings", headers=headers,
+                      json={"ga_measurement_id": "UA-12345"})
+    assert resp.status_code == 400
+    resp = client.put("/api/analytics/settings", headers=headers,
+                      json={"ga_measurement_id": "g-abc123xyz",
+                            "ga_consent_enabled": True,
+                            "ga_ip_anonymize": True,
+                            "retention_days": 30})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ga_measurement_id"] == "G-ABC123XYZ"
+    resp = client.get("/api/public/analytics/config")
+    assert resp.json() == {
+        "ga_measurement_id": "G-ABC123XYZ",
+        "consent_enabled": True,
+        "ip_anonymize": True,
+    }
+    # Generic settings API must not expose or accept the GSC secret.
+    resp = client.put("/api/settings/gsc_service_account_json",
+                      headers=headers,
+                      json={"key": "gsc_service_account_json", "value": "{}"})
+    assert resp.status_code == 400
+    resp = client.get("/api/settings", headers=headers)
+    assert "gsc_service_account_json" not in resp.json()
+
+
+def test_gsc_not_configured_and_key_never_returned(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    resp = client.get("/api/analytics/gsc", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json() == {"configured": False, "rows": [], "site_url": ""}
+
+    key = {
+        "type": "service_account",
+        "client_email": "gsc@example.iam.gserviceaccount.com",
+        "private_key": "-----BEGIN PRIVATE KEY-----\nFAKE\n-----END PRIVATE KEY-----\n",
+    }
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "gsc_site_url": "https://example.com/",
+        "gsc_service_account_json": json.dumps(key),
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["gsc_configured"] is True
+    assert "FAKE" not in resp.text
+    resp = client.get("/api/analytics/settings", headers=headers)
+    assert "private_key" not in resp.text and "FAKE" not in resp.text
+    resp = client.get("/api/settings", headers=headers)
+    assert "FAKE" not in resp.text
+    # Bad key shape rejected.
+    resp = client.put("/api/analytics/settings", headers=headers,
+                      json={"gsc_service_account_json": '{"type":"user"}'})
+    assert resp.status_code == 400
+
+
+def test_parse_gsc_rows():
+    payload = {"rows": [
+        {"keys": ["whmcs module"], "clicks": 12, "impressions": 300,
+         "ctr": 0.04, "position": 5.2},
+        {"keys": [], "clicks": 1},
+    ]}
+    rows = svc.parse_gsc_rows(payload)
+    assert rows[0] == {"query": "whmcs module", "clicks": 12.0,
+                       "impressions": 300.0, "ctr": 0.04, "position": 5.2}
+    assert rows[1]["query"] == "" and rows[1]["impressions"] == 0.0
+    assert svc.parse_gsc_rows({}) == []
+
+
+def test_collect_and_summary(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    resp = client.post(
+        "/api/public/analytics/collect",
+        json={"path": "/",
+              "referrer": "https://www.bing.com/search?q=panel"},
+        headers={"User-Agent": HUMAN_UA},
+    )
+    assert resp.status_code == 204
+    resp = client.post(
+        "/api/public/analytics/collect",
+        json={"path": "/magazine/hello"},
+        headers={"User-Agent": GOOGLEBOT_UA},
+    )
+    assert resp.status_code == 204
+    resp = client.get("/api/analytics/summary?days=7", headers=headers)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["totals"]["pageviews"] == 1
+    assert data["totals"]["bot_visits"] == 1
+    assert data["search_terms"] == [{"label": "panel", "count": 1}]
+    assert data["crawlers"][0]["name"] == "Googlebot"
+    assert len(data["trend"]) == 7
+
+
+def test_summary_requires_permission(client):
+    # A fresh non-admin (viewer) has no analytics:read by default.
+    client.post("/api/auth/register",
+                json={"email": "admin@example.com", "password": "adminpass123"})
+    login = client.post("/api/auth/login",
+                        json={"email": "admin@example.com",
+                              "password": "adminpass123"})
+    admin = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    created = client.post("/api/users", headers=admin, json={
+        "email": "viewer@example.com", "password": "viewerpass123",
+        "role": "viewer",
+    })
+    assert created.status_code in (200, 201), created.text
+    login = client.post("/api/auth/login",
+                        json={"email": "viewer@example.com",
+                              "password": "viewerpass123"})
+    viewer = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get("/api/analytics/summary", headers=viewer).status_code == 403
+    assert client.get("/api/analytics/settings", headers=viewer).status_code == 403
+    assert client.get("/api/analytics/summary").status_code == 401
+
+
+def test_retention_purge(client):
+    db = SessionLocal()
+    try:
+        old = AnalyticsEvent(
+            created_at=utcnow() - timedelta(days=200), path="/",
+            status=200, is_bot=False, visitor_hash="x" * 64,
+        )
+        db.add(old)
+        db.commit()
+        assert svc.purge_expired(db, retention_days=90) == 1
+        assert db.query(AnalyticsEvent).count() == 0
+    finally:
+        db.close()
+
+
+def test_secret_encryption_roundtrip():
+    stored = svc.encrypt_secret('{"private_key": "FAKE"}')
+    assert stored.startswith("enc:v1:")
+    assert "FAKE" not in stored
+    assert svc.decrypt_secret(stored) == '{"private_key": "FAKE"}'
+    assert svc.decrypt_secret("") == ""
+    assert svc.decrypt_secret('{"legacy": true}') == '{"legacy": true}'
+
+
+def test_parse_ga4_report():
+    payload = {
+        "dimensionHeaders": [{"name": "dateRange"}, {"name": "sessionSourceMedium"}],
+        "metricHeaders": [{"name": "sessions"}, {"name": "engagementRate"}],
+        "rows": [{
+            "dimensionValues": [{"value": "current"}, {"value": "google / organic"}],
+            "metricValues": [{"value": "42"}, {"value": "0.61"}],
+        }],
+    }
+    rows = svc.parse_ga4_report(payload)
+    assert rows == [{"dateRange": "current",
+                     "sessionSourceMedium": "google / organic",
+                     "sessions": 42.0, "engagementRate": 0.61}]
+    assert svc.parse_ga4_report({}) == []
+    assert svc.normalize_ga4_property_id("properties/123456789") == "123456789"
+    assert svc.normalize_ga4_property_id("G-ABC123") == ""
+
+
+def test_ga4_not_configured_and_key_encrypted(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    resp = client.get("/api/analytics/ga4/report", headers=headers)
+    assert resp.status_code == 200 and resp.json() == {"configured": False}
+    resp = client.get("/api/analytics/ga4/realtime", headers=headers)
+    assert resp.json() == {"configured": False}
+
+    key = {
+        "type": "service_account",
+        "client_email": "ga4-reader@proj.iam.gserviceaccount.com",
+        "private_key": "-----BEGIN PRIVATE KEY-----\nFAKEGA4\n-----END PRIVATE KEY-----\n",
+    }
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_property_id": "properties/123456789",
+        "ga4_service_account_json": json.dumps(key),
+    })
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["ga4_property_id"] == "123456789"
+    assert body["ga4_configured"] is True
+    assert body["ga4_key_masked"] == "ga4***@proj.iam.gserviceaccount.com"
+    assert "FAKEGA4" not in resp.text
+    # Stored encrypted, never plaintext in the DB.
+    db = SessionLocal()
+    try:
+        from services.settings import get_setting_default
+        stored = get_setting_default(db, "ga4_service_account_json", "")
+        assert stored.startswith("enc:v1:") and "FAKEGA4" not in stored
+    finally:
+        db.close()
+    resp = client.get("/api/settings", headers=headers)
+    assert "FAKEGA4" not in resp.text
+    assert "ga4_service_account_json" not in resp.json()
+
+
+def test_bot_verification_background_and_cache(client, monkeypatch):
+    """Request path never resolves: cache miss -> None + enqueue;
+    background worker fills DB cache + backfills events."""
+    monkeypatch.setenv("LMP_ENABLE_BOT_VERIFY_IN_TESTS", "1")
+    monkeypatch.setattr(
+        svc, "_reverse_dns_lookup",
+        lambda ip, bot: (True, "crawl-66-249-66-1.googlebot.com"))
+    db = SessionLocal()
+    try:
+        event = svc.record_event(db, path="/", user_agent=GOOGLEBOT_UA,
+                                 ip="66.249.66.1")
+        assert event.bot_verified is None  # not resolved inline
+        # Wait for the background worker to cache + backfill.
+        import time as _time
+        for _ in range(50):
+            db.expire_all()
+            row = db.query(AnalyticsEvent).filter_by(id=event.id).first()
+            if row.bot_verified is True:
+                break
+            _time.sleep(0.1)
+        assert row.bot_verified is True
+        # Second visit reads the DB cache synchronously.
+        event2 = svc.record_event(db, path="/magazine", user_agent=GOOGLEBOT_UA,
+                                  ip="66.249.66.1")
+        assert event2.bot_verified is True
+    finally:
+        db.close()

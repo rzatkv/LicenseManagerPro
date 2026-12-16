@@ -56,6 +56,8 @@ const PERM_GROUPS = [
     ["addons", ["jibit"]],
     ["support", ["tickets", "departments"]],
     ["finance", ["orders", "invoices", "finance", "reports"]],
+    ["magazine", ["magazine"]],
+    ["analytics", ["analytics"]],
 ];
 
 function groupPermissions(permissions) {

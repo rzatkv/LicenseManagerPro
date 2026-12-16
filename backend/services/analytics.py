@@ -1,0 +1,1218 @@
+"""Own analytics + SEO reporting (analytics round, 2026-12-16).
+
+What this records, and the honest limits:
+
+- Public pageviews arrive two ways: (1) the public pages' beacon
+  (POST /api/public/analytics/collect, fired by the landing/magazine
+  frontend) and (2) an optional nginx access-log ingest
+  (LMP_ANALYTICS_ACCESS_LOG env path) parsed opportunistically. The
+  static HTML itself is served by nginx, so a crawler that never runs
+  JavaScript and never touches the API is only visible through the
+  access log — the admin page says so plainly.
+- Bot detection is user-agent based (Googlebot, Bingbot, Yandex,
+  DuckDuckBot, Baiduspider, Applebot, GPTBot, ClaudeBot, CCBot,
+  Bytespider, AhrefsBot, SemrushBot, MJ12bot, DotBot, PetalBot,
+  facebookexternalhit, Twitterbot, TelegramBot, generic bot/crawler/
+  spider fallback). A UA can be spoofed, so known engines also get a
+  reverse-DNS verification flag (cached, timeout-safe, fail-open:
+  True = rDNS under the engine's domain AND forward-resolves back to
+  the IP, False = rDNS answered but does not match, None = unknown /
+  lookup failed / no published rDNS rule for that bot).
+- Privacy: humans are stored as a daily-salted hash of IP+UA only —
+  the raw IP is NEVER stored for a human. Crawler IPs are stored
+  (they are infrastructure, and verification needs them).
+- Search terms: extracted from the referrer query (q=/query=/text=/
+  p=/wd=) when a search engine still sends one. Google/Bing strip
+  the term from the referrer in practice, so the real keyword source
+  is Google Search Console (see gsc_report below); the UI states
+  this instead of pretending otherwise.
+- Retention: analytics_retention_days setting (default 90); expired
+  rows are purged opportunistically on ingest/summary (throttled).
+  Everything here is fail-open: analytics must never break a page.
+"""
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import socket
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, unquote, urlparse
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from config import SECRET_KEY
+from database import utcnow
+from models import AnalyticsEvent
+from services.settings import get_setting_default
+
+logger = logging.getLogger(__name__)
+
+GA_MEASUREMENT_ID_RE = re.compile(r"^G-[A-Z0-9]{4,20}$")
+
+# (UA substring lowercased, display name). Order matters: specific
+# engines before the generic fallback at the end of detect_bot().
+BOT_SIGNATURES: tuple[tuple[str, str], ...] = (
+    ("googlebot", "Googlebot"),
+    ("google-inspectiontool", "Google Inspection Tool"),
+    ("adsbot-google", "AdsBot-Google"),
+    ("bingbot", "Bingbot"),
+    ("bingpreview", "BingPreview"),
+    ("yandexbot", "YandexBot"),
+    ("yandex", "Yandex"),
+    ("duckduckbot", "DuckDuckBot"),
+    ("baiduspider", "Baiduspider"),
+    ("applebot", "Applebot"),
+    ("gptbot", "GPTBot"),
+    ("oai-searchbot", "OAI-SearchBot"),
+    ("chatgpt-user", "ChatGPT-User"),
+    ("claudebot", "ClaudeBot"),
+    ("anthropic-ai", "Anthropic-AI"),
+    ("ccbot", "CCBot"),
+    ("bytespider", "Bytespider"),
+    ("ahrefsbot", "AhrefsBot"),
+    ("semrushbot", "SemrushBot"),
+    ("mj12bot", "MJ12bot"),
+    ("dotbot", "DotBot"),
+    ("petalbot", "PetalBot"),
+    ("facebookexternalhit", "facebookexternalhit"),
+    ("twitterbot", "Twitterbot"),
+    ("telegrambot", "TelegramBot"),
+    ("linkedinbot", "LinkedInBot"),
+    ("whatsapp", "WhatsApp"),
+    ("slackbot", "Slackbot"),
+    ("discordbot", "Discordbot"),
+    ("sogou", "Sogou"),
+    ("exabot", "Exabot"),
+    ("ia_archiver", "ia_archiver"),
+    ("archive.org_bot", "Archive.org Bot"),
+    ("uptimerobot", "UptimeRobot"),
+    ("pingdom", "Pingdom"),
+    ("headlesschrome", "HeadlessChrome"),
+    ("lighthouse", "Lighthouse"),
+)
+
+# Reverse-DNS suffixes each engine publishes for verification. Bots
+# without an entry stay "unknown" (None) — never guessed.
+BOT_RDNS_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "Googlebot": (".googlebot.com", ".google.com"),
+    "Google Inspection Tool": (".googlebot.com", ".google.com"),
+    "AdsBot-Google": (".googlebot.com", ".google.com"),
+    "Bingbot": (".search.msn.com",),
+    "BingPreview": (".search.msn.com",),
+    "YandexBot": (".yandex.ru", ".yandex.net", ".yandex.com"),
+    "Yandex": (".yandex.ru", ".yandex.net", ".yandex.com"),
+    "DuckDuckBot": (".duckduckgo.com",),
+    "Baiduspider": (".baidu.com", ".baidu.jp"),
+    "Applebot": (".applebot.apple.com",),
+}
+
+# Referrer host fragment -> (engine name, query params carrying the term)
+SEARCH_ENGINES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("google.", "Google", ("q",)),
+    ("bing.com", "Bing", ("q",)),
+    ("duckduckgo.com", "DuckDuckGo", ("q",)),
+    ("yandex.", "Yandex", ("text", "q")),
+    ("baidu.com", "Baidu", ("wd", "word", "q")),
+    ("search.yahoo.", "Yahoo", ("p", "q")),
+    ("ecosia.org", "Ecosia", ("q",)),
+    ("startpage.com", "Startpage", ("query", "q")),
+    ("brave.com", "Brave", ("q",)),
+    ("search.naver.com", "Naver", ("query", "q")),
+    ("sogou.com", "Sogou", ("query", "q")),
+    ("qwant.com", "Qwant", ("q",)),
+    ("mojeek.com", "Mojeek", ("q",)),
+    ("yep.com", "Yep", ("q",)),
+)
+
+PUBLIC_PATH_PREFIXES = ("/", "/magazine")
+# Paths that are never pageviews (assets, API, admin) even if a
+# beacon or a log line claims them.
+_NON_PAGEVIEW_PREFIXES = (
+    "/api/", "/admin", "/_next/", "/assets/", "/icons/",
+    "/favicon", "/robots.txt", "/sitemap", "/manifest",
+)
+_ASSET_SUFFIXES = (
+    ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp",
+    ".ico", ".woff", ".woff2", ".ttf", ".mp4", ".webm", ".json",
+    ".xml", ".txt", ".map",
+)
+
+
+def detect_bot(user_agent: str | None) -> str | None:
+    """Bot display name for a UA, or None for a (presumed) human."""
+    ua = (user_agent or "").lower()
+    if not ua:
+        return None
+    for needle, name in BOT_SIGNATURES:
+        if needle in ua:
+            return name
+    if any(word in ua for word in ("bot", "crawler", "spider", "crawl")):
+        return "Other bot"
+    return None
+
+
+def extract_search(referrer: str | None) -> tuple[str | None, str | None]:
+    """(search engine, search term) from a referrer URL.
+
+    The engine is reported whenever the referrer host is a known
+    search engine; the term only when the query still carries one
+    (Google/Bing normally strip it — that is exactly why Search
+    Console exists)."""
+    if not referrer:
+        return None, None
+    try:
+        parsed = urlparse(referrer)
+    except ValueError:
+        return None, None
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return None, None
+    for fragment, engine, params in SEARCH_ENGINES:
+        if fragment in host:
+            query = parse_qs(parsed.query or "")
+            term = None
+            for param in params:
+                values = query.get(param)
+                if values and values[0].strip():
+                    term = unquote(values[0]).strip()[:255]
+                    break
+            return engine, term
+    return None, None
+
+
+def referrer_host(referrer: str | None) -> str | None:
+    if not referrer:
+        return None
+    try:
+        host = (urlparse(referrer).hostname or "").lower()
+    except ValueError:
+        return None
+    return host[:255] or None
+
+
+def visitor_hash(ip: str, user_agent: str, day: str | None = None) -> str:
+    """Daily-salted HMAC of IP+UA. The salt rotates every UTC day, so
+    the same visitor is unlinkable across days; the raw IP is never
+    stored for humans."""
+    day = day or utcnow().strftime("%Y-%m-%d")
+    salt = hmac.new(
+        (SECRET_KEY or "lmp").encode(), f"analytics:{day}".encode(),
+        hashlib.sha256,
+    ).digest()
+    return hmac.new(
+        salt, f"{ip or ''}|{user_agent or ''}".encode(), hashlib.sha256
+    ).hexdigest()
+
+
+# --- Light crawler verification (Reza, 2026-12-16) -------------------
+# NO local DNS server and no heavy deps: the SYSTEM resolver
+# (resolv.conf) does socket.gethostbyaddr + forward confirm
+# (gethostbyname/getaddrinfo must return the same IP), in a
+# BACKGROUND thread only — the request path just reads the DB cache
+# and enqueues a check on a miss, so it never blocks. Results are
+# cached in analytics_bot_verifications (TTL below); unknown stays
+# None = «تأییدنشده» (UA-only). If the system resolver fails, an
+# optional DoH fallback (dns.google JSON) is tried, short timeout.
+_VERIFY_TTL = timedelta(hours=24)
+_verify_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lmp-botverify")
+_verify_inflight: set[str] = set()
+_verify_lock = threading.Lock()
+
+
+def _doh_query(name: str, record_type: str) -> list[str]:
+    """dns.google JSON DoH; [] on any failure. Short timeout."""
+    try:
+        import httpx
+
+        with httpx.Client(timeout=3, trust_env=False) as client:
+            resp = client.get(
+                "https://dns.google/resolve",
+                params={"name": name, "type": record_type},
+                headers={"Accept": "application/dns-json"},
+            )
+        if resp.status_code != 200:
+            return []
+        answers = resp.json().get("Answer") or []
+        return [str(a.get("data", "")).rstrip(".") for a in answers if a.get("data")]
+    except Exception:  # noqa: BLE001 - fallback only, fail-open
+        return []
+
+
+def _ptr_name(ip: str) -> str:
+    parts = ip.split(".")
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        return ".".join(reversed(parts)) + ".in-addr.arpa"
+    return ip  # IPv6 PTR via DoH is skipped; system resolver covers it
+
+
+def _reverse_dns_lookup(ip: str, bot_name: str) -> tuple[bool | None, str | None]:
+    """(verified, hostname). System resolver first, DoH fallback."""
+    suffixes = BOT_RDNS_SUFFIXES.get(bot_name)
+    if not suffixes or not ip:
+        return None, None
+    hostname = None
+    try:
+        hostname = socket.gethostbyaddr(ip)[0].lower().rstrip(".")
+    except (OSError, UnicodeError):
+        hostname = None
+    if not hostname:
+        ptr = _doh_query(_ptr_name(ip), "PTR")
+        hostname = ptr[0].lower() if ptr else None
+    if not hostname:
+        return None, None
+    if not any(hostname.endswith(suffix) for suffix in suffixes):
+        return False, hostname
+    # Forward-confirm: hostname must resolve back to the same IP,
+    # otherwise anyone can set a PTR claiming to be Googlebot.
+    resolved: set[str] = set()
+    try:
+        resolved = {info[4][0] for info in socket.getaddrinfo(hostname, None)}
+    except (OSError, UnicodeError):
+        resolved = set()
+    if not resolved:
+        resolved = set(_doh_query(hostname, "A")) | set(_doh_query(hostname, "AAAA"))
+    if not resolved:
+        return None, hostname
+    return ip in resolved, hostname
+
+
+def _run_verification(bot_name: str, ip: str) -> None:
+    """Background worker: resolve, cache in DB, backfill events."""
+    from database import SessionLocal
+    from models import AnalyticsBotVerification
+
+    try:
+        verified, hostname = _reverse_dns_lookup(ip, bot_name)
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(AnalyticsBotVerification)
+                .filter_by(bot_name=bot_name, ip=ip)
+                .first()
+            )
+            if row is None:
+                row = AnalyticsBotVerification(bot_name=bot_name, ip=ip)
+                db.add(row)
+            row.hostname = hostname
+            row.verified = verified
+            row.checked_at = utcnow()
+            # Backfill this bot/IP's events that were recorded as
+            # unknown while verification was still in flight.
+            (
+                db.query(AnalyticsEvent)
+                .filter(
+                    AnalyticsEvent.bot_name == bot_name,
+                    AnalyticsEvent.bot_ip == ip,
+                    AnalyticsEvent.bot_verified.is_(None),
+                )
+                .update({"bot_verified": verified}, synchronize_session=False)
+            )
+            db.commit()
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 - background, fail-open
+        logger.exception("bot verification failed (ignored)")
+    finally:
+        with _verify_lock:
+            _verify_inflight.discard(f"{bot_name}|{ip}")
+
+
+def cached_bot_verification(db: Session, ip: str, bot_name: str) -> bool | None:
+    """Request-path lookup: DB cache only, NEVER resolves inline.
+    On a miss/stale entry it enqueues the background check and
+    returns None («تأییدنشده» for now)."""
+    if bot_name not in BOT_RDNS_SUFFIXES or not ip:
+        return None
+    from models import AnalyticsBotVerification
+
+    try:
+        row = (
+            db.query(AnalyticsBotVerification)
+            .filter_by(bot_name=bot_name, ip=ip)
+            .first()
+        )
+    except Exception:  # noqa: BLE001 - table may predate migration
+        return None
+    if row is not None and utcnow() - row.checked_at < _VERIFY_TTL:
+        return row.verified
+    # Under pytest the background resolver stays off (like the
+    # monitor/WAF workers) unless a test opts in explicitly.
+    import sys
+    if "pytest" in sys.modules and not os.getenv("LMP_ENABLE_BOT_VERIFY_IN_TESTS"):
+        return row.verified if row is not None else None
+    key = f"{bot_name}|{ip}"
+    with _verify_lock:
+        if key in _verify_inflight:
+            return row.verified if row is not None else None
+        _verify_inflight.add(key)
+    try:
+        _verify_pool.submit(_run_verification, bot_name, ip)
+    except Exception:  # noqa: BLE001
+        with _verify_lock:
+            _verify_inflight.discard(key)
+    return row.verified if row is not None else None
+
+
+# --- Settings ---------------------------------------------------------
+
+# --- Service-account secret storage (encrypted at rest) ---------------
+# GA4/GSC service-account JSON is stored AES-256-GCM encrypted with a
+# key derived from SECRET_KEY (enc:v1:<b64 nonce+ciphertext>). It is
+# never returned by any endpoint — only configured/masked status.
+# Legacy plaintext values (pre-encryption) still read, and are
+# re-encrypted on the next save. Rotating SECRET_KEY makes stored
+# keys undecryptable: that surfaces as a clear error state, and the
+# admin re-uploads the key.
+
+def encrypt_secret(plaintext: str) -> str:
+    import base64
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if not plaintext:
+        return ""
+    key = hashlib.sha256(f"lmp-analytics-secret:{SECRET_KEY}".encode()).digest()
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(key).encrypt(nonce, plaintext.encode(), None)
+    return "enc:v1:" + base64.b64encode(nonce + ciphertext).decode()
+
+
+def decrypt_secret(stored: str) -> str:
+    import base64
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    stored = (stored or "").strip()
+    if not stored:
+        return ""
+    if not stored.startswith("enc:v1:"):
+        return stored  # legacy plaintext, re-encrypted on next save
+    key = hashlib.sha256(f"lmp-analytics-secret:{SECRET_KEY}".encode()).digest()
+    raw = base64.b64decode(stored[len("enc:v1:"):])
+    return AESGCM(key).decrypt(raw[:12], raw[12:], None).decode()
+
+
+def _masked_service_account_email(db: Session, setting_key: str) -> str:
+    """Masked status only, e.g. "gsc***@project.iam.gserviceaccount.com"."""
+    try:
+        raw = decrypt_secret(get_setting_default(db, setting_key, ""))
+        email = json.loads(raw).get("client_email", "") if raw else ""
+    except Exception:  # noqa: BLE001 - undecryptable/invalid = no mask
+        return ""
+    if "@" not in email:
+        return ""
+    local, domain = email.split("@", 1)
+    return f"{local[:3]}***@{domain}"
+
+
+
+def normalize_ga4_property_id(value: str) -> str:
+    """Accept "123456789" or "properties/123456789"; "" when invalid."""
+    raw = (value or "").strip()
+    if raw.startswith("properties/"):
+        raw = raw[len("properties/"):]
+    return raw if raw.isdigit() and 4 <= len(raw) <= 20 else ""
+
+
+def analytics_config(db: Session) -> dict:
+    """Admin-facing config. The GSC service-account JSON is NEVER
+    included — only whether one is stored."""
+    ga_id = get_setting_default(db, "ga_measurement_id", "").strip().upper()
+    try:
+        retention = int(get_setting_default(db, "analytics_retention_days", "90"))
+    except (TypeError, ValueError):
+        retention = 90
+    return {
+        "ga_measurement_id": ga_id if GA_MEASUREMENT_ID_RE.match(ga_id) else "",
+        "ga_consent_enabled": get_setting_default(db, "ga_consent_enabled", "on") == "on",
+        "ga_ip_anonymize": get_setting_default(db, "ga_ip_anonymize", "on") == "on",
+        "retention_days": min(3650, max(1, retention)),
+        "gsc_site_url": get_setting_default(db, "gsc_site_url", "").strip(),
+        "gsc_configured": bool(
+            get_setting_default(db, "gsc_service_account_json", "").strip()
+        ),
+        "gsc_key_masked": _masked_service_account_email(
+            db, "gsc_service_account_json"),
+        # GA4 Data API (2026-12-16): numeric property id + its own
+        # service-account key (may be the same Google Cloud key as
+        # GSC, uploaded separately so scopes stay least-privilege).
+        "ga4_property_id": normalize_ga4_property_id(
+            get_setting_default(db, "ga4_property_id", "")),
+        "ga4_configured": bool(
+            get_setting_default(db, "ga4_service_account_json", "").strip()
+        ),
+        "ga4_key_masked": _masked_service_account_email(
+            db, "ga4_service_account_json"),
+    }
+
+
+def public_analytics_config(db: Session) -> dict:
+    """What the public pages may know: the GA id + consent/anonymize
+    switches. Nothing else (no GSC, no retention)."""
+    cfg = analytics_config(db)
+    return {
+        "ga_measurement_id": cfg["ga_measurement_id"],
+        "consent_enabled": cfg["ga_consent_enabled"],
+        "ip_anonymize": cfg["ga_ip_anonymize"],
+    }
+
+
+# --- Ingest -----------------------------------------------------------
+
+def is_pageview_path(path: str) -> bool:
+    clean = (path or "/").split("?", 1)[0]
+    if not clean.startswith("/"):
+        return False
+    lowered = clean.lower()
+    if any(lowered.startswith(p) for p in _NON_PAGEVIEW_PREFIXES):
+        return False
+    if lowered.endswith(_ASSET_SUFFIXES):
+        return False
+    return True
+
+
+def record_event(
+    db: Session,
+    *,
+    path: str,
+    status: int = 200,
+    referrer: str | None = None,
+    user_agent: str | None = None,
+    ip: str = "",
+    created_at: datetime | None = None,
+    source: str = "beacon",
+    force: bool = False,
+) -> AnalyticsEvent | None:
+    """Store one pageview/crawler visit. Fail-open: returns None on
+    any problem instead of raising into the request path. ``force``
+    is for the middleware's crawler-infra paths (/sitemap.xml,
+    /robots.txt, public API reads) that is_pageview_path rejects."""
+    try:
+        clean_path = (path or "/").split("?", 1)[0][:512] or "/"
+        if not force and not is_pageview_path(clean_path):
+            return None
+        ua = (user_agent or "")[:512]
+        bot_name = detect_bot(ua)
+        engine, term = extract_search(referrer)
+        event = AnalyticsEvent(
+            created_at=created_at or utcnow(),
+            path=clean_path,
+            status=int(status or 200),
+            referrer=(referrer or "")[:1024] or None,
+            referrer_host=referrer_host(referrer),
+            search_engine=engine,
+            search_term=term,
+            is_bot=bot_name is not None,
+            bot_name=bot_name,
+            bot_verified=(
+                cached_bot_verification(db, ip, bot_name) if bot_name else None
+            ),
+            # Raw IP only for crawlers; humans are hash-only.
+            bot_ip=(ip[:64] or None) if bot_name else None,
+            visitor_hash=visitor_hash(ip, ua),
+            user_agent=ua or None,
+            source=source[:20],
+        )
+        db.add(event)
+        db.commit()
+        maybe_purge(db)
+        return event
+    except Exception:  # noqa: BLE001 - analytics must never break a page
+        logger.exception("analytics record_event failed (ignored)")
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+
+_last_purge = 0.0
+_purge_lock = threading.Lock()
+
+
+def purge_expired(db: Session, retention_days: int | None = None) -> int:
+    """Delete events older than the retention window; returns count."""
+    if retention_days is None:
+        retention_days = analytics_config(db)["retention_days"]
+    cutoff = utcnow() - timedelta(days=retention_days)
+    deleted = (
+        db.query(AnalyticsEvent)
+        .filter(AnalyticsEvent.created_at < cutoff)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return int(deleted or 0)
+
+
+def maybe_purge(db: Session) -> None:
+    """Throttled purge (at most hourly per process), fail-open."""
+    global _last_purge
+    now = time.monotonic()
+    with _purge_lock:
+        if now - _last_purge < 3600:
+            return
+        _last_purge = now
+    try:
+        purge_expired(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("analytics purge failed (ignored)")
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# --- nginx access-log ingest (optional, env-configured) ---------------
+# Combined log format:
+#   ip - user [10/Oct/2000:13:55:36 +0000] "GET /path HTTP/1.1" 200 123 "ref" "ua"
+_ACCESS_LOG_RE = re.compile(
+    r'^(?P<ip>\S+) \S+ \S+ \[(?P<time>[^\]]+)\] '
+    r'"(?P<method>[A-Z]+) (?P<path>\S+)[^"]*" (?P<status>\d{3}) \S+ '
+    r'"(?P<referrer>[^"]*)" "(?P<ua>[^"]*)"'
+)
+_log_offsets: dict[str, int] = {}
+_log_lock = threading.Lock()
+
+
+def parse_access_log_line(line: str) -> dict | None:
+    match = _ACCESS_LOG_RE.match(line or "")
+    if not match:
+        return None
+    try:
+        created = datetime.strptime(
+            match.group("time"), "%d/%b/%Y:%H:%M:%S %z"
+        ).astimezone(timezone.utc).replace(tzinfo=None)
+    except ValueError:
+        created = utcnow()
+    referrer = match.group("referrer")
+    return {
+        "ip": match.group("ip"),
+        "path": unquote(match.group("path")),
+        "status": int(match.group("status")),
+        "referrer": None if referrer in ("-", "") else referrer,
+        "user_agent": match.group("ua"),
+        "created_at": created,
+        "method": match.group("method"),
+    }
+
+
+def ingest_access_log(db: Session, max_lines: int = 5000) -> int:
+    """Ingest new lines from LMP_ANALYTICS_ACCESS_LOG when configured.
+
+    Offset is kept in-process (a restart re-reads from the end, never
+    duplicates the whole file: first sight seeks to EOF minus a small
+    tail window only when the file is small). Fail-open, bounded."""
+    log_path = os.getenv("LMP_ANALYTICS_ACCESS_LOG", "").strip()
+    if not log_path or not os.path.isfile(log_path):
+        return 0
+    ingested = 0
+    try:
+        with _log_lock:
+            size = os.path.getsize(log_path)
+            offset = _log_offsets.get(log_path)
+            if offset is None or offset > size:
+                # First sight (or rotation): start at EOF so a restart
+                # never replays history into the stats.
+                _log_offsets[log_path] = size
+                return 0
+            with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
+                fh.seek(offset)
+                lines = []
+                for _ in range(max_lines):
+                    line = fh.readline()
+                    if not line:
+                        break
+                    lines.append(line)
+                _log_offsets[log_path] = fh.tell()
+        for line in lines:
+            parsed = parse_access_log_line(line)
+            if not parsed or parsed["method"] != "GET":
+                continue
+            if record_event(
+                db,
+                path=parsed["path"],
+                status=parsed["status"],
+                referrer=parsed["referrer"],
+                user_agent=parsed["user_agent"],
+                ip=parsed["ip"],
+                created_at=parsed["created_at"],
+                source="access_log",
+            ):
+                ingested += 1
+    except Exception:  # noqa: BLE001 - fail-open
+        logger.exception("analytics access-log ingest failed (ignored)")
+    return ingested
+
+
+# --- Reporting --------------------------------------------------------
+
+def summary(db: Session, days: int = 30) -> dict:
+    """Everything the «آمار و سئو» page renders, for the last `days`."""
+    days = min(365, max(1, int(days or 30)))
+    ingest_access_log(db)
+    maybe_purge(db)
+    since = utcnow() - timedelta(days=days)
+    base = db.query(AnalyticsEvent).filter(AnalyticsEvent.created_at >= since)
+    humans = base.filter(AnalyticsEvent.is_bot.is_(False))
+    bots = base.filter(AnalyticsEvent.is_bot.is_(True))
+
+    total_views = humans.count()
+    unique_visitors = (
+        humans.with_entities(func.count(func.distinct(AnalyticsEvent.visitor_hash)))
+        .scalar()
+        or 0
+    )
+    bot_visits = bots.count()
+
+    # Daily trend (human pageviews + crawler visits), zero-filled.
+    trend_rows = (
+        base.with_entities(
+            func.date(AnalyticsEvent.created_at).label("day"),
+            AnalyticsEvent.is_bot,
+            func.count(AnalyticsEvent.id),
+        )
+        .group_by("day", AnalyticsEvent.is_bot)
+        .all()
+    )
+    by_day: dict[str, dict] = {}
+    today = utcnow().date()
+    for offset in range(days - 1, -1, -1):
+        day = (today - timedelta(days=offset)).isoformat()
+        by_day[day] = {"date": day, "pageviews": 0, "bots": 0}
+    for day, is_bot, count in trend_rows:
+        key = str(day)[:10]
+        if key in by_day:
+            by_day[key]["bots" if is_bot else "pageviews"] = int(count)
+
+    def top(query, limit=15):
+        return [
+            {"label": label, "count": int(count)}
+            for label, count in query.limit(limit).all()
+            if label
+        ]
+
+    top_pages = top(
+        humans.with_entities(AnalyticsEvent.path, func.count(AnalyticsEvent.id))
+        .group_by(AnalyticsEvent.path)
+        .order_by(func.count(AnalyticsEvent.id).desc())
+    )
+    top_referrers = top(
+        humans.filter(AnalyticsEvent.referrer_host.isnot(None))
+        .with_entities(AnalyticsEvent.referrer_host, func.count(AnalyticsEvent.id))
+        .group_by(AnalyticsEvent.referrer_host)
+        .order_by(func.count(AnalyticsEvent.id).desc())
+    )
+    search_referrers = top(
+        humans.filter(AnalyticsEvent.search_engine.isnot(None))
+        .with_entities(AnalyticsEvent.search_engine, func.count(AnalyticsEvent.id))
+        .group_by(AnalyticsEvent.search_engine)
+        .order_by(func.count(AnalyticsEvent.id).desc())
+    )
+    search_terms = top(
+        base.filter(AnalyticsEvent.search_term.isnot(None))
+        .with_entities(AnalyticsEvent.search_term, func.count(AnalyticsEvent.id))
+        .group_by(AnalyticsEvent.search_term)
+        .order_by(func.count(AnalyticsEvent.id).desc())
+    )
+
+    # Crawlers grouped by engine: visits, last seen, verified share,
+    # distinct pages + status breakdown.
+    crawler_rows = (
+        bots.with_entities(
+            AnalyticsEvent.bot_name,
+            func.count(AnalyticsEvent.id),
+            func.max(AnalyticsEvent.created_at),
+            func.count(func.distinct(AnalyticsEvent.path)),
+        )
+        .group_by(AnalyticsEvent.bot_name)
+        .order_by(func.count(AnalyticsEvent.id).desc())
+        .all()
+    )
+    crawlers = []
+    for name, count, last_seen, pages in crawler_rows:
+        verified = (
+            bots.filter(
+                AnalyticsEvent.bot_name == name,
+                AnalyticsEvent.bot_verified.is_(True),
+            ).count()
+        )
+        unverified = (
+            bots.filter(
+                AnalyticsEvent.bot_name == name,
+                AnalyticsEvent.bot_verified.is_(False),
+            ).count()
+        )
+        statuses = [
+            {"status": int(status), "count": int(n)}
+            for status, n in bots.filter(AnalyticsEvent.bot_name == name)
+            .with_entities(AnalyticsEvent.status, func.count(AnalyticsEvent.id))
+            .group_by(AnalyticsEvent.status)
+            .order_by(func.count(AnalyticsEvent.id).desc())
+            .limit(6)
+            .all()
+        ]
+        top_bot_pages = top(
+            bots.filter(AnalyticsEvent.bot_name == name)
+            .with_entities(AnalyticsEvent.path, func.count(AnalyticsEvent.id))
+            .group_by(AnalyticsEvent.path)
+            .order_by(func.count(AnalyticsEvent.id).desc()),
+            limit=5,
+        )
+        crawlers.append({
+            "name": name,
+            "visits": int(count),
+            "last_seen": last_seen.isoformat() if last_seen else None,
+            "pages": int(pages or 0),
+            "verified": int(verified),
+            "unverified": int(unverified),
+            "unknown": int(count) - int(verified) - int(unverified),
+            "statuses": statuses,
+            "top_pages": top_bot_pages,
+        })
+
+    recent_crawlers = [
+        {
+            "bot_name": e.bot_name,
+            "path": e.path,
+            "status": e.status,
+            "verified": e.bot_verified,
+            "ip": e.bot_ip,
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+        }
+        for e in bots.order_by(AnalyticsEvent.created_at.desc()).limit(30).all()
+    ]
+
+    return {
+        "days": days,
+        "totals": {
+            "pageviews": int(total_views),
+            "unique_visitors": int(unique_visitors),
+            "bot_visits": int(bot_visits),
+            "search_visits": int(sum(r["count"] for r in search_referrers)),
+        },
+        "trend": list(by_day.values()),
+        "top_pages": top_pages,
+        "top_referrers": top_referrers,
+        "search_referrers": search_referrers,
+        "search_terms": search_terms,
+        "crawlers": crawlers,
+        "recent_crawlers": recent_crawlers,
+        "access_log_configured": bool(
+            os.getenv("LMP_ANALYTICS_ACCESS_LOG", "").strip()
+        ),
+    }
+
+
+# --- Google Search Console ---------------------------------------------
+# Service-account flow without google-api-python-client: mint an RS256
+# JWT (cryptography is already a dependency), exchange it at Google's
+# token endpoint, then POST the searchAnalytics query. The stored JSON
+# never leaves the server; only parsed rows are returned.
+
+GSC_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly"
+GSC_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GSC_API_BASE = "https://searchconsole.googleapis.com/webmasters/v3/sites"
+
+
+def parse_gsc_rows(payload: dict) -> list[dict]:
+    """Normalize a searchAnalytics response into report rows."""
+    rows = []
+    for row in (payload or {}).get("rows") or []:
+        keys = row.get("keys") or []
+        rows.append({
+            "query": keys[0] if keys else "",
+            "clicks": float(row.get("clicks") or 0),
+            "impressions": float(row.get("impressions") or 0),
+            "ctr": float(row.get("ctr") or 0),
+            "position": float(row.get("position") or 0),
+        })
+    return rows
+
+
+def _google_access_token(service_account: dict, scope: str) -> str:
+    import base64
+
+    import httpx
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    def b64url(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+    now = int(time.time())
+    header = {"alg": "RS256", "typ": "JWT"}
+    claims = {
+        "iss": service_account["client_email"],
+        "scope": scope,
+        "aud": GSC_TOKEN_URL,
+        "iat": now,
+        "exp": now + 3600,
+    }
+    signing_input = (
+        f"{b64url(json.dumps(header).encode())}."
+        f"{b64url(json.dumps(claims).encode())}"
+    ).encode()
+    private_key = serialization.load_pem_private_key(
+        service_account["private_key"].encode(), password=None
+    )
+    signature = private_key.sign(
+        signing_input, padding.PKCS1v15(), hashes.SHA256()
+    )
+    assertion = f"{signing_input.decode()}.{b64url(signature)}"
+    with httpx.Client(timeout=15, trust_env=False) as client:
+        response = client.post(GSC_TOKEN_URL, data={
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": assertion,
+        })
+        response.raise_for_status()
+        return response.json()["access_token"]
+
+
+def gsc_report(db: Session, days: int = 28) -> dict:
+    """Keyword report from Search Console, or an honest not-configured
+    state. Raises ValueError with a safe message on API failure."""
+    cfg = analytics_config(db)
+    site_url = cfg["gsc_site_url"]
+    try:
+        raw_json = decrypt_secret(
+            get_setting_default(db, "gsc_service_account_json", ""))
+    except Exception:
+        raise ValueError("stored Search Console key cannot be decrypted (SECRET_KEY changed?) — re-upload it") from None
+    if not site_url or not raw_json:
+        return {"configured": False, "rows": [], "site_url": site_url}
+    try:
+        service_account = json.loads(raw_json)
+    except ValueError:
+        raise ValueError("stored Search Console credentials are not valid JSON") from None
+    if not service_account.get("client_email") or not service_account.get("private_key"):
+        raise ValueError("stored Search Console credentials are incomplete")
+
+    days = min(365, max(1, int(days or 28)))
+    end = utcnow().date() - timedelta(days=2)  # GSC data lags ~2 days
+    start = end - timedelta(days=days - 1)
+
+    import httpx
+    from urllib.parse import quote
+
+    token = _google_access_token(service_account, GSC_SCOPE)
+    url = f"{GSC_API_BASE}/{quote(site_url, safe='')}/searchAnalytics/query"
+    with httpx.Client(timeout=20, trust_env=False) as client:
+        response = client.post(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "startDate": start.isoformat(),
+                "endDate": end.isoformat(),
+                "dimensions": ["query"],
+                "rowLimit": 100,
+            },
+        )
+    if response.status_code != 200:
+        # Never echo Google's body verbatim (it can carry the site URL
+        # and account hints); the status is enough to act on.
+        raise ValueError(f"Search Console API answered {response.status_code}")
+    return {
+        "configured": True,
+        "site_url": site_url,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "rows": parse_gsc_rows(response.json()),
+    }
+
+
+# --- GA4 Data API (Reza, 2026-12-16: «هر چیزی که گوگل آنالیتیکس از
+# طریق API میده رو روی سایتم میخوام») ----------------------------------
+# runReport / batchRunReports / runRealtimeReport with a service
+# account (analytics.readonly). The service account must be added as
+# a Viewer on the GA4 property; the property ID is the numeric one
+# from GA4 Admin > Property settings (NOT the G- measurement ID).
+# Short in-process cache (report 5 min, realtime 30 s) keeps quota
+# use sane; quota/permission failures map to stable error codes the
+# UI renders in fa/en — Google's raw body is never echoed.
+
+GA4_SCOPE = "https://www.googleapis.com/auth/analytics.readonly"
+GA4_API_BASE = "https://analyticsdata.googleapis.com/v1beta"
+_GA4_CACHE: dict[str, tuple[float, dict]] = {}
+_GA4_CACHE_LOCK = threading.Lock()
+
+
+class Ga4Error(Exception):
+    """Stable error code for the UI: not_configured | bad_key |
+    permission | quota | invalid_property | upstream."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _ga4_credentials(db: Session) -> tuple[str, dict]:
+    cfg = analytics_config(db)
+    property_id = cfg["ga4_property_id"]
+    try:
+        raw = decrypt_secret(
+            get_setting_default(db, "ga4_service_account_json", ""))
+    except Exception:
+        raise Ga4Error("bad_key") from None
+    if not property_id or not raw:
+        raise Ga4Error("not_configured")
+    try:
+        service_account = json.loads(raw)
+    except ValueError:
+        raise Ga4Error("bad_key") from None
+    if not service_account.get("client_email") or not service_account.get("private_key"):
+        raise Ga4Error("bad_key")
+    return property_id, service_account
+
+
+def parse_ga4_report(payload: dict) -> list[dict]:
+    """Rows as {dimension values by name, metric values as floats}."""
+    dim_headers = [h.get("name") for h in payload.get("dimensionHeaders") or []]
+    metric_headers = [h.get("name") for h in payload.get("metricHeaders") or []]
+    rows = []
+    for row in payload.get("rows") or []:
+        out: dict = {}
+        for name, value in zip(dim_headers, row.get("dimensionValues") or []):
+            out[name] = value.get("value", "")
+        for name, value in zip(metric_headers, row.get("metricValues") or []):
+            try:
+                out[name] = float(value.get("value") or 0)
+            except (TypeError, ValueError):
+                out[name] = 0.0
+        rows.append(out)
+    return rows
+
+
+def _ga4_post(token: str, path: str, body: dict) -> dict:
+    import httpx
+
+    try:
+        with httpx.Client(timeout=25, trust_env=False) as client:
+            response = client.post(
+                f"{GA4_API_BASE}/{path}",
+                headers={"Authorization": f"Bearer {token}"},
+                json=body,
+            )
+    except Exception:
+        raise Ga4Error("upstream") from None
+    if response.status_code == 200:
+        return response.json()
+    if response.status_code == 429:
+        raise Ga4Error("quota")
+    if response.status_code in (401, 403):
+        raise Ga4Error("permission")
+    if response.status_code == 400:
+        raise Ga4Error("invalid_property")
+    raise Ga4Error("upstream")
+
+
+def _report(dimensions, metrics, date_ranges, limit=25, order_metric=None):
+    body = {
+        "dimensions": [{"name": d} for d in dimensions],
+        "metrics": [{"name": m} for m in metrics],
+        "dateRanges": date_ranges,
+        "limit": str(limit),
+    }
+    if order_metric:
+        body["orderBys"] = [{
+            "metric": {"metricName": order_metric}, "desc": True,
+        }]
+    return body
+
+
+def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
+    """Full GA4 report bundle for the آمار و سئو page."""
+    property_id, service_account = _ga4_credentials(db)
+    days = min(365, max(1, int(days or 28)))
+    cache_key = f"report:{property_id}:{days}:{compare}"
+    with _GA4_CACHE_LOCK:
+        cached = _GA4_CACHE.get(cache_key)
+        if cached and time.monotonic() - cached[0] < 300:
+            return cached[1]
+
+    end = utcnow().date()
+    start = end - timedelta(days=days - 1)
+    current = {"startDate": start.isoformat(), "endDate": end.isoformat(),
+               "name": "current"}
+    ranges = [current]
+    previous = None
+    if compare:
+        prev_end = start - timedelta(days=1)
+        prev_start = prev_end - timedelta(days=days - 1)
+        previous = {"startDate": prev_start.isoformat(),
+                    "endDate": prev_end.isoformat(), "name": "previous"}
+        ranges.append(previous)
+
+    token = _google_access_token(service_account, GA4_SCOPE)
+    totals_metrics = [
+        "totalUsers", "newUsers", "sessions", "screenPageViews",
+        "engagementRate", "bounceRate", "averageSessionDuration",
+        "userEngagementDuration", "eventCount", "keyEvents",
+        "engagedSessions", "sessionsPerUser", "screenPageViewsPerSession",
+    ]
+    # batchRunReports accepts at most 5 reports per call.
+    batch1 = {"requests": [
+        _report([], totals_metrics, ranges, limit=2),
+        _report(["date"], ["totalUsers", "sessions", "screenPageViews"],
+                [current], limit=400),
+        _report(["sessionSourceMedium"],
+                ["sessions", "totalUsers", "engagementRate", "keyEvents"],
+                [current], order_metric="sessions"),
+        _report(["sessionCampaignName"], ["sessions", "keyEvents"],
+                [current], order_metric="sessions"),
+        _report(["newVsReturning"], ["totalUsers", "sessions", "engagementRate"],
+                [current], limit=5),
+    ]}
+    batch2 = {"requests": [
+        _report(["pagePath"],
+                ["screenPageViews", "totalUsers", "userEngagementDuration"],
+                [current], order_metric="screenPageViews"),
+        _report(["landingPage"], ["sessions", "engagementRate", "keyEvents"],
+                [current], order_metric="sessions"),
+        _report(["pagePath"], ["exits", "screenPageViews"],
+                [current], order_metric="exits"),
+        _report(["eventName"], ["eventCount", "keyEvents", "totalUsers"],
+                [current], limit=30, order_metric="eventCount"),
+        _report(["deviceCategory"], ["totalUsers", "sessions", "engagementRate"],
+                [current], limit=10, order_metric="sessions"),
+    ]}
+    batch3 = {"requests": [
+        _report(["browser"], ["totalUsers", "sessions"], [current],
+                limit=15, order_metric="sessions"),
+        _report(["operatingSystem"], ["totalUsers", "sessions"], [current],
+                limit=15, order_metric="sessions"),
+        _report(["country"], ["totalUsers", "sessions", "engagementRate"],
+                [current], limit=20, order_metric="sessions"),
+        _report(["city"], ["totalUsers", "sessions"], [current],
+                limit=20, order_metric="sessions"),
+        # Demographics: only what the API returns (Google thresholds
+        # small samples; rows may be "(not set)" or absent entirely).
+        _report(["userAgeBracket", "userGender"], ["totalUsers"],
+                [current], limit=30, order_metric="totalUsers"),
+    ]}
+    reports: list[dict] = []
+    for batch in (batch1, batch2, batch3):
+        payload = _ga4_post(
+            token, f"properties/{property_id}:batchRunReports", batch)
+        reports.extend(payload.get("reports") or [])
+    parsed = [parse_ga4_report(r) for r in reports]
+    while len(parsed) < 15:
+        parsed.append([])
+
+    totals_rows = parsed[0]
+    totals = next(
+        (r for r in totals_rows if r.get("dateRange") in (None, "", "current")),
+        totals_rows[0] if totals_rows else {},
+    )
+    totals_previous = next(
+        (r for r in totals_rows if r.get("dateRange") == "previous"), None)
+    trend = sorted(
+        ({"date": f"{r.get('date', '')[:4]}-{r.get('date', '')[4:6]}-{r.get('date', '')[6:8]}",
+          "users": r.get("totalUsers", 0), "sessions": r.get("sessions", 0),
+          "pageviews": r.get("screenPageViews", 0)} for r in parsed[1]),
+        key=lambda r: r["date"],
+    )
+    result = {
+        "configured": True,
+        "property_id": property_id,
+        "days": days,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "compare": bool(compare),
+        "totals": totals,
+        "totals_previous": totals_previous,
+        "trend": trend,
+        "sources": parsed[2],
+        "campaigns": parsed[3],
+        "new_vs_returning": parsed[4],
+        "top_pages": parsed[5],
+        "landing_pages": parsed[6],
+        "exit_pages": parsed[7],
+        "events": parsed[8],
+        "devices": parsed[9],
+        "browsers": parsed[10],
+        "operating_systems": parsed[11],
+        "countries": parsed[12],
+        "cities": parsed[13],
+        "demographics": parsed[14],
+    }
+    with _GA4_CACHE_LOCK:
+        _GA4_CACHE[cache_key] = (time.monotonic(), result)
+    return result
+
+
+def ga4_realtime(db: Session) -> dict:
+    """Realtime active users/pages/devices/countries (last 30 min)."""
+    property_id, service_account = _ga4_credentials(db)
+    cache_key = f"realtime:{property_id}"
+    with _GA4_CACHE_LOCK:
+        cached = _GA4_CACHE.get(cache_key)
+        if cached and time.monotonic() - cached[0] < 30:
+            return cached[1]
+    token = _google_access_token(service_account, GA4_SCOPE)
+
+    def rt(dimensions, metrics, limit=15):
+        return {
+            "dimensions": [{"name": d} for d in dimensions],
+            "metrics": [{"name": m} for m in metrics],
+            "limit": str(limit),
+        }
+
+    payloads = [
+        _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
+                  rt([], ["activeUsers", "screenPageViews"], limit=1)),
+        _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
+                  rt(["unifiedScreenName"], ["activeUsers", "screenPageViews"])),
+        _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
+                  rt(["deviceCategory"], ["activeUsers"], limit=10)),
+        _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
+                  rt(["country"], ["activeUsers"])),
+        _ga4_post(token, f"properties/{property_id}:runRealtimeReport",
+                  rt(["minutesAgo"], ["activeUsers"], limit=30)),
+    ]
+    parsed = [parse_ga4_report(p) for p in payloads]
+    result = {
+        "configured": True,
+        "property_id": property_id,
+        "active_users": (parsed[0][0].get("activeUsers", 0) if parsed[0] else 0),
+        "pageviews": (parsed[0][0].get("screenPageViews", 0) if parsed[0] else 0),
+        "pages": parsed[1],
+        "devices": parsed[2],
+        "countries": parsed[3],
+        "by_minute": sorted(parsed[4],
+                            key=lambda r: int(r.get("minutesAgo") or 0),
+                            reverse=True),
+    }
+    with _GA4_CACHE_LOCK:
+        _GA4_CACHE[cache_key] = (time.monotonic(), result)
+    return result
+
+
+def ga4_test_connection(db: Session) -> dict:
+    """Metadata probe: proves property id + key + Viewer access."""
+    property_id, service_account = _ga4_credentials(db)
+    token = _google_access_token(service_account, GA4_SCOPE)
+    import httpx
+
+    try:
+        with httpx.Client(timeout=20, trust_env=False) as client:
+            response = client.get(
+                f"{GA4_API_BASE}/properties/{property_id}/metadata",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+    except Exception:
+        raise Ga4Error("upstream") from None
+    if response.status_code == 200:
+        return {"ok": True, "property_id": property_id}
+    if response.status_code == 429:
+        raise Ga4Error("quota")
+    if response.status_code in (401, 403):
+        raise Ga4Error("permission")
+    if response.status_code == 400:
+        raise Ga4Error("invalid_property")
+    raise Ga4Error("upstream")

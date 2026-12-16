@@ -382,3 +382,148 @@ html[data-theme="dark"] .cl-section-head h2 { color: var(--text); }
 .cl-hero-overlay .cl-wrap { padding-inline: 76px; }
 .cl-hero-overlay h1, .cl-hero-overlay p { text-shadow: 0 2px 18px rgba(0,0,0,.65); }
 @media (max-width: 720px) { .cl-hero-overlay .cl-wrap { padding-inline: 58px; } }
+
+/* ---------- audit fix 2026-12-16 vs SimPart + ParsPack ----------
+   Measured refs: SimPart container 1200, hero boxed r26, glass arrows
+   42px, active dot magenta pill, CTA gradient r14 pad 13/26, card r18
+   pad 18; ParsPack container 1280, ground #F4F6FB, section title
+   34/800 centered, flat button h48 r12, card white r16 hairline,
+   navy outline icons in pale tiles, hero dots only. Gaps fixed:
+   arrows were thin chevrons lost in dark circles; headset glyph
+   unreadable; cards all-white identical; section heads small and
+   start-aligned with void opposite; FAQ off-center; footer washed
+   out; mobile floats overlapped hero text. */
+.cl-wrap { max-width: 1280px; }
+.cl-hero { max-width: 1280px; }
+.cl-hero-arrow {
+    width: 52px; height: 52px; color: var(--cl-navy);
+    background: rgba(255,255,255,.92); border: 1px solid rgba(255,255,255,.9);
+    box-shadow: 0 10px 26px rgba(11,31,58,.35); backdrop-filter: blur(8px);
+    transition: transform .2s ease, background .2s ease, color .2s ease;
+}
+.cl-hero-arrow:hover { background: var(--cl-magenta); color: #fff; transform: translateY(-50%) scale(1.07); }
+.cl-hero-arrow--prev { inset-inline-start: 20px; }
+.cl-hero-arrow--next { inset-inline-end: 20px; }
+.cl-hero-dots { bottom: 20px; gap: 7px; }
+.cl-hero-dots button { width: 9px; height: 9px; border-radius: 999px; background: rgba(255,255,255,.55); transition: width .25s ease, background .25s ease; }
+.cl-hero-dots button.is-active { width: 30px; background: var(--cl-magenta); }
+.cl-hero-overlay h1 { font-size: clamp(32px, 4vw, 48px); font-weight: 800; }
+.cl-btn { min-height: 48px; padding: 13px 26px; border-radius: 14px; }
+.cl-consult { padding: 7px 12px; border-radius: 16px; box-shadow: 0 8px 22px rgba(220,38,38,.10); }
+.cl-consult-icon {
+    display: grid; place-items: center; width: 42px; height: 42px; flex: none;
+    border-radius: 13px; color: #fff;
+    background: linear-gradient(145deg, #f87171, var(--cl-red-dark));
+    box-shadow: 0 8px 18px rgba(220,38,38,.35), inset 0 1px 2px rgba(255,255,255,.5);
+}
+.cl-consult svg { color: #fff; }
+.cl-search { min-height: 48px; background: #f4f6fb; }
+html[data-theme="dark"] .cl-search { background: var(--surface); }
+.cl-menu a { border-bottom: 0; border-radius: 999px; padding: 8px 18px; margin-block: 7px; }
+.cl-menu a:first-child { background: rgba(236,0,140,.10); color: var(--cl-magenta); }
+.cl-menu a:hover { background: rgba(236,0,140,.10); color: var(--cl-magenta); }
+.cl-section-head { margin-inline: auto; text-align: center; margin-bottom: 30px; }
+.cl-section-head h2 { font-size: clamp(25px, 3vw, 34px); font-weight: 800; }
+.cl-section-head h2::after {
+    content: ""; display: block; width: 64px; height: 5px; border-radius: 999px;
+    margin: 14px auto 0;
+    background: linear-gradient(90deg, var(--cl-red), var(--cl-magenta), var(--cl-violet));
+}
+.cl-section-head p { font-size: 16px; }
+.cl-card { border-radius: 18px; padding: 24px; }
+.cl-trust-icon, .cl-product-icon {
+    width: 54px; height: 54px; border-radius: 16px; color: #fff; margin-bottom: 16px;
+    background: linear-gradient(145deg, #f87171, var(--cl-red-dark));
+    box-shadow: 0 10px 22px rgba(11,31,58,.20), inset 0 1px 2px rgba(255,255,255,.45);
+}
+.cl-grid > :nth-child(4n+2) .cl-trust-icon, .cl-trust > :nth-child(4n+2) .cl-trust-icon { background: linear-gradient(145deg,#f0abfc,var(--cl-magenta)); }
+.cl-grid > :nth-child(4n+3) .cl-trust-icon, .cl-trust > :nth-child(4n+3) .cl-trust-icon { background: linear-gradient(145deg,#2dd4bf,#0f766e); }
+.cl-grid > :nth-child(4n) .cl-trust-icon, .cl-trust > :nth-child(4n) .cl-trust-icon { background: linear-gradient(145deg,#a78bfa,var(--cl-violet)); }
+.cl-product-icon { background: linear-gradient(145deg,#f0abfc,var(--cl-magenta)); }
+.cl-trust-card { position: relative; overflow: hidden; }
+.cl-trust-card::before {
+    content: ""; position: absolute; inset-inline: 0; top: 0; height: 5px;
+    background: linear-gradient(90deg, var(--cl-red), var(--cl-magenta), var(--cl-violet));
+}
+.cl-product-cta {
+    background: rgba(236,0,140,.09); border-radius: 999px; padding: 8px 16px;
+}
+.cl-product-cta:hover { background: var(--cl-magenta); color: #fff; text-decoration: none; }
+.cl-price { color: var(--cl-navy); font-size: 18px; }
+html[data-theme="dark"] .cl-price { color: var(--text); }
+.cl-stage-tabs { justify-content: center; }
+.cl-stage-tabs button { border-radius: 999px; padding: 12px 22px; }
+.cl-faq { margin-inline: auto; }
+.cl-footer {
+    background: linear-gradient(160deg, #0b1f3a, #12294d 60%, #1b1040);
+    border-top: 0; color: #e8edf7;
+}
+.cl-footer h3, .cl-footer .cl-brand-name { color: #fff; }
+.cl-footer p, .cl-footer small, .cl-footer nav a,
+.cl-footer-grid > div > a, .cl-footer-bottom, .cl-footer-bottom a { color: #b9c4da; }
+.cl-footer a:hover { color: #f0abfc; }
+.cl-trust-symbols span { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.25); color: #dbe4f5; }
+.cl-footer-bottom { border-top-color: rgba(255,255,255,.14); }
+@media (max-width: 720px) {
+    .cl-hero-arrow { width: 42px; height: 42px; }
+    .cl-hero-arrow--prev { inset-inline-start: 10px; }
+    .cl-hero-arrow--next { inset-inline-end: 10px; }
+    .cl-float--sms, .cl-float--plane, .cl-cube--b { display: none; }
+    .cl-hero-overlay .cl-wrap { padding-inline: 62px; }
+    .cl-section-head h2 { font-size: 25px; }
+}
+
+/* perfectionist iteration 2: centered card composition like ParsPack,
+   no void columns, stage panel contained */
+.cl-grid { justify-content: center; }
+.cl-grid > .cl-card { width: 100%; }
+.cl-trust-card, .cl-grid .cl-card:not(.cl-product) { text-align: center; }
+.cl-trust-card .cl-trust-icon, .cl-grid .cl-card:not(.cl-product) .cl-trust-icon { margin-inline: auto; }
+.cl-voice { text-align: center; }
+.cl-stage { max-width: 1020px; margin-inline: auto; }
+.cl-stage-panel { text-align: center; padding: 34px; }
+.cl-stage-panel ul { justify-items: center; }
+.cl-stage-panel li {
+    background: rgba(236,0,140,.07); border-radius: 999px; padding: 9px 18px;
+}
+.cl-section { padding-block: 46px 6px; }
+.cl-product h3 { font-size: 18px; }
+@media (min-width: 1024px) {
+    .cl-grid { grid-template-columns: repeat(4, 1fr); }
+    .cl-grid--3 { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* human-designed pass: kill AI tells — solid colors over gradients,
+   one accent, editorial asymmetry (section heads start-aligned on
+   wide screens like SimPart, centered only where ParsPack centers) */
+.cl-btn { background: var(--cl-red); box-shadow: 0 10px 22px rgba(185,28,28,.28); }
+.cl-btn:hover { background: var(--cl-red-dark); }
+.cl-section-head h2::after { background: var(--cl-red); width: 44px; height: 4px; }
+.cl-trust-card::before { background: var(--cl-red); height: 4px; }
+.cl-trust-icon, .cl-product-icon { background: #fdf0f0; color: var(--cl-red); box-shadow: none; }
+.cl-grid > :nth-child(4n+2) .cl-trust-icon, .cl-trust > :nth-child(4n+2) .cl-trust-icon { background: #fdf0f7; color: #c4007a; }
+.cl-grid > :nth-child(4n+3) .cl-trust-icon, .cl-trust > :nth-child(4n+3) .cl-trust-icon { background: #ecfdf9; color: #0f766e; }
+.cl-grid > :nth-child(4n) .cl-trust-icon, .cl-trust > :nth-child(4n) .cl-trust-icon { background: #eef2ff; color: #4338ca; }
+.cl-product-icon { background: #fdf0f7; color: #c4007a; }
+.cl-consult-icon { background: var(--cl-red); box-shadow: none; }
+.cl-footer { background: #0b1f3a; }
+.cl-menu a:first-child { background: #fdf0f0; color: var(--cl-red); }
+.cl-menu a:hover { background: #fdf0f0; color: var(--cl-red); }
+.cl-hero-dots button.is-active { background: #fff; }
+.cl-product-cta { background: #fdf0f0; color: var(--cl-red); }
+.cl-product-cta:hover { background: var(--cl-red); }
+.cl-stage-panel li { background: #f4f6fb; }
+html[data-theme="dark"] .cl-trust-icon, html[data-theme="dark"] .cl-product-icon { background: var(--surface-2); }
+
+/* whmcsco grammar (studied 2026-12-16, original assets/copy):
+   section rhythm 76px, H2 35/900, hairline border #E2EBF2,
+   card radius 22, icon tile 56, product accent bar, soft layered
+   shadow. Colors mapped to آقای WHMCS red, not their teal. */
+.cl-section { padding-block: 64px 10px; }
+.cl-section-head h2 { font-size: clamp(26px, 3vw, 35px); font-weight: 900; }
+.cl-card { border-radius: 22px; border-color: #e2ebf2; box-shadow: 0 10px 30px rgba(11,31,58,.06); }
+.cl-trust-icon, .cl-product-icon { width: 56px; height: 56px; border-radius: 17px; }
+.cl-product { position: relative; overflow: hidden; }
+.cl-product::before { content:""; position:absolute; inset-inline:0; top:0; height:4px; background: var(--cl-red); }
+.cl-card h3 { font-weight: 800; }
+.cl-card p { font-size: 14.5px; line-height: 1.8; }

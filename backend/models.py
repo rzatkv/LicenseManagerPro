@@ -10,7 +10,10 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Table,
     Text,
+    UniqueConstraint,
+    Column,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -1510,3 +1513,294 @@ class EmailLog(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False, index=True)
+
+
+# ---------------------------------------------------------------------------
+# Magazine (مجله, 2026-12-16): articles, categories, tags, moderated
+# comments, reactions, ratings, bookmarks and deduped views. New tables,
+# so create_all() creates them on existing installs too (no Alembic —
+# same pattern as every other round). Guest engagement rows key on a
+# salted hash of the browser visitor id, never the raw id or IP.
+# ---------------------------------------------------------------------------
+
+magazine_article_tags = Table(
+    "magazine_article_tags",
+    Base.metadata,
+    Column("article_id", Integer,
+           ForeignKey("magazine_articles.id", ondelete="CASCADE"),
+           primary_key=True),
+    Column("tag_id", Integer,
+           ForeignKey("magazine_tags.id", ondelete="CASCADE"),
+           primary_key=True),
+)
+
+
+class MagazineCategory(Base):
+    """One magazine category (دسته‌بندی); an article has at most one."""
+
+    __tablename__ = "magazine_categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    slug: Mapped[str] = mapped_column(
+        String(180), unique=True, index=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    color: Mapped[str] = mapped_column(
+        String(32), default="#C1165E", nullable=False)
+    sort_order: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class MagazineTag(Base):
+    """One magazine tag (برچسب); articles carry many via the link table."""
+
+    __tablename__ = "magazine_tags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    slug: Mapped[str] = mapped_column(
+        String(140), unique=True, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class MagazineArticle(Base):
+    """One magazine article.
+
+    ``status`` is draft / published / scheduled; a scheduled article
+    becomes public when ``published_at`` passes (no cron needed — the
+    public queries compare against now). ``body`` is the markdown-lite
+    source the admin typed; ``body_html`` is the sanitized rendering
+    computed server-side on every save (services/magazine.py), so the
+    public API never renders untrusted markup at request time.
+    ``reading_time_minutes`` / ``word_count`` are likewise computed on
+    save (fa ~180 wpm, en ~220 wpm, minimum 1 minute).
+    """
+
+    __tablename__ = "magazine_articles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    slug: Mapped[str] = mapped_column(
+        String(320), unique=True, index=True, nullable=False)
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    body: Mapped[str] = mapped_column(Text(16777215), nullable=False, default="")
+    body_html: Mapped[str] = mapped_column(
+        Text(16777215), nullable=False, default="")
+    language: Mapped[str] = mapped_column(
+        String(5), default="fa", nullable=False, index=True)
+    status: Mapped[str] = mapped_column(
+        String(20), default="draft", nullable=False, index=True)
+    is_featured: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False)
+    cover_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    cover_alt: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    seo_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    seo_description: Mapped[str | None] = mapped_column(
+        String(500), nullable=True)
+    author_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # Byline snapshot: the admin's display name at save time, so the
+    # public byline survives the admin account being renamed/removed.
+    author_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    category_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("magazine_categories.id", ondelete="SET NULL"),
+        nullable=True, index=True)
+    word_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    reading_time_minutes: Mapped[int] = mapped_column(
+        Integer, default=1, nullable=False)
+    view_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+    category: Mapped["MagazineCategory | None"] = relationship(
+        "MagazineCategory")
+    tags: Mapped[list["MagazineTag"]] = relationship(
+        "MagazineTag", secondary=magazine_article_tags,
+        order_by="MagazineTag.name")
+
+
+class MagazineComment(Base):
+    """One guest comment (دیدگاه). Nothing is public until an admin
+    approves it: status pending / approved / rejected / spam. Replies
+    nest exactly one level (parent_id points at a top-level comment).
+    author_email and ip_hash are moderation-only, never serialized
+    publicly."""
+
+    __tablename__ = "magazine_comments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    article_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("magazine_articles.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    parent_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("magazine_comments.id", ondelete="CASCADE"),
+        nullable=True, index=True)
+    author_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    author_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", nullable=False, index=True)
+    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    moderated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    moderated_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False, index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class MagazineReaction(Base):
+    """One like (+1) / dislike (-1) on an article or a comment, keyed
+    by the salted visitor fingerprint — one row per visitor per target,
+    so toggling/switching is an update, never a double count."""
+
+    __tablename__ = "magazine_reactions"
+    __table_args__ = (
+        UniqueConstraint("target_type", "target_id", "fingerprint",
+                         name="uq_magazine_reaction_visitor"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    target_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, index=True)  # article | comment
+    target_id: Mapped[int] = mapped_column(
+        Integer, nullable=False, index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    value: Mapped[int] = mapped_column(Integer, nullable=False)  # 1 | -1
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class MagazineRating(Base):
+    """One 1-5 star rating per visitor per article (re-rating updates)."""
+
+    __tablename__ = "magazine_ratings"
+    __table_args__ = (
+        UniqueConstraint("article_id", "fingerprint",
+                         name="uq_magazine_rating_visitor"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    article_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("magazine_articles.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    stars: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class MagazineBookmark(Base):
+    """One bookmark (نشانک) per visitor per article; the row count is
+    the public bookmark count, the browser keeps its own list too."""
+
+    __tablename__ = "magazine_bookmarks"
+    __table_args__ = (
+        UniqueConstraint("article_id", "fingerprint",
+                         name="uq_magazine_bookmark_visitor"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    article_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("magazine_articles.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)
+
+
+class MagazineView(Base):
+    """Deduped article view: one counted view per visitor per day."""
+
+    __tablename__ = "magazine_views"
+    __table_args__ = (
+        UniqueConstraint("article_id", "fingerprint", "view_day",
+                         name="uq_magazine_view_visitor_day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    article_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("magazine_articles.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    view_day: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)
+
+
+class AnalyticsEvent(Base):
+    """One public pageview or crawler visit (analytics round).
+
+    Humans: ``visitor_hash`` is a daily-salted HMAC of IP+UA and the
+    raw IP is NEVER stored (``bot_ip`` stays NULL). Crawlers: the IP
+    is stored (infrastructure address, needed for the reverse-DNS
+    verification flag ``bot_verified``: True/False/None=unknown).
+    ``source`` is beacon (public-page JS) or access_log (nginx log
+    ingest). Retention is enforced by services/analytics.py.
+    """
+
+    __tablename__ = "analytics_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False, index=True)
+    path: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
+    status: Mapped[int] = mapped_column(Integer, default=200, nullable=False)
+    referrer: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    referrer_host: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, index=True)
+    search_engine: Mapped[str | None] = mapped_column(
+        String(50), nullable=True, index=True)
+    search_term: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_bot: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, index=True)
+    bot_name: Mapped[str | None] = mapped_column(
+        String(80), nullable=True, index=True)
+    bot_verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    bot_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    visitor_hash: Mapped[str] = mapped_column(
+        String(64), nullable=False, index=True)
+    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(20), default="beacon", nullable=False)
+
+
+class AnalyticsBotVerification(Base):
+    """DB cache for light crawler verification (analytics round).
+
+    No local DNS server: the system resolver (resolv.conf) does the
+    reverse lookup + forward confirm in a background thread, with an
+    optional DoH (dns.google) fallback. One row per (bot, IP);
+    ``verified`` True/False/None=unknown («تأییدنشده»), rechecked
+    after the TTL in services/analytics.py.
+    """
+
+    __tablename__ = "analytics_bot_verifications"
+    __table_args__ = (
+        UniqueConstraint("bot_name", "ip",
+                         name="uq_analytics_bot_verification"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    bot_name: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    ip: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    hostname: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False)

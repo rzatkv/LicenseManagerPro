@@ -155,6 +155,20 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         # main-admin endpoint under /api/jibit/settings — never via
         # the generic settings PUT.
         "jibit_config",
+        # Analytics + SEO (2026-12-16): GA4 id/consent/anonymize,
+        # retention and the Search Console site URL + service-account
+        # JSON have their own typed endpoint under
+        # /api/analytics/settings (analytics:settings) — never via
+        # the generic settings PUT, so settings:write alone cannot
+        # plant a GA id or read/replace the GSC key.
+        "ga_measurement_id",
+        "ga_consent_enabled",
+        "ga_ip_anonymize",
+        "analytics_retention_days",
+        "gsc_site_url",
+        "gsc_service_account_json",
+        "ga4_property_id",
+        "ga4_service_account_json",
     }
 )
 
@@ -166,7 +180,8 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
 # adds (see routers/settings.py), like captcha_config below.
 NEVER_EXPOSE_VIA_API: frozenset[str] = frozenset(
     {"captcha_config", "sms_config", "email_config", "telegram_config",
-     "google_client_secret", "github_client_secret", "jibit_config"}
+     "google_client_secret", "github_client_secret", "jibit_config",
+     "gsc_service_account_json", "ga4_service_account_json"}
 )
 
 _HOSTNAME_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"

@@ -3,7 +3,7 @@
 // header/menu, video hero, trust boxes, best sellers + special picks,
 // product showcase, solutions, stage selector, quality, customer
 // voices, magazine, FAQ, footer. NO customer panel, login, cart or
-// checkout here; the admin panel stays under /admin (footer link).
+// checkout here; no admin entry is shown anywhere public.
 // Products come from the public GET /api/public/products contract
 // {currency, products:[{id,name,slug,description,group,created_at,
 // order_count,periods:[{cycle,label,duration_days,price}]}]} — demo
@@ -11,9 +11,8 @@
 // honest empty state. Branding follows the Login pattern: seed from
 // the localStorage cache, then refresh from GET /auth/branding.
 import React, {useState, useEffect, useRef, useCallback} from "react";
-import Link from "next/link";
 import {
-    Search, Headset, Zap, RefreshCw, ShieldCheck, ChevronLeft, ChevronRight,
+    Search, Headphones, Zap, RefreshCw, ShieldCheck, ChevronLeft, ChevronRight,
     ChevronDown, ArrowLeft, ArrowRight, Quote, Package, BadgeCheck, Users,
     Building2, Rocket, TrendingUp, Landmark, Send, MessageSquare, Server,
 } from "lucide-react";
@@ -21,8 +20,10 @@ import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
 import {get} from "../utils/api";
 import {formatPrice, formatAmount} from "../utils/currency";
+import {applySeo, fmt, num} from "../utils/magazine";
 import {applyBranding, resolveLogoUrl, resolveSiteName, readBrandingCache, writeBrandingCache, brandingPayloadToCache} from "../utils/branding";
 import ThemeToggle from "../components/ThemeToggle";
+import AnalyticsGate from "../components/AnalyticsGate";
 import LanguageMenu from "../components/LanguageMenu";
 import "../styles/Landing.css";
 
@@ -45,7 +46,7 @@ const base64ToObjectUrl = (base64) => {
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return URL.createObjectURL(new Blob([bytes], {type: "video/mp4"}));
 };
-const TRUST_ICONS = [Headset, Zap, RefreshCw, ShieldCheck];
+const TRUST_ICONS = [Headphones, Zap, RefreshCw, ShieldCheck];
 const SOLUTION_ICONS = [Zap, BadgeCheck, Users, Building2];
 const STAGE_ICONS = [Rocket, TrendingUp, Landmark];
 
@@ -109,6 +110,38 @@ function Landing() {
     }, []);
     useEffect(loadCatalog, [loadCatalog]);
 
+    // ---- magazine (مجله): real latest articles only; live-empty is
+    // an honest empty state, demo answers from demoData seed. ----
+    const [magArticles, setMagArticles] = useState(null);
+    useEffect(() => {
+        let cancelled = false;
+        get(`/public/magazine/articles?lang=${lang}&sort=featured&page=1&page_size=3`)
+            .then((data) => {
+                if (!cancelled) setMagArticles(Array.isArray(data?.items) ? data.items : []);
+            })
+            .catch(() => { if (!cancelled) setMagArticles([]); });
+        return () => { cancelled = true; };
+    }, [lang]);
+
+    // ---- SEO: canonical + OpenGraph + FAQPage JSON-LD (static
+    // export injects head tags client-side; see utils/magazine). ----
+    useEffect(() => applySeo({
+        title: displayName,
+        description: siteMetaDescription || t("landing.footerAbout"),
+        canonicalPath: "/",
+        image: resolvedLogo,
+        lang,
+        jsonLd: [{
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            mainEntity: [1, 2, 3, 4, 5].map((n) => ({
+                "@type": "Question",
+                name: t(`landing.faq${n}Q`),
+                acceptedAnswer: {"@type": "Answer", text: t(`landing.faq${n}A`)},
+            })),
+        }],
+    }), [displayName, siteMetaDescription, resolvedLogo, lang, t]);
+
     const products = catalog ? catalog.products : [];
     const currency = catalog ? catalog.currency : "toman";
     const newest = [...products].sort(byNewest);
@@ -130,9 +163,16 @@ function Landing() {
         }
         if (!value.trim()) scrolledForSearch.current = false;
     };
+    useEffect(() => {
+        try {
+            const product = new URLSearchParams(window.location.search).get("product");
+            if (product) setQuery(product);
+        } catch (e) { /* prerender */ }
+    }, []);
     const q = query.trim().toLowerCase();
     const showcase = q
-        ? newest.filter((p) => [p.name, p.description, p.group]
+        ? newest.filter((p) => [p.name, p.description, p.slug,
+                p.group && typeof p.group === "object" ? p.group.name : p.group]
             .some((field) => String(field || "").toLowerCase().includes(q)))
         : newest.slice(0, 8);
 
@@ -249,6 +289,7 @@ function Landing() {
 
     return (
         <div className="cl">
+            <AnalyticsGate />
             {/* ---------- header + menu ---------- */}
             <header className="cl-header">
                 <div className="cl-wrap cl-header-row">
@@ -273,7 +314,7 @@ function Landing() {
                         <LanguageMenu />
                     </div>
                     <a className="cl-consult" href="#contact">
-                        <Headset size={22} aria-hidden="true" />
+                        <span className="cl-consult-icon"><Headphones size={25} strokeWidth={2.25} aria-hidden="true" /></span>
                         <span>
                             <strong>{t("landing.consultTitle")}</strong>
                             <small>{t("landing.consultSub")}</small>
@@ -284,7 +325,7 @@ function Landing() {
                     <div className="cl-wrap cl-menu-row">
                         <a href="#home">{t("landing.navHome")}</a>
                         <a href="#store">{t("landing.navStore")}</a>
-                        <a href="#magazine">{t("landing.navMagazine")}</a>
+                        <a href="/magazine">{t("landing.navMagazine")}</a>
                         <a href="#faq">{t("landing.navFaq")}</a>
                     </div>
                 </nav>
@@ -331,11 +372,11 @@ function Landing() {
                 </div>
                 <button type="button" className="cl-hero-arrow cl-hero-arrow--prev"
                         aria-label={t("landing.heroPrev")} onClick={() => goTo(slide - 1)}>
-                    {rtl ? <ChevronRight size={22} /> : <ChevronLeft size={22} />}
+                    {rtl ? <ArrowRight size={24} strokeWidth={2.75} /> : <ArrowLeft size={24} strokeWidth={2.75} />}
                 </button>
                 <button type="button" className="cl-hero-arrow cl-hero-arrow--next"
                         aria-label={t("landing.heroNext")} onClick={() => goTo(slide + 1)}>
-                    {rtl ? <ChevronLeft size={22} /> : <ChevronRight size={22} />}
+                    {rtl ? <ArrowLeft size={24} strokeWidth={2.75} /> : <ArrowRight size={24} strokeWidth={2.75} />}
                 </button>
                 <div className="cl-hero-dots">
                     {SLIDES.map((item, i) => (
@@ -483,16 +524,49 @@ function Landing() {
                 {/* ---------- magazine ---------- */}
                 <section className="cl-section" id="magazine">
                     {sectionHead(t("landing.magTitle"), t("landing.magSub"))}
-                    <div className="cl-grid cl-grid--3">
-                        {[1, 2, 3].map((n) => (
-                            <article className="cl-card cl-article" key={n}>
-                                <span className="cl-badge">{t(`landing.mag${n}Cat`)}</span>
-                                <h3>{t(`landing.mag${n}Title`)}</h3>
-                                <p>{t(`landing.mag${n}Desc`)}</p>
-                                <span className="cl-article-read">{t(`landing.mag${n}Read`)}</span>
-                            </article>
-                        ))}
-                    </div>
+                    {magArticles === null && <p className="cl-state">{t("common.loading")}</p>}
+                    {magArticles !== null && magArticles.length === 0 && (
+                        <p className="cl-state">{t("landing.magEmpty")}</p>
+                    )}
+                    {magArticles !== null && magArticles.length > 0 && (
+                        <div className="cl-grid cl-grid--3">
+                            {magArticles.map((article) => (
+                                <article className="cl-card cl-article" key={article.id}>
+                                    {article.cover_url && (
+                                        <img src={article.cover_url} alt={article.cover_alt || ""}
+                                             loading="lazy" decoding="async"
+                                             style={{width: "100%", aspectRatio: "16 / 9",
+                                                     objectFit: "cover", borderRadius: 12,
+                                                     marginBottom: 12}} />
+                                    )}
+                                    {article.category && (
+                                        <span className="cl-badge">{article.category.name}</span>
+                                    )}
+                                    <h3>
+                                        <a href={`/magazine/article?slug=${encodeURIComponent(article.slug)}`}>
+                                            {article.title}
+                                        </a>
+                                    </h3>
+                                    <p>{article.excerpt}</p>
+                                    <span className="cl-article-read">
+                                        {fmt(t("magazine.readingTime"),
+                                             {count: num(article.reading_time_minutes || 1, lang)})}
+                                        {article.author_name
+                                            ? ` — ${fmt(t("magazine.author"), {name: article.author_name})}`
+                                            : ""}
+                                    </span>
+                                    <p>
+                                        <a href={`/magazine/article?slug=${encodeURIComponent(article.slug)}`}>
+                                            {t("landing.magReadMore")}
+                                        </a>
+                                    </p>
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                    <p className="cl-state">
+                        <a className="cl-btn cl-btn--ghost" href="/magazine">{t("landing.magAll")}</a>
+                    </p>
                 </section>
 
                 {/* ---------- FAQ ---------- */}
@@ -530,7 +604,7 @@ function Landing() {
                         <h3>{t("landing.footerLinks")}</h3>
                         <a href="#home">{t("landing.navHome")}</a>
                         <a href="#store">{t("landing.navStore")}</a>
-                        <a href="#magazine">{t("landing.navMagazine")}</a>
+                        <a href="/magazine">{t("landing.navMagazine")}</a>
                         <a href="#faq">{t("landing.navFaq")}</a>
                     </nav>
                     <div>
@@ -552,7 +626,6 @@ function Landing() {
                 </div>
                 <div className="cl-wrap cl-footer-bottom">
                     <span>© <bdi>{year}</bdi> {displayName} — {t("landing.footerRights")}</span>
-                    <Link href="/admin/login">{t("landing.adminLogin")}</Link>
                 </div>
             </footer>
         </div>

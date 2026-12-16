@@ -11,10 +11,11 @@ import ConfirmModal from "../components/ConfirmModal";
 import Modal from "../components/Modal";
 import ToggleSwitch from "../components/ToggleSwitch";
 import {DEMO_MODE, BASE_PATH} from "../config";
-import {getCurrentRole, getCurrentUser} from "../utils/auth";
+import {getCurrentRole, getCurrentUser, hasPermission} from "../utils/auth";
 import {notifyBrandingChanged, resolveLogoUrl, DEFAULT_META_DESCRIPTION} from "../utils/branding";
-import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal, Terminal as TerminalIcon, Clock, X, SearchCheck} from "lucide-react";
+import {ShieldCheck, Gauge, Shield, Wrench, KeyRound, Filter, Ban, Image, Globe, Palette, MessageSquare, Mail, FileText, Send, Calendar, Bell, SlidersHorizontal, Terminal as TerminalIcon, Clock, X, SearchCheck, BarChart3} from "lucide-react";
 import {LanguagesPanel} from "./Languages";
+import {AnalyticsSettingsForm} from "./Analytics";
 import "../styles/Settings.css";
 
 // Settings tabs (v3.0): general, language picker, language management,
@@ -1631,6 +1632,7 @@ function Settings() {
                         {settingsTile("general-calendar", <Calendar size={22} />, t("displayCalendar"), () => setPopup("general-calendar"))}
                         {settingsTile("general-misc", <SlidersHorizontal size={22} />, t("settings.generalMiscTitle"), () => setPopup("general-misc"))}
                         {settingsTile("general-finance", <SlidersHorizontal size={22} />, t("settings.finance"), () => setPopup("general-finance"))}
+                        {hasPermission("analytics:settings") && settingsTile("general-analytics", <BarChart3 size={22} />, t("settings.analyticsTile"), () => setPopup("general-analytics"))}
                     </div>
                     {DEMO_MODE && (
                         <div style={{marginTop: "24px", textAlign: "center"}}>
@@ -1882,6 +1884,13 @@ function Settings() {
                 own save button. Rendered once, outside the tabpanel,
                 so a popup survives tab switches and the portal
                 backdrop stays viewport-anchored. */}
+            <Modal
+                open={popup === "general-analytics"}
+                title={t("settings.analyticsTile")}
+                onClose={() => setPopup(null)}
+            >
+                {popup === "general-analytics" && <AnalyticsSettingsForm />}
+            </Modal>
             <Modal
                 open={popup === "general-branding"}
                 title={t("branding.title")}

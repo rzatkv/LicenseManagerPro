@@ -3,6 +3,7 @@ import {DEMO_MODE} from "../config";
 // v3.0.5: single version constant (frontend/src/version.js) — the demo
 // and the real app can never disagree about the version again.
 import {APP_VERSION} from "../version";
+import {estimateReadingTime, renderMarkdownPreview} from "./magazine";
 
 /**
  * Demo backend: an in-browser mock of the real FastAPI API (v2.3).
@@ -169,6 +170,159 @@ const splitList = (value) => {
 // and deterministic; live rows carry the real Edge file URL here.
 const DEMO_DOC_IMAGE = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='2000' height='1500'><rect width='2000' height='1500' fill='#7c5cbf'/><text x='1000' y='750' font-size='72' text-anchor='middle' fill='#ffffff'>Business licence - 2000 x 1500</text></svg>");
 
+
+// Magazine (مجله, 2026-12-16) demo seed — DEMO ONLY sample articles;
+// the live site starts empty and shows only what the admin publishes.
+function seedMagazine() {
+    const para = (sentence, times) => Array(times).fill(sentence).join(" ");
+    const faBody = (intro, middle) => [
+        "## چرا این موضوع مهم است", "",
+        para(intro, 14), "",
+        "## گام‌های عملی", "",
+        para(middle, 14), "",
+        "- نخست وضعیت فعلی را دقیق اندازه بگیرید",
+        "- سپس کارهای تکراری را به سامانه بسپارید",
+        "- در پایان نتیجه را با گزارش واقعی بررسی کنید", "",
+        "### نکته پایانی", "",
+        para("تغییر کوچک اما پیوسته، از بازسازی بزرگ و پرخطر نتیجه بهتری می‌دهد و تیم پشتیبانی هم فرصت پیدا می‌کند سراغ مسئله‌های واقعی مشتری برود.", 8),
+    ].join("\n");
+    const enBody = (intro, middle) => [
+        "## Why this matters", "",
+        para(intro, 14), "",
+        "## Practical steps", "",
+        para(middle, 14), "",
+        "- Measure the current state first",
+        "- Hand repetitive work to the system",
+        "- Verify the result with real reports", "",
+        "### Final note", "",
+        para("Small steady change beats a risky rebuild, and the support team finally gets time for real customer problems.", 8),
+    ].join("\n");
+    const categories = [
+        {id: 1, name: "آموزش", slug: "tutorials", description: "آموزش‌های گام‌به‌گام", color: "#C1165E", sort_order: 0, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+        {id: 2, name: "امنیت", slug: "security", description: "امنیت سرور و پنل", color: "#6D5DF6", sort_order: 1, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+        {id: 3, name: "عملیات", slug: "operations", description: "عملیات روزمره هاستینگ", color: "#0EA5E9", sort_order: 2, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+    ];
+    const tags = [
+        {id: 1, name: "WHMCS", slug: "whmcs", created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+        {id: 2, name: "امنیت", slug: "security-tag", created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+        {id: 3, name: "اتوماسیون", slug: "automation", created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
+    ];
+    const article = (id, fields) => ({
+        id, excerpt: "", body: "", language: "fa", status: "published",
+        is_featured: false, cover_url: null, cover_alt: "",
+        seo_title: "", seo_description: "", author_id: 1,
+        author_name: "تیم آقای WHMCS", category_id: 1, tag_ids: [],
+        view_count: 0, published_at: isoDaysAgo(3),
+        created_at: isoDaysAgo(5), updated_at: isoDaysAgo(2), ...fields,
+    });
+    const articles = [
+        article(1, {
+            title: "پنج قدم دستی پنهان در جریان تمدید شما",
+            slug: "hidden-manual-steps-renewal", category_id: 3,
+            tag_ids: [1, 3], is_featured: true, view_count: 128,
+            excerpt: "بیشتر تیم‌های هاستینگ ساعت‌ها را صرف یادآوری، تعلیق و فعال‌سازی دوباره می‌کنند؛ کارهایی که سامانه سر وقت انجامشان می‌دهد.",
+            body: faBody(
+                "تمدید سرویس در ظاهر ساده است، اما پشت هر تمدید چند قدم دستی پنهان شده که وقت تیم را می‌گیرد و خطای انسانی را بالا می‌برد.",
+                "یادآوری خودکار، تعلیق به‌موقع و فعال‌سازی دوباره پس از پرداخت، سه جایی هستند که اتوماسیون بیشترین سود را می‌رساند."),
+            published_at: isoDaysAgo(2),
+        }),
+        article(2, {
+            title: "قفل لایسنس، بدون قفل کردن مشتری",
+            slug: "license-locking-without-locking-customers", category_id: 2,
+            tag_ids: [1, 2], view_count: 86,
+            excerpt: "بررسی دامنه و آی‌پی از محصولتان محافظت می‌کند؛ اما اگر بد انجام شود، همان‌هایی را تنبیه می‌کند که پولش را داده‌اند.",
+            body: faBody(
+                "قفل لایسنس برای محافظت از محصول لازم است، اما تجربه مشتری نباید قربانی آن شود و پیام خطا باید راه حل را هم نشان بدهد.",
+                "قفل دامنه و آی‌پی را با مهلت تنفس و صدور دوباره آسان همراه کنید تا مشتری واقعی هیچ‌وقت پشت در نماند."),
+            published_at: isoDaysAgo(5),
+        }),
+        article(3, {
+            title: "مشتری در ناحیه کاربری واقعاً دنبال چیست؟",
+            slug: "what-customers-want-client-area", category_id: 1,
+            tag_ids: [3], view_count: 54,
+            excerpt: "صورتحساب، وضعیت سرویس و یک دکمه پشتیبانی واضح، از داشبورد پر از ویجت مهم‌ترند.",
+            body: faBody(
+                "مشتری وارد ناحیه کاربری می‌شود تا یک کار مشخص انجام بدهد؛ صورتحساب را ببیند، وضعیت سرویس را بداند یا تیکت باز کند.",
+                "هر صفحه باید یک کار اصلی داشته باشد و بقیه چیزها در حاشیه بمانند تا مشتری بدون تماس با پشتیبانی کارش را تمام کند."),
+            published_at: isoDaysAgo(8),
+        }),
+        article(4, {
+            title: "Five hidden manual steps in your renewal flow",
+            slug: "five-hidden-manual-steps", category_id: 3,
+            tag_ids: [1, 3], language: "en", view_count: 41,
+            author_name: "Mr WHMCS Team",
+            excerpt: "Most hosting teams spend hours on reminders, suspensions and reactivations the system can do on time.",
+            body: enBody(
+                "Renewals look simple, but behind every renewal sit manual steps that eat team time and invite human error.",
+                "Automatic reminders, timely suspension and reactivation after payment are where automation pays off most."),
+            published_at: isoDaysAgo(4),
+        }),
+        article(5, {
+            title: "License locking without locking out customers",
+            slug: "license-locking-guide-en", category_id: 2,
+            tag_ids: [1, 2], language: "en", view_count: 33,
+            author_name: "Mr WHMCS Team",
+            excerpt: "Domain and IP checks protect your product; done badly, they punish the people who paid for it.",
+            body: enBody(
+                "License locking protects the product, but the customer experience must not pay for it and errors should show the way out.",
+                "Pair domain and IP locks with a grace period and easy reissue so real customers never stay locked out."),
+            published_at: isoDaysAgo(6),
+        }),
+        article(6, {
+            title: "پیش‌نویس: راهنمای قیمت‌گذاری سرویس",
+            slug: "pricing-draft", category_id: 1, tag_ids: [3],
+            status: "draft", published_at: null,
+            excerpt: "هنوز در حال نوشتن است.",
+            body: faBody("قیمت‌گذاری درست از شناخت هزینه واقعی شروع می‌شود.",
+                         "هزینه سرور، پشتیبانی و لایسنس را جدا حساب کنید."),
+        }),
+        article(7, {
+            title: "زمان‌بندی: چک‌لیست امنیت ماهانه",
+            slug: "monthly-security-checklist", category_id: 2,
+            tag_ids: [2], status: "scheduled",
+            published_at: isoDaysFromNow(3),
+            excerpt: "چک‌لیستی که هر ماه باید مرور شود.",
+            body: faBody("امنیت یک کار یک‌باره نیست و باید هر ماه مرور شود.",
+                         "به‌روزرسانی‌ها، دسترسی‌ها و نسخه‌های پشتیبان را بررسی کنید."),
+        }),
+    ];
+    const comments = [
+        {id: 1, article_id: 1, parent_id: null, author_name: "سارا محمدی",
+         author_email: "sara@example.com", status: "approved",
+         body: "دقیقاً همین قدم‌های دستی وقت تیم ما را می‌گرفت. بخش تعلیق خودکار خیلی کاربردی بود.",
+         created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
+        {id: 2, article_id: 1, parent_id: 1, author_name: "رضا کریمی",
+         author_email: "reza@example.com", status: "approved",
+         body: "ممنون از بازخوردتان؛ در مقاله بعدی درباره مهلت تنفس قبل از تعلیق می‌نویسیم.",
+         created_at: isoDaysAgo(1), updated_at: isoDaysAgo(1)},
+        {id: 3, article_id: 2, parent_id: null, author_name: "امیر حسینی",
+         author_email: "amir@example.com", status: "pending",
+         body: "برای قفل آی‌پی وقتی مشتری آی‌پی ثابت ندارد چه پیشنهادی دارید؟",
+         created_at: isoDaysAgo(0), updated_at: isoDaysAgo(0)},
+    ];
+    const reactions = [
+        {id: 1, target_type: "article", target_id: 1, fingerprint: "demo-reader-1", value: 1},
+        {id: 2, target_type: "article", target_id: 1, fingerprint: "demo-reader-2", value: 1},
+        {id: 3, target_type: "article", target_id: 2, fingerprint: "demo-reader-1", value: 1},
+        {id: 4, target_type: "comment", target_id: 1, fingerprint: "demo-reader-2", value: 1},
+    ];
+    const ratings = [
+        {id: 1, article_id: 1, fingerprint: "demo-reader-1", stars: 5},
+        {id: 2, article_id: 1, fingerprint: "demo-reader-2", stars: 4},
+        {id: 3, article_id: 2, fingerprint: "demo-reader-1", stars: 5},
+    ];
+    const bookmarks = [
+        {id: 1, article_id: 1, fingerprint: "demo-reader-1"},
+    ];
+    return {
+        categories, tags, articles, comments, reactions, ratings, bookmarks,
+        views: [], nextCategoryId: 4, nextTagId: 4, nextArticleId: 8,
+        nextCommentId: 4, nextReactionId: 5, nextRatingId: 4,
+        nextBookmarkId: 2,
+    };
+}
+
+
 function seed() {
     const now = new Date().toISOString();
     // Cron round: seed last-run / log timestamps a few hours back so
@@ -243,6 +397,7 @@ function seed() {
         licenseSecurity: {strictness: "strict", enforce_domain_lock: true, enforce_ip_lock: true, enforce_install_path_lock: true, enforce_activation_limit: true, missing_lock_behavior: "deny"},
         products,
         productFiles,
+        magazine: seedMagazine(),
         licenses: [
             lic(1, 1, "CloudPanel Pro", "acme@example.com", "active", isoDaysFromNow(200), isoDaysAgo(30), {billing_cycle: "annual", allowed_domains: ["acme.example.com"], activations: 3, max_activations: 10, notes: "Enterprise customer — renew early."}),
             lic(2, 1, "CloudPanel Pro", "studio@example.com", "active", isoDaysFromNow(30), isoDaysAgo(20), {billing_cycle: "quarterly", allowed_domains: ["studio.example.com"], allowed_ips: ["203.0.213.10"]}),
@@ -1071,6 +1226,8 @@ function loadDb() {
                 for (const key of ["vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"]) {
                     if (parsed.settings[key] === undefined) parsed.settings[key] = fresh.settings[key];
                 }
+                // Magazine round backfill.
+                if (!parsed.magazine) parsed.magazine = fresh.magazine;
                 // Tickets round backfill.
                 if (!parsed.departments) {
                     parsed.departments = fresh.departments;
@@ -1476,7 +1633,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "system_currency", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -3284,7 +3441,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["audit:delete", "audit:read", "blacklist:write", "cron:read", "customers:create", "customers:delete", "customers:read", "customers:update", "customers:verify", "dashboard:read", "database:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "monitor:read", "network:read", "notifications:write", "products:files", "products:pricing", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "jibit:query", "jibit:read", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "orders:read", "orders:create", "orders:update", "orders:delete", "invoices:read", "invoices:create", "invoices:update", "invoices:delete", "finance:read", "finance:write", "reports:read", "tickets:read", "tickets:create", "tickets:reply", "tickets:update", "tickets:delete", "departments:read", "departments:write", "departments:delete", "users:write", "waf:read"];
+            return ["audit:delete", "audit:read", "blacklist:write", "cron:read", "customers:create", "customers:delete", "customers:read", "customers:update", "customers:verify", "dashboard:read", "database:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "monitor:read", "network:read", "notifications:write", "products:files", "products:pricing", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "jibit:query", "jibit:read", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "orders:read", "orders:create", "orders:update", "orders:delete", "invoices:read", "invoices:create", "invoices:update", "invoices:delete", "finance:read", "finance:write", "reports:read", "magazine:read", "magazine:write", "magazine:publish", "analytics:read", "analytics:settings", "tickets:read", "tickets:create", "tickets:reply", "tickets:update", "tickets:delete", "departments:read", "departments:write", "departments:delete", "users:write", "waf:read"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -7465,5 +7622,813 @@ export async function mockRequest(method, endpoint, body) {
             }
         }
     }
+    // ---- Magazine (مجله, 2026-12-16) -----------------------------------
+    // Mirrors backend/routers/magazine.py: admin CRUD + moderation
+    // (magazine:read/write/publish), public read of published+due
+    // articles, moderated guest comments with math captcha +
+    // honeypot, reactions/ratings/bookmarks/views by visitor id.
+    if (parts[0] === "magazine" || (parts[0] === "public" && parts[1] === "magazine")) {
+        if (!db.magazine) db.magazine = seedMagazine();
+        const mag = db.magazine;
+        const isPublic = parts[0] === "public";
+        const rest = isPublic ? parts.slice(2) : parts.slice(1);
+        const nowIso = () => new Date().toISOString();
+        const slugifyMag = (value, fallback) => {
+            const slug = String(value || "").trim().toLowerCase()
+                .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/-{2,}/g, "-")
+                .replace(/^-+|-+$/g, "").slice(0, 300);
+            return slug || fallback;
+        };
+        const uniqueMagSlug = (rows, base, excludeId) => {
+            let slug = base; let counter = 2;
+            while (rows.some((row) => row.slug === slug && row.id !== excludeId)) {
+                slug = `${base}-${counter}`; counter += 1;
+            }
+            return slug;
+        };
+        const isPublicArticle = (a) =>
+            (a.status === "published" || a.status === "scheduled")
+            && a.published_at && a.published_at <= nowIso();
+        const magCounts = (articleId) => {
+            const ratings = mag.ratings.filter((r) => r.article_id === articleId);
+            return {
+                comment_count: mag.comments.filter(
+                    (c) => c.article_id === articleId && c.status === "approved").length,
+                like_count: mag.reactions.filter(
+                    (r) => r.target_type === "article" && r.target_id === articleId && r.value === 1).length,
+                dislike_count: mag.reactions.filter(
+                    (r) => r.target_type === "article" && r.target_id === articleId && r.value === -1).length,
+                rating_average: ratings.length
+                    ? Math.round((ratings.reduce((s, r) => s + r.stars, 0) / ratings.length) * 10) / 10 : 0,
+                rating_count: ratings.length,
+                bookmark_count: mag.bookmarks.filter((b) => b.article_id === articleId).length,
+            };
+        };
+        const serializeCategory = (c, publicOnly) => ({
+            ...c,
+            article_count: mag.articles.filter((a) => a.category_id === c.id
+                && (!publicOnly || isPublicArticle(a))).length,
+        });
+        const serializeTag = (tag, publicOnly) => ({
+            ...tag,
+            article_count: mag.articles.filter((a) => (a.tag_ids || []).includes(tag.id)
+                && (!publicOnly || isPublicArticle(a))).length,
+        });
+        const tocOf = (body) => {
+            const used = new Set(); const toc = [];
+            String(body || "").split("\n").forEach((line) => {
+                const match = line.trim().match(/^(#{1,4})\s+(.+)$/);
+                if (!match) return;
+                const level = Math.min(4, Math.max(2, match[1].length));
+                const text = match[2].trim();
+                let id = slugifyMag(text, "section"); let counter = 2;
+                while (used.has(id)) { id = `${slugifyMag(text, "section")}-${counter}`; counter += 1; }
+                used.add(id);
+                toc.push({id, text, level});
+            });
+            return toc;
+        };
+        const serializeArticle = (a, {admin = false, full = false} = {}) => {
+            const estimate = estimateReadingTime(a.body || "", a.language || "fa");
+            const category = mag.categories.find((c) => c.id === a.category_id) || null;
+            const data = {
+                id: a.id, title: a.title, slug: a.slug, excerpt: a.excerpt || "",
+                language: a.language, status: a.status,
+                is_featured: Boolean(a.is_featured),
+                cover_url: a.cover_url || null, cover_alt: a.cover_alt || "",
+                seo_title: a.seo_title || "", seo_description: a.seo_description || "",
+                author_name: a.author_name || "",
+                category: category ? serializeCategory(category, !admin) : null,
+                tags: (a.tag_ids || []).map((id) => mag.tags.find((tag) => tag.id === id))
+                    .filter(Boolean).map((tag) => serializeTag(tag, !admin)),
+                word_count: estimate.words,
+                reading_time_minutes: estimate.minutes,
+                view_count: a.view_count || 0,
+                published_at: a.published_at || null,
+                created_at: a.created_at, updated_at: a.updated_at,
+                ...magCounts(a.id),
+            };
+            if (full || admin) {
+                data.body_html = renderMarkdownPreview(a.body || "");
+                data.toc = tocOf(a.body || "");
+            }
+            if (admin) {
+                data.body = a.body || "";
+                data.author_id = a.author_id || null;
+                data.category_id = a.category_id || null;
+            }
+            return data;
+        };
+        const pagedMag = (items, total) => {
+            const page = Math.max(1, Number(query.get("page")) || 1);
+            const pageSize = Math.min(100, Math.max(1, Number(query.get("page_size")) || 12));
+            return {
+                items: items.slice((page - 1) * pageSize, page * pageSize),
+                total, page, page_size: pageSize,
+                total_pages: total ? Math.max(1, Math.ceil(total / pageSize)) : 1,
+            };
+        };
+        const applyArticle = (article) => {
+            if (!["fa", "en"].includes(body.language || "fa")) fail(400, "language must be fa or en");
+            if (!["draft", "published", "scheduled"].includes(body.status || "draft")) fail(400, "status must be draft, published or scheduled");
+            if (body.cover_url && !(String(body.cover_url).startsWith("https://")
+                    || String(body.cover_url).startsWith("data:image/"))) {
+                fail(400, "Cover must be an uploaded image or an https URL");
+            }
+            if (body.cover_url && !String(body.cover_alt || "").trim()) {
+                fail(400, "Cover alt text is required (SEO/accessibility)");
+            }
+            const tagIds = [...(body.tag_ids || [])];
+            (body.new_tags || []).forEach((name) => {
+                const clean = String(name || "").trim();
+                if (!clean) return;
+                const slug = slugifyMag(clean, "tag");
+                let tag = mag.tags.find((row) => row.slug === slug);
+                if (!tag) {
+                    tag = {id: mag.nextTagId++, name: clean, slug,
+                           created_at: nowIso(), updated_at: nowIso()};
+                    mag.tags.push(tag);
+                }
+                if (!tagIds.includes(tag.id)) tagIds.push(tag.id);
+            });
+            let status = body.status || "draft";
+            let publishedAt = body.published_at || null;
+            if (status === "draft") publishedAt = null;
+            else if (status === "published") {
+                if (!publishedAt || publishedAt > nowIso()) publishedAt = nowIso();
+            } else if (status === "scheduled") {
+                if (!publishedAt) fail(400, "Scheduled articles need a publish date");
+                if (publishedAt <= nowIso()) status = "published";
+            }
+            const me = currentUser();
+            Object.assign(article, {
+                title: String(body.title || "").trim(),
+                slug: uniqueMagSlug(mag.articles,
+                    slugifyMag(body.slug || body.title, "article"), article.id),
+                body: body.body || "",
+                excerpt: String(body.excerpt || "").trim()
+                    || String(body.body || "").replace(/[#>*`]/g, " ").slice(0, 220),
+                language: body.language || "fa", status,
+                is_featured: Boolean(body.is_featured),
+                cover_url: body.cover_url || null,
+                cover_alt: String(body.cover_alt || "").trim(),
+                seo_title: String(body.seo_title || "").trim(),
+                seo_description: String(body.seo_description || "").trim(),
+                category_id: body.category_id || null, tag_ids: tagIds,
+                published_at: publishedAt,
+                author_id: me.id,
+                author_name: me.display_name || String(me.email || "").split("@")[0],
+                updated_at: nowIso(),
+            });
+            return article;
+        };
+
+        if (!isPublic) {
+            if (rest[0] === "articles" && method === "GET" && rest.length === 1) {
+                requirePermission("magazine:read");
+                let rows = [...mag.articles];
+                if (query.get("status")) rows = rows.filter((a) => a.status === query.get("status"));
+                if (query.get("category_id")) rows = rows.filter((a) => a.category_id === Number(query.get("category_id")));
+                if (query.get("search")) {
+                    const q = query.get("search").toLowerCase();
+                    rows = rows.filter((a) => [a.title, a.excerpt, a.slug]
+                        .some((f) => String(f || "").toLowerCase().includes(q)));
+                }
+                rows.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+                return pagedMag(rows.map((a) => serializeArticle(a, {admin: true})), rows.length);
+            }
+            if (rest[0] === "articles" && method === "POST" && rest.length === 1) {
+                requirePermission("magazine:write");
+                if ((body.status || "draft") !== "draft") requirePermission("magazine:publish");
+                const article = applyArticle({
+                    id: mag.nextArticleId++, view_count: 0,
+                    created_at: nowIso(), updated_at: nowIso(),
+                });
+                mag.articles.push(article);
+                logAudit("magazine.article_create", "magazine_article", article.id,
+                         {slug: article.slug, status: article.status});
+                save();
+                return serializeArticle(article, {admin: true});
+            }
+            if (rest[0] === "articles" && rest[1]) {
+                const article = mag.articles.find((a) => a.id === Number(rest[1]));
+                if (!article) fail(404, "Article not found");
+                if (method === "GET" && rest.length === 2) {
+                    requirePermission("magazine:read");
+                    return serializeArticle(article, {admin: true});
+                }
+                if (method === "PUT" && rest.length === 2) {
+                    requirePermission("magazine:write");
+                    if (article.status !== "draft" || (body.status || "draft") !== "draft") {
+                        requirePermission("magazine:publish");
+                    }
+                    applyArticle(article);
+                    logAudit("magazine.article_update", "magazine_article", article.id,
+                             {slug: article.slug, status: article.status});
+                    save();
+                    return serializeArticle(article, {admin: true});
+                }
+                if (method === "DELETE" && rest.length === 2) {
+                    requirePermission("magazine:write");
+                    mag.articles = mag.articles.filter((a) => a.id !== article.id);
+                    mag.comments = mag.comments.filter((c) => c.article_id !== article.id);
+                    logAudit("magazine.article_delete", "magazine_article", article.id,
+                             {slug: article.slug});
+                    save();
+                    return {message: "Article deleted successfully"};
+                }
+                if (method === "POST" && rest[2] === "publish") {
+                    requirePermission("magazine:publish");
+                    const when = (body && body.published_at) || nowIso();
+                    article.published_at = when;
+                    article.status = when > nowIso() ? "scheduled" : "published";
+                    article.updated_at = nowIso();
+                    logAudit("magazine.article_publish", "magazine_article", article.id,
+                             {slug: article.slug, status: article.status});
+                    save();
+                    return serializeArticle(article, {admin: true});
+                }
+                if (method === "POST" && rest[2] === "unpublish") {
+                    requirePermission("magazine:publish");
+                    article.status = "draft";
+                    article.published_at = null;
+                    article.updated_at = nowIso();
+                    logAudit("magazine.article_unpublish", "magazine_article", article.id,
+                             {slug: article.slug});
+                    save();
+                    return serializeArticle(article, {admin: true});
+                }
+            }
+            if (rest[0] === "categories") {
+                if (method === "GET") {
+                    requirePermission("magazine:read");
+                    return [...mag.categories]
+                        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+                        .map((c) => serializeCategory(c, false));
+                }
+                requirePermission("magazine:write");
+                if (method === "POST") {
+                    const category = {
+                        id: mag.nextCategoryId++, name: String(body.name || "").trim(),
+                        slug: uniqueMagSlug(mag.categories,
+                            slugifyMag(body.slug || body.name, "category")),
+                        description: String(body.description || "").trim() || null,
+                        color: body.color || "#C1165E",
+                        sort_order: Number(body.sort_order) || 0,
+                        created_at: nowIso(), updated_at: nowIso(),
+                    };
+                    mag.categories.push(category);
+                    logAudit("magazine.category_create", "magazine_category", category.id,
+                             {slug: category.slug});
+                    save();
+                    return serializeCategory(category, false);
+                }
+                const category = mag.categories.find((c) => c.id === Number(rest[1]));
+                if (!category) fail(404, "Category not found");
+                if (method === "PUT") {
+                    Object.assign(category, {
+                        name: String(body.name || "").trim(),
+                        slug: uniqueMagSlug(mag.categories,
+                            slugifyMag(body.slug || body.name, "category"), category.id),
+                        description: String(body.description || "").trim() || null,
+                        color: body.color || "#C1165E",
+                        sort_order: Number(body.sort_order) || 0,
+                        updated_at: nowIso(),
+                    });
+                    logAudit("magazine.category_update", "magazine_category", category.id,
+                             {slug: category.slug});
+                    save();
+                    return serializeCategory(category, false);
+                }
+                if (method === "DELETE") {
+                    mag.articles.forEach((a) => {
+                        if (a.category_id === category.id) a.category_id = null;
+                    });
+                    mag.categories = mag.categories.filter((c) => c.id !== category.id);
+                    logAudit("magazine.category_delete", "magazine_category", category.id,
+                             {slug: category.slug});
+                    save();
+                    return {message: "Category deleted successfully"};
+                }
+            }
+            if (rest[0] === "tags") {
+                if (method === "GET") {
+                    requirePermission("magazine:read");
+                    return mag.tags.map((tag) => serializeTag(tag, false));
+                }
+                requirePermission("magazine:write");
+                if (method === "POST") {
+                    const tag = {
+                        id: mag.nextTagId++, name: String(body.name || "").trim(),
+                        slug: uniqueMagSlug(mag.tags, slugifyMag(body.slug || body.name, "tag")),
+                        created_at: nowIso(), updated_at: nowIso(),
+                    };
+                    mag.tags.push(tag);
+                    logAudit("magazine.tag_create", "magazine_tag", tag.id, {slug: tag.slug});
+                    save();
+                    return serializeTag(tag, false);
+                }
+                const tag = mag.tags.find((row) => row.id === Number(rest[1]));
+                if (!tag) fail(404, "Tag not found");
+                if (method === "PUT") {
+                    tag.name = String(body.name || "").trim();
+                    tag.slug = uniqueMagSlug(mag.tags,
+                        slugifyMag(body.slug || body.name, "tag"), tag.id);
+                    tag.updated_at = nowIso();
+                    logAudit("magazine.tag_update", "magazine_tag", tag.id, {slug: tag.slug});
+                    save();
+                    return serializeTag(tag, false);
+                }
+                if (method === "DELETE") {
+                    mag.articles.forEach((a) => {
+                        a.tag_ids = (a.tag_ids || []).filter((id) => id !== tag.id);
+                    });
+                    mag.tags = mag.tags.filter((row) => row.id !== tag.id);
+                    logAudit("magazine.tag_delete", "magazine_tag", tag.id, {slug: tag.slug});
+                    save();
+                    return {message: "Tag deleted successfully"};
+                }
+            }
+            if (rest[0] === "comments") {
+                const serializeAdminComment = (c) => ({
+                    ...c,
+                    article_title: (mag.articles.find((a) => a.id === c.article_id) || {}).title || "",
+                    like_count: mag.reactions.filter((r) => r.target_type === "comment"
+                        && r.target_id === c.id && r.value === 1).length,
+                    dislike_count: mag.reactions.filter((r) => r.target_type === "comment"
+                        && r.target_id === c.id && r.value === -1).length,
+                    replies: [],
+                });
+                if (method === "GET") {
+                    requirePermission("magazine:read");
+                    let rows = [...mag.comments];
+                    if (query.get("status")) rows = rows.filter((c) => c.status === query.get("status"));
+                    if (query.get("article_id")) rows = rows.filter((c) => c.article_id === Number(query.get("article_id")));
+                    if (query.get("search")) {
+                        const q = query.get("search").toLowerCase();
+                        rows = rows.filter((c) => [c.author_name, c.author_email, c.body]
+                            .some((f) => String(f || "").toLowerCase().includes(q)));
+                    }
+                    rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+                    return pagedMag(rows.map(serializeAdminComment), rows.length);
+                }
+                requirePermission("magazine:write");
+                const comment = mag.comments.find((c) => c.id === Number(rest[1]));
+                if (!comment) fail(404, "Comment not found");
+                if (method === "POST" && rest[2] === "moderate") {
+                    if (!["pending", "approved", "rejected", "spam"].includes(body.status)) {
+                        fail(400, "status must be pending, approved, rejected or spam");
+                    }
+                    comment.status = body.status;
+                    comment.moderated_by = currentUser().email;
+                    comment.moderated_at = nowIso();
+                    logAudit("magazine.comment_moderate", "magazine_comment", comment.id,
+                             {status: body.status});
+                    save();
+                    return serializeAdminComment(comment);
+                }
+                if (method === "DELETE") {
+                    mag.comments = mag.comments.filter(
+                        (c) => c.id !== comment.id && c.parent_id !== comment.id);
+                    logAudit("magazine.comment_delete", "magazine_comment", comment.id, {});
+                    save();
+                    return {message: "Comment deleted successfully"};
+                }
+            }
+            if (rest[0] === "stats" && method === "GET") {
+                requirePermission("magazine:read");
+                const byStatus = {draft: 0, published: 0, scheduled: 0};
+                mag.articles.forEach((a) => { byStatus[a.status] = (byStatus[a.status] || 0) + 1; });
+                const comments = {pending: 0, approved: 0, rejected: 0, spam: 0};
+                mag.comments.forEach((c) => { comments[c.status] = (comments[c.status] || 0) + 1; });
+                return {
+                    articles: byStatus, comments,
+                    categories: mag.categories.length, tags: mag.tags.length,
+                    views: mag.articles.reduce((s, a) => s + (a.view_count || 0), 0),
+                };
+            }
+            fail(404, `Demo API has no route ${method} ${path}`);
+        }
+
+        // Public magazine.
+        const publicArticle = (slug) => {
+            const article = mag.articles.find((a) => a.slug === slug);
+            if (!article || !isPublicArticle(article)) fail(404, "Article not found");
+            return article;
+        };
+        if (rest[0] === "captcha" && method === "GET") {
+            const a = 2 + Math.floor(Math.random() * 8);
+            const b = 2 + Math.floor(Math.random() * 8);
+            return {a, b, token: `demo-captcha-${a + b}`};
+        }
+        if (rest[0] === "categories" && method === "GET") {
+            return [...mag.categories]
+                .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+                .map((c) => serializeCategory(c, true));
+        }
+        if (rest[0] === "tags" && method === "GET") {
+            return mag.tags.map((tag) => serializeTag(tag, true))
+                .filter((tag) => tag.article_count > 0);
+        }
+        if (rest[0] === "articles" && method === "GET" && rest.length === 1) {
+            let rows = mag.articles.filter(isPublicArticle);
+            if (query.get("lang")) rows = rows.filter((a) => a.language === query.get("lang"));
+            if (query.get("featured") === "true") rows = rows.filter((a) => a.is_featured);
+            if (query.get("category")) {
+                const category = mag.categories.find((c) => c.slug === query.get("category"));
+                rows = category ? rows.filter((a) => a.category_id === category.id) : [];
+            }
+            if (query.get("tag")) {
+                const tag = mag.tags.find((row) => row.slug === query.get("tag"));
+                rows = tag ? rows.filter((a) => (a.tag_ids || []).includes(tag.id)) : [];
+            }
+            if (query.get("search")) {
+                const q = query.get("search").toLowerCase();
+                rows = rows.filter((a) => [a.title, a.excerpt, a.body]
+                    .some((f) => String(f || "").toLowerCase().includes(q)));
+            }
+            const sort = query.get("sort") || "newest";
+            rows.sort((a, b) => {
+                if (sort === "popular") return (b.view_count || 0) - (a.view_count || 0);
+                if (sort === "featured" && Boolean(a.is_featured) !== Boolean(b.is_featured)) {
+                    return a.is_featured ? -1 : 1;
+                }
+                return String(b.published_at).localeCompare(String(a.published_at));
+            });
+            return pagedMag(rows.map((a) => serializeArticle(a)), rows.length);
+        }
+        if (rest[0] === "comments" && method === "POST" && rest[2] === "react") {
+            const comment = mag.comments.find(
+                (c) => c.id === Number(rest[1]) && c.status === "approved");
+            if (!comment) fail(404, "Comment not found");
+            const fp = String(body.visitor_id || "");
+            mag.reactions = mag.reactions.filter((r) => !(r.target_type === "comment"
+                && r.target_id === comment.id && r.fingerprint === fp));
+            if (body.value === 1 || body.value === -1) {
+                mag.reactions.push({id: mag.nextReactionId++, target_type: "comment",
+                                    target_id: comment.id, fingerprint: fp, value: body.value});
+            }
+            save();
+            return {
+                my_reaction: body.value || 0,
+                like_count: mag.reactions.filter((r) => r.target_type === "comment"
+                    && r.target_id === comment.id && r.value === 1).length,
+                dislike_count: mag.reactions.filter((r) => r.target_type === "comment"
+                    && r.target_id === comment.id && r.value === -1).length,
+            };
+        }
+        if (rest[0] === "articles" && rest[1]) {
+            const article = publicArticle(decodeURIComponent(rest[1]));
+            if (method === "GET" && rest.length === 2) {
+                const fp = query.get("visitor_id") || "";
+                const reaction = mag.reactions.find((r) => r.target_type === "article"
+                    && r.target_id === article.id && r.fingerprint === fp);
+                const rating = mag.ratings.find(
+                    (r) => r.article_id === article.id && r.fingerprint === fp);
+                return {
+                    ...serializeArticle(article, {full: true}),
+                    my_reaction: reaction ? reaction.value : 0,
+                    my_rating: rating ? rating.stars : 0,
+                    bookmarked: mag.bookmarks.some(
+                        (b) => b.article_id === article.id && b.fingerprint === fp),
+                };
+            }
+            if (method === "GET" && rest[2] === "related") {
+                const limit = Math.min(12, Math.max(1, Number(query.get("limit")) || 3));
+                const scored = mag.articles
+                    .filter((a) => a.id !== article.id && a.language === article.language
+                        && isPublicArticle(a))
+                    .map((a) => ({
+                        a,
+                        score: (article.category_id && a.category_id === article.category_id ? 2 : 0)
+                            + (a.tag_ids || []).filter((id) => (article.tag_ids || []).includes(id)).length
+                            + (a.is_featured ? 1 : 0),
+                    }))
+                    .sort((x, y) => y.score - x.score
+                        || String(y.a.published_at).localeCompare(String(x.a.published_at)));
+                return scored.slice(0, limit).map(({a}) => serializeArticle(a));
+            }
+            if (rest[2] === "comments" && method === "GET") {
+                const fp = query.get("visitor_id") || "";
+                const rows = mag.comments
+                    .filter((c) => c.article_id === article.id && c.status === "approved")
+                    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+                const byId = {};
+                rows.forEach((c) => {
+                    const reaction = mag.reactions.find((r) => r.target_type === "comment"
+                        && r.target_id === c.id && r.fingerprint === fp);
+                    byId[c.id] = {
+                        id: c.id, article_id: c.article_id, parent_id: c.parent_id,
+                        author_name: c.author_name, body: c.body, status: c.status,
+                        created_at: c.created_at,
+                        like_count: mag.reactions.filter((r) => r.target_type === "comment"
+                            && r.target_id === c.id && r.value === 1).length,
+                        dislike_count: mag.reactions.filter((r) => r.target_type === "comment"
+                            && r.target_id === c.id && r.value === -1).length,
+                        my_reaction: reaction ? reaction.value : 0,
+                        replies: [],
+                    };
+                });
+                const roots = [];
+                rows.forEach((c) => {
+                    if (c.parent_id && byId[c.parent_id]) byId[c.parent_id].replies.push(byId[c.id]);
+                    else roots.push(byId[c.id]);
+                });
+                return {items: roots, total: rows.length};
+            }
+            if (rest[2] === "comments" && method === "POST") {
+                const expected = String(body.captcha_token || "").replace("demo-captcha-", "");
+                const given = String(body.captcha_answer || "")
+                    .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+                if (!expected || given !== expected) fail(400, "Captcha answer is incorrect");
+                const cleanBody = String(body.body || "").replace(/<[^>]*>/g, " ").trim();
+                if (!cleanBody) fail(400, "Comment is empty");
+                let parentId = null;
+                if (body.parent_id) {
+                    const parent = mag.comments.find((c) => c.id === Number(body.parent_id)
+                        && c.article_id === article.id && c.status === "approved");
+                    if (!parent) fail(400, "Parent comment not found");
+                    parentId = parent.parent_id || parent.id;
+                }
+                const linkCount = (cleanBody.match(/https?:\/\/|www\./gi) || []).length;
+                const status = (String(body.website || "").trim() || linkCount > 2)
+                    ? "spam" : "pending";
+                mag.comments.push({
+                    id: mag.nextCommentId++, article_id: article.id,
+                    parent_id: parentId,
+                    author_name: String(body.author_name || "").trim(),
+                    author_email: String(body.author_email || "").trim().toLowerCase(),
+                    body: cleanBody, status,
+                    created_at: nowIso(), updated_at: nowIso(),
+                });
+                save();
+                return {message: "Comment submitted for moderation", status: "pending"};
+            }
+            if (method === "POST" && rest[2] === "react") {
+                const fp = String(body.visitor_id || "");
+                mag.reactions = mag.reactions.filter((r) => !(r.target_type === "article"
+                    && r.target_id === article.id && r.fingerprint === fp));
+                if (body.value === 1 || body.value === -1) {
+                    mag.reactions.push({id: mag.nextReactionId++, target_type: "article",
+                                        target_id: article.id, fingerprint: fp, value: body.value});
+                }
+                save();
+                return {my_reaction: body.value || 0, ...magCounts(article.id)};
+            }
+            if (method === "POST" && rest[2] === "rate") {
+                const stars = Number(body.stars);
+                if (!(stars >= 1 && stars <= 5)) fail(422, "stars must be 1-5");
+                const fp = String(body.visitor_id || "");
+                const existing = mag.ratings.find(
+                    (r) => r.article_id === article.id && r.fingerprint === fp);
+                if (existing) existing.stars = stars;
+                else mag.ratings.push({id: mag.nextRatingId++, article_id: article.id,
+                                       fingerprint: fp, stars});
+                save();
+                const counts = magCounts(article.id);
+                return {my_rating: stars, rating_average: counts.rating_average,
+                        rating_count: counts.rating_count};
+            }
+            if (method === "POST" && rest[2] === "bookmark") {
+                const fp = String(body.visitor_id || "");
+                mag.bookmarks = mag.bookmarks.filter(
+                    (b) => !(b.article_id === article.id && b.fingerprint === fp));
+                if (body.bookmarked) {
+                    mag.bookmarks.push({id: mag.nextBookmarkId++,
+                                        article_id: article.id, fingerprint: fp});
+                }
+                save();
+                return {bookmarked: Boolean(body.bookmarked),
+                        bookmark_count: magCounts(article.id).bookmark_count};
+            }
+            if (method === "POST" && rest[2] === "view") {
+                const fp = String(body.visitor_id || "");
+                const day = nowIso().slice(0, 10);
+                const seen = mag.views.some((v) => v.article_id === article.id
+                    && v.fingerprint === fp && v.view_day === day);
+                if (!seen) {
+                    mag.views.push({article_id: article.id, fingerprint: fp, view_day: day});
+                    article.view_count = (article.view_count || 0) + 1;
+                    save();
+                }
+                return {view_count: article.view_count, counted: !seen};
+            }
+        }
+        fail(404, `Demo API has no route ${method} ${path}`);
+    }
+
+    // ---- Analytics + SEO (demo mock, clearly demo data) ---------------
+    if (parts[0] === "public" && parts[1] === "analytics") {
+        if (method === "GET" && parts[2] === "config") {
+            return {
+                ga_measurement_id: db.settings.ga_measurement_id || "",
+                consent_enabled: db.settings.ga_consent_enabled !== "off",
+                ip_anonymize: db.settings.ga_ip_anonymize !== "off",
+            };
+        }
+        if (method === "POST" && parts[2] === "collect") return null;
+    }
+    if (parts[0] === "analytics") {
+        const demoDays = Math.min(90, Math.max(1, Number(query.get("days")) || 28));
+        const demoTrend = Array.from({length: demoDays}, (_, i) => {
+            const date = new Date(Date.now() - (demoDays - 1 - i) * 86400000);
+            const wave = 1 + 0.35 * Math.sin(i / 3.1);
+            return {
+                date: date.toISOString().slice(0, 10),
+                pageviews: Math.round(420 * wave),
+                bots: Math.round(64 * (1 + 0.3 * Math.cos(i / 2.3))),
+                users: Math.round(310 * wave),
+                sessions: Math.round(365 * wave),
+            };
+        });
+        const analyticsCfg = () => ({
+            ga_measurement_id: db.settings.ga_measurement_id || "",
+            ga_consent_enabled: db.settings.ga_consent_enabled !== "off",
+            ga_ip_anonymize: db.settings.ga_ip_anonymize !== "off",
+            retention_days: Number(db.settings.analytics_retention_days) || 90,
+            gsc_site_url: db.settings.gsc_site_url || "https://example.com/",
+            gsc_configured: true,
+            gsc_key_masked: "dem***@demo.iam.gserviceaccount.com",
+            ga4_property_id: db.settings.ga4_property_id || "123456789",
+            ga4_configured: true,
+            ga4_key_masked: "dem***@demo.iam.gserviceaccount.com",
+        });
+        if (method === "GET" && parts[1] === "summary") {
+            requirePermission("analytics:read");
+            const now = new Date().toISOString();
+            return {
+                days: demoDays,
+                totals: {pageviews: 11840, unique_visitors: 8230, bot_visits: 1792, search_visits: 4210},
+                trend: demoTrend,
+                top_pages: [
+                    {label: "/", count: 5210}, {label: "/magazine", count: 2980},
+                    {label: "/magazine/article", count: 2140}, {label: "/#store", count: 1510},
+                ],
+                top_referrers: [
+                    {label: "www.google.com", count: 3980}, {label: "www.bing.com", count: 230},
+                    {label: "t.me", count: 640}, {label: "duckduckgo.com", count: 96},
+                ],
+                search_referrers: [
+                    {label: "Google", count: 3980}, {label: "Bing", count: 230},
+                    {label: "DuckDuckGo", count: 96},
+                ],
+                search_terms: [{label: "whmcs module", count: 12}],
+                crawlers: [
+                    {name: "Googlebot", visits: 1120, last_seen: now, pages: 148,
+                     verified: 1098, unverified: 0, unknown: 22,
+                     statuses: [{status: 200, count: 1104}, {status: 404, count: 16}],
+                     top_pages: [{label: "/sitemap.xml", count: 210}]},
+                    {name: "Bingbot", visits: 402, last_seen: now, pages: 96,
+                     verified: 388, unverified: 2, unknown: 12,
+                     statuses: [{status: 200, count: 402}], top_pages: []},
+                    {name: "GPTBot", visits: 170, last_seen: now, pages: 61,
+                     verified: 0, unverified: 0, unknown: 170,
+                     statuses: [{status: 200, count: 170}], top_pages: []},
+                    {name: "YandexBot", visits: 100, last_seen: now, pages: 44,
+                     verified: 91, unverified: 0, unknown: 9,
+                     statuses: [{status: 200, count: 98}, {status: 403, count: 2}], top_pages: []},
+                ],
+                recent_crawlers: [
+                    {bot_name: "Googlebot", path: "/sitemap.xml", status: 200,
+                     verified: true, ip: "66.249.66.1", created_at: now},
+                    {bot_name: "GPTBot", path: "/magazine", status: 200,
+                     verified: null, ip: "20.171.1.1", created_at: now},
+                    {bot_name: "Bingbot", path: "/robots.txt", status: 200,
+                     verified: true, ip: "157.55.39.1", created_at: now},
+                ],
+                access_log_configured: false,
+            };
+        }
+        if (method === "GET" && parts[1] === "settings") {
+            requirePermission("analytics:settings");
+            return analyticsCfg();
+        }
+        if (method === "PUT" && parts[1] === "settings") {
+            requirePermission("analytics:settings");
+            const b = body || {};
+            if (b.ga_measurement_id !== undefined) {
+                const id = String(b.ga_measurement_id).trim().toUpperCase();
+                if (id && !/^G-[A-Z0-9]{4,20}$/.test(id)) fail(400, "ga_measurement_id must look like G-XXXXXXXXXX");
+                db.settings.ga_measurement_id = id;
+            }
+            if (b.ga_consent_enabled !== undefined) db.settings.ga_consent_enabled = b.ga_consent_enabled ? "on" : "off";
+            if (b.ga_ip_anonymize !== undefined) db.settings.ga_ip_anonymize = b.ga_ip_anonymize ? "on" : "off";
+            if (b.retention_days !== undefined) db.settings.analytics_retention_days = String(b.retention_days);
+            if (b.ga4_property_id !== undefined) db.settings.ga4_property_id = String(b.ga4_property_id).replace("properties/", "");
+            if (b.gsc_site_url !== undefined) db.settings.gsc_site_url = b.gsc_site_url;
+            save();
+            return analyticsCfg();
+        }
+        if (method === "POST" && parts[1] === "purge") {
+            requirePermission("analytics:settings");
+            return {deleted: 0};
+        }
+        if (method === "POST" && parts[1] === "ga4" && parts[2] === "test") {
+            requirePermission("analytics:settings");
+            return {ok: true, property_id: analyticsCfg().ga4_property_id};
+        }
+        if (method === "GET" && parts[1] === "ga4" && parts[2] === "realtime") {
+            requirePermission("analytics:read");
+            return {
+                configured: true, property_id: "123456789",
+                active_users: 17, pageviews: 43,
+                pages: [
+                    {unifiedScreenName: "/", activeUsers: 9, screenPageViews: 21},
+                    {unifiedScreenName: "/magazine", activeUsers: 5, screenPageViews: 13},
+                ],
+                devices: [
+                    {deviceCategory: "mobile", activeUsers: 11},
+                    {deviceCategory: "desktop", activeUsers: 6},
+                ],
+                countries: [{country: "Iran", activeUsers: 14}, {country: "Germany", activeUsers: 3}],
+                by_minute: [],
+            };
+        }
+        if (method === "GET" && parts[1] === "ga4" && parts[2] === "report") {
+            requirePermission("analytics:read");
+            const totals = {
+                totalUsers: 8230, newUsers: 6110, sessions: 10240,
+                screenPageViews: 28410, engagementRate: 0.62, bounceRate: 0.38,
+                averageSessionDuration: 214, userEngagementDuration: 132,
+                eventCount: 51230, keyEvents: 318, engagedSessions: 6350,
+                sessionsPerUser: 1.24, screenPageViewsPerSession: 2.77,
+            };
+            const previous = Object.fromEntries(
+                Object.entries(totals).map(([k, v]) => [k, Math.round(v * 0.88 * 100) / 100]));
+            return {
+                configured: true, property_id: "123456789", days: demoDays,
+                start_date: demoTrend[0].date, end_date: demoTrend[demoTrend.length - 1].date,
+                compare: query.get("compare") !== "false",
+                totals, totals_previous: previous, trend: demoTrend,
+                sources: [
+                    {sessionSourceMedium: "google / organic", sessions: 5120, totalUsers: 4310, engagementRate: 0.66, keyEvents: 190},
+                    {sessionSourceMedium: "(direct) / (none)", sessions: 2890, totalUsers: 2310, engagementRate: 0.58, keyEvents: 84},
+                    {sessionSourceMedium: "telegram / referral", sessions: 1240, totalUsers: 980, engagementRate: 0.61, keyEvents: 31},
+                ],
+                campaigns: [{sessionCampaignName: "(organic)", sessions: 5120, keyEvents: 190}],
+                new_vs_returning: [
+                    {newVsReturning: "new", totalUsers: 6110, sessions: 6800, engagementRate: 0.59},
+                    {newVsReturning: "returning", totalUsers: 2120, sessions: 3440, engagementRate: 0.71},
+                ],
+                top_pages: [
+                    {pagePath: "/", screenPageViews: 12100, totalUsers: 6100, userEngagementDuration: 98},
+                    {pagePath: "/magazine", screenPageViews: 6420, totalUsers: 3980, userEngagementDuration: 121},
+                ],
+                landing_pages: [
+                    {landingPage: "/", sessions: 5980, engagementRate: 0.64, keyEvents: 210},
+                    {landingPage: "/magazine", sessions: 2610, engagementRate: 0.6, keyEvents: 64},
+                ],
+                exit_pages: [
+                    {pagePath: "/", exits: 4020, screenPageViews: 12100},
+                    {pagePath: "/magazine", exits: 2210, screenPageViews: 6420},
+                ],
+                events: [
+                    {eventName: "page_view", eventCount: 28410, keyEvents: 0, totalUsers: 8230},
+                    {eventName: "session_start", eventCount: 10240, keyEvents: 0, totalUsers: 8230},
+                    {eventName: "purchase", eventCount: 318, keyEvents: 318, totalUsers: 301},
+                ],
+                devices: [
+                    {deviceCategory: "mobile", totalUsers: 5410, sessions: 6420, engagementRate: 0.59},
+                    {deviceCategory: "desktop", totalUsers: 2620, sessions: 3560, engagementRate: 0.68},
+                    {deviceCategory: "tablet", totalUsers: 200, sessions: 260, engagementRate: 0.55},
+                ],
+                browsers: [
+                    {browser: "Chrome", totalUsers: 6120, sessions: 7610},
+                    {browser: "Safari", totalUsers: 1180, sessions: 1420},
+                ],
+                operating_systems: [
+                    {operatingSystem: "Android", totalUsers: 4980, sessions: 5890},
+                    {operatingSystem: "Windows", totalUsers: 2210, sessions: 3010},
+                    {operatingSystem: "iOS", totalUsers: 820, sessions: 1010},
+                ],
+                countries: [
+                    {country: "Iran", totalUsers: 7210, sessions: 8980, engagementRate: 0.63},
+                    {country: "Germany", totalUsers: 410, sessions: 520, engagementRate: 0.58},
+                ],
+                cities: [
+                    {city: "Tehran", totalUsers: 3980, sessions: 5010},
+                    {city: "Mashhad", totalUsers: 720, sessions: 890},
+                ],
+                demographics: [
+                    {userAgeBracket: "25-34", userGender: "male", totalUsers: 2410},
+                    {userAgeBracket: "25-34", userGender: "female", totalUsers: 1620},
+                    {userAgeBracket: "35-44", userGender: "male", totalUsers: 1310},
+                ],
+            };
+        }
+        if (method === "GET" && parts[1] === "gsc") {
+            requirePermission("analytics:read");
+            return {
+                configured: true, site_url: "https://example.com/",
+                rows: [
+                    {query: "whmcs module", clicks: 412, impressions: 5210, ctr: 0.079, position: 4.2},
+                    {query: "license manager", clicks: 268, impressions: 3980, ctr: 0.067, position: 5.8},
+                    {query: "ماژول whmcs", clicks: 190, impressions: 2410, ctr: 0.079, position: 3.9},
+                ],
+            };
+        }
+    }
+
+
     fail(404, `Demo API has no route ${method} ${path}`);
 }

@@ -20,6 +20,7 @@ from services.strip4 import strip_4byte_deep
 from utils.auth import verify_access_token
 from utils.permissions import user_has_permission
 from routers import (
+    analytics,
     audit_logs,
     auth,
     blacklist,
@@ -31,6 +32,7 @@ from routers import (
     firewall,
     languages,
     licenses,
+    magazine,
     network,
     news,
     notifications,
@@ -339,6 +341,51 @@ async def strip_4byte_middleware(request: Request, call_next):
                         request._body = json.dumps(cleaned).encode("utf-8")
     return await call_next(request)
 
+
+# Analytics crawler ingest (2026-12-16): the static HTML is served by
+# nginx, but crawlers DO reach the backend for /sitemap.xml,
+# /robots.txt and the public API — record those bot visits (path,
+# status, referrer, verified flag) for the آمار و سئو page. Human
+# pageviews arrive via the public beacon instead. Fail-open: any
+# analytics error is swallowed, the response is never touched.
+_ANALYTICS_CRAWLER_PATHS = ("/sitemap.xml", "/robots.txt")
+
+
+@app.middleware("http")
+async def analytics_crawler_middleware(request: Request, call_next):
+    response = await call_next(request)
+    try:
+        path = request.url.path
+        if request.method == "GET" and (
+            path in _ANALYTICS_CRAWLER_PATHS
+            or (
+                path.startswith("/api/public/")
+                and not path.startswith("/api/public/analytics")
+            )
+        ):
+            from services import analytics as analytics_service
+
+            user_agent = request.headers.get("user-agent", "")
+            if analytics_service.detect_bot(user_agent):
+                db = SessionLocal()
+                try:
+                    analytics_service.record_event(
+                        db,
+                        path=path,
+                        status=response.status_code,
+                        referrer=request.headers.get("referer"),
+                        user_agent=user_agent,
+                        ip=request.client.host if request.client else "",
+                        source="middleware",
+                        force=True,
+                    )
+                finally:
+                    db.close()
+    except Exception:  # noqa: BLE001 - analytics must never break a page
+        logger.exception("analytics crawler ingest failed (ignored)")
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
@@ -352,6 +399,19 @@ app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(captcha.router, prefix="/api/captcha", tags=["Captcha"])
 app.include_router(licenses.router, prefix="/api/licenses", tags=["Licenses"])
 app.include_router(public.router, prefix="/api/public", tags=["Public"])
+# Analytics + SEO (2026-12-16): admin reports under /api/analytics,
+# the public GA config + pageview beacon under /api/public/analytics.
+app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"])
+app.include_router(
+    analytics.public_router, prefix="/api/public/analytics",
+    tags=["Analytics Public"],
+)
+# Magazine (مجله, 2026-12-16): admin CRUD/moderation, public read +
+# engagement, and the SEO files at the site root (nginx proxies
+# /sitemap.xml and /robots.txt to the backend — see install.sh).
+app.include_router(magazine.router, prefix="/api/magazine", tags=["Magazine"])
+app.include_router(magazine.public_router, prefix="/api/public/magazine", tags=["Magazine Public"])
+app.include_router(magazine.seo_router, tags=["SEO"])
 app.include_router(products.router, prefix="/api/products", tags=["Products"])
 app.include_router(product_groups.router, prefix="/api/product-groups", tags=["Product Groups"])
 app.include_router(blacklist.router, prefix="/api/blacklist", tags=["Blacklist"])

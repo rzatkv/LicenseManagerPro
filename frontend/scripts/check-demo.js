@@ -29,6 +29,10 @@ const versionMatch = versionSrc.match(/APP_VERSION = "([^"]+)"/);
 const APP_VERSION_VALUE = versionMatch ? versionMatch[1] : "unknown";
 src = src.replace(/^import \{APP_VERSION\} from "\.\.\/version";.*$/m, `const APP_VERSION = ${JSON.stringify(APP_VERSION_VALUE)};`);
 src = src.replace(/^export \{DEMO_MODE\};.*$/m, "");
+// Magazine round: demoData imports the reading-time/preview helpers —
+// stub them here (the real ones live in src/utils/magazine.js).
+src = src.replace(/^import \{estimateReadingTime, renderMarkdownPreview\} from "\.\/magazine";.*$/m,
+  "const estimateReadingTime = (body, language) => { const words = String(body || '').split(/\\s+/).filter(Boolean).length; return {words, minutes: Math.max(1, Math.ceil(words / (language === 'en' ? 220 : 180)))}; }; const renderMarkdownPreview = (md) => String(md || '');");
 src = src.replace(/^export const /gm, "const ");
 src = src.replace(/^export async function /gm, "async function ");
 src = src.replace(/^export function /gm, "function ");
