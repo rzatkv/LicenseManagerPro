@@ -973,8 +973,14 @@ def _oauth_access_token(db: Session) -> str:
     except Exception:
         raise Ga4Error("upstream") from None
     if response.status_code != 200:
-        raise Ga4Error("oauth_refresh_failed")
-    return response.json()["access_token"]
+        raise Ga4Error("oauth_refresh_failed",
+                       **_google_error_details(response))
+    try:
+        token = response.json()["access_token"]
+    except Exception:
+        raise Ga4Error("oauth_refresh_failed",
+                       http_status=response.status_code) from None
+    return token
 
 
 def _google_token_with_method(db: Session, scope: str, sa_setting_key: str) -> tuple[str, str]:
@@ -1053,20 +1059,33 @@ def _google_access_token(service_account: dict, scope: str) -> str:
         f"{b64url(json.dumps(header).encode())}."
         f"{b64url(json.dumps(claims).encode())}"
     ).encode()
-    private_key = serialization.load_pem_private_key(
-        service_account["private_key"].encode(), password=None
-    )
-    signature = private_key.sign(
-        signing_input, padding.PKCS1v15(), hashes.SHA256()
-    )
+    try:
+        private_key = serialization.load_pem_private_key(
+            service_account["private_key"].encode(), password=None
+        )
+        signature = private_key.sign(
+            signing_input, padding.PKCS1v15(), hashes.SHA256()
+        )
+    except Exception:
+        raise Ga4Error("bad_key", auth_method="service_account") from None
     assertion = f"{signing_input.decode()}.{b64url(signature)}"
-    with httpx.Client(timeout=15, trust_env=False) as client:
-        response = client.post(GSC_TOKEN_URL, data={
-            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-            "assertion": assertion,
-        })
-        response.raise_for_status()
+    try:
+        with httpx.Client(timeout=15, trust_env=False) as client:
+            response = client.post(GSC_TOKEN_URL, data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                "assertion": assertion,
+            })
+    except Exception:
+        raise Ga4Error("upstream", auth_method="service_account") from None
+    if response.status_code != 200:
+        # Exact Google token error (invalid_grant etc.), sanitized.
+        raise Ga4Error("bad_key", auth_method="service_account",
+                       **_google_error_details(response))
+    try:
         return response.json()["access_token"]
+    except Exception:
+        raise Ga4Error("upstream", auth_method="service_account",
+                       http_status=response.status_code) from None
 
 
 def normalize_gsc_site_url(value: str) -> str:
@@ -1148,8 +1167,13 @@ def _fetch_gsc_sites(token: str, auth_method: str) -> list[dict]:
     if response.status_code != 200:
         _raise_google_error(response, auth_method,
                             invalid_code="gsc_site_not_found")
+    try:
+        payload = response.json() or {}
+    except Exception:
+        raise Ga4Error("upstream", auth_method=auth_method,
+                       http_status=response.status_code) from None
     sites = []
-    for entry in (response.json() or {}).get("siteEntry") or []:
+    for entry in payload.get("siteEntry") or []:
         site_url = str(entry.get("siteUrl") or "")
         if site_url:
             sites.append({
@@ -1190,6 +1214,14 @@ def _gsc_query(token: str, site_url: str, start, end):
             },
         )
 
+
+
+def _parse_gsc_response(response, auth_method: str) -> list[dict]:
+    try:
+        return parse_gsc_rows(response.json())
+    except Exception:
+        raise Ga4Error("upstream", auth_method=auth_method,
+                       http_status=getattr(response, "status_code", 0)) from None
 
 def gsc_report(db: Session, days: int = 28) -> dict:
     """Keyword report from Search Console. Failures raise Ga4Error
@@ -1273,7 +1305,7 @@ def gsc_report(db: Session, days: int = 28) -> dict:
         "auth_method": auth_method,
         "start_date": start.isoformat(),
         "end_date": end.isoformat(),
-        "rows": parse_gsc_rows(response.json()),
+        "rows": _parse_gsc_response(response, auth_method),
     }
 
 
@@ -1297,8 +1329,19 @@ GA4_ADMIN_API_BASE = "https://analyticsadmin.googleapis.com/v1beta"
 def _google_error_details(response) -> dict:
     """Sanitized Google error detail for diagnostics (no secrets)."""
     try:
-        error = (response.json() or {}).get("error") or {}
+        payload = response.json() or {}
+        error = payload.get("error") or {}
     except Exception:
+        payload, error = {}, {}
+    if isinstance(error, str):
+        # OAuth token endpoint shape: {"error": "invalid_grant",
+        # "error_description": "..."} — error is a string, and
+        # error.get(...) below used to AttributeError out of the
+        # handler into a plain-string 500 the UI rendered as bare
+        # «گزارش بارگذاری نشد» (2026-12-16).
+        error = {"status": error,
+                 "message": str(payload.get("error_description") or "")}
+    elif not isinstance(error, dict):
         error = {}
     reason = service = ""
     for detail in error.get("details") or []:

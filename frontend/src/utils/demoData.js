@@ -8539,6 +8539,22 @@ export async function mockRequest(method, endpoint, body) {
         }
         if (method === "GET" && parts[1] === "gsc") {
             requirePermission("analytics:read");
+            // Diagnostic probe hook (demo chunk only): setting
+            // localStorage lmp-demo-gsc-error=structured|string
+            // makes the tab render that error shape, proving the
+            // exact diagnostic reaches the page instead of the bare
+            // «گزارش بارگذاری نشد» (Reza, 2026-12-16).
+            const demoGscError = typeof localStorage !== "undefined"
+                && localStorage.getItem("lmp-demo-gsc-error");
+            if (demoGscError === "structured") {
+                fail(502, "Error: 502", {
+                    code: "upstream", http_status: 500,
+                    google_message: "unexpected RuntimeError",
+                });
+            }
+            if (demoGscError === "string") {
+                fail(500, "Internal server error", "Internal server error");
+            }
             return {
                 configured: true, site_url: "https://example.com/",
                 rows: [

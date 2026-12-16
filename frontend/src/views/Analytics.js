@@ -8,6 +8,7 @@ import {
     XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from "recharts";
 import {get, post, put, postForm} from "../utils/api";
+import {analyticsErrorText as errorText} from "../utils/analyticsError";
 import {useLanguage} from "../i18n";
 import {hasPermission} from "../utils/auth";
 import {DEMO_MODE} from "../config";
@@ -43,54 +44,6 @@ function delta(current, previous, lang) {
     const change = ((Number(current) - Number(previous)) / Math.abs(Number(previous))) * 100;
     const sign = change > 0 ? "+" : "";
     return `${sign}${num(change, lang, 1)}${lang === "fa" ? "٪" : "%"}`;
-}
-
-const ERROR_KEYS = {
-    not_configured: "analytics.errorNotConfigured",
-    missing_property_id: "analytics.errorMissingProperty",
-    missing_service_account_key: "analytics.errorMissingKey",
-    missing_both: "analytics.errorMissingBoth",
-    measurement_id_in_property_field: "analytics.errorMeasurementInProperty",
-    invalid_ga_measurement_id: "analytics.invalidGaId",
-    property_id_in_measurement_field: "analytics.propertyInMeasurementField",
-    invalid_gtm_container_id: "analytics.invalidGtmId",
-    invalid_ga4_property_id: "analytics.propertyNumericOnly",
-    invalid_gsc_site_url: "analytics.invalidGscSite",
-    invalid_service_account_json: "analytics.keyInvalidJson",
-    incomplete_service_account_json: "analytics.keyIncomplete",
-    bad_key: "analytics.errorBadKey",
-    permission: "analytics.errorPermission",
-    quota: "analytics.errorQuota",
-    invalid_property: "analytics.errorInvalidProperty",
-    api_not_enabled: "analytics.errorApiNotEnabled",
-    upstream: "analytics.errorUpstream",
-    oauth_not_configured: "analytics.errorOauthNotConfigured",
-    oauth_bad_state: "analytics.errorOauthBadState",
-    oauth_exchange_failed: "analytics.errorOauthExchange",
-    oauth_no_refresh: "analytics.errorOauthNoRefresh",
-    oauth_refresh_failed: "analytics.errorOauthRefresh",
-    oauth_bad_redirect: "analytics.errorOauthBadRedirect",
-    invalid_oauth_client_id: "analytics.invalidOauthClientId",
-    gsc_site_not_found: "analytics.errorGscSiteNotFound",
-    gsc_no_sites: "analytics.errorGscNoSites",
-    gsc_site_not_selected: "analytics.errorGscSiteNotSelected",
-};
-function errorText(err, t) {
-    const code = err && err.detail && err.detail.code;
-    let text;
-    if (code === "permission" && err.detail.auth_method === "oauth") {
-        text = t("analytics.errorPermissionOauth");
-    } else if (code === "permission" && err.detail.auth_method === "service_account") {
-        text = t("analytics.errorPermissionServiceAccount");
-    } else {
-        text = t(ERROR_KEYS[code] || "analytics.loadFailed");
-    }
-    const d = (err && err.detail) || {};
-    const detail = [d.http_status, d.google_status, d.google_reason,
-        d.google_service, d.google_message].filter(Boolean).join(" · ");
-    const sites = (d.available_sites || []).join("، ");
-    const suffix = [detail, sites].filter(Boolean).join(" — ");
-    return suffix ? `${text} (${suffix})` : text;
 }
 
 function StatCard({label, value, sub, deltaText}) {

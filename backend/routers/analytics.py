@@ -16,6 +16,7 @@ beacon + GA config) from main.py.
 - POST /api/analytics/purge          — analytics:settings.
 """
 import json
+import logging
 import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -32,7 +33,9 @@ from utils.permissions import require_permission
 from utils.rate_limit import _check, _key
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 public_router = APIRouter()
+logger = logging.getLogger(__name__)
 
 _GSC_SITE_URL_RE = re.compile(
     r"^(https?://[^\s/]+(/[^\s]*)?|sc-domain:[^\s/]+|"
@@ -339,6 +342,18 @@ def get_gsc(
         # status/message reaches the UI in fa/en — the old plain
         # string detail rendered as generic «گزارش بارگذاری نشد».
         raise _ga4_error_response(exc) from None
+    except Exception as exc:
+        # Reza 2026-12-16: tab still showed ONLY «گزارش بارگذاری
+        # نشد». Any non-Ga4Error escaped to the branded handler as
+        # a plain-string 500 detail, which the UI discarded. Never
+        # let that shape out of this endpoint again: log the real
+        # traceback server-side, return the structured contract
+        # with the exception class as the diagnostic (class name
+        # only — messages can carry secrets/URLs).
+        logger.exception("Search Console report failed unexpectedly")
+        raise _ga4_error_response(analytics_service.Ga4Error(
+            "upstream", http_status=500,
+            google_message=f"unexpected {type(exc).__name__}")) from None
 
 
 @router.get("/gsc/sites")
@@ -353,6 +368,11 @@ def get_gsc_sites(
         return analytics_service.list_gsc_sites(db)
     except analytics_service.Ga4Error as exc:
         raise _ga4_error_response(exc) from None
+    except Exception as exc:
+        logger.exception("Search Console sites list failed unexpectedly")
+        raise _ga4_error_response(analytics_service.Ga4Error(
+            "upstream", http_status=500,
+            google_message=f"unexpected {type(exc).__name__}")) from None
 
 
 class ClaritySettingsRequest(BaseModel):

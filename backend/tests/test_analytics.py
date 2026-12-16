@@ -956,3 +956,41 @@ def test_gsc_endpoint_structured_error_not_generic(client, admin_token, monkeypa
     assert detail["code"] == "gsc_site_not_found"
     assert detail["google_message"] == "exact google detail"
     assert detail["available_sites"] == ["sc-domain:mrwhmcs.ir"]
+
+
+def test_gsc_endpoint_unexpected_error_is_structured_not_generic(
+        client, admin_token, monkeypatch):
+    """Reza 2026-12-16: tab showed ONLY «گزارش بارگذاری نشد», no
+    detail. A non-Ga4Error used to escape as a plain-string 500
+    detail which the UI discarded. It must now come back in the
+    structured contract (exception class only, never its message)."""
+    def boom(db, days=28):
+        raise RuntimeError("secret-bearing message must not leak")
+    monkeypatch.setattr(svc, "gsc_report", boom)
+    resp = client.get("/api/analytics/gsc",
+                      headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert isinstance(detail, dict)
+    assert detail["code"] == "upstream"
+    assert detail["http_status"] == 500
+    assert detail["google_message"] == "unexpected RuntimeError"
+    assert "secret-bearing" not in resp.text
+
+
+def test_google_error_details_oauth_token_string_shape():
+    """Token endpoint errors are {"error": "invalid_grant", ...} —
+    parsing used to AttributeError into the generic 500."""
+    resp = _FakeGscResponse(400, {
+        "error": "invalid_grant",
+        "error_description": "Token has been expired or revoked."})
+    detail = svc._google_error_details(resp)
+    assert detail["google_status"] == "invalid_grant"
+    assert "expired or revoked" in detail["google_message"]
+    assert detail["http_status"] == 400
+    # Non-JSON / odd shapes never raise either.
+    class _Bad:
+        status_code = 502
+        def json(self):
+            raise ValueError("not json")
+    assert svc._google_error_details(_Bad())["http_status"] == 502
