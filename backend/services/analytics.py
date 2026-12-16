@@ -1666,3 +1666,103 @@ def google_trends_iran(force=False):
                     "error": "fetch_failed_stale_cache"}
         return {"geo": "IR", "items": [], "fetched_at": None, "cached": False,
                 "source": "google-trends-rss", "error": "fetch_failed"}
+
+
+_TRENDS_EXPLORE_CACHE = {}
+_TRENDS_RANGES = {"1d": "now 1-d", "7d": "now 7-d", "30d": "today 1-m",
+                  "90d": "today 3-m", "12m": "today 12-m", "5y": "today 5-y"}
+
+def _trends_json(opener, headers, path, params):
+    import urllib.parse, urllib.request
+    url = "https://trends.google.com" + path + "?" + urllib.parse.urlencode(params)
+    with opener.open(urllib.request.Request(url, headers=headers), timeout=20) as r:
+        text = r.read().decode("utf-8", "replace")
+    return json.loads(text[text.index("{"):])
+
+def google_trends_explore(keyword, range_key="7d", lang="fa"):
+    """Interest-over-time + region + related queries for one keyword in
+    Iran, via the same widget data the Trends Explore page draws.
+    Cached 30 min; Google may rate-limit (429) — fail soft."""
+    keyword = (keyword or "").strip()[:100]
+    if not keyword:
+        return {"keyword": "", "error": "empty_keyword", "timeline": [],
+                "regions": [], "related": [], "rising": []}
+    range_key = range_key if range_key in _TRENDS_RANGES else "7d"
+    lang = "en" if lang == "en" else "fa"
+    key = (keyword, range_key, lang)
+    now = time.time()
+    hit = _TRENDS_EXPLORE_CACHE.get(key)
+    if hit and now - hit[0] < 1800:
+        return {**hit[1], "cached": True}
+    import http.cookiejar, urllib.request
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+               "AppleWebKit/537.36 Chrome/131 Safari/537.36",
+               "Accept-Language": lang}
+    try:
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        if True:
+            opener.open(urllib.request.Request(
+                "https://trends.google.com/trending?geo=IR", headers=headers),
+                timeout=20).read()
+            req = {"comparisonItem": [{"keyword": keyword, "geo": "IR",
+                    "time": _TRENDS_RANGES[range_key]}],
+                   "category": 0, "property": ""}
+            explore = _trends_json(opener, headers, "/trends/api/explore",
+                {"hl": lang, "tz": "-210", "req": json.dumps(req, ensure_ascii=False)})
+            endpoints = {"TIMESERIES": "multiline", "GEO_MAP": "comparedgeo",
+                         "RELATED_QUERIES": "relatedsearches",
+                         "RELATED_TOPICS": "relatedsearches"}
+            timeline, regions, related, rising, topics = [], [], [], [], []
+            for w in explore.get("widgets", []):
+                ep = endpoints.get(w.get("id"))
+                if not ep:
+                    continue
+                try:
+                    d = _trends_json(opener, headers, f"/trends/api/widgetdata/{ep}",
+                        {"hl": lang, "tz": "-210",
+                         "req": json.dumps(w["request"], ensure_ascii=False),
+                         "token": w["token"]}).get("default", {})
+                except Exception:
+                    continue
+                if w["id"] == "TIMESERIES":
+                    timeline = [{"time": int(x.get("time", 0)),
+                                 "label": x.get("formattedAxisTime", ""),
+                                 "full": x.get("formattedTime", ""),
+                                 "value": (x.get("value") or [0])[0]}
+                                for x in d.get("timelineData", [])]
+                elif w["id"] == "GEO_MAP":
+                    regions = [{"name": x.get("geoName", ""),
+                                "value": (x.get("value") or [0])[0]}
+                               for x in d.get("geoMapData", [])
+                               if (x.get("hasData") or [False])[0]]
+                    regions.sort(key=lambda x: -x["value"])
+                else:
+                    lists = d.get("rankedList", [])
+                    def rows(i):
+                        if i >= len(lists):
+                            return []
+                        return [{"query": (k.get("query") or
+                                           (k.get("topic") or {}).get("title", "")),
+                                 "value": k.get("value", 0),
+                                 "formatted": k.get("formattedValue", "")}
+                                for k in lists[i].get("rankedKeyword", [])]
+                    if w["id"] == "RELATED_QUERIES":
+                        related, rising = rows(0), rows(1)
+                    else:
+                        topics = rows(0)
+        data = {"keyword": keyword, "geo": "IR", "range": range_key,
+                "timeline": timeline, "regions": regions[:15],
+                "related": related[:15], "rising": rising[:15],
+                "topics": topics[:15], "error": None,
+                "fetched_at": datetime.now(timezone.utc).isoformat()}
+        _TRENDS_EXPLORE_CACHE[key] = (now, data)
+        return {**data, "cached": False}
+    except Exception as exc:
+        logger.warning("google trends explore failed: %s", type(exc).__name__)
+        if hit:
+            return {**hit[1], "cached": True, "stale": True,
+                    "error": "fetch_failed_stale_cache"}
+        return {"keyword": keyword, "geo": "IR", "range": range_key,
+                "timeline": [], "regions": [], "related": [], "rising": [],
+                "topics": [], "error": "fetch_failed"}

@@ -8396,6 +8396,17 @@ export async function mockRequest(method, endpoint, body) {
             return {matomo_url: db.settings.matomo_url || "", matomo_site_id: db.settings.matomo_site_id || "",
                 matomo_token_configured: !!db.settings.matomo_token};
         }
+        if (method === "GET" && parts[1] === "trends" && parts[2] === "explore") {
+            requirePermission("analytics:read");
+            const kw = query.get("keyword") || "قیمت طلا";
+            const timeline = Array.from({length: 60}, (_, i) => ({
+                time: 1796824800 + i * 3600, label: `روز ${1 + Math.floor(i / 10)}`,
+                full: `روز ${1 + Math.floor(i / 10)}`, value: Math.round(45 + 35 * Math.sin(i / 7) + (i % 5) * 4)}));
+            return {keyword: kw, geo: "IR", range: "7d", timeline, error: null,
+                regions: [{name: "تهران", value: 100}, {name: "اصفهان", value: 82}, {name: "خراسان رضوی", value: 74}],
+                related: [{query: "قیمت امروز طلا", value: 100, formatted: "۱۰۰"}, {query: "قیمت لحظه طلا", value: 42, formatted: "۴۲"}],
+                rising: [{query: "قیمت طلا امروز", value: 900, formatted: "افزایش ناگهانی"}]};
+        }
         if (method === "GET" && parts[1] === "trends") {
             requirePermission("analytics:read");
             return {geo: "IR", cached: false, fetched_at: new Date().toISOString(), error: null,

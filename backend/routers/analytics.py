@@ -403,6 +403,11 @@ def get_trends(refresh: bool = False,
                _current_user: User = Depends(require_permission("analytics:read"))):
     return analytics_service.google_trends_iran(force=refresh)
 
+@router.get("/trends/explore")
+def get_trends_explore(keyword: str = "", range: str = "7d", lang: str = "fa",
+                       _current_user: User = Depends(require_permission("analytics:read"))):
+    return analytics_service.google_trends_explore(keyword, range, lang)
+
 @router.get("/matomo")
 def get_matomo(days: int = 28, db: Session = Depends(get_db),
                _u: User = Depends(require_permission("analytics:read"))):
