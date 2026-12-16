@@ -82,8 +82,8 @@
 .waf-stat-value { font-size: 30px; font-weight: 800; line-height: 1.3; }
 .waf-stat.danger .waf-stat-value { color: var(--danger); }
 .waf-delta { font-size: 12px; font-weight: 700; }
-.waf-delta.up { color: var(--danger); }
-.waf-delta.down { color: var(--success); }
+.waf-delta.good { color: var(--success); }
+.waf-delta.bad { color: var(--danger); }
 .waf-prev { color: var(--muted); font-size: 12px; }
 
 .waf-mini-chart { margin-top: 14px; }

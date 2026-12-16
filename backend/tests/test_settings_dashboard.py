@@ -103,7 +103,7 @@ def test_dashboard_summary(client, auth_headers):
     )
     response = client.get("/api/dashboard/summary", headers=auth_headers)
     assert response.status_code == 200
-    assert response.json() == {"usersCount": 1, "productsCount": 1}
+    assert response.json() == {"usersCount": 1, "productsCount": 1, "customersCount": 0, "ordersCount": 0, "activeServicesCount": 0, "pendingTicketsCount": 0}
 
 
 def test_system_info_and_check_updates(client, auth_headers):

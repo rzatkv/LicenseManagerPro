@@ -534,6 +534,10 @@ class SystemSettingResponse(BaseModel):
 class DashboardSummaryResponse(BaseModel):
     usersCount: int
     productsCount: int
+    customersCount: int = 0
+    ordersCount: int = 0
+    activeServicesCount: int = 0
+    pendingTicketsCount: int = 0
 
 
 

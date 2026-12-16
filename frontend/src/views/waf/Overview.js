@@ -26,7 +26,7 @@ function toTs(time) {
     return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
 }
 
-function Delta({current, prev, prevLabel, t, lang}) {
+function Delta({current, prev, prevLabel, t, lang, goodWhenUp = false}) {
     const cur = Number(current) || 0;
     const old = Number(prev) || 0;
     if (old === 0) {
@@ -34,9 +34,12 @@ function Delta({current, prev, prevLabel, t, lang}) {
     }
     const pct = ((cur - old) / old) * 100;
     const up = pct > 0;
+    // Requests: more is good (green up / red down). Malicious requests keep
+    // the original polarity: more is bad (red up / green down).
+    const good = goodWhenUp ? up : !up;
     return (
         <div>
-            <span className={`waf-delta ${up ? "up" : "down"}`}>
+            <span className={`waf-delta ${up ? "up" : "down"} ${good ? "good" : "bad"}`}>
                 {up ? "▲" : "▼"} {Math.abs(pct).toLocaleString(localeFor(lang), {maximumFractionDigits: 2})}%
             </span>{" "}
             <span className="waf-prev">{prevLabel} {fmtNum(old, lang)}</span>
@@ -199,7 +202,7 @@ export default function Overview() {
                                         <div className="waf-stat-label">{t("waf.requests")}</div>
                                         <div className="waf-stat-value">{fmtNum(data.requests, lang)}</div>
                                         <Delta current={data.requests} prev={data.requests_prev}
-                                            prevLabel={prevLabel} t={t} lang={lang} />
+                                            prevLabel={prevLabel} t={t} lang={lang} goodWhenUp />
                                     </div>
                                     <div className="waf-stat danger">
                                         <div className="waf-stat-label">{t("waf.maliciousRequests")}</div>

@@ -2287,6 +2287,10 @@ export async function mockRequest(method, endpoint, body) {
         return {
             usersCount: db.users.length,
             productsCount: db.products.length,
+            customersCount: (db.customers || []).length,
+            ordersCount: (db.orders || []).length,
+            activeServicesCount: (db.customerServices || []).filter((s) => s.status === "active").length,
+            pendingTicketsCount: (db.tickets || []).filter((t) => ["open", "in_progress"].includes(t.status)).length,
         };
     }
     if (method === "GET" && barePath === "/dashboard/webhook-stats") {

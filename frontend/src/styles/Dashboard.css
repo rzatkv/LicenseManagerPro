@@ -661,3 +661,86 @@ button.btn-icon svg { flex: 0 0 auto; width: 16px; height: 16px; }
 .widget-size-l .action-btn { padding: 14px 24px; font-size: 16px; }
 .widget-size-s .highlights-slider { padding-top: 0; }
 .widget-size-l .highlights-slider { padding: 20px 8px 0; }
+
+/* 2026-12-16 neat dashboard grid (Reza, WHMCS screenshot): ONE row of
+   four equal stat cards on desktop, then a clean two-column widget
+   grid with equal-height rows. The old grid was ragged three ways:
+   align-items:start + grid-auto-flow:dense backfilled holes out of
+   order, >=1440px switched to three columns while M spanned two of
+   them, and the summary auto-fit left the two remaining cards huge.
+   Now: stat cards 4-across (>=1024px) / 2-across below, widgets
+   2-across (>=1024px) / 1 column below, S and M both half-width
+   (they still differ by chart height / inner spacing), L full row,
+   every card in a row stretched to the same height, headers
+   start-aligned with actions at the end (WHMCS order), one radius
+   (20px), one gap (16px), one padding rhythm. */
+.dashboard-container { padding: 4px 0 8px; }
+.dashboard-header { margin-bottom: 16px; }
+.section-head { margin-bottom: 12px; }
+.dashboard-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+    margin: 0;
+}
+@media (min-width: 1024px) {
+    .dashboard-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.summary-box-link { display: flex; height: 100%; border-radius: 20px; }
+.summary-box {
+    flex: 1;
+    height: 100%;
+    min-height: 104px;
+    border-radius: 20px;
+    padding: 18px;
+    box-sizing: border-box;
+}
+.summary-text h2 { line-height: 1.5; overflow-wrap: break-word; }
+.summary-text p { margin-top: 2px; }
+.charts-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    margin: 16px 0 0;
+    align-items: stretch;
+    grid-auto-flow: row;
+}
+@media (min-width: 1024px) {
+    .charts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .widget-size-m { grid-column: span 1; }
+}
+@media (min-width: 1440px) {
+    .charts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.dashboard-widget, .dashboard-block { height: 100%; box-sizing: border-box; }
+.dashboard-widget.widget-collapsed, .dashboard-block.widget-collapsed { height: auto; align-self: start; }
+.dashboard-widget .chart-card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+.dashboard-block .block-body { flex: 1; min-height: 0; }
+.dashboard-block .block-body > .news-list,
+.dashboard-block .block-body > .table-wrap { flex: 1; min-height: 0; }
+.dashboard-block .highlights-slider { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.chart-card, .dashboard-block { border-radius: 20px; padding: 18px; }
+/* Headers: title at the inline start, actions at the inline end —
+   every widget header lines up on the same two edges. */
+.block-head, .chart-card h3.chart-title-with-action, .service-status-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 32px;
+    margin-bottom: 14px;
+}
+.block-head-title { grid-column: 1; justify-self: start; text-align: start; }
+.block-head-actions { grid-column: 2; }
+.chart-card h3.chart-title-with-action .chart-title-text { grid-column: 1; justify-self: start; }
+.chart-card h3.chart-title-with-action .chart-title-action { grid-column: 2; }
+.chart-card h3 { justify-content: flex-start; text-align: start; }
+.chart-title-label { text-align: start; }
+.service-status-header h3 { grid-column: 1; justify-content: flex-start; text-align: start; }
+.service-status-actions { grid-column: 2; }
+@media (max-width: 640px) {
+    .dashboard-summary { gap: 12px; }
+    .summary-box { min-height: 92px; padding: 14px; }
+    .charts-row { gap: 12px; margin-top: 12px; }
+    .chart-card, .dashboard-block { padding: 14px; }
+}
+.summary-caption { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.summary-deco { inset-inline-end: 2px; }
+.news-item-title { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.news-item-body { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

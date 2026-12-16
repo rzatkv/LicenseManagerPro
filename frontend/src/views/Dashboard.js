@@ -16,14 +16,15 @@ import {
     Users, UserPlus, Package,
     Sparkles, Zap, MessageSquare, Settings as SettingsIcon, SlidersHorizontal,
     GripVertical, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Check, X, BookOpen,
-    Newspaper, ExternalLink, LayoutDashboard,
+    Newspaper, ExternalLink, LayoutDashboard, ShoppingCart, Ticket,
 } from "lucide-react";
 import {DEMO_MODE} from "../config";
 import {APP_VERSION} from "../version";
 import {get, put} from "../utils/api";
 import {getCurrentUser} from "../utils/auth";
 import {refreshCurrentUser} from "../utils/auth";
-import {formatDateInSystem, formatDateTimeInSystem, formatDayShortInSystem} from "../utils/format";
+import {formatDateInSystem, formatDateTimeInSystem, formatDayShortInSystem, formatNumber} from "../utils/format";
+import {localizeDigits} from "../utils/calendar";
 import {useCalendarSystem} from "../calendarSystem";
 import {useLanguage} from "../i18n";
 import {useToast} from "../components/Toast";
@@ -81,7 +82,7 @@ function ChartTitle({icon, title, action}) {
 /** Webhook delivery stats widget (v2.3, Recharts line variant v3.0.4):
  * overall success rate + a row per event; the "line" type draws the
  * per-event success rate as a line chart instead of bars. */
-function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, action}) {
+function WebhookStatsWidget({stats, title, t, lang, size = "M", type = "bar", icon, action}) {
     const height = WEBHOOK_HEIGHT[size] || 150;
     if (!stats) return (
         <div className="chart-card">
@@ -90,31 +91,37 @@ function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, ac
         </div>
     );
     const events = Object.entries(stats.by_event || {}).sort((a, b) => b[1].total - a[1].total);
+    const pctText = (v) => lang === "fa" ? `${formatNumber(v, lang)}٪` : `${formatNumber(v, lang)}%`;
+    const eventLabel = (event) => {
+        const key = String(event).replace(/^license\./, "");
+        const label = t(`dashboard.webhookEvent.${key}`);
+        return label === `dashboard.webhookEvent.${key}` ? t("dashboard.webhookEvent.unknown") : label;
+    };
     const lineData = events.map(([event, e]) => ({
-        event: event.replace(/^license\./, ""),
+        event: eventLabel(event),
         pct: e.total ? Math.round((100 * e.success) / e.total) : 100,
     }));
     return (
         <div className="chart-card">
             <ChartTitle icon={icon} title={title} action={action} />
             <div className="webhook-rate">
-                <span className="webhook-rate-value">{stats.success_rate}%</span>
+                <span className="webhook-rate-value">{pctText(stats.success_rate)}</span>
                 <span className="webhook-rate-label">{t("dashboard.webhookSuccessRate")}</span>
             </div>
             <p className="webhook-totals">
-                <Check size={12} /> {stats.success}
+                <Check size={12} /> {formatNumber(stats.success, lang)} {t("dashboard.webhookSuccess")}
                 {" · "}
-                <X size={12} /> {stats.failed}
+                <X size={12} /> {formatNumber(stats.failed, lang)} {t("dashboard.webhookFailed")}
                 {" · "}
-                {stats.total} total
+                {formatNumber(stats.total, lang)} {t("dashboard.webhookTotal")}
             </p>
             {type === "line" ? (
                 <ResponsiveContainer width="100%" height={height}>
                     <RLineChart data={lineData} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
                         <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                         <XAxis dataKey="event" interval={0} tickLine={false} axisLine={false} tick={{fontSize: 9, fill: "var(--muted)"}} />
-                        <YAxis domain={[0, 100]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                        <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => [`${v}%`, t("dashboard.webhookSuccessRate")]} />
+                        <YAxis domain={[0, 100]} width={36} tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={(v) => pctText(v)} />
+                        <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => [pctText(v), t("dashboard.webhookSuccessRate")]} />
                         <Line type="monotone" dataKey="pct" stroke="var(--accent)" strokeWidth={2} dot={{r: 3, fill: "var(--accent)"}} />
                     </RLineChart>
                 </ResponsiveContainer>
@@ -122,9 +129,9 @@ function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, ac
                 <ResponsiveContainer width="100%" height={height}>
                     <RBarChart data={lineData} layout="vertical" margin={{top: 4, right: 12, bottom: 4, left: 4}}>
                         <XAxis type="number" domain={[0, 100]} hide />
-                        <YAxis type="category" dataKey="event" width={110} tickLine={false} axisLine={false}
+                        <YAxis type="category" dataKey="event" width={150} tickLine={false} axisLine={false}
                             tick={{fontSize: 10, fill: "var(--text)"}} />
-                        <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => [`${v}%`, t("dashboard.webhookSuccessRate")]} />
+                        <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => [pctText(v), t("dashboard.webhookSuccessRate")]} />
                         <Bar dataKey="pct" radius={[0, 4, 4, 0]}>
                             {lineData.map((d) => (
                                 <Cell key={d.event} fill={d.pct >= 90 ? "var(--success)" : d.pct >= 70 ? "var(--accent)" : "var(--danger)"} />
@@ -139,7 +146,7 @@ function WebhookStatsWidget({stats, title, t, size = "M", type = "bar", icon, ac
 
 /** Sending activity chart (v3.0, Recharts v3.0.4): per-day sent (green)
  * + failed (red) bars / lines / areas for one channel (or all). */
-function SendingChart({series, title, t, size = "M", type = "bar", icon, action}) {
+function SendingChart({series, title, t, lang, size = "M", type = "bar", icon, action}) {
     const height = CHART_HEIGHT[size] || 200;
     const total = series.reduce((a, d) => a + d.sent + d.failed, 0);
     const interval = Math.max(0, Math.ceil(series.length / 7) - 1);
@@ -152,9 +159,9 @@ function SendingChart({series, title, t, size = "M", type = "bar", icon, action}
                         <RLineChart data={series} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
                             <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                             <XAxis dataKey="date" interval={interval} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => d.slice(5)} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} />
+                                tickFormatter={(d) => localizeDigits(String(d).slice(5), lang)} />
+                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={36} tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={(v) => formatNumber(v, lang)} />
+                            <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, name) => [formatNumber(v, lang), name]} labelFormatter={(d) => localizeDigits(d, lang)} />
                             <Line type="monotone" dataKey="sent" name={t("dashboard.sendingSent")} stroke="var(--success)" strokeWidth={2} dot={false} />
                             <Line type="monotone" dataKey="failed" name={t("dashboard.sendingFailed")} stroke="var(--danger)" strokeWidth={2} dot={false} />
                         </RLineChart>
@@ -172,9 +179,9 @@ function SendingChart({series, title, t, size = "M", type = "bar", icon, action}
                             </defs>
                             <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                             <XAxis dataKey="date" interval={interval} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => d.slice(5)} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} />
+                                tickFormatter={(d) => localizeDigits(String(d).slice(5), lang)} />
+                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={36} tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={(v) => formatNumber(v, lang)} />
+                            <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, name) => [formatNumber(v, lang), name]} labelFormatter={(d) => localizeDigits(d, lang)} />
                             <Area type="monotone" dataKey="sent" name={t("dashboard.sendingSent")} stroke="var(--success)" strokeWidth={2} fill="url(#sending-sent-fill)" dot={false} />
                             <Area type="monotone" dataKey="failed" name={t("dashboard.sendingFailed")} stroke="var(--danger)" strokeWidth={2} fill="url(#sending-failed-fill)" dot={false} />
                         </RAreaChart>
@@ -182,9 +189,9 @@ function SendingChart({series, title, t, size = "M", type = "bar", icon, action}
                         <RBarChart data={series} margin={{top: 8, right: 8, bottom: 4, left: 0}}>
                             <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                             <XAxis dataKey="date" interval={interval} tickLine={false} axisLine={false} tick={AXIS_TICK}
-                                tickFormatter={(d) => d.slice(5)} />
-                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={28} tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                            <Tooltip contentStyle={TOOLTIP_STYLE} />
+                                tickFormatter={(d) => localizeDigits(String(d).slice(5), lang)} />
+                            <YAxis allowDecimals={false} domain={[0, "dataMax"]} width={36} tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={(v) => formatNumber(v, lang)} />
+                            <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, name) => [formatNumber(v, lang), name]} labelFormatter={(d) => localizeDigits(d, lang)} />
                             <Bar dataKey="sent" name={t("dashboard.sendingSent")} fill="var(--success)" radius={[3, 3, 0, 0]} maxBarSize={14} />
                             <Bar dataKey="failed" name={t("dashboard.sendingFailed")} fill="var(--danger)" radius={[3, 3, 0, 0]} maxBarSize={14} />
                         </RBarChart>
@@ -225,7 +232,7 @@ const DEFAULT_SECTION_SIZES = {summary: "normal", actions: "normal", highlights:
 // recentLicenses default L = full row; recentApiKeys/recentUsers M),
 // the highlights slider and quick actions read best full-width (L),
 // news M. The user can change any of them in Customize.
-const DEFAULT_BLOCK_SIZES = {webhooks: "M", services: "L", sending: "L", actions: "L", highlights: "L", news: "M", recentUsers: "M"};
+const DEFAULT_BLOCK_SIZES = {webhooks: "M", services: "M", sending: "M", actions: "M", highlights: "M", news: "M", recentUsers: "L"};
 // v3.0.4: Grafana-style chart types per widget (Recharts supports them
 // all). Services is status cards, not a chart — no type switcher there.
 const CHART_TYPES = {
@@ -330,8 +337,10 @@ const WIDGET_ICONS = {
     sending: <Send size={16} />,
 };
 const SUMMARY_ICONS = [
+    <ShoppingCart key="orders" size={20} />,
+    <Ticket key="tickets" size={20} />,
+    <Users key="customers" size={20} />,
     <Package key="products" size={20} />,
-    <Users key="users" size={20} />,
 ];
 const SECTION_ICONS = {
     recentUsers: <Users size={16} />,
@@ -1257,7 +1266,7 @@ function Dashboard() {
                         aria-pressed={layout.ranges[rangeKey] === d}
                         onClick={() => setLayout((prev) => ({...prev, ranges: {...prev.ranges, [rangeKey]: d}}))}
                     >
-                        {d} {t(unitKey)}
+                        {formatNumber(d, lang)} {t(unitKey)}
                     </button>
                 ))}
             </div>
@@ -1285,7 +1294,7 @@ function Dashboard() {
                 {blockControls(id)}
                 {id === "webhooks" && (
                     <>
-                        <WebhookStatsWidget stats={webhookStats} title={t("dashboard.webhookStats")} t={t} size={size} type={chartType} icon={WIDGET_ICONS.webhooks} action={headerAction} />
+                        <WebhookStatsWidget stats={webhookStats} title={t("dashboard.webhookStats")} t={t} lang={lang} size={size} type={chartType} icon={WIDGET_ICONS.webhooks} action={headerAction} />
                         <div className="widget-controls-card">
                         {typeControl("webhooks")}
                         </div>
@@ -1319,8 +1328,8 @@ function Dashboard() {
                                     {(serviceStatus || []).map((s) => (
                                         <li key={s.key} className="service-status-row">
                                             <span className="service-status-dot" style={{background: statusDot(s.status)}} />
-                                            <span className="service-status-label">{s.label}</span>
-                                            <span className="service-status-detail">{s.detail || ""}</span>
+                                            <span className="service-status-label">{t(`dashboard.serviceLabel.${s.key}`) === `dashboard.serviceLabel.${s.key}` ? s.label : t(`dashboard.serviceLabel.${s.key}`)}</span>
+                                            <span className="service-status-detail">{serviceDetail(s)}</span>
                                             <span className="service-status-state">{t(`dashboard.serviceStatus.${s.status}`)}</span>
                                         </li>
                                     ))}
@@ -1350,7 +1359,7 @@ function Dashboard() {
                                             {Number(smsBalance.credit).toLocaleString(lang === "fa" ? "fa-IR" : "en-US")}
                                             {" "}
                                             <span className="sms-balance-unit">{t("dashboard.smsBalanceUnit")}</span>
-                                            {smsBalance.demo ? <span className="demo-badge">demo</span> : null}
+                                            {smsBalance.demo ? <span className="demo-badge">{t("dashboard.demoBadge")}</span> : null}
                                         </p>
                                         <p className="sms-balance-meta">
                                             {smsBalance.checked_at
@@ -1395,8 +1404,9 @@ function Dashboard() {
                             <>
                                 <SendingChart
                                     series={(sendingStats && sendingStats[sendingChannel]) || []}
-                                    title={`${t(`dashboard.sendingChannel.${sendingChannel}`)} · ${layout.ranges.sending} ${t("common.days")}`}
+                                    title={`${t(`dashboard.sendingChannel.${sendingChannel}`)} · ${formatNumber(layout.ranges.sending, lang)} ${t("common.days")}`}
                                     t={t}
+                                    lang={lang}
                                     size={size}
                                     type={chartType}
                                     icon={WIDGET_ICONS.sending}
@@ -1414,7 +1424,7 @@ function Dashboard() {
                                             aria-pressed={layout.ranges.sending === d}
                                             onClick={() => setLayout((prev) => ({...prev, ranges: {...prev.ranges, sending: d}}))}
                                         >
-                                            {d} {t("common.days")}
+                                            {formatNumber(d, lang)} {t("common.days")}
                                         </button>
                                     ))}
                                 </div>
@@ -1465,7 +1475,7 @@ function Dashboard() {
                     <span className="block-head-title">
                         <span className="chart-title-icon">{iconFor[id]}</span>
                         <span className="chart-title-label" title={blockTitle(id)}>{blockTitle(id)}</span>
-                        {count !== undefined && <span className="count-badge" data-count-badge={id}>{count}</span>}
+                        {count !== undefined && <span className="count-badge" data-count-badge={id}>{formatNumber(count, lang)}</span>}
                     </span>
                     <span className="block-head-actions">
                         {refreshBtnFor(id)}
@@ -1496,7 +1506,7 @@ function Dashboard() {
                         </div>
                         <div className="slider-dots">
                             {slides.map((_, i) => (
-                                <button key={i} className={`slider-dot${i === slide ? " active" : ""}`} aria-label={`${t("dashboard.slide")} ${i + 1}`} onClick={() => setSlide(i)} />
+                                <button key={i} className={`slider-dot${i === slide ? " active" : ""}`} aria-label={`${t("dashboard.slide")} ${formatNumber(i + 1, lang)}`} onClick={() => setSlide(i)} />
                             ))}
                         </div>
                     </div>
@@ -1538,7 +1548,7 @@ function Dashboard() {
                             <tbody>{recentUsers.map((user) => (
                                 <tr key={user.id}>
                                     <td><span className="user-cell"><span className="user-avatar">{userInitials(user)}</span><span className="user-email">{user.email}</span></span></td>
-                                    <td><span className={`role-chip role-${user.role}`}>{user.role}</span></td>
+                                    <td><span className={`role-chip role-${user.role}`}>{t(`roles.${user.role}`) === `roles.${user.role}` ? user.role : t(`roles.${user.role}`)}</span></td>
                                 </tr>
                             ))}</tbody>
                         </table>
@@ -1553,10 +1563,45 @@ function Dashboard() {
         );
     };
 
+    // Backend/demo service details are English strings; in fa only a
+    // mapped Persian detail is shown, never the raw English.
+    const serviceDetail = (s) => {
+        const raw = String(s.detail || "");
+        if (lang !== "fa" || !raw) return raw;
+        const credit = raw.match(/credit ([\d,]+)/i);
+        if (credit) return `${t("dashboard.serviceDetail.credit")}: ${localizeDigits(credit[1], lang)}`;
+        const host = raw.match(/Connected to (\S+)/i);
+        if (host) return `${t("dashboard.serviceDetail.connectedTo")} ${host[1]}`;
+        if (/^@/.test(raw)) return raw;
+        const http = raw.match(/HTTP (\d+)/i);
+        if (http) return `${t("dashboard.serviceDetail.httpError")} ${localizeDigits(http[1], lang)}`;
+        const known = [
+            [/Could not reach the SMS/i, "dashboard.serviceDetail.smsUnreachable"],
+            [/No target chat/i, "dashboard.serviceDetail.noTargetChat"],
+            [/Telegram rejected/i, "dashboard.serviceDetail.telegramAuth"],
+            [/Could not reach Telegram/i, "dashboard.serviceDetail.telegramUnreachable"],
+            [/Could not reach GitHub/i, "dashboard.serviceDetail.githubUnreachable"],
+            [/Query answered/i, "dashboard.serviceDetail.queryAnswered"],
+            [/Could not reach the database/i, "dashboard.serviceDetail.dbUnreachable"],
+            [/No SMTP host/i, "dashboard.serviceDetail.noSmtp"],
+            [/SMTP login rejected/i, "dashboard.serviceDetail.smtpAuth"],
+            [/Could not reach the SMTP/i, "dashboard.serviceDetail.smtpUnreachable"],
+            [/No SMS provider|SMS provider not configured/i, "dashboard.serviceDetail.noSms"],
+            [/API key missing/i, "dashboard.serviceDetail.smsKeyMissing"],
+            [/rejected the API key/i, "dashboard.serviceDetail.smsAuth"],
+            [/reachable/i, "dashboard.serviceDetail.reachable"],
+            [/Bot OK/i, "dashboard.serviceDetail.botOk"],
+            [/No bot token/i, "dashboard.serviceDetail.noBotToken"],
+            [/rate.?limit/i, "dashboard.serviceDetail.rateLimited"],
+        ];
+        for (const [re, key] of known) if (re.test(raw)) return t(key);
+        return "";
+    };
+
     const countdownText = () => {
         const m = Math.floor(serviceCountdown / 60);
         const s = serviceCountdown % 60;
-        return `${m}:${String(s).padStart(2, "0")}`;
+        return localizeDigits(`${m}:${String(s).padStart(2, "0")}`, lang);
     };
 
     const statusDot = (status) => ({
@@ -1611,13 +1656,15 @@ function Dashboard() {
             </div>
             <div className={`dashboard-summary ${sectionDensityClass("summary")}`}>
                 {[
-                    {label: t("nav.products"), value: summary.productsCount, variant: "violet", to: "/admin/products", card: "products"},
-                    {label: t("dashboard.users"), value: summary.usersCount, variant: "blue", to: "/admin/users", card: "users"},
+                    {label: t("dashboard.orders"), value: summary.ordersCount ?? 0, variant: "green", to: "/admin/orders", card: "orders"},
+                    {label: t("nav.tickets"), caption: t("orders.status.pending"), value: summary.pendingTicketsCount ?? 0, variant: "blue", to: "/admin/tickets", card: "tickets"},
+                    {label: t("nav.customers"), value: summary.customersCount ?? 0, variant: "rose", to: "/admin/customers", card: "customers"},
+                    {label: t("nav.products"), caption: t("dashboard.activeServices"), value: summary.activeServicesCount ?? 0, variant: "violet", to: "/admin/products", card: "products"},
                 ].map((box, i) => (
-                    <Link key={box.label} href={box.to} className="summary-box-link" data-summary-card={box.card} aria-label={`${box.label}: ${box.value}`}>
+                    <Link key={box.label} href={box.to} className="summary-box-link" data-summary-card={box.card} aria-label={`${box.label}: ${Number(box.value || 0).toLocaleString(lang === "fa" ? "fa-IR" : "en-US")}`}>
                         <motion.div className={`summary-box glass-card summary-box--${box.variant}`} {...cardMotion(i * 0.07)}>
                             <span className="summary-icon">{SUMMARY_ICONS[i]}</span>
-                            <span className="summary-text"><h2>{box.label}</h2><p>{box.value}</p></span>
+                            <span className="summary-text"><h2>{box.label}</h2><p>{Number(box.value || 0).toLocaleString(lang === "fa" ? "fa-IR" : "en-US")}</p>{box.caption && <span className="summary-caption">{box.caption}</span>}</span>
                             <span className="summary-deco" aria-hidden="true">{SUMMARY_ICONS[i]}</span>
                         </motion.div>
                     </Link>

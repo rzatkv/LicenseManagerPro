@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Product, User, WebhookDelivery
+from models import Customer, CustomerService, Order, Product, Ticket, User, WebhookDelivery
 from schemas import DashboardSummaryResponse, WebhookStatsResponse
 from utils.permissions import require_permission
 
@@ -23,6 +23,14 @@ def get_summary(
     return {
         "usersCount": db.query(User).count(),
         "productsCount": db.query(Product).count(),
+        "customersCount": db.query(Customer).count(),
+        "ordersCount": db.query(Order).count(),
+        "activeServicesCount": db.query(CustomerService).filter(
+            CustomerService.status == "active"
+        ).count(),
+        "pendingTicketsCount": db.query(Ticket).filter(
+            Ticket.status.in_(("open", "in_progress"))
+        ).count(),
     }
 
 
