@@ -47,6 +47,17 @@ function delta(current, previous, lang) {
 
 const ERROR_KEYS = {
     not_configured: "analytics.errorNotConfigured",
+    missing_property_id: "analytics.errorMissingProperty",
+    missing_service_account_key: "analytics.errorMissingKey",
+    missing_both: "analytics.errorMissingBoth",
+    measurement_id_in_property_field: "analytics.errorMeasurementInProperty",
+    invalid_ga_measurement_id: "analytics.invalidGaId",
+    property_id_in_measurement_field: "analytics.propertyInMeasurementField",
+    invalid_gtm_container_id: "analytics.invalidGtmId",
+    invalid_ga4_property_id: "analytics.propertyNumericOnly",
+    invalid_gsc_site_url: "analytics.invalidGscSite",
+    invalid_service_account_json: "analytics.keyInvalidJson",
+    incomplete_service_account_json: "analytics.keyIncomplete",
     bad_key: "analytics.errorBadKey",
     permission: "analytics.errorPermission",
     quota: "analytics.errorQuota",
@@ -113,7 +124,8 @@ export function AnalyticsSettingsForm({onSaved}) {
     const {toast} = useToast();
     const [cfg, setCfg] = useState(null);
     const [form, setForm] = useState({
-        ga_measurement_id: "", ga_consent_enabled: true, ga_ip_anonymize: true,
+        ga_measurement_id: "", gtm_container_id: "",
+        ga_consent_enabled: true, ga_ip_anonymize: true,
         ai_bot_block_enabled: true,
         retention_days: "90", ga4_property_id: "", gsc_site_url: "",
         ga4_key: "", gsc_key: "",
@@ -123,11 +135,19 @@ export function AnalyticsSettingsForm({onSaved}) {
     const ga4FileRef = useRef(null);
     const gscFileRef = useRef(null);
 
-    const apply = useCallback((data) => {
+    const apply = useCallback((data, preserveForm = false) => {
         setCfg(data);
+        if (preserveForm) {
+            // Key upload/clear must NOT wipe unsaved typed fields
+            // (property ID typed, then key uploaded, then the typed
+            // ID vanished — the «وارد کردم کد رو» bug).
+            setForm((prev) => ({...prev, ga4_key: "", gsc_key: ""}));
+            return;
+        }
         setForm((prev) => ({
             ...prev,
             ga_measurement_id: data.ga_measurement_id || "",
+            gtm_container_id: data.gtm_container_id || "",
             ga_consent_enabled: !!data.ga_consent_enabled,
             ga_ip_anonymize: !!data.ga_ip_anonymize,
             ai_bot_block_enabled: data.ai_bot_block_enabled !== false,
@@ -142,11 +162,52 @@ export function AnalyticsSettingsForm({onSaved}) {
         get("/analytics/settings").then(apply).catch(() => setCfg({}));
     }, [apply]);
 
+    // Inline validation, shared by save + test. Returns a
+    // translation key or null. G- in the numeric property field is
+    // NOT blocked here: the backend moves it to the measurement ID
+    // and warns, so nothing the admin typed is lost.
+    const validationError = () => {
+        const ga = form.ga_measurement_id.trim().toUpperCase();
+        if (ga && !/^G-[A-Z0-9]{4,20}$/.test(ga)) {
+            return /^\d{4,20}$/.test(ga)
+                ? "analytics.propertyInMeasurementField"
+                : "analytics.invalidGaId";
+        }
+        const gtm = form.gtm_container_id.trim().toUpperCase();
+        if (gtm && !/^GTM-[A-Z0-9]{4,20}$/.test(gtm)) {
+            return "analytics.invalidGtmId";
+        }
+        const prop = form.ga4_property_id.trim();
+        if (prop && !/^G-[A-Z0-9]{4,20}$/i.test(prop)
+            && !/^(properties\/)?\d{4,20}$/.test(prop)) {
+            return "analytics.propertyNumericOnly";
+        }
+        for (const keyText of [form.ga4_key, form.gsc_key]) {
+            if (!keyText.trim()) continue;
+            try {
+                const parsed = JSON.parse(keyText);
+                if (!parsed || parsed.type !== "service_account"
+                    || !parsed.client_email || !parsed.private_key) {
+                    return "analytics.keyIncomplete";
+                }
+            } catch (e) {
+                return "analytics.keyInvalidJson";
+            }
+        }
+        return null;
+    };
+
     const save = async () => {
+        const invalid = validationError();
+        if (invalid) {
+            toast.error(t(invalid));
+            return null;
+        }
         setSaving(true);
         try {
             const payload = {
                 ga_measurement_id: form.ga_measurement_id.trim(),
+                gtm_container_id: form.gtm_container_id.trim(),
                 ga_consent_enabled: form.ga_consent_enabled,
                 ga_ip_anonymize: form.ga_ip_anonymize,
                 ai_bot_block_enabled: form.ai_bot_block_enabled,
@@ -156,11 +217,20 @@ export function AnalyticsSettingsForm({onSaved}) {
             };
             if (form.ga4_key.trim()) payload.ga4_service_account_json = form.ga4_key.trim();
             if (form.gsc_key.trim()) payload.gsc_service_account_json = form.gsc_key.trim();
-            apply(await put("/analytics/settings", payload));
-            toast.success(t("analytics.saved"));
+            const saved = await put("/analytics/settings", payload);
+            apply(saved);
+            if (saved && (saved.warnings || []).includes("measurement_id_moved")) {
+                toast.error(t("analytics.measurementMoved"));
+            } else {
+                toast.success(t("analytics.saved"));
+            }
             if (onSaved) onSaved();
+            return saved;
         } catch (err) {
-            toast.error((err && err.message) || t("analytics.saveFailed"));
+            toast.error(errorText(err, t) !== t("analytics.loadFailed")
+                ? errorText(err, t)
+                : ((err && err.message) || t("analytics.saveFailed")));
+            return null;
         } finally {
             setSaving(false);
         }
@@ -174,11 +244,11 @@ export function AnalyticsSettingsForm({onSaved}) {
                 const text = await file.text();
                 apply(await put("/analytics/settings", {
                     [kind === "ga4" ? "ga4_service_account_json" : "gsc_service_account_json"]: text,
-                }));
+                }), true);
             } else {
                 const data = new FormData();
                 data.append("file", file);
-                apply(await postForm(`/analytics/settings/${kind}-key`, data));
+                apply(await postForm(`/analytics/settings/${kind}-key`, data), true);
             }
             toast.success(t("analytics.saved"));
         } catch (err) {
@@ -190,7 +260,7 @@ export function AnalyticsSettingsForm({onSaved}) {
         try {
             apply(await put("/analytics/settings", {
                 [kind === "ga4" ? "ga4_service_account_json" : "gsc_service_account_json"]: "__CLEAR__",
-            }));
+            }), true);
             toast.success(t("analytics.saved"));
         } catch (err) {
             toast.error((err && err.message) || t("analytics.saveFailed"));
@@ -198,6 +268,10 @@ export function AnalyticsSettingsForm({onSaved}) {
     };
 
     const testConnection = async () => {
+        // Save the form first: testing unsaved typed values against
+        // the stored (empty) settings was the «وارد کردم کد رو» bug.
+        const saved = await save();
+        if (!saved) return;
         setTesting(true);
         try {
             const result = await post("/analytics/ga4/test", {});
@@ -219,13 +293,34 @@ export function AnalyticsSettingsForm({onSaved}) {
     };
 
     if (!cfg) return <p className="analytics-empty">{t("analytics.loading")}</p>;
-    const field = (label, hint, control) => (
+    const field = (label, hint, control, error) => (
         <label className="analytics-field">
             <span>{label}</span>
             {control}
+            {error && <small className="analytics-field-error" role="alert">{error}</small>}
             {hint && <small>{hint}</small>}
         </label>
     );
+    // Wizard + test readiness from what is typed OR already saved.
+    const gaTyped = form.ga_measurement_id.trim().toUpperCase();
+    const gtmTyped = form.gtm_container_id.trim().toUpperCase();
+    const propTyped = form.ga4_property_id.trim();
+    const propIsMeasurement = /^G-[A-Z0-9]{4,20}$/i.test(propTyped);
+    const propReady = /^(properties\/)?\d{4,20}$/.test(propTyped)
+        || !!(cfg.ga4_setup && cfg.ga4_setup.property_id);
+    const keyReady = !!cfg.ga4_configured || !!form.ga4_key.trim();
+    const testMissing = !propReady && !keyReady
+        ? "analytics.testMissingBoth"
+        : !propReady ? "analytics.testMissingProperty"
+        : !keyReady ? "analytics.testMissingKey" : null;
+    const wizardSteps = [
+        [t("analytics.setupStep1"), /^G-[A-Z0-9]{4,20}$/.test(gaTyped)],
+        [t("analytics.setupStep2"), /^GTM-[A-Z0-9]{4,20}$/.test(gtmTyped)],
+        [t("analytics.setupStep3"), propReady],
+        [t("analytics.setupStep4"), keyReady],
+        [t("analytics.setupStep5"), keyReady && !!cfg.ga4_key_masked],
+        [t("analytics.setupStep6"), propReady && keyReady],
+    ];
     const keyBlock = (kind, configured, masked, value, setValue, fileRef) => (
         <div className="analytics-keyblock">
             <p className="analytics-keystatus">
@@ -257,9 +352,38 @@ export function AnalyticsSettingsForm({onSaved}) {
 
     return (
         <div className="analytics-settings">
+            <section className="analytics-wizard" aria-label={t("analytics.setupTitle")}>
+                <h3>{t("analytics.setupTitle")}</h3>
+                <ol>
+                    {wizardSteps.map(([text, done], i) => (
+                        <li key={i} className={done ? "done" : ""}>
+                            <span className="analytics-wizard-num">
+                                {done ? "✓" : num(i + 1, lang)}
+                            </span>
+                            <span>{text}</span>
+                        </li>
+                    ))}
+                </ol>
+            </section>
             {field(t("analytics.gaId"), t("analytics.gaIdHint"),
                 <input dir="ltr" value={form.ga_measurement_id} placeholder="G-XXXXXXXXXX"
-                    onChange={(e) => setForm({...form, ga_measurement_id: e.target.value})} />)}
+                    aria-invalid={!!gaTyped && !/^G-[A-Z0-9]{4,20}$/.test(gaTyped)}
+                    onChange={(e) => setForm({...form, ga_measurement_id: e.target.value})} />,
+                gaTyped && !/^G-[A-Z0-9]{4,20}$/.test(gaTyped)
+                    ? t(/^\d{4,20}$/.test(gaTyped)
+                        ? "analytics.propertyInMeasurementField"
+                        : "analytics.invalidGaId")
+                    : null)}
+            {field(t("analytics.gtmId"), t("analytics.gtmIdHint"),
+                <input dir="ltr" value={form.gtm_container_id} placeholder="GTM-XXXXXXX"
+                    aria-invalid={!!gtmTyped && !/^GTM-[A-Z0-9]{4,20}$/.test(gtmTyped)}
+                    onChange={(e) => setForm({...form, gtm_container_id: e.target.value})} />,
+                gtmTyped && !/^GTM-[A-Z0-9]{4,20}$/.test(gtmTyped)
+                    ? t("analytics.invalidGtmId") : null)}
+            {/^GTM-[A-Z0-9]{4,20}$/.test(form.gtm_container_id.trim().toUpperCase())
+                && /^G-[A-Z0-9]{4,20}$/.test(form.ga_measurement_id.trim().toUpperCase()) && (
+                <p className="analytics-note">{t("analytics.gtmDoubleCountNote")}</p>
+            )}
             <div className="analytics-toggle-row">
                 <span>{t("analytics.gaConsent")}</span>
                 <ToggleSwitch checked={form.ga_consent_enabled}
@@ -281,7 +405,12 @@ export function AnalyticsSettingsForm({onSaved}) {
                     onChange={(e) => setForm({...form, retention_days: e.target.value})} />)}
             {field(t("analytics.ga4Property"), t("analytics.ga4PropertyHint"),
                 <input dir="ltr" inputMode="numeric" value={form.ga4_property_id}
-                    onChange={(e) => setForm({...form, ga4_property_id: e.target.value})} />)}
+                    aria-invalid={!!propTyped && !propReady && !propIsMeasurement}
+                    onChange={(e) => setForm({...form, ga4_property_id: e.target.value})} />,
+                propIsMeasurement
+                    ? t("analytics.errorMeasurementInProperty")
+                    : propTyped && !/^(properties\/)?\d{4,20}$/.test(propTyped)
+                        ? t("analytics.propertyNumericOnly") : null)}
             {field(t("analytics.ga4Key"), null,
                 keyBlock("ga4", cfg.ga4_configured, cfg.ga4_key_masked,
                     form.ga4_key, (v) => setForm({...form, ga4_key: v}), ga4FileRef))}
@@ -292,11 +421,18 @@ export function AnalyticsSettingsForm({onSaved}) {
                 keyBlock("gsc", cfg.gsc_configured, cfg.gsc_key_masked,
                     form.gsc_key, (v) => setForm({...form, gsc_key: v}), gscFileRef))}
             <p className="analytics-note">{t("analytics.oauthNote")}</p>
+            {testMissing && (
+                <p className="analytics-note analytics-field-error" role="alert">
+                    {t(testMissing)}
+                </p>
+            )}
             <div className="analytics-actions">
                 <button type="button" className="analytics-btn primary" disabled={saving} onClick={save}>
                     {t("common.save")}
                 </button>
-                <button type="button" className="analytics-btn" disabled={testing} onClick={testConnection}>
+                <button type="button" className="analytics-btn"
+                    disabled={testing || saving || !!testMissing}
+                    onClick={testConnection}>
                     {t("analytics.testConnection")}
                 </button>
                 <button type="button" className="analytics-btn" onClick={purge}>

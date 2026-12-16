@@ -27,6 +27,7 @@ import {
 import ThemeToggle from "../components/ThemeToggle";
 import LanguageMenu from "../components/LanguageMenu";
 import AnalyticsGate from "../components/AnalyticsGate";
+import {pushDataLayer} from "../utils/ga";
 import "../styles/Magazine.css";
 
 export function useBrandingShell() {
@@ -554,11 +555,27 @@ export function MagazineArticlePage() {
     useEffect(() => {
         if (!article || viewedRef.current === article.slug) return;
         viewedRef.current = article.slug;
+        // GTM may still be loading (config fetch race): retry briefly,
+        // then give up — pre-consent events are never queued.
+        const fireArticleEvent = () => pushDataLayer("magazine_article", {
+            article_id: article.id,
+            article_slug: article.slug,
+            category_slug: (article.category && article.category.slug) || undefined,
+        });
+        let articleTimer = null;
+        if (!fireArticleEvent()) {
+            let tries = 0;
+            articleTimer = setInterval(() => {
+                tries += 1;
+                if (fireArticleEvent() || tries >= 10) clearInterval(articleTimer);
+            }, 500);
+        }
         post(`/public/magazine/articles/${encodeURIComponent(article.slug)}/view`,
              {visitor_id: visitorId()})
             .then((data) => setEngage((prev) => prev
                 ? {...prev, view_count: data.view_count} : prev))
             .catch(() => {});
+        return () => { if (articleTimer) clearInterval(articleTimer); };
     }, [article]);
 
     useEffect(() => {

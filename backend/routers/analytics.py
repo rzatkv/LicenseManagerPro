@@ -45,6 +45,7 @@ class CollectRequest(BaseModel):
 
 class AnalyticsSettingsRequest(BaseModel):
     ga_measurement_id: str | None = Field(default=None, max_length=32)
+    gtm_container_id: str | None = Field(default=None, max_length=32)
     ga_consent_enabled: bool | None = None
     ga_ip_anonymize: bool | None = None
     retention_days: int | None = Field(default=None, ge=1, le=3650)
@@ -107,13 +108,16 @@ def get_settings(
     return analytics_service.analytics_config(db)
 
 
-def _validate_gsc_json(raw: str) -> str:
+def _validate_gsc_json(raw: str, field: str = "ga4_service_account_json") -> str:
+    """Parse a pasted/uploaded service-account key. Errors carry a
+    stable code + the exact field, so the UI can name what is wrong
+    in fa/en instead of a generic English string."""
     try:
         parsed = json.loads(raw)
     except ValueError:
         raise HTTPException(
             status_code=400,
-            detail="gsc_service_account_json must be valid JSON",
+            detail={"code": "invalid_service_account_json", "field": field},
         ) from None
     if (
         not isinstance(parsed, dict)
@@ -123,7 +127,7 @@ def _validate_gsc_json(raw: str) -> str:
     ):
         raise HTTPException(
             status_code=400,
-            detail="gsc_service_account_json must be a Google service-account key",
+            detail={"code": "incomplete_service_account_json", "field": field},
         )
     return json.dumps(parsed)
 
@@ -134,14 +138,61 @@ def put_settings(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("analytics:settings")),
 ):
-    changed: list[str] = []
+    # 1) Validate everything first; write nothing on any error.
+    updates: list[tuple[str, str]] = []
+    warnings: list[str] = []
+    ga_id = None
     if payload.ga_measurement_id is not None:
         ga_id = payload.ga_measurement_id.strip().upper()
         if ga_id and not analytics_service.GA_MEASUREMENT_ID_RE.match(ga_id):
-            raise HTTPException(
-                status_code=400,
-                detail="ga_measurement_id must look like G-XXXXXXXXXX",
-            )
+            # Numeric ID typed into the G- field: guide, don't lose it.
+            code = ("property_id_in_measurement_field"
+                    if analytics_service.normalize_ga4_property_id(ga_id)
+                    else "invalid_ga_measurement_id")
+            raise HTTPException(status_code=400, detail={
+                "code": code, "field": "ga_measurement_id"})
+    if payload.gtm_container_id is not None:
+        gtm_id = payload.gtm_container_id.strip().upper()
+        if gtm_id and not analytics_service.GTM_CONTAINER_ID_RE.match(gtm_id):
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_gtm_container_id",
+                "field": "gtm_container_id"})
+        updates.append(("gtm_container_id", gtm_id))
+    if payload.gsc_site_url is not None:
+        site_url = payload.gsc_site_url.strip()
+        if site_url and not _GSC_SITE_URL_RE.match(site_url):
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_gsc_site_url", "field": "gsc_site_url"})
+        updates.append(("gsc_site_url", site_url))
+    property_id = None
+    if payload.ga4_property_id is not None:
+        raw_id = payload.ga4_property_id.strip()
+        if analytics_service.GA_MEASUREMENT_ID_RE.match(raw_id.upper()):
+            # Classic mix-up: G- measurement ID in the numeric property
+            # field. Move it to the measurement-ID setting (when that
+            # is empty) and keep the stored property ID untouched;
+            # the UI warns and the wizard still shows property missing.
+            if not ga_id:
+                ga_id = raw_id.upper()
+            warnings.append("measurement_id_moved")
+        elif raw_id and not analytics_service.normalize_ga4_property_id(raw_id):
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_ga4_property_id",
+                "field": "ga4_property_id"})
+        else:
+            property_id = analytics_service.normalize_ga4_property_id(raw_id)
+    key_updates: list[tuple[str, str]] = []
+    for field in ("gsc_service_account_json", "ga4_service_account_json"):
+        raw_value = getattr(payload, field)
+        if raw_value:
+            raw = raw_value.strip()
+            key_updates.append((field, "" if raw == "__CLEAR__" else
+                                analytics_service.encrypt_secret(
+                                    _validate_gsc_json(raw, field))))
+
+    # 2) All valid: apply.
+    changed: list[str] = []
+    if ga_id is not None:
         update_setting(db, "ga_measurement_id", ga_id)
         changed.append("ga_measurement_id")
     if payload.ga_consent_enabled is not None:
@@ -155,41 +206,15 @@ def put_settings(
     if payload.retention_days is not None:
         update_setting(db, "analytics_retention_days", str(payload.retention_days))
         changed.append("analytics_retention_days")
-    if payload.gsc_site_url is not None:
-        site_url = payload.gsc_site_url.strip()
-        if site_url and not _GSC_SITE_URL_RE.match(site_url):
-            raise HTTPException(
-                status_code=400,
-                detail="gsc_site_url must be https://example.com/ or sc-domain:example.com",
-            )
-        update_setting(db, "gsc_site_url", site_url)
-        changed.append("gsc_site_url")
-    if payload.gsc_service_account_json:
-        raw = payload.gsc_service_account_json.strip()
-        if raw == "__CLEAR__":
-            update_setting(db, "gsc_service_account_json", "")
-        else:
-            update_setting(db, "gsc_service_account_json",
-                           analytics_service.encrypt_secret(_validate_gsc_json(raw)))
-        changed.append("gsc_service_account_json")
-    if payload.ga4_property_id is not None:
-        raw_id = payload.ga4_property_id.strip()
-        normalized = analytics_service.normalize_ga4_property_id(raw_id)
-        if raw_id and not normalized:
-            raise HTTPException(
-                status_code=400,
-                detail="ga4_property_id must be the numeric GA4 property ID",
-            )
-        update_setting(db, "ga4_property_id", normalized)
+    for key, value in updates:
+        update_setting(db, key, value)
+        changed.append(key)
+    if property_id is not None:
+        update_setting(db, "ga4_property_id", property_id)
         changed.append("ga4_property_id")
-    if payload.ga4_service_account_json:
-        raw = payload.ga4_service_account_json.strip()
-        if raw == "__CLEAR__":
-            update_setting(db, "ga4_service_account_json", "")
-        else:
-            update_setting(db, "ga4_service_account_json",
-                           analytics_service.encrypt_secret(_validate_gsc_json(raw)))
-        changed.append("ga4_service_account_json")
+    for key, value in key_updates:
+        update_setting(db, key, value)
+        changed.append(key)
     if payload.ai_bot_block_enabled is not None:
         update_setting(db, "ai_bot_block_enabled",
                        "on" if payload.ai_bot_block_enabled else "off")
@@ -206,7 +231,10 @@ def put_settings(
     # Audit the KEYS only — never the secret value.
     log_audit(db, current_user.email, "setting.update", "setting",
               "analytics", {"changed": changed})
-    return analytics_service.analytics_config(db)
+    result = analytics_service.analytics_config(db)
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 @router.post("/settings/gsc-key")
@@ -226,7 +254,7 @@ async def upload_gsc_key(
             status_code=400, detail="key file must be UTF-8 JSON"
         ) from None
     update_setting(db, "gsc_service_account_json",
-                   analytics_service.encrypt_secret(_validate_gsc_json(raw)))
+                   analytics_service.encrypt_secret(_validate_gsc_json(raw, "gsc_service_account_json")))
     log_audit(db, current_user.email, "setting.update", "setting",
               "analytics", {"changed": ["gsc_service_account_json"]})
     return analytics_service.analytics_config(db)
@@ -285,8 +313,11 @@ def purge(
 
 def _ga4_error_response(exc: analytics_service.Ga4Error):
     """Stable code the UI renders in fa/en; no Google body echoed."""
-    status = 409 if exc.code == "not_configured" else 502
-    return HTTPException(status_code=status, detail={"code": exc.code})
+    setup_codes = {"missing_property_id", "missing_service_account_key",
+                   "missing_both", "measurement_id_in_property_field"}
+    status = 409 if exc.code in setup_codes else 502
+    return HTTPException(status_code=status, detail={
+        "code": exc.code, "missing": exc.missing})
 
 
 @router.get("/ga4/report")
@@ -299,8 +330,9 @@ def get_ga4_report(
     try:
         return analytics_service.ga4_report(db, days=days, compare=compare)
     except analytics_service.Ga4Error as exc:
-        if exc.code == "not_configured":
-            return {"configured": False}
+        if exc.missing:
+            return {"configured": False, "code": exc.code,
+                    "missing": exc.missing}
         raise _ga4_error_response(exc) from None
 
 
@@ -312,8 +344,9 @@ def get_ga4_realtime(
     try:
         return analytics_service.ga4_realtime(db)
     except analytics_service.Ga4Error as exc:
-        if exc.code == "not_configured":
-            return {"configured": False}
+        if exc.missing:
+            return {"configured": False, "code": exc.code,
+                    "missing": exc.missing}
         raise _ga4_error_response(exc) from None
 
 

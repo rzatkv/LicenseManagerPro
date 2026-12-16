@@ -24,6 +24,7 @@ import {applySeo, fmt, num} from "../utils/magazine";
 import {applyBranding, resolveLogoUrl, resolveSiteName, readBrandingCache, writeBrandingCache, brandingPayloadToCache} from "../utils/branding";
 import ThemeToggle from "../components/ThemeToggle";
 import AnalyticsGate from "../components/AnalyticsGate";
+import {pushDataLayer} from "../utils/ga";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
@@ -229,7 +230,12 @@ function Landing() {
             {product.description && <p className="cl-product-desc"><bdi>{product.description}</bdi></p>}
             <div className="cl-product-foot">
                 {priceLine(product)}
-                <a className="cl-product-cta" href="#contact">
+                <a className="cl-product-cta" href="#contact"
+                    onClick={() => pushDataLayer("product_view", {
+                        product_id: product.id,
+                        product_name: product.name,
+                        product_slug: product.slug || undefined,
+                    })}>
                     {t("landing.consultCta")} <Arrow size={15} aria-hidden="true" />
                 </a>
             </div>
@@ -295,40 +301,53 @@ function Landing() {
                 onPointerDown={onDragStart}
                 onPointerUp={onDragEnd}
             >
-                <HeroScene slide={slide} rtl={rtl} />
-                <div className="cl-hero-slides">
-                    {SLIDES.map((item, i) => (
-                        <div key={item.id}
-                             className={`cl-hero-slide${i === slide ? " is-active" : ""}`}
-                             aria-hidden={i !== slide}>
-                            <div className="cl-wrap">
-                                <h1>{t(`landing.slide${i + 1}Title`)}</h1>
-                                <p>{t(`landing.slide${i + 1}Desc`)}</p>
-                                <a className="cl-btn" href={item.cta} tabIndex={i === slide ? 0 : -1}>
-                                    {t(`landing.slide${i + 1}Cta`)} <Arrow size={16} aria-hidden="true" />
-                                </a>
-                            </div>
+                {/* Two columns: text at inline-start, the 3D scene in
+                    its own clipped stage opposite — the canvas can
+                    never sit under or over the copy (Reza, 2026-12-16:
+                    «نماهای سه بعدی در وسط هستند بعضی جاها زیر نوشته
+                    هم میرن که نباید برن»). Mobile stacks text above
+                    the stage. Arrows + dots live in the text column's
+                    flow, clear of both. */}
+                <div className="cl-hero-grid">
+                    <div className="cl-hero-text">
+                        <div className="cl-hero-slides">
+                            {SLIDES.map((item, i) => (
+                                <div key={item.id}
+                                     className={`cl-hero-slide${i === slide ? " is-active" : ""}`}
+                                     aria-hidden={i !== slide}>
+                                    <h1>{t(`landing.slide${i + 1}Title`)}</h1>
+                                    <p>{t(`landing.slide${i + 1}Desc`)}</p>
+                                    <a className="cl-btn" href={item.cta} tabIndex={i === slide ? 0 : -1}>
+                                        {t(`landing.slide${i + 1}Cta`)} <Arrow size={16} aria-hidden="true" />
+                                    </a>
+                                </div>
+                            ))}
                         </div>
-                    ))}
-                </div>
-                <button type="button" className="cl-hero-arrow cl-hero-arrow--prev"
-                        aria-label={t("landing.heroPrev")} onClick={() => goTo(slide - 1)}>
-                    {rtl ? <ArrowRight size={24} strokeWidth={2.75} /> : <ArrowLeft size={24} strokeWidth={2.75} />}
-                </button>
-                <button type="button" className="cl-hero-arrow cl-hero-arrow--next"
-                        aria-label={t("landing.heroNext")} onClick={() => goTo(slide + 1)}>
-                    {rtl ? <ArrowLeft size={24} strokeWidth={2.75} /> : <ArrowRight size={24} strokeWidth={2.75} />}
-                </button>
-                <div className="cl-hero-dots">
-                    {SLIDES.map((item, i) => (
-                        <button
-                            key={item.id} type="button"
-                            className={i === slide ? "is-active" : ""}
-                            aria-label={`${t("landing.heroGoTo")} ${formatAmount(i + 1, lang)}`}
-                            aria-current={i === slide}
-                            onClick={() => goTo(i)}
-                        />
-                    ))}
+                        <div className="cl-hero-controls">
+                            <button type="button" className="cl-hero-arrow cl-hero-arrow--prev"
+                                    aria-label={t("landing.heroPrev")} onClick={() => goTo(slide - 1)}>
+                                {rtl ? <ArrowRight size={24} strokeWidth={2.75} /> : <ArrowLeft size={24} strokeWidth={2.75} />}
+                            </button>
+                            <div className="cl-hero-dots">
+                                {SLIDES.map((item, i) => (
+                                    <button
+                                        key={item.id} type="button"
+                                        className={i === slide ? "is-active" : ""}
+                                        aria-label={`${t("landing.heroGoTo")} ${formatAmount(i + 1, lang)}`}
+                                        aria-current={i === slide}
+                                        onClick={() => goTo(i)}
+                                    />
+                                ))}
+                            </div>
+                            <button type="button" className="cl-hero-arrow cl-hero-arrow--next"
+                                    aria-label={t("landing.heroNext")} onClick={() => goTo(slide + 1)}>
+                                {rtl ? <ArrowLeft size={24} strokeWidth={2.75} /> : <ArrowRight size={24} strokeWidth={2.75} />}
+                            </button>
+                        </div>
+                    </div>
+                    <div className="cl-hero-stage">
+                        <HeroScene slide={slide} rtl={rtl} />
+                    </div>
                 </div>
             </section>
 
@@ -547,7 +566,14 @@ function Landing() {
                             return items.map((n) => (
                                 <div className={`cl-faq-item${openFaq === n ? " is-open" : ""}`} key={n}>
                                     <button type="button" aria-expanded={openFaq === n}
-                                            onClick={() => setOpenFaq(openFaq === n ? 0 : n)}>
+                                            onClick={() => {
+                                                if (openFaq !== n) {
+                                                    pushDataLayer("faq_open", {
+                                                        faq_id: n, faq_category: cats[n],
+                                                    });
+                                                }
+                                                setOpenFaq(openFaq === n ? 0 : n);
+                                            }}>
                                         <span className="cl-faq-q">
                                             <span className="cl-faq-num">{formatAmount(n, lang)}</span>
                                             {t(`landing.faq${n}Q`)}

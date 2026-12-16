@@ -1,14 +1,24 @@
 "use client";
-// GA4 gating logic (analytics round): pure helpers so the injection
-// rules are unit-tested — gtag.js loads ONLY on public pages, ONLY
-// with a valid measurement ID, and ONLY after consent when the
-// consent banner is enabled. No ID = nothing injected, ever.
+// GA4 + Google Tag Manager gating logic: pure helpers so the
+// injection rules are unit-tested — gtag.js / gtm.js load ONLY on
+// public pages, ONLY with a valid ID, and ONLY after consent when
+// the consent banner is enabled. No ID = nothing injected, ever.
+// Double-count guard: when a GTM container is set, direct GA is NOT
+// loaded (GA is assumed to run inside GTM); GTM alone loads, GA
+// alone loads directly as before.
 
 export const GA_CONSENT_KEY = "lmp-ga-consent";
 export const GA_ID_RE = /^G-[A-Z0-9]{4,20}$/;
+export const GTM_ID_RE = /^GTM-[A-Z0-9]{4,20}$/;
+
+const normalizeId = (id) => String(id || "").trim().toUpperCase();
 
 export function isValidGaId(id) {
-    return GA_ID_RE.test(String(id || "").trim().toUpperCase());
+    return GA_ID_RE.test(normalizeId(id));
+}
+
+export function isValidGtmId(id) {
+    return GTM_ID_RE.test(normalizeId(id));
 }
 
 export function isPublicPath(pathname) {
@@ -16,17 +26,28 @@ export function isPublicPath(pathname) {
     return path === "/" || path === "/magazine" || path.startsWith("/magazine/");
 }
 
-/** config: {ga_measurement_id, consent_enabled, ip_anonymize}
- *  consent: "accepted" | "declined" | null */
+/** config: {ga_measurement_id, gtm_container_id, consent_enabled,
+ *  ip_anonymize}  consent: "accepted" | "declined" | null */
 export function shouldLoadGa(config, consent, pathname) {
     if (!config || !isValidGaId(config.ga_measurement_id)) return false;
+    // GTM present: GA runs through the container, never direct too.
+    if (isValidGtmId(config.gtm_container_id)) return false;
+    if (!isPublicPath(pathname)) return false;
+    if (config.consent_enabled && consent !== "accepted") return false;
+    return true;
+}
+
+export function shouldLoadGtm(config, consent, pathname) {
+    if (!config || !isValidGtmId(config.gtm_container_id)) return false;
     if (!isPublicPath(pathname)) return false;
     if (config.consent_enabled && consent !== "accepted") return false;
     return true;
 }
 
 export function shouldShowConsent(config, consent, pathname) {
-    if (!config || !isValidGaId(config.ga_measurement_id)) return false;
+    if (!config) return false;
+    if (!isValidGaId(config.ga_measurement_id)
+        && !isValidGtmId(config.gtm_container_id)) return false;
     if (!isPublicPath(pathname)) return false;
     return !!config.consent_enabled && consent !== "accepted" && consent !== "declined";
 }
@@ -46,15 +67,76 @@ export function storeConsent(value) {
     } catch (e) { /* storage unavailable: banner may reappear */ }
 }
 
+// --- Consent Mode ---------------------------------------------------
+// Before any tag loads (banner enabled, not yet accepted) the default
+// is denied; accepting pushes the granted update, declining keeps
+// denied. Creating dataLayer/gtag here loads nothing from Google —
+// the script itself stays gated by shouldLoadGa/shouldLoadGtm.
+
+let consentDefaultPushed = false;
+
+function ensureDataLayer() {
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = window.gtag || function gtag() { window.dataLayer.push(arguments); };
+    return window.dataLayer;
+}
+
+export function pushConsentDefaultDenied() {
+    if (typeof window === "undefined" || consentDefaultPushed) return false;
+    consentDefaultPushed = true;
+    ensureDataLayer();
+    window.gtag("consent", "default", {
+        ad_storage: "denied",
+        analytics_storage: "denied",
+        ad_user_data: "denied",
+        ad_personalization: "denied",
+    });
+    return true;
+}
+
+export function updateConsent(granted) {
+    if (typeof window === "undefined") return false;
+    pushConsentDefaultDenied();
+    const value = granted ? "granted" : "denied";
+    window.gtag("consent", "update", {
+        ad_storage: value,
+        analytics_storage: value,
+        ad_user_data: value,
+        ad_personalization: value,
+    });
+    return true;
+}
+
+// --- Loading --------------------------------------------------------
+
 let gaLoadedFor = null;
+let gtmLoadedFor = null;
+
+export function isTaggingLoaded() {
+    return !!(gaLoadedFor || gtmLoadedFor);
+}
+
+/** Push a dataLayer event — only once a tag actually loaded, so
+ *  pre-consent interactions are never queued for later delivery. */
+export function pushDataLayer(event, params) {
+    if (typeof window === "undefined" || !isTaggingLoaded()) return false;
+    if (!event || !Array.isArray(window.dataLayer)) return false;
+    window.dataLayer.push({event, ...(params || {})});
+    return true;
+}
 
 /** Inject gtag.js exactly once per measurement ID. */
 export function loadGa(config) {
-    const id = String(config.ga_measurement_id || "").trim().toUpperCase();
+    const id = normalizeId(config && config.ga_measurement_id);
     if (!isValidGaId(id) || gaLoadedFor === id) return false;
+    // Double-count guard also at load time, not only in the gate.
+    if (isValidGtmId(config.gtm_container_id)) return false;
     gaLoadedFor = id;
-    window.dataLayer = window.dataLayer || [];
-    window.gtag = window.gtag || function gtag() { window.dataLayer.push(arguments); };
+    ensureDataLayer();
+    if (config.consent_enabled) {
+        pushConsentDefaultDenied();
+        updateConsent(true);
+    }
     window.gtag("js", new Date());
     window.gtag("config", id, {
         anonymize_ip: config.ip_anonymize !== false,
@@ -64,5 +146,38 @@ export function loadGa(config) {
     script.async = true;
     script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
     document.head.appendChild(script);
+    return true;
+}
+
+/** Inject gtm.js + the noscript iframe exactly once per container. */
+export function loadGtm(config) {
+    const id = normalizeId(config && config.gtm_container_id);
+    if (!isValidGtmId(id) || gtmLoadedFor === id) return false;
+    gtmLoadedFor = id;
+    ensureDataLayer();
+    if (config.consent_enabled) {
+        pushConsentDefaultDenied();
+        updateConsent(true);
+    }
+    window.dataLayer.push({"gtm.start": new Date().getTime(), event: "gtm.js"});
+    if (!document.querySelector(`script[src*="googletagmanager.com/gtm.js?id=${id}"]`)) {
+        const script = document.createElement("script");
+        script.async = true;
+        script.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(id)}`;
+        document.head.appendChild(script);
+    }
+    if (document.body
+        && !document.querySelector(`iframe[src*="googletagmanager.com/ns.html?id=${id}"]`)) {
+        const noscript = document.createElement("noscript");
+        const iframe = document.createElement("iframe");
+        iframe.src = `https://www.googletagmanager.com/ns.html?id=${encodeURIComponent(id)}`;
+        iframe.height = "0";
+        iframe.width = "0";
+        iframe.style.display = "none";
+        iframe.style.visibility = "hidden";
+        iframe.title = "Google Tag Manager";
+        noscript.appendChild(iframe);
+        document.body.insertBefore(noscript, document.body.firstChild);
+    }
     return true;
 }

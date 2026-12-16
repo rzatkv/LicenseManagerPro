@@ -527,10 +527,14 @@ export default function HeroScene({slide, rtl}) {
         const mouse = {x: 0, y: 0};
         const onMouse = (e) => {
             const r = mount.getBoundingClientRect();
-            mouse.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
-            mouse.y = ((e.clientY - r.top) / r.height - 0.5) * 2;
+            // Clamped: the pointer may roam the text column (the
+            // listener sits on the whole hero), rotation must stay
+            // within the stage's extremes either way.
+            mouse.x = THREE.MathUtils.clamp(((e.clientX - r.left) / r.width - 0.5) * 2, -1, 1);
+            mouse.y = THREE.MathUtils.clamp(((e.clientY - r.top) / r.height - 0.5) * 2, -1, 1);
         };
-        mount.parentElement?.addEventListener("pointermove", onMouse);
+        const heroEl = mount.closest(".cl-hero") || mount.parentElement;
+        heroEl?.addEventListener("pointermove", onMouse);
 
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         let raf = 0;
@@ -552,13 +556,17 @@ export default function HeroScene({slide, rtl}) {
             const t = elapsed;
             const k = 1 - Math.exp(-dt * 7);
             const {slide: active, rtl: isRtl} = stateRef.current;
-            const w = mount.clientWidth || 1200;
-            const narrow = w < 760;
-            const sideX = narrow ? 0 : (isRtl ? -5.6 : 5.6);
-            root.position.x += (sideX - root.position.x) * k;
-            root.position.y = narrow ? 1.55 : 0.1;
-            const targetScale = narrow ? 0.58 : 0.86;
-            const s = root.scale.x + (targetScale - root.scale.x) * k;
+            // The canvas now lives in its own clipped stage column
+            // (never under the copy), so the sculpture stays dead
+            // centre — no sideways offset. Scale fits the stage:
+            // scene half-extents ≈3.75 wide / ≈3.0 tall, camera
+            // half-height at z=0 is tan(19°)·13.5 ≈ 4.65.
+            root.position.set(0, 0.05, 0);
+            const aspect = (mount.clientWidth || 1) / (mount.clientHeight || 1);
+            const targetScale = THREE.MathUtils.clamp(
+                Math.min((4.65 * aspect) / 4.45, 4.65 / 3.55), 0.5, 1.16);
+            const s = reduced ? targetScale
+                : root.scale.x + (targetScale - root.scale.x) * k;
             root.scale.setScalar(s);
             // Strong pointer reaction (3DLanding bar): the whole
             // sculpture turns toward the mouse, camera parallaxes,
@@ -568,9 +576,12 @@ export default function HeroScene({slide, rtl}) {
             root.rotation.y += ((isRtl ? 0.14 : -0.14) + sway
                 + mouse.x * 0.58 - root.rotation.y) * damp;
             root.rotation.x += (mouse.y * 0.34 - root.rotation.x) * damp;
-            camera.position.x += (mouse.x * 1.7 - camera.position.x) * damp;
-            camera.position.y += (0.6 - mouse.y * 1.05 - camera.position.y) * damp;
-            camera.lookAt(root.position.x * 0.72, 0, 0);
+            // Parallax kept small: the stage is narrower than the
+            // old full-hero canvas, a big camera swing would shove
+            // the sculpture against the clipped edge.
+            camera.position.x += (mouse.x * 0.55 - camera.position.x) * damp;
+            camera.position.y += (0.6 - mouse.y * 0.4 - camera.position.y) * damp;
+            camera.lookAt(0, 0, 0);
             key.position.x = 6 + mouse.x * 5;
             key.position.y = 9 - mouse.y * 3.5;
 
@@ -622,7 +633,7 @@ export default function HeroScene({slide, rtl}) {
         if (reduced) {
             // one static frame per slide change
             const iv = setInterval(() => {
-                if (stateRef.current.slide !== shownSlide || root.position.x === 0) renderFrame();
+                if (stateRef.current.slide !== shownSlide) renderFrame();
             }, 400);
             renderFrame();
             return () => { clearInterval(iv); cleanup(); };
@@ -633,7 +644,7 @@ export default function HeroScene({slide, rtl}) {
             cancelAnimationFrame(raf);
             ro.disconnect();
             io.disconnect();
-            mount.parentElement?.removeEventListener("pointermove", onMouse);
+            heroEl?.removeEventListener("pointermove", onMouse);
             scene.traverse((obj) => {
                 obj.geometry?.dispose?.();
                 const m = obj.material;

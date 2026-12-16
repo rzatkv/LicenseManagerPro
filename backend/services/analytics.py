@@ -55,6 +55,7 @@ from services.settings import get_setting_default
 logger = logging.getLogger(__name__)
 
 GA_MEASUREMENT_ID_RE = re.compile(r"^G-[A-Z0-9]{4,20}$")
+GTM_CONTAINER_ID_RE = re.compile(r"^GTM-[A-Z0-9]{4,20}$")
 
 # (UA substring lowercased, display name). Order matters: specific
 # engines before the generic fallback at the end of detect_bot().
@@ -430,12 +431,14 @@ def analytics_config(db: Session) -> dict:
     """Admin-facing config. The GSC service-account JSON is NEVER
     included — only whether one is stored."""
     ga_id = get_setting_default(db, "ga_measurement_id", "").strip().upper()
+    gtm_id = get_setting_default(db, "gtm_container_id", "").strip().upper()
     try:
         retention = int(get_setting_default(db, "analytics_retention_days", "90"))
     except (TypeError, ValueError):
         retention = 90
     return {
         "ga_measurement_id": ga_id if GA_MEASUREMENT_ID_RE.match(ga_id) else "",
+        "gtm_container_id": gtm_id if GTM_CONTAINER_ID_RE.match(gtm_id) else "",
         "ga_consent_enabled": get_setting_default(db, "ga_consent_enabled", "on") == "on",
         "ga_ip_anonymize": get_setting_default(db, "ga_ip_anonymize", "on") == "on",
         "retention_days": min(3650, max(1, retention)),
@@ -455,6 +458,8 @@ def analytics_config(db: Session) -> dict:
         ),
         "ga4_key_masked": _masked_service_account_email(
             db, "ga4_service_account_json"),
+        # Wizard state: exactly what is still missing (never generic).
+        "ga4_setup": ga4_setup_status(db),
         # Anti-AI-scraping toggle (2026-12-16), default ON.
         "ai_bot_block_enabled": ai_bots.block_enabled(db),
         "ai_crawlers_blocked": list(ai_bots.AI_CRAWLERS),
@@ -462,11 +467,12 @@ def analytics_config(db: Session) -> dict:
 
 
 def public_analytics_config(db: Session) -> dict:
-    """What the public pages may know: the GA id + consent/anonymize
-    switches. Nothing else (no GSC, no retention)."""
+    """What the public pages may know: the GA/GTM ids + consent/
+    anonymize switches. Nothing else (no GSC, no retention)."""
     cfg = analytics_config(db)
     return {
         "ga_measurement_id": cfg["ga_measurement_id"],
+        "gtm_container_id": cfg["gtm_container_id"],
         "consent_enabled": cfg["ga_consent_enabled"],
         "ip_anonymize": cfg["ga_ip_anonymize"],
     }
@@ -952,24 +958,57 @@ _GA4_CACHE_LOCK = threading.Lock()
 
 
 class Ga4Error(Exception):
-    """Stable error code for the UI: not_configured | bad_key |
-    permission | quota | invalid_property | upstream."""
+    """Stable error code for the UI: missing_property_id |
+    missing_service_account_key | missing_both |
+    measurement_id_in_property_field | bad_key | permission |
+    quota | invalid_property | upstream. `missing` names the exact
+    settings still empty, so the UI never shows a generic
+    "not connected" when the admin did enter something."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, missing: list[str] | None = None):
         super().__init__(code)
         self.code = code
+        self.missing = missing or []
+
+
+def ga4_setup_status(db: Session) -> dict:
+    """Exact setup state for the settings wizard: which of the two
+    required pieces (numeric property ID, service-account key) is
+    present, missing, or the classic G- measurement ID typed into
+    the numeric property field."""
+    raw_property = get_setting_default(db, "ga4_property_id", "").strip()
+    property_id = normalize_ga4_property_id(raw_property)
+    key_stored = bool(
+        get_setting_default(db, "ga4_service_account_json", "").strip())
+    missing = []
+    if not property_id:
+        missing.append("ga4_property_id")
+    if not key_stored:
+        missing.append("ga4_service_account_json")
+    if GA_MEASUREMENT_ID_RE.match(raw_property.upper()):
+        status = "measurement_id_in_property_field"
+    elif len(missing) == 2:
+        status = "missing_both"
+    elif missing == ["ga4_property_id"]:
+        status = "missing_property_id"
+    elif missing:
+        status = "missing_service_account_key"
+    else:
+        status = "ready"
+    return {"status": status, "missing": missing,
+            "property_id": property_id, "key_stored": key_stored}
 
 
 def _ga4_credentials(db: Session) -> tuple[str, dict]:
-    cfg = analytics_config(db)
-    property_id = cfg["ga4_property_id"]
+    setup = ga4_setup_status(db)
+    property_id = setup["property_id"]
     try:
         raw = decrypt_secret(
             get_setting_default(db, "ga4_service_account_json", ""))
     except Exception:
         raise Ga4Error("bad_key") from None
-    if not property_id or not raw:
-        raise Ga4Error("not_configured")
+    if setup["missing"]:
+        raise Ga4Error(setup["status"], missing=setup["missing"])
     try:
         service_account = json.loads(raw)
     except ValueError:

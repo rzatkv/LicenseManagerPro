@@ -34,7 +34,7 @@ import "../fonts/vazirmatn.css";
 // URLs; without it default-src 'self' blocks them (proven by probe).
 // Keep in sync with installation/install.sh + backend/services/waf.py.
 const CSP =
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org https://www.google-analytics.com https://www.googletagmanager.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'";
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org https://www.google-analytics.com https://www.googletagmanager.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org https://www.googletagmanager.com; object-src 'none'; base-uri 'self'";
 
 export default function RootLayout({children}) {
     return (

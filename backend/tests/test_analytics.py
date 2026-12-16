@@ -115,6 +115,7 @@ def test_ga_settings_gating(client, admin_token):
     resp = client.get("/api/public/analytics/config")
     assert resp.json() == {
         "ga_measurement_id": "G-ABC123XYZ",
+        "gtm_container_id": "",
         "consent_enabled": True,
         "ip_anonymize": True,
     }
@@ -125,6 +126,34 @@ def test_ga_settings_gating(client, admin_token):
     assert resp.status_code == 400
     resp = client.get("/api/settings", headers=headers)
     assert "gsc_service_account_json" not in resp.json()
+
+
+def test_gtm_settings_gating(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    # No container: public config carries nothing to inject.
+    resp = client.get("/api/public/analytics/config")
+    assert resp.json()["gtm_container_id"] == ""
+    # Invalid container IDs rejected (wrong prefix / too short / junk).
+    for bad in ("G-ABC123XYZ", "GTM-AB", "GTM-abc-123", "GTM_ABC1234"):
+        resp = client.put("/api/analytics/settings", headers=headers,
+                          json={"gtm_container_id": bad})
+        assert resp.status_code == 400, bad
+    # Valid ID is normalized to upper case and exposed publicly.
+    resp = client.put("/api/analytics/settings", headers=headers,
+                      json={"gtm_container_id": "gtm-abc1234"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["gtm_container_id"] == "GTM-ABC1234"
+    resp = client.get("/api/public/analytics/config")
+    assert resp.json()["gtm_container_id"] == "GTM-ABC1234"
+    # Generic settings API must not accept it (typed endpoint only).
+    resp = client.put("/api/settings/gtm_container_id", headers=headers,
+                      json={"key": "gtm_container_id", "value": "GTM-HACK123"})
+    assert resp.status_code == 400
+    # Clearing works.
+    resp = client.put("/api/analytics/settings", headers=headers,
+                      json={"gtm_container_id": ""})
+    assert resp.status_code == 200
+    assert resp.json()["gtm_container_id"] == ""
 
 
 def test_gsc_not_configured_and_key_never_returned(client, admin_token):
@@ -260,9 +289,13 @@ def test_parse_ga4_report():
 def test_ga4_not_configured_and_key_encrypted(client, admin_token):
     headers = {"Authorization": f"Bearer {admin_token}"}
     resp = client.get("/api/analytics/ga4/report", headers=headers)
-    assert resp.status_code == 200 and resp.json() == {"configured": False}
+    assert resp.status_code == 200
+    assert resp.json() == {"configured": False, "code": "missing_both",
+                           "missing": ["ga4_property_id",
+                                       "ga4_service_account_json"]}
     resp = client.get("/api/analytics/ga4/realtime", headers=headers)
-    assert resp.json() == {"configured": False}
+    assert resp.json()["configured"] is False
+    assert resp.json()["code"] == "missing_both"
 
     key = {
         "type": "service_account",
@@ -290,6 +323,143 @@ def test_ga4_not_configured_and_key_encrypted(client, admin_token):
     resp = client.get("/api/settings", headers=headers)
     assert "FAKEGA4" not in resp.text
     assert "ga4_service_account_json" not in resp.json()
+
+
+_FAKE_KEY = {
+    "type": "service_account",
+    "client_email": "ga4-reader@proj.iam.gserviceaccount.com",
+    "private_key": "-----BEGIN PRIVATE KEY-----\nFAKEGA4\n-----END PRIVATE KEY-----\n",
+}
+
+
+def _reset_ga4(client, headers):
+    client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_property_id": "", "ga4_service_account_json": "__CLEAR__",
+        "ga_measurement_id": ""})
+
+
+def test_ga4_test_names_exact_missing_field(client, admin_token):
+    """«وارد کردم کد رو»: never a generic not-connected — the exact
+    missing field is named at each stage."""
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    _reset_ga4(client, headers)
+    resp = client.post("/api/analytics/ga4/test", headers=headers)
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == {
+        "code": "missing_both",
+        "missing": ["ga4_property_id", "ga4_service_account_json"]}
+    # Property only -> key named.
+    client.put("/api/analytics/settings", headers=headers,
+               json={"ga4_property_id": "123456789"})
+    resp = client.post("/api/analytics/ga4/test", headers=headers)
+    assert resp.json()["detail"] == {
+        "code": "missing_service_account_key",
+        "missing": ["ga4_service_account_json"]}
+    # Key only -> property named; saved status shows masked email.
+    _reset_ga4(client, headers)
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_service_account_json": json.dumps(_FAKE_KEY)})
+    assert resp.json()["ga4_key_masked"] == "ga4***@proj.iam.gserviceaccount.com"
+    assert resp.json()["ga4_setup"]["status"] == "missing_property_id"
+    resp = client.post("/api/analytics/ga4/test", headers=headers)
+    assert resp.json()["detail"] == {
+        "code": "missing_property_id", "missing": ["ga4_property_id"]}
+    _reset_ga4(client, headers)
+
+
+def test_ga4_save_then_test_reads_same_values(client, admin_token, monkeypatch):
+    """Save property + pasted key, then test-connection (Google
+    mocked) must read exactly those saved values."""
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    _reset_ga4(client, headers)
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_property_id": "123456789",
+        "ga4_service_account_json": json.dumps(_FAKE_KEY),
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ga4_setup"]["status"] == "ready"
+
+    seen = {}
+
+    def fake_token(service_account, scope):
+        seen["email"] = service_account["client_email"]
+        return "fake-token"
+
+    class FakeResponse:
+        status_code = 200
+
+    class FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, headers=None):
+            seen["url"] = url
+            seen["auth"] = headers["Authorization"]
+            return FakeResponse()
+
+    monkeypatch.setattr(svc, "_google_access_token", fake_token)
+    monkeypatch.setattr("httpx.Client", FakeClient)
+    resp = client.post("/api/analytics/ga4/test", headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"ok": True, "property_id": "123456789"}
+    assert seen["email"] == "ga4-reader@proj.iam.gserviceaccount.com"
+    assert seen["url"].endswith("/properties/123456789/metadata")
+    assert seen["auth"] == "Bearer fake-token"
+    _reset_ga4(client, headers)
+
+
+def test_measurement_id_in_property_field_is_moved(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    _reset_ga4(client, headers)
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga_measurement_id": "",
+        "ga4_property_id": "G-ABC123XYZ",
+        "ga4_service_account_json": json.dumps(_FAKE_KEY),
+    })
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["warnings"] == ["measurement_id_moved"]
+    assert body["ga_measurement_id"] == "G-ABC123XYZ"
+    assert body["ga4_property_id"] == ""  # numeric ID still needed
+    assert body["ga4_configured"] is True  # key saved in same request
+    resp = client.post("/api/analytics/ga4/test", headers=headers)
+    assert resp.json()["detail"]["code"] == "missing_property_id"
+    _reset_ga4(client, headers)
+
+
+def test_settings_validate_all_before_writing(client, admin_token):
+    """One bad field must not half-save the rest (old bug: fields
+    before the bad one saved, the key after it silently did not)."""
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    _reset_ga4(client, headers)
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga_measurement_id": "G-ABC123XYZ",
+        "ga4_property_id": "not-a-number",
+        "ga4_service_account_json": json.dumps(_FAKE_KEY),
+    })
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == {
+        "code": "invalid_ga4_property_id", "field": "ga4_property_id"}
+    resp = client.get("/api/analytics/settings", headers=headers)
+    assert resp.json()["ga_measurement_id"] == ""
+    assert resp.json()["ga4_configured"] is False
+    # Bad key JSON names the exact field too.
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_service_account_json": "not json"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == {
+        "code": "invalid_service_account_json",
+        "field": "ga4_service_account_json"}
+    resp = client.put("/api/analytics/settings", headers=headers, json={
+        "ga4_service_account_json": json.dumps({"type": "authorized_user"})})
+    assert resp.json()["detail"]["code"] == "incomplete_service_account_json"
+    _reset_ga4(client, headers)
 
 
 def test_bot_verification_background_and_cache(client, monkeypatch):

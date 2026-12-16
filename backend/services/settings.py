@@ -162,6 +162,7 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         # the generic settings PUT, so settings:write alone cannot
         # plant a GA id or read/replace the GSC key.
         "ga_measurement_id",
+        "gtm_container_id",
         "ga_consent_enabled",
         "ga_ip_anonymize",
         "analytics_retention_days",

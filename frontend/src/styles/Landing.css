@@ -658,3 +658,63 @@ html[data-theme="dark"] .cl-card { background: var(--surface); }
 .cl-stage-panel { border-top: 4px solid var(--cl-red); }
 .cl-voice { position: relative; }
 .cl-voice figcaption { color: var(--cl-red); }
+
+/* ---------- hero two-column layout (2026-12-16) ----------
+   Reza: «نماهای سه بعدی در وسط هستند بعضی جاها زیر نوشته هم میرن
+   که نباید برن» — the WebGL canvas used to span the whole hero
+   under the copy. Now text owns the inline-start column and the
+   scene is clipped inside its own stage column opposite it, so
+   no rotation or viewport width can put 3D under/over the text.
+   Arrows + dots sit in the text column's flow below the CTA.
+   Mobile stacks: text above, stage below in its own 320px block. */
+.cl-hero { min-height: 0; }
+.cl-hero-grid {
+    display: grid; align-items: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    gap: 36px; padding: 46px 52px 50px;
+}
+.cl-hero-text { min-width: 0; }
+.cl-hero-slides { display: grid; min-height: 0; }
+.cl-hero-slide {
+    grid-area: 1 / 1; position: relative; inset: auto;
+    display: block; min-width: 0;
+}
+.cl-hero-slide h1 { max-width: 560px; font-size: clamp(32px, 3.6vw, 50px); }
+.cl-hero-slide p { max-width: 520px; }
+.cl-hero-controls {
+    display: flex; align-items: center; gap: 16px; margin-top: 34px;
+}
+.cl-hero-controls .cl-hero-arrow {
+    position: static; transform: none; flex: none;
+    width: 48px; height: 48px;
+}
+.cl-hero-controls .cl-hero-arrow:hover { transform: scale(1.07); }
+.cl-hero-controls .cl-hero-dots {
+    position: static; inset: auto; display: flex; align-items: center;
+}
+.cl-hero-stage {
+    position: relative; min-width: 0; height: 470px;
+    overflow: hidden; border-radius: 22px;
+    border: 1px solid rgba(255,255,255,.16);
+    background:
+        radial-gradient(560px 380px at 72% 12%, rgba(56,130,246,.38), transparent 64%),
+        radial-gradient(460px 340px at 14% 94%, rgba(236,0,140,.26), transparent 62%),
+        rgba(255,255,255,.05);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 24px 50px rgba(4,10,40,.35);
+}
+.cl-hero-stage .cl-hero-gl { position: absolute; inset: 0; }
+@media (max-width: 1024px) {
+    .cl-hero-grid { gap: 24px; padding: 38px 34px 42px; }
+    .cl-hero-stage { height: 420px; }
+}
+@media (max-width: 760px) {
+    .cl-hero-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 24px; padding: 30px 22px 28px;
+    }
+    .cl-hero-slide { padding-bottom: 0; }
+    .cl-hero-slide h1 { font-size: 30px; max-width: none; }
+    .cl-hero-slide p { max-width: none; }
+    .cl-hero-controls { margin-top: 26px; }
+    .cl-hero-stage { height: 320px; border-radius: 18px; }
+}

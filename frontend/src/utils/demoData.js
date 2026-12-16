@@ -513,6 +513,9 @@ function seed() {
             notification_channels: JSON.stringify({}),
             notification_texts: JSON.stringify({}),
             sms_ippanel_patterns: JSON.stringify({}),
+            // Analytics: empty GTM/GA ids = nothing injected (demo).
+            ga_measurement_id: "",
+            gtm_container_id: "",
         },
         product_groups: productGroups,
         // Customers (کاربران round): natural persons, distinct from
@@ -1633,7 +1636,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "system_currency", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "gtm_container_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -8222,6 +8225,7 @@ export async function mockRequest(method, endpoint, body) {
         if (method === "GET" && parts[2] === "config") {
             return {
                 ga_measurement_id: db.settings.ga_measurement_id || "",
+                gtm_container_id: db.settings.gtm_container_id || "",
                 consent_enabled: db.settings.ga_consent_enabled !== "off",
                 ip_anonymize: db.settings.ga_ip_anonymize !== "off",
             };
@@ -8243,6 +8247,7 @@ export async function mockRequest(method, endpoint, body) {
         });
         const analyticsCfg = () => ({
             ga_measurement_id: db.settings.ga_measurement_id || "",
+            gtm_container_id: db.settings.gtm_container_id || "",
             ga_consent_enabled: db.settings.ga_consent_enabled !== "off",
             ga_ip_anonymize: db.settings.ga_ip_anonymize !== "off",
             retention_days: Number(db.settings.analytics_retention_days) || 90,
@@ -8254,6 +8259,13 @@ export async function mockRequest(method, endpoint, body) {
             ga4_key_masked: "dem***@demo.iam.gserviceaccount.com",
             ai_bot_block_enabled: db.settings.ai_bot_block_enabled !== "off",
             ai_crawlers_blocked: ["GPTBot", "ClaudeBot", "CCBot", "PerplexityBot"],
+            ga4_setup: (() => {
+                const prop = String(db.settings.ga4_property_id || "123456789");
+                const missing = [];
+                if (!/^\d{4,20}$/.test(prop.replace("properties/", ""))) missing.push("ga4_property_id");
+                return {status: missing.length ? "missing_property_id" : "ready",
+                        missing, property_id: prop, key_stored: true};
+            })(),
         });
         if (method === "GET" && parts[1] === "summary") {
             requirePermission("analytics:read");
@@ -8313,14 +8325,31 @@ export async function mockRequest(method, endpoint, body) {
                 if (id && !/^G-[A-Z0-9]{4,20}$/.test(id)) fail(400, "ga_measurement_id must look like G-XXXXXXXXXX");
                 db.settings.ga_measurement_id = id;
             }
+            if (b.gtm_container_id !== undefined) {
+                const id = String(b.gtm_container_id).trim().toUpperCase();
+                if (id && !/^GTM-[A-Z0-9]{4,20}$/.test(id)) fail(400, "gtm_container_id must look like GTM-XXXXXXX");
+                db.settings.gtm_container_id = id;
+            }
             if (b.ga_consent_enabled !== undefined) db.settings.ga_consent_enabled = b.ga_consent_enabled ? "on" : "off";
             if (b.ga_ip_anonymize !== undefined) db.settings.ga_ip_anonymize = b.ga_ip_anonymize ? "on" : "off";
             if (b.ai_bot_block_enabled !== undefined) db.settings.ai_bot_block_enabled = b.ai_bot_block_enabled ? "on" : "off";
             if (b.retention_days !== undefined) db.settings.analytics_retention_days = String(b.retention_days);
-            if (b.ga4_property_id !== undefined) db.settings.ga4_property_id = String(b.ga4_property_id).replace("properties/", "");
+            let demoWarnings = null;
+            if (b.ga4_property_id !== undefined) {
+                const rawProp = String(b.ga4_property_id).trim();
+                if (/^G-[A-Z0-9]{4,20}$/i.test(rawProp)) {
+                    // G- in numeric field: move to measurement ID (backend parity).
+                    if (!db.settings.ga_measurement_id) db.settings.ga_measurement_id = rawProp.toUpperCase();
+                    demoWarnings = ["measurement_id_moved"];
+                } else {
+                    db.settings.ga4_property_id = rawProp.replace("properties/", "");
+                }
+            }
             if (b.gsc_site_url !== undefined) db.settings.gsc_site_url = b.gsc_site_url;
             save();
-            return analyticsCfg();
+            const cfgOut = analyticsCfg();
+            if (demoWarnings) cfgOut.warnings = demoWarnings;
+            return cfgOut;
         }
         if (method === "POST" && parts[1] === "purge") {
             requirePermission("analytics:settings");

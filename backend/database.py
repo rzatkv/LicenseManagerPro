@@ -331,6 +331,7 @@ def seed_settings(db):
         # injected on public pages; consent banner on; IP anonymize
         # on; 90-day retention; Search Console unconfigured.
         "ga_measurement_id": "",
+        "gtm_container_id": "",
         "ga_consent_enabled": "on",
         "ga_ip_anonymize": "on",
         "analytics_retention_days": "90",

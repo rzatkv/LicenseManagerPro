@@ -1254,7 +1254,7 @@ def _generate(settings, lists, region, traffic, custom,
         " img-src 'self' data: blob: https://telegram.org https://www.google-analytics.com https://www.googletagmanager.com;"
         " media-src 'self' blob:;"
         " font-src 'self' data:; connect-src 'self' https: wss:;"
-        " frame-src 'self' https://oauth.telegram.org;"
+        " frame-src 'self' https://oauth.telegram.org https://www.googletagmanager.com;"
         " object-src 'none'; base-uri 'self';"
         ' frame-ancestors \'none\'" always;',
         "}",
