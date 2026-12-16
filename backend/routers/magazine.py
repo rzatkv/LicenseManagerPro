@@ -1065,6 +1065,8 @@ def _sitemap_xml(request: Request, db: Session) -> str:
     urls: list[tuple[str, str | None, str]] = [
         ("/", None, "daily"),
         ("/magazine", None, "daily"),
+        ("/privacy-policy", "2026-12-16", "monthly"),
+        ("/terms-of-service", "2026-12-16", "monthly"),
     ]
     articles = (_public_query(db)
                 .order_by(MagazineArticle.published_at.desc()).all())

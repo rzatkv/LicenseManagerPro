@@ -27,6 +27,7 @@ import {
 import ThemeToggle from "../components/ThemeToggle";
 import LanguageMenu from "../components/LanguageMenu";
 import AnalyticsGate from "../components/AnalyticsGate";
+import PublicMotion, {PublicSkeleton} from "../components/PublicMotion";
 import {pushDataLayer} from "../utils/ga";
 import "../styles/Magazine.css";
 
@@ -73,6 +74,7 @@ export function MagazineShell({children}) {
     const {displayName, logo} = useBrandingShell();
     return (
         <div className="mag-shell">
+            <PublicMotion />
             <AnalyticsGate />
             <header className="mag-header">
                 <div className="mag-wrap mag-header-row">
@@ -285,7 +287,7 @@ export function MagazineList() {
                         ))}
                     </nav>
                 )}
-                {articles === null && <p className="mag-state">{t("common.loading")}</p>}
+                {articles === null && <PublicSkeleton count={6} label={t("common.loading")} />}
                 {error && (
                     <div className="mag-state">
                         <p>{t("magazine.loadError")}</p>
