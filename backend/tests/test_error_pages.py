@@ -19,6 +19,11 @@ def test_every_code_has_branded_page():
         assert "http://" not in html and "https://" not in html
         assert not re.search(r"nginx|ubuntu|uvicorn|fastapi",
                              html, re.I)
+        # Light/dark/auto like the rest of the system (Reza 2026-12-16):
+        # panel preference key + OS scheme + toggle, Vazirmatn embedded.
+        assert "lmp-theme" in html and "prefers-color-scheme" in html
+        assert 'data-theme="light"' in html and "setTheme('auto')" in html
+        assert "Vazirmatn" in html
 
 
 def test_nginx_maps_every_code():
@@ -28,6 +33,11 @@ def test_nginx_maps_every_code():
         assert f"error_page {code} /errors/{code}.html;" in install
     assert "server_tokens off;" in install
     assert "etag off;" in install
+    # Global http-context drop-in: redirect/sibling vhosts leaked
+    # `Server: nginx/x.y (Ubuntu)` live (2026-12-16).
+    assert "license-manager-fingerprint.conf" in install
+    assert "more_clear_headers Server X-Powered-By;" in install
+    assert "lmp-fingerprint-redirect" in install
 
 
 def test_unknown_routes_return_404_not_spa_fallback():
