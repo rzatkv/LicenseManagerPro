@@ -29,8 +29,12 @@ import {BASE_PATH, DEMO_MODE} from "../config";
 import "../index.css";
 import "../fonts/vazirmatn.css";
 
+// media-src 'self' blob: — the landing hero videos ship as base64
+// text modules (push-files is UTF-8 only) and play from Blob object
+// URLs; without it default-src 'self' blocks them (proven by probe).
+// Keep in sync with installation/install.sh + backend/services/waf.py.
 const CSP =
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'";
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org; object-src 'none'; base-uri 'self'";
 
 export default function RootLayout({children}) {
     return (

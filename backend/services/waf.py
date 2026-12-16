@@ -1215,6 +1215,7 @@ def _generate(settings, lists, region, traffic, custom,
         " script-src 'self' 'unsafe-inline' https://telegram.org;"
         " style-src 'self' 'unsafe-inline';"
         " img-src 'self' data: blob: https://telegram.org;"
+        " media-src 'self' blob:;"
         " font-src 'self' data:; connect-src 'self' https: wss:;"
         " frame-src 'self' https://oauth.telegram.org;"
         " object-src 'none'; base-uri 'self';"

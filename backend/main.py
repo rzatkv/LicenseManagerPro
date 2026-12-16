@@ -36,6 +36,7 @@ from routers import (
     notifications,
     product_groups,
     products,
+    public,
     roles,
     search,
     settings,
@@ -164,7 +165,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="License Manager Pro",
-    description="Admin panel API. The only public endpoint is product license verification (POST /api/licenses/validate).",
+    description="Admin panel API. Public endpoints: product license verification (POST /api/licenses/validate) and the client-landing product list (GET /api/public/products).",
     version=APP_VERSION,
     lifespan=lifespan,
     # Audit fix D#7: the auto-generated docs (/docs, /redoc,
@@ -350,6 +351,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(captcha.router, prefix="/api/captcha", tags=["Captcha"])
 app.include_router(licenses.router, prefix="/api/licenses", tags=["Licenses"])
+app.include_router(public.router, prefix="/api/public", tags=["Public"])
 app.include_router(products.router, prefix="/api/products", tags=["Products"])
 app.include_router(product_groups.router, prefix="/api/product-groups", tags=["Product Groups"])
 app.include_router(blacklist.router, prefix="/api/blacklist", tags=["Blacklist"])

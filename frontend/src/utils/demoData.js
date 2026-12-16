@@ -197,6 +197,12 @@ function seed() {
     products[1].periods = [
         {id: 3, product_id: 2, cycle: "monthly", duration_days: null, label: null, price: 30000, is_active: true, sort_order: 0, created_at: isoDaysAgo(20), updated_at: isoDaysAgo(20)},
     ];
+    // Client landing demo: every seeded product needs a priced period
+    // so the public showcase shows real demo prices, not blanks.
+    products[2].periods = [
+        {id: 4, product_id: 3, cycle: "monthly", duration_days: null, label: null, price: 20000, is_active: true, sort_order: 0, created_at: isoDaysAgo(12), updated_at: isoDaysAgo(12)},
+        {id: 5, product_id: 3, cycle: "annual", duration_days: null, label: null, price: 200000, is_active: true, sort_order: 1, created_at: isoDaysAgo(12), updated_at: isoDaysAgo(12)},
+    ];
     const productFiles = [
         {id: 1, product_id: 1, version_label: "1.2.0", original_filename: "cloudpanel-pro-1.2.0.zip", content_type: "application/zip", size_bytes: 5242880, uploaded_by: "demo@demo.com", created_at: isoDaysAgo(2)},
     ];
@@ -487,7 +493,7 @@ function seed() {
         nextLicenseId: 9,
         nextUserId: 5,
         nextProductId: 4,
-        nextPeriodId: 4,
+        nextPeriodId: 6,
         nextProductFileId: 2,
         nextDeliveryId: 3,
         nextAuditLogId: 45,
@@ -2091,6 +2097,42 @@ export async function mockRequest(method, endpoint, body) {
     }
     if (method === "GET" && barePath === "/auth/social-links") {
         return {...demoSocialLinks()};
+    }
+    // Client landing (public, no auth): mirrors GET /api/public/products.
+    // Derived from the demo catalogue itself — active products, their
+    // priced periods, and order_count counted from demo orders — so the
+    // demo showcase never invents a product the panel does not have.
+    if (method === "GET" && barePath === "/public/products") {
+        const groupName = (id) => {
+            const group = (db.product_groups || []).find((g) => g.id === id);
+            return group ? group.name : null;
+        };
+        const orderCount = (productId) => (db.orders || []).filter(
+            (order) => (order.items || []).some((item) => item.product_id === productId)
+        ).length;
+        return {
+            currency: db.settings.system_currency || "toman",
+            products: (db.products || [])
+                .filter((product) => product.status === "active")
+                .map((product) => ({
+                    id: product.id,
+                    name: product.name,
+                    slug: product.slug,
+                    description: product.description || "",
+                    group: groupName(product.group_id),
+                    created_at: product.created_at,
+                    order_count: orderCount(product.id),
+                    periods: [...(product.periods || [])]
+                        .filter((period) => period.is_active !== false)
+                        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+                        .map((period) => ({
+                            cycle: period.cycle,
+                            label: period.label || null,
+                            duration_days: period.duration_days || null,
+                            price: period.price,
+                        })),
+                })),
+        };
     }
 
     // Login audit 2026-12-14: phone/social demo logins honour the

@@ -184,6 +184,14 @@ def rate_limit_validate(request: Request) -> None:
     _check(_key(request, "validate"), config.RATE_LIMIT_VALIDATE_PER_MINUTE)
 
 
+def rate_limit_public(request: Request) -> None:
+    """FastAPI dependency: limit the public landing endpoints
+    (GET /api/public/products) — same 60/min per-IP ceiling as
+    license validation, but its own bucket so landing traffic can
+    never starve /api/licenses/validate."""
+    _check(_key(request, "public"), config.RATE_LIMIT_PUBLIC_PER_MINUTE)
+
+
 def rate_limit_captcha(request: Request) -> None:
     """FastAPI dependency: limit unauthenticated challenge minting
     (v3.0.6, security L3) — without it an attacker could grow the
