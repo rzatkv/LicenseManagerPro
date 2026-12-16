@@ -440,7 +440,9 @@ async def ai_bot_block_middleware(request: Request, call_next):
     ip = request.client.host if request.client else ""
     ai_name = ai_bots.detect_ai_bot(ua)
     banned = ai_bots.honeypot_banned(ip) and not path.startswith(
-        ("/admin", "/api/auth"))
+        ("/admin", "/api/auth")) and not (
+            request.method == "GET"
+            and ai_bots.is_google_verification_request(ua, path))
     if (ai_name or banned) and path not in ai_bots.ALLOWED_PATHS:
         db = SessionLocal()
         try:

@@ -676,3 +676,143 @@ def test_ga4_property_picker_and_diagnostics(client, admin_token, monkeypatch):
     assert detail["http_status"] == 403
     client.post("/api/analytics/oauth/disconnect", headers=headers, json={})
     _reset_ga4(client, headers)
+
+
+def test_ga4_report_splits_totals_over_10_metrics(monkeypatch):
+    """Reza: 400 INVALID_ARGUMENT — 13 totals metrics in one request."""
+    monkeypatch.setattr(svc, "_ga4_credentials", lambda db: ("123456789", None))
+    monkeypatch.setattr(svc, "_google_token_with_method",
+                        lambda *a, **k: ("token", "oauth"))
+    svc._GA4_CACHE.clear()
+    seen = []
+
+    def fake_post(token, path, body, auth_method=""):
+        assert len(body["requests"]) <= 5
+        reports = []
+        for req in body["requests"]:
+            seen.append(req)
+            assert len(req["metrics"]) <= 10
+            if not req["dimensions"]:
+                reports.append({
+                    "dimensionHeaders": [{"name": "dateRange"}],
+                    "metricHeaders": req["metrics"],
+                    "rows": [
+                        {"dimensionValues": [{"value": name}],
+                         "metricValues": [{"value": "1"}] * len(req["metrics"])}
+                        for name in ("current", "previous")],
+                })
+            else:
+                reports.append({"dimensionHeaders": req["dimensions"],
+                                "metricHeaders": req["metrics"], "rows": []})
+        return {"reports": reports}
+
+    monkeypatch.setattr(svc, "_ga4_post", fake_post)
+    result = svc.ga4_report(None, days=7, compare=True)
+    totals_metrics = [m for req in seen if not req["dimensions"]
+                      for m in req["metrics"]]
+    assert len(totals_metrics) == 13
+    for name in ("totalUsers", "engagedSessions", "sessionsPerUser",
+                 "screenPageViewsPerSession"):
+        assert result["totals"][name] == 1
+        assert result["totals_previous"][name] == 1
+    svc._GA4_CACHE.clear()
+
+
+# --- Google Trends realtime (4h) + picture proxy ---------------------
+
+_TRENDING_HTML = """
+<table>
+<tr><th>Trends</th><th>Search volume</th><th>Started</th><th>Breakdown</th></tr>
+<tr><td></td>
+<td><div class="mZ3RIc">قیمت طلا</div><div>5K+ searches · trending_up Active · 3h ago</div></td>
+<td><div>5K+</div><div>arrow_upward 1,000%</div></td>
+<td><div>3 hours ago</div><div>trending_up Active</div></td>
+<td></td><td></td></tr>
+<tr><td></td>
+<td><div class="mZ3RIc">حداقل دستمزد</div><div>200+ searches · trending_up Active · 50m ago</div></td>
+<td><div>200+</div><div>arrow_upward 400%</div></td>
+<td><div>50 minutes ago</div><div>trending_up Active</div></td>
+<td></td><td></td></tr>
+<tr><td></td>
+<td><div class="mZ3RIc">فوتبال</div><div>500+ searches · timelapse Lasting · 2h ago</div></td>
+<td><div>500+</div><div>arrow_upward 100%</div></td>
+<td><div>2 hours ago</div><div>timelapse Lasting</div></td>
+<td></td><td></td></tr>
+</table>
+"""
+
+_TRENDS_RSS = """<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:ht="https://trends.google.com/trending/rss" version="2.0"><channel>
+<item><title>قيمت طلا</title><ht:approx_traffic>1000+</ht:approx_traffic>
+<pubDate>Wed, 16 Dec 2026 06:20:00 -0800</pubDate>
+<ht:picture>https://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcExampleToken_123</ht:picture>
+<ht:picture_source>خبرگزاری نمونه</ht:picture_source>
+<ht:news_item><ht:news_item_title>خبر طلا</ht:news_item_title>
+<ht:news_item_url>https://example.com/gold</ht:news_item_url>
+<ht:news_item_source>نمونه</ht:news_item_source></ht:news_item></item>
+<item><title>موضوع دیروز</title><ht:approx_traffic>9000+</ht:approx_traffic>
+<ht:picture>https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcOtherToken_456</ht:picture></item>
+</channel></rss>"""
+
+
+def test_parse_trending_now_html_realtime_fields():
+    items = svc.parse_trending_now_html(_TRENDING_HTML)
+    assert [i["title"] for i in items] == ["قیمت طلا", "حداقل دستمزد", "فوتبال"]
+    assert items[0]["traffic"] == "5K+" and items[0]["traffic_num"] == 5000
+    assert items[0]["growth_percent"] == 1000
+    assert items[0]["started_ago_minutes"] == 180 and items[0]["active"] is True
+    assert items[1]["started_ago_minutes"] == 50
+    assert items[2]["active"] is False  # Lasting, not Active
+    assert [i["rank"] for i in items] == [1, 2, 3]
+    assert svc.parse_trending_now_html("<html>no table</html>") == []
+
+
+def test_merge_trends_rss_picture_news_only():
+    realtime = svc.parse_trending_now_html(_TRENDING_HTML)
+    merged = svc.merge_trends(realtime, svc.parse_trends_rss(_TRENDS_RSS))
+    # Arabic ي in the RSS title still matches; realtime volume/age win.
+    assert merged[0]["traffic"] == "5K+"
+    assert merged[0]["picture"].startswith("https://encrypted-tbn3.gstatic.com/")
+    assert merged[0]["news"][0]["title"] == "خبر طلا"
+    # Unmatched realtime rows stay picture-less; yesterday's RSS-only
+    # topic is NOT appended to the realtime list.
+    assert merged[1]["picture"] == "" and merged[1]["news"] == []
+    assert "موضوع دیروز" not in [i["title"] for i in merged]
+
+
+def test_trends_image_url_allowlist():
+    good = "https://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcExampleToken_123"
+    assert svc.validate_trends_image_url(good) == good
+    assert svc.validate_trends_image_url(
+        "https://encrypted-tbn.gstatic.com/images?q=tbn:ANd9GcExampleToken_123")
+    for bad in (
+        "http://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcExampleToken_123",
+        "https://evil.com/images?q=tbn:ANd9GcExampleToken_123",
+        "https://encrypted-tbn3.gstatic.com.evil.com/images?q=tbn:ANd9GcExampleToken_123",
+        "https://encrypted-tbn3.gstatic.com@evil.com/images?q=tbn:ANd9GcExampleToken_123",
+        "https://127.0.0.1/images?q=tbn:ANd9GcExampleToken_123",
+        "https://encrypted-tbn3.gstatic.com:8443/images?q=tbn:ANd9GcExampleToken_123",
+        "https://encrypted-tbn3.gstatic.com/other?q=tbn:ANd9GcExampleToken_123",
+        "https://encrypted-tbn3.gstatic.com/images?q=notatoken",
+        "https://encrypted-tbn3.gstatic.com/images",
+        "https://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcExampleToken_123#x",
+        "", None, "not a url",
+    ):
+        assert svc.validate_trends_image_url(bad) is None, bad
+
+
+def test_fetch_trends_image_rejects_disallowed_without_network(monkeypatch):
+    import httpx
+    def boom(*a, **k):
+        raise AssertionError("network must not be touched")
+    monkeypatch.setattr(httpx, "Client", boom)
+    try:
+        svc.fetch_trends_image("https://evil.com/images?q=tbn:ANd9GcExampleToken_123")
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        assert str(exc) == "disallowed_image_url"
+
+
+def test_trends_cache_ttl_is_realtime():
+    assert svc._TRENDS_TTL == 60
+    assert svc._TRENDS_WINDOW_HOURS == 4

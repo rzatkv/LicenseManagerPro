@@ -1,6 +1,6 @@
 "use client";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {get} from "../utils/api";
+import {get, getBlob} from "../utils/api";
 import {useLanguage} from "../i18n";
 import "../styles/Analytics.css";
 import "../styles/GoogleTrends.css";
@@ -59,24 +59,57 @@ function Bars({rows, onPick, lang}) {
         </button></li>))}</ol>);
 }
 
+function TrendImage({picture}) {
+    const [src, setSrc] = useState("");
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        let objectUrl = "", alive = true;
+        setSrc(""); setFailed(false);
+        if (!picture) return undefined;
+        // Same-origin authenticated proxy: CSP blocks the gstatic host
+        // directly and <img> cannot carry the Bearer token.
+        getBlob(`/analytics/trends/image?url=${encodeURIComponent(picture)}`)
+            .then((blob) => {
+                if (!alive || !blob) { if (alive) setFailed(true); return; }
+                objectUrl = URL.createObjectURL(blob);
+                setSrc(objectUrl);
+            })
+            .catch(() => { if (alive) setFailed(true); });
+        return () => { alive = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    }, [picture]);
+    if (!picture || failed || !src) {
+        return <span className="gt-pic gt-pic-empty" aria-hidden="true">↗</span>;
+    }
+    return <img className="gt-pic" src={src} alt="" loading="lazy"
+                referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+}
+
 export default function GoogleTrends() {
     const {t, lang} = useLanguage();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [query, setQuery] = useState("");
     const [keyword, setKeyword] = useState("");
-    const [range, setRange] = useState("7d");
+    const [range, setRange] = useState("1d");
     const [explore, setExplore] = useState(null);
     const [exploring, setExploring] = useState(false);
     const fmt = (n) => new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US").format(n);
 
-    const load = useCallback(async (refresh = false) => {
-        setLoading(true);
+    const load = useCallback(async (refresh = false, silent = false) => {
+        if (!silent) setLoading(true);
         try { setData(await get(`/analytics/trends${refresh ? "?refresh=true" : ""}`)); }
-        catch (e) { setData({items: [], error: "fetch_failed"}); }
-        setLoading(false);
+        catch (e) { if (!silent) setData({items: [], error: "fetch_failed"}); }
+        if (!silent) setLoading(false);
     }, []);
     useEffect(() => { load(); }, [load]);
+    // Realtime list: refresh every 60s while the tab is visible
+    // (backend cache is 60s too, so this never hammers Google).
+    useEffect(() => {
+        const id = setInterval(() => {
+            if (document.visibilityState === "visible") load(false, true);
+        }, 60000);
+        return () => clearInterval(id);
+    }, [load]);
 
     const pick = useCallback(async (kw, rg = range) => {
         if (!kw) return;
@@ -163,9 +196,22 @@ export default function GoogleTrends() {
                     className={keyword === x.title ? "selected" : ""}>
                     <button type="button" className="gt-row" onClick={() => pick(x.title)}>
                         <span className="gt-rank">{fmt(x.rank)}</span>
-                        {x.picture ? <img className="gt-pic" src={x.picture} alt="" loading="lazy" />
-                            : <span className="gt-pic gt-pic-empty" aria-hidden="true">↗</span>}
+                        <TrendImage picture={x.picture} />
                         <span className="gt-main"><strong>{x.title}</strong>
+                            {(x.started_ago_minutes != null || x.active != null ||
+                              x.growth_percent != null) && (
+                                <small className="gt-meta">
+                                    {x.active != null && (
+                                        <span className={x.active ? "gt-active" : "gt-lasting"}>
+                                            {t(x.active ? "trends.active" : "trends.lasting")}</span>)}
+                                    {x.started_ago_minutes != null && <span>{
+                                        x.started_ago_minutes < 60
+                                            ? t("trends.startedMinutesAgo").replace("{count}", fmt(x.started_ago_minutes))
+                                            : t("trends.startedHoursAgo").replace("{count}",
+                                                fmt(Math.max(1, Math.round(x.started_ago_minutes / 60))))}</span>}
+                                    {x.growth_percent != null && <span>{
+                                        t("trends.growth").replace("{count}", fmt(x.growth_percent))}</span>}
+                                </small>)}
                             {(x.news || []).slice(0, 1).map((n, i) => (
                                 <small key={i}>{n.title}{n.source ? ` — ${n.source}` : ""}</small>))}
                         </span>

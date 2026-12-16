@@ -162,6 +162,22 @@ export const del = (endpoint) => request("DELETE", endpoint);
 export const delBody = (endpoint, body) => request("DELETE", endpoint, body);
 
 /**
+ * Authenticated binary GET (Trends picture proxy): an <img> cannot
+ * send the Bearer token and the CSP blocks the picture host, so the
+ * caller fetches same-origin bytes here and shows an object URL
+ * (blob: is allowed by img-src). Demo has no proxy: returns null so
+ * the caller renders its placeholder instead of a broken image.
+ */
+export const getBlob = async (endpoint) => {
+    if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") return null;
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        headers: {...authHeaders()},
+    });
+    await throwForBadResponse(response, endpoint);
+    return response.blob();
+};
+
+/**
  * Send a multipart/form-data POST (v3.0.20, logo upload): the file
  * travels as a real file, never as a base64 string in JSON. The
  * Content-Type is left to the browser (it sets the multipart

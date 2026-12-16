@@ -864,6 +864,10 @@ _THREAT_ORDER = (
 )
 _PRIORITY_WALK = [
     (r"^0", "pass", "pass"),                          # WAF disabled
+    # Google verification fetcher on public home/legal GET: pass
+    # before country/custom/threat rules (branding verification
+    # called both pages unresponsive). Key suffix :<google_public>.
+    (r":1$", "pass", "pass"),
     (_flag_regex(1), "pass", "pass"),                 # IP whitelist
     (_flag_regex(2), "403", "ip_blacklist"),          # IP blacklist
     (_flag_regex(3), "pass", "pass"),                 # UA whitelist
@@ -886,6 +890,7 @@ def _priority_maps(enabled: bool) -> tuple[str, str]:
         ":$lmp_waf_region:$lmp_waf_custom:"
         "$lmp_waf_sqli$lmp_waf_xss$lmp_waf_cmdexec$lmp_waf_traversal"
         "$lmp_waf_scanner$lmp_waf_keyword$lmp_waf_crawl$lmp_waf_fake"
+        ":$lmp_google_public"
         '"'
     )
     action_lines = [f"map {key} $lmp_waf_action {{"]
@@ -1048,6 +1053,18 @@ def _generate(settings, lists, region, traffic, custom,
         "$request_uri", "$lmp_waf_static",
         [waf_patterns.STATIC_PATTERN]))
 
+    # Google branding-verification fetcher exemption, scoped to
+    # GET home/legal pages only (see ai_bots.GOOGLE_FETCHERS).
+    from services import ai_bots as _ai_bots
+    _google_names = "|".join(
+        re.escape(n) for n in _ai_bots.GOOGLE_FETCHERS)
+    blocks.append(
+        'map "$request_method:$http_user_agent:$uri" '
+        "$lmp_google_public {\n"
+        f'    "~*^GET:.*({_google_names}):'
+        '(/|/privacy-policy/?|/terms-of-service/?)$" 1;\n'
+        "    default 0;\n}")
+
     action_map, reason_map = _priority_maps(bool(settings["enabled"]))
     blocks.append(action_map)
     blocks.append(reason_map)
@@ -1066,11 +1083,11 @@ def _generate(settings, lists, region, traffic, custom,
             return (f"map $request_uri {dest} {{\n"
                     f'    default "";\n}}')
         source = (
-            '"$lmp_waf_action:$lmp_waf_ipw:$lmp_waf_uaw:$lmp_waf_urlw:'
-            f'$lmp_waf_static{extra_source}"')
-        # pass action + no whitelist + (static allowed or not static)
+            '"$lmp_google_public:$lmp_waf_action:$lmp_waf_ipw:'
+            f'$lmp_waf_uaw:$lmp_waf_urlw:$lmp_waf_static{extra_source}"')
+        # not Google-verification + pass + no whitelist + static rule
         static_part = "0" if static_exempt else "[01]"
-        regex = f"^pass:0:0:0:{static_part}{extra_regex}"
+        regex = f"^0:pass:0:0:0:{static_part}{extra_regex}"
         return (f"map {source} {dest} {{\n"
                 f'    "~{regex}" {key_value};\n'
                 f'    default "";\n}}')
@@ -1114,7 +1131,8 @@ def _generate(settings, lists, region, traffic, custom,
     if ai_block:
         from services import ai_bots
         ai_names = "|".join(re.escape(n) for n in ai_bots.AI_CRAWLERS)
-        seo_names = "|".join(re.escape(n) for n in ai_bots.SEO_CRAWLERS)
+        seo_names = "|".join(re.escape(n) for n in (
+            ai_bots.SEO_CRAWLERS + ai_bots.GOOGLE_FETCHERS))
         suspicious = "|".join(
             re.escape(f) for f in ai_bots.SUSPICIOUS_UA_FRAGMENTS)
         blocks.append(
@@ -1834,6 +1852,12 @@ def evaluate(db: Session, ip: str, method: str, uri: str, ua: str,
     def passed():
         return {"blocked": False, "reason": "pass", "action": "pass"}
 
+    # Google verification fetcher on public home/legal GET passes
+    # before country/custom/threat rules (mirrors nginx priority).
+    from services import ai_bots
+    if method.upper() == "GET" and ai_bots.is_google_verification_request(
+            ua, uri):
+        return passed()
     # Loopback is always whitelisted (generator emits it first).
     if ip in ("127.0.0.1", "::1"):
         return passed()

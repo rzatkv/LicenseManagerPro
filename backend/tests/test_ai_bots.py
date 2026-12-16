@@ -132,3 +132,24 @@ def test_waf_nginx_config_blocks_ai():
     assert 'if ($lmp_ai_block = "1") { return 403; }' in server_conf
     assert "zone=lmp_scraper" in http_conf
     assert "limit_req zone=lmp_scraper" in server_conf
+    # Google branding-verification exemption: public home/legal GET
+    # passes before country/custom/threat + rate-limit keys.
+    assert "$lmp_google_public" in http_conf
+    assert r"Google\-Site\-Verification" in http_conf
+    assert "/privacy-policy" in http_conf
+    assert '"~:1$" pass;' in http_conf
+
+
+def test_google_verification_fetcher_classification():
+    assert ai_bots.is_google_verification_request(
+        "Google-Site-Verification/1.0", "/privacy-policy")
+    assert ai_bots.is_google_verification_request(GOOGLEBOT, "/")
+    assert not ai_bots.is_google_verification_request(
+        "Google-Site-Verification/1.0", "/admin")
+    assert not ai_bots.is_google_verification_request(
+        "Google-Extended/1.0", "/")
+    assert ai_bots.is_known_search_engine(GOOGLEBOT)
+    assert ai_bots.is_known_search_engine("Applebot/0.1")
+    assert not ai_bots.is_known_search_engine("Applebot-Extended/0.1")
+    assert not ai_bots.is_suspicious_scraper(
+        "Google-Site-Verification/1.0")

@@ -137,6 +137,18 @@ def challenge_check(request: Request, db: Session = Depends(get_db)):
             return Response(status_code=204)
         ip = request.headers.get("x-real-ip", "")
         ua = request.headers.get("user-agent", "")
+        # Known search engines never see a captcha. Google's
+        # branding-verification fetcher on public home/legal pages
+        # passes only with reverse-DNS + forward confirmation.
+        from services import ai_bots
+        if ai_bots.is_known_search_engine(ua):
+            return Response(status_code=204)
+        if ai_bots.is_google_verification_request(ua, uri):
+            from services import analytics as analytics_svc
+            verified, _host = analytics_svc._reverse_dns_lookup(
+                ip, "Googlebot")
+            if verified:
+                return Response(status_code=204)
         cookie = challenge.cookie_from_header(
             request.headers.get("cookie"))
         if challenge.verify_cookie(cookie, ip, ua):

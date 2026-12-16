@@ -8402,7 +8402,7 @@ export async function mockRequest(method, endpoint, body) {
             const timeline = Array.from({length: 60}, (_, i) => ({
                 time: 1796824800 + i * 3600, label: `روز ${1 + Math.floor(i / 10)}`,
                 full: `روز ${1 + Math.floor(i / 10)}`, value: Math.round(45 + 35 * Math.sin(i / 7) + (i % 5) * 4)}));
-            return {keyword: kw, geo: "IR", range: "7d", timeline, error: null,
+            return {keyword: kw, geo: "IR", range: query.get("range") || "1d", timeline, error: null,
                 regions: [{name: "تهران", value: 100}, {name: "اصفهان", value: 82}, {name: "خراسان رضوی", value: 74}],
                 related: [{query: "قیمت امروز طلا", value: 100, formatted: "۱۰۰"}, {query: "قیمت لحظه طلا", value: 42, formatted: "۴۲"}],
                 rising: [{query: "قیمت طلا امروز", value: 900, formatted: "افزایش ناگهانی"}]};
@@ -8410,10 +8410,11 @@ export async function mockRequest(method, endpoint, body) {
         if (method === "GET" && parts[1] === "trends") {
             requirePermission("analytics:read");
             return {geo: "IR", cached: false, fetched_at: new Date().toISOString(), error: null,
+                window_hours: 4, source: "google-trends-realtime-4h+rss",
                 items: [
-                    {rank: 1, title: "حداقل دستمزد", traffic: "1000+", traffic_num: 1000, picture: "", news: [{title: "خبر نمونه", url: "https://example.com", source: "نمونه"}]},
-                    {rank: 2, title: "قیمت طلا", traffic: "500+", traffic_num: 500, picture: "", news: []},
-                    {rank: 3, title: "فوتبال", traffic: "200+", traffic_num: 200, picture: "", news: []},
+                    {rank: 1, title: "حداقل دستمزد", traffic: "5K+", traffic_num: 5000, picture: "", growth_percent: 1000, started_ago_minutes: 50, active: true, news: [{title: "خبر نمونه", url: "https://example.com", source: "نمونه"}]},
+                    {rank: 2, title: "قیمت طلا", traffic: "2K+", traffic_num: 2000, picture: "", growth_percent: 600, started_ago_minutes: 120, active: true, news: []},
+                    {rank: 3, title: "فوتبال", traffic: "500+", traffic_num: 500, picture: "", growth_percent: 400, started_ago_minutes: 180, active: false, news: []},
                 ]};
         }
         if (method === "GET" && parts[1] === "matomo") {

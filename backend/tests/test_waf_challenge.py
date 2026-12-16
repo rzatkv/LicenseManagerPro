@@ -403,6 +403,34 @@ def test_check_endpoint_verdicts(waf_env, client):
     assert resp.status_code == 204
 
 
+def test_check_never_captchas_search_engines(waf_env, client, monkeypatch):
+    db = SessionLocal()
+    _write_feed(waf_env, "tor", "171.25.193.25\n")
+    _enable_challenge(db)
+    secret = waf_challenge.check_secret()
+    for ua in ("Mozilla/5.0 (compatible; Googlebot/2.1; "
+               "+http://www.google.com/bot.html)",
+               "Mozilla/5.0 (compatible; bingbot/2.0; "
+               "+http://www.bing.com/bingbot.htm)"):
+        headers = _check_headers("171.25.193.25", secret)
+        headers["User-Agent"] = ua
+        resp = client.get("/api/waf/challenge/check", headers=headers)
+        assert resp.status_code == 204, ua
+    # Google verification fetcher: only with rDNS verification.
+    from services import analytics as analytics_svc
+    headers = _check_headers("171.25.193.25", secret)
+    headers["User-Agent"] = "Google-Site-Verification/1.0"
+    headers["X-Original-URI"] = "/privacy-policy"
+    monkeypatch.setattr(analytics_svc, "_reverse_dns_lookup",
+                        lambda ip, bot: (True, "x.google.com"))
+    resp = client.get("/api/waf/challenge/check", headers=headers)
+    assert resp.status_code == 204
+    monkeypatch.setattr(analytics_svc, "_reverse_dns_lookup",
+                        lambda ip, bot: (False, "evil.example"))
+    resp = client.get("/api/waf/challenge/check", headers=headers)
+    assert resp.status_code == 401
+
+
 def test_page_and_stage_flow(waf_env, client, monkeypatch):
     db = SessionLocal()
     _enable_challenge(db, pow_difficulty=12)

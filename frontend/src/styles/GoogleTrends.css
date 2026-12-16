@@ -82,3 +82,6 @@
  .gt-news{padding-inline-start:92px}
  .gt-updated{margin-inline-start:0;width:100%}
 }
+.gt-meta{display:flex;gap:10px;flex-wrap:wrap}
+.gt-active{color:#137333;font-weight:700}
+.gt-lasting{color:var(--muted);font-weight:600}

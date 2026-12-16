@@ -3236,7 +3236,11 @@ export const en = {
   "trends.loading": "Loading trends…",
   "trends.error": "Google Trends could not be reached. Check the server connection to trends.google.com and refresh.",
   "trends.empty": "No trends match.",
-  "trends.note": "Source: Google Trends Trending-now feed for Iran (geo=IR), refreshed about every 10 minutes. Traffic is approximate; Google offers no public Trends API, so keyword history and categories are not in this feed.",
+  "trends.note": "Source: Google Trends trending searches in Iran over the past 4 hours, refreshed every minute; pictures and related news come from the Trending-now feed. Traffic is approximate; Google offers no public Trends API.",
+  "trends.active": "Active", "trends.lasting": "Lasting",
+  "trends.startedMinutesAgo": "Started {count} minutes ago",
+  "trends.startedHoursAgo": "Started {count} hours ago",
+  "trends.growth": "Up {count}%",
   "trends.explore": "Explore", "trends.iran": "Iran", "trends.interest": "Interest over time",
   "trends.regions": "Interest by region", "trends.related": "Related queries",
   "trends.rising": "Rising queries", "trends.now": "Trending now", "trends.live": "Live",
@@ -6690,7 +6694,11 @@ export const fa = {
   "trends.loading": "در حال بارگذاری ترندها…",
   "trends.error": "به گوگل ترند وصل نشد. اتصال سرور به trends.google.com را بررسی و دوباره تلاش کنید.",
   "trends.empty": "ترندی پیدا نشد.",
-  "trends.note": "منبع: خوراک ترندهای لحظه‌ای گوگل برای ایران، حدود هر ۱۰ دقیقه به‌روز می‌شود. حجم جستجو تقریبی است؛ گوگل API عمومی ترند ندارد، پس تاریخچه کلیدواژه و دسته‌بندی در این خوراک نیست.",
+  "trends.note": "منبع: جستجوهای داغ ایران در گوگل ترند در ۴ ساعت گذشته، هر دقیقه به‌روز می‌شود؛ عکس و خبرهای مرتبط از خوراک ترندهای لحظه‌ای می‌آید. حجم جستجو تقریبی است؛ گوگل API عمومی ترند ندارد.",
+  "trends.active": "فعال", "trends.lasting": "ماندگار",
+  "trends.startedMinutesAgo": "شروع از {count} دقیقه پیش",
+  "trends.startedHoursAgo": "شروع از {count} ساعت پیش",
+  "trends.growth": "رشد {count}٪",
   "trends.explore": "کاوش", "trends.iran": "ایران", "trends.interest": "علاقه در طول زمان",
   "trends.regions": "علاقه بر اساس ناحیه", "trends.related": "عبارت‌های جستجوی مرتبط",
   "trends.rising": "جستجوهای در حال رشد", "trends.now": "ترندهای لحظه‌ای", "trends.live": "زنده",
@@ -6911,4 +6919,4 @@ export const fa = {
 };
 
 export const BUILTIN = {en, fa};
-export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar", "displayCalendar", "displayCalendarHint", "firewall", "network", "database", "terminal", "monitor", "waf", "cron", "ftp", "ssl", "jibit", "currency", "customers", "tickets", "departments", "finance", "orders", "invoices", "transactions", "reports", "userDetail", "notFound", "landing", "magazine", "analytics"];
+export const SECTIONS = ["common", "nav", "login", "resetPassword", "dashboard", "products", "cycle", "users", "roles", "settings", "languages", "docs", "about", "theme", "errors", "audit", "groups", "blacklist", "notifications", "wizard", "branding", "updates", "search", "profile", "profileMenu", "twofa", "security", "filters", "captcha", "maintenance", "news", "social", "ippanel", "calendar", "displayCalendar", "displayCalendarHint", "firewall", "network", "database", "terminal", "monitor", "waf", "cron", "ftp", "ssl", "jibit", "currency", "customers", "tickets", "departments", "finance", "orders", "invoices", "transactions", "reports", "userDetail", "notFound", "landing", "magazine", "analytics", "trends", "clarity", "matomo"];

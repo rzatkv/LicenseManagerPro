@@ -1362,6 +1362,10 @@ def _ga4_post(token: str, path: str, body: dict, auth_method: str = "") -> dict:
 
 
 def _report(dimensions, metrics, date_ranges, limit=25, order_metric=None):
+    # GA4 Data API: at most 10 metrics in one (nested) request —
+    # Reza hit 400 INVALID_ARGUMENT with 13 totals metrics.
+    if len(metrics) > 10:
+        raise ValueError("GA4 report requests are limited to 10 metrics")
     body = {
         "dimensions": [{"name": d} for d in dimensions],
         "metrics": [{"name": m} for m in metrics],
@@ -1405,9 +1409,11 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
         "userEngagementDuration", "eventCount", "keyEvents",
         "engagedSessions", "sessionsPerUser", "screenPageViewsPerSession",
     ]
-    # batchRunReports accepts at most 5 reports per call.
+    # batchRunReports accepts at most 5 reports per call, and each
+    # nested request at most 10 metrics: totals (13) split 10 + 3
+    # and merged by dateRange below.
     batch1 = {"requests": [
-        _report([], totals_metrics, ranges, limit=2),
+        _report([], totals_metrics[:10], ranges, limit=2),
         _report(["date"], ["totalUsers", "sessions", "screenPageViews"],
                 [current], limit=400),
         _report(["sessionSourceMedium"],
@@ -1419,6 +1425,7 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
                 [current], limit=5),
     ]}
     batch2 = {"requests": [
+        _report([], totals_metrics[10:], ranges, limit=2),
         _report(["pagePath"],
                 ["screenPageViews", "totalUsers", "userEngagementDuration"],
                 [current], order_metric="screenPageViews"),
@@ -1428,10 +1435,10 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
                 [current], order_metric="exits"),
         _report(["eventName"], ["eventCount", "keyEvents", "totalUsers"],
                 [current], limit=30, order_metric="eventCount"),
-        _report(["deviceCategory"], ["totalUsers", "sessions", "engagementRate"],
-                [current], limit=10, order_metric="sessions"),
     ]}
     batch3 = {"requests": [
+        _report(["deviceCategory"], ["totalUsers", "sessions", "engagementRate"],
+                [current], limit=10, order_metric="sessions"),
         _report(["browser"], ["totalUsers", "sessions"], [current],
                 limit=15, order_metric="sessions"),
         _report(["operatingSystem"], ["totalUsers", "sessions"], [current],
@@ -1440,21 +1447,28 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
                 [current], limit=20, order_metric="sessions"),
         _report(["city"], ["totalUsers", "sessions"], [current],
                 limit=20, order_metric="sessions"),
+    ]}
+    batch4 = {"requests": [
         # Demographics: only what the API returns (Google thresholds
         # small samples; rows may be "(not set)" or absent entirely).
         _report(["userAgeBracket", "userGender"], ["totalUsers"],
                 [current], limit=30, order_metric="totalUsers"),
     ]}
     reports: list[dict] = []
-    for batch in (batch1, batch2, batch3):
+    for batch in (batch1, batch2, batch3, batch4):
         payload = _ga4_post(
             token, f"properties/{property_id}:batchRunReports", batch, auth_method)
         reports.extend(payload.get("reports") or [])
     parsed = [parse_ga4_report(r) for r in reports]
-    while len(parsed) < 15:
+    while len(parsed) < 16:
         parsed.append([])
 
-    totals_rows = parsed[0]
+    # Merge the two totals chunks by dateRange (current/previous).
+    totals_by_range: dict = {}
+    for row in parsed[0] + parsed[5]:
+        key = row.get("dateRange") or "current"
+        totals_by_range.setdefault(key, {}).update(row)
+    totals_rows = list(totals_by_range.values())
     totals = next(
         (r for r in totals_rows if r.get("dateRange") in (None, "", "current")),
         totals_rows[0] if totals_rows else {},
@@ -1480,16 +1494,16 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
         "sources": parsed[2],
         "campaigns": parsed[3],
         "new_vs_returning": parsed[4],
-        "top_pages": parsed[5],
-        "landing_pages": parsed[6],
-        "exit_pages": parsed[7],
-        "events": parsed[8],
-        "devices": parsed[9],
-        "browsers": parsed[10],
-        "operating_systems": parsed[11],
-        "countries": parsed[12],
-        "cities": parsed[13],
-        "demographics": parsed[14],
+        "top_pages": parsed[6],
+        "landing_pages": parsed[7],
+        "exit_pages": parsed[8],
+        "events": parsed[9],
+        "devices": parsed[10],
+        "browsers": parsed[11],
+        "operating_systems": parsed[12],
+        "countries": parsed[13],
+        "cities": parsed[14],
+        "demographics": parsed[15],
     }
     with _GA4_CACHE_LOCK:
         _GA4_CACHE[cache_key] = (time.monotonic(), result)
@@ -1599,13 +1613,22 @@ def matomo_report(db: Session, days: int = 28) -> dict:
         raise Ga4Error("permission", google_message=str(payload.get("message") or "")[:300])
     return {"configured": True, "summary": payload if isinstance(payload, dict) else {}}
 
-# --- Google Trends Iran (Trending now RSS, geo=IR) -------------------
-# Google has no public Trends API; the Trending-now RSS export
-# (trends.google.com/trending/rss?geo=IR) is the available route: the
-# current Iran trending searches with approximate traffic, start time,
-# picture and related news. No keyword history / categories in feed.
+# --- Google Trends Iran (realtime Trending-now, geo=IR) --------------
+# Primary source is the live Trending page for the past 4 hours
+# (trends.google.com/trending?geo=IR&hours=4): its server-rendered
+# table carries the current title, search volume, growth, how long
+# ago the trend started and whether it is still Active. The older
+# Trending-now RSS export lags that page (it showed the past day),
+# so RSS is only merged in for the picture / related-news fields the
+# table lacks, and is the fallback when the table cannot be parsed.
+# Pictures live on encrypted-tbn*.gstatic.com, which the panel CSP
+# (img-src 'self' ...) blocks in the browser, so they are served
+# through the authenticated same-origin proxy below.
 _TRENDS_CACHE = {"at": 0.0, "data": None}
-_TRENDS_TTL = 600  # Google refreshes ~every 10 minutes
+_TRENDS_TTL = 60  # realtime list: refetch at most once a minute
+_TRENDS_WINDOW_HOURS = 4
+_TRENDS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+              "AppleWebKit/537.36 Chrome/131 Safari/537.36")
 
 def _traffic_num(raw):
     m = re.match(r"([\d,.]+)\s*([KMB]?)", str(raw or "").replace("+", ""))
@@ -1638,35 +1661,198 @@ def parse_trends_rss(xml_text):
             items.append({"title": title, "traffic": txt("ht:approx_traffic"),
                           "traffic_num": _traffic_num(txt("ht:approx_traffic")),
                           "published": txt("pubDate"), "picture": txt("ht:picture"),
-                          "picture_source": txt("ht:picture_source"), "news": news})
+                          "picture_source": txt("ht:picture_source"), "news": news,
+                          "growth_percent": None, "started_ago_minutes": None,
+                          "active": None})
     items.sort(key=lambda x: -x["traffic_num"])
     for i, x in enumerate(items, 1): x["rank"] = i
     return items
+
+def _cell_text(cell_html):
+    import html as _html
+    text = re.sub(r"<[^>]+>", " ", cell_html)
+    return re.sub(r"\s+", " ", _html.unescape(text)).strip()
+
+def parse_trending_now_html(html_text):
+    """Parse the SSR table of /trending?geo=IR&hours=4 (hl=en labels;
+    trend titles stay Persian). Rows: title+summary | volume+growth |
+    started-ago+status | breakdown | sparkline. Class names are
+    obfuscated and rotate, so parse cell text, not classes — the one
+    class used (mZ3RIc, the title div) has a text fallback."""
+    items = []
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html_text or "", re.S):
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+        if len(cells) < 4:
+            continue
+        title_m = re.search(r'class="mZ3RIc"[^>]*>(.*?)</div>', cells[1], re.S)
+        title = _cell_text(title_m.group(1)) if title_m else ""
+        volume = _cell_text(cells[2])
+        vol_m = re.match(r"([\d,.]+\s*[KMB]?\+)", volume)
+        if not title or not vol_m:
+            continue  # header / spacer rows
+        growth_m = re.search(r"([\d,]+)%", volume)
+        started = _cell_text(cells[3])
+        ago_m = re.search(r"(\d+)\s*(minute|hour|day)s?\s+ago", started)
+        ago_minutes = None
+        if ago_m:
+            ago_minutes = int(ago_m.group(1)) * {"minute": 1, "hour": 60,
+                                                 "day": 1440}[ago_m.group(2)]
+        items.append({
+            "title": title, "traffic": vol_m.group(1).replace(" ", ""),
+            "traffic_num": _traffic_num(vol_m.group(1)),
+            "growth_percent": (int(growth_m.group(1).replace(",", ""))
+                               if growth_m else None),
+            "started_ago_minutes": ago_minutes,
+            "active": ("Active" in started) if started else None,
+            "published": "", "picture": "", "picture_source": "", "news": []})
+    for i, x in enumerate(items, 1):
+        x["rank"] = i
+    return items
+
+def _norm_trend_title(title):
+    text = str(title or "")
+    for fa, en in zip("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"):
+        text = text.replace(fa, en)
+    text = text.replace("ي", "ی").replace("ك", "ک").replace("‌", " ")
+    return re.sub(r"[^\w]+", " ", text, flags=re.UNICODE).strip().lower()
+
+def merge_trends(realtime, rss_items):
+    """Realtime rows keep their order/volume/age; RSS only fills the
+    picture and related news for a title match (exact normalised, or
+    one title containing the other when both are long enough that a
+    containment match cannot be a coincidence)."""
+    by_title = {}
+    for item in rss_items or []:
+        by_title.setdefault(_norm_trend_title(item["title"]), item)
+    merged = []
+    for item in realtime or []:
+        key = _norm_trend_title(item["title"])
+        match = by_title.get(key)
+        if match is None and len(key) >= 6:
+            for rss_key, rss_item in by_title.items():
+                if len(rss_key) >= 6 and (rss_key in key or key in rss_key):
+                    match = rss_item
+                    break
+        out = dict(item)
+        if match:
+            out["picture"] = match.get("picture", "")
+            out["picture_source"] = match.get("picture_source", "")
+            out["news"] = match.get("news", [])
+            out["published"] = match.get("published", "")
+        merged.append(out)
+    return merged
+
+# --- Trends picture proxy (SSRF-safe allowlist) ----------------------
+# Only Google's encrypted thumbnail hosts, https, /images path, a
+# tbn: query token, no credentials/port/fragment. Redirects are NOT
+# followed (a redirect could leave the allowlist), the body is
+# size-capped while streaming and the content type must be a raster
+# image (never SVG/HTML, so the proxy cannot serve active content
+# from the panel origin).
+_TRENDS_IMAGE_HOST_RE = re.compile(r"^encrypted-tbn\d*\.gstatic\.com$")
+_TRENDS_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+_TRENDS_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+
+def validate_trends_image_url(url):
+    """Return the normalised URL if it is an allowlisted Trends
+    picture, else None."""
+    raw = str(url or "").strip()
+    if not raw or len(raw) > 2048:
+        return None
+    try:
+        parsed = urlparse(raw)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (parsed.scheme != "https" or parsed.username or parsed.password
+            or port not in (None, 443) or parsed.fragment
+            or not _TRENDS_IMAGE_HOST_RE.match(parsed.hostname or "")
+            or parsed.path != "/images"):
+        return None
+    query = parse_qs(parsed.query)
+    token = (query.get("q") or [""])[0]
+    if not re.fullmatch(r"tbn:[A-Za-z0-9_\-]{8,512}", token):
+        return None
+    return raw
+
+def fetch_trends_image(url):
+    """Fetch one allowlisted picture. Returns (bytes, content_type);
+    raises ValueError for a disallowed URL / bad upstream answer."""
+    safe = validate_trends_image_url(url)
+    if safe is None:
+        raise ValueError("disallowed_image_url")
+    import httpx
+    chunks, total = [], 0
+    with httpx.Client(timeout=10, trust_env=False,
+                      follow_redirects=False) as client:
+        with client.stream("GET", safe, headers={
+                "User-Agent": _TRENDS_UA,
+                "Accept": "image/jpeg,image/png,image/webp,image/gif"}) as r:
+            if r.status_code != 200:
+                raise ValueError("image_upstream_status")
+            content_type = (r.headers.get("content-type") or "") \
+                .split(";")[0].strip().lower()
+            if content_type not in _TRENDS_IMAGE_TYPES:
+                raise ValueError("image_bad_content_type")
+            declared = r.headers.get("content-length") or ""
+            if declared.isdigit() and int(declared) > _TRENDS_IMAGE_MAX_BYTES:
+                raise ValueError("image_too_large")
+            for chunk in r.iter_bytes():
+                total += len(chunk)
+                if total > _TRENDS_IMAGE_MAX_BYTES:
+                    raise ValueError("image_too_large")
+                chunks.append(chunk)
+    if not total:
+        raise ValueError("image_empty")
+    return b"".join(chunks), content_type
 
 def google_trends_iran(force=False):
     now = time.time()
     if not force and _TRENDS_CACHE["data"] and now - _TRENDS_CACHE["at"] < _TRENDS_TTL:
         return {**_TRENDS_CACHE["data"], "cached": True}
     import httpx
-    try:
-        with httpx.Client(timeout=15, trust_env=False, follow_redirects=True) as client:
-            r = client.get("https://trends.google.com/trending/rss",
-                           params={"geo": "IR"},
-                           headers={"User-Agent": "Mozilla/5.0 (compatible; LicenseManagerPro/1.0)"})
+    bust = str(int(now))  # cache-bust: never serve a CDN-cached page
+    headers = {"User-Agent": _TRENDS_UA, "Accept-Language": "en-US,en;q=0.9",
+               "Cache-Control": "no-cache", "Pragma": "no-cache"}
+    realtime, rss_items = [], []
+    with httpx.Client(timeout=15, trust_env=False,
+                      follow_redirects=True) as client:
+        try:
+            r = client.get("https://trends.google.com/trending",
+                           params={"geo": "IR", "hours": _TRENDS_WINDOW_HOURS,
+                                   "hl": "en", "_": bust}, headers=headers)
             r.raise_for_status()
-        items = parse_trends_rss(r.text)
-        data = {"geo": "IR", "items": items, "fetched_at": datetime.now(timezone.utc).isoformat(),
-                "source": "google-trends-rss", "error": None}
-        _TRENDS_CACHE.update(at=now, data=data)
-        return {**data, "cached": False}
-    except Exception as exc:  # fail-open with stale cache
-        logger.warning("google trends fetch failed: %s", type(exc).__name__)
+            realtime = parse_trending_now_html(r.text)
+        except Exception as exc:
+            logger.warning("google trends realtime fetch failed: %s",
+                           type(exc).__name__)
+        try:
+            r = client.get("https://trends.google.com/trending/rss",
+                           params={"geo": "IR", "_": bust}, headers=headers)
+            r.raise_for_status()
+            rss_items = parse_trends_rss(r.text)
+        except Exception as exc:
+            logger.warning("google trends rss fetch failed: %s",
+                           type(exc).__name__)
+    if realtime:
+        items = merge_trends(realtime, rss_items)
+        source = ("google-trends-realtime-4h+rss" if rss_items
+                  else "google-trends-realtime-4h")
+    elif rss_items:
+        items, source = rss_items, "google-trends-rss"
+    else:
         if _TRENDS_CACHE["data"]:
             return {**_TRENDS_CACHE["data"], "cached": True, "stale": True,
                     "error": "fetch_failed_stale_cache"}
         return {"geo": "IR", "items": [], "fetched_at": None, "cached": False,
-                "source": "google-trends-rss", "error": "fetch_failed"}
-
+                "window_hours": _TRENDS_WINDOW_HOURS,
+                "source": "google-trends-realtime-4h", "error": "fetch_failed"}
+    data = {"geo": "IR", "items": items,
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "window_hours": _TRENDS_WINDOW_HOURS,
+            "source": source, "error": None}
+    _TRENDS_CACHE.update(at=now, data=data)
+    return {**data, "cached": False}
 
 _TRENDS_EXPLORE_CACHE = {}
 _TRENDS_RANGES = {"1d": "now 1-d", "7d": "now 7-d", "30d": "today 1-m",
@@ -1679,7 +1865,7 @@ def _trends_json(opener, headers, path, params):
         text = r.read().decode("utf-8", "replace")
     return json.loads(text[text.index("{"):])
 
-def google_trends_explore(keyword, range_key="7d", lang="fa"):
+def google_trends_explore(keyword, range_key="1d", lang="fa"):
     """Interest-over-time + region + related queries for one keyword in
     Iran, via the same widget data the Trends Explore page draws.
     Cached 30 min; Google may rate-limit (429) — fail soft."""
@@ -1687,7 +1873,7 @@ def google_trends_explore(keyword, range_key="7d", lang="fa"):
     if not keyword:
         return {"keyword": "", "error": "empty_keyword", "timeline": [],
                 "regions": [], "related": [], "rising": []}
-    range_key = range_key if range_key in _TRENDS_RANGES else "7d"
+    range_key = range_key if range_key in _TRENDS_RANGES else "1d"
     lang = "en" if lang == "en" else "fa"
     key = (keyword, range_key, lang)
     now = time.time()

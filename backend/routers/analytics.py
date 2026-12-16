@@ -403,8 +403,33 @@ def get_trends(refresh: bool = False,
                _current_user: User = Depends(require_permission("analytics:read"))):
     return analytics_service.google_trends_iran(force=refresh)
 
+@router.get("/trends/image")
+def get_trends_image(request: Request, url: str = "",
+                     _current_user: User = Depends(require_permission("analytics:read"))):
+    """Same-origin proxy for Trends pictures: the panel CSP blocks
+    encrypted-tbn*.gstatic.com directly, and an <img> cannot send the
+    Bearer token, so the frontend fetches this authenticated endpoint
+    as a blob. The service enforces the host allowlist (SSRF-safe)."""
+    _check(_key(request, "trends_image"), 240)
+    try:
+        body, content_type = analytics_service.fetch_trends_image(url)
+    except ValueError as exc:
+        code = str(exc)
+        status = 400 if code == "disallowed_image_url" else 502
+        raise HTTPException(status_code=status, detail={"code": code}) from None
+    except Exception:  # noqa: BLE001 - upstream network failure
+        raise HTTPException(status_code=502,
+                            detail={"code": "image_fetch_failed"}) from None
+    import hashlib
+    return Response(content=body, media_type=content_type, headers={
+        "Cache-Control": "private, max-age=86400, immutable",
+        "ETag": f'"{hashlib.sha256(body).hexdigest()}"',
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
+
 @router.get("/trends/explore")
-def get_trends_explore(keyword: str = "", range: str = "7d", lang: str = "fa",
+def get_trends_explore(keyword: str = "", range: str = "1d", lang: str = "fa",
                        _current_user: User = Depends(require_permission("analytics:read"))):
     return analytics_service.google_trends_explore(keyword, range, lang)
 

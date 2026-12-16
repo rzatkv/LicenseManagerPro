@@ -70,6 +70,31 @@ AI_CRAWLERS: tuple[str, ...] = (
 # never honeypot-banned, exempt from the scraper rate limit.
 SEO_CRAWLERS: tuple[str, ...] = ("Googlebot", "Bingbot")
 
+# Known search engines: never shown the suspicious-IP captcha.
+# Applebot-Extended (AI) is deliberately absent — plain Applebot
+# only, checked after the AI list in is_known_search_engine.
+KNOWN_SEARCH_ENGINES: tuple[str, ...] = (
+    "Googlebot", "Bingbot", "DuckDuckBot", "Applebot",
+)
+
+# Google fetchers that must reach the public home/legal pages for
+# OAuth branding verification (Reza: Google called both pages
+# "unresponsive" while they returned 200 externally — a country
+# rule, rate limit or captcha on Google's fetcher IP/UA is the
+# likely cause). Google-Extended (AI training) is NOT here.
+GOOGLE_FETCHERS: tuple[str, ...] = (
+    "Googlebot", "Google-Site-Verification", "Google-InspectionTool",
+    "AdsBot-Google", "Mediapartners-Google",
+)
+
+# Public pages Google verification fetches. The nginx exemption is
+# scoped to exactly these GET paths, so a spoofed UA gains nothing
+# beyond reading pages that are already public.
+GOOGLE_VERIFICATION_PATHS: tuple[str, ...] = (
+    "/", "/privacy-policy", "/privacy-policy/",
+    "/terms-of-service", "/terms-of-service/",
+)
+
 # Paths an AI bot may still read: the rules themselves.
 ALLOWED_PATHS = ("/robots.txt", "/.well-known/tdmrep.json")
 
@@ -109,13 +134,33 @@ def is_seo_crawler(user_agent: str | None) -> bool:
     return any(name.lower() in ua for name in SEO_CRAWLERS)
 
 
+def is_known_search_engine(user_agent: str | None) -> bool:
+    if detect_ai_bot(user_agent):
+        return False
+    ua = (user_agent or "").lower()
+    return any(name.lower() in ua for name in KNOWN_SEARCH_ENGINES)
+
+
+def is_google_fetcher(user_agent: str | None) -> bool:
+    if detect_ai_bot(user_agent):
+        return False
+    ua = (user_agent or "").lower()
+    return any(name.lower() in ua for name in GOOGLE_FETCHERS)
+
+
+def is_google_verification_request(user_agent: str | None,
+                                   uri: str | None) -> bool:
+    path = (uri or "").split("?", 1)[0]
+    return is_google_fetcher(user_agent) and path in GOOGLE_VERIFICATION_PATHS
+
+
 def is_suspicious_scraper(user_agent: str | None) -> bool:
     """Generic automated UA that is neither a known AI bot (blocked
     outright) nor a known search engine (allowed for SEO)."""
     ua = (user_agent or "").lower()
     if not ua:
         return True  # no UA at all on a public read = automation
-    if detect_ai_bot(ua) or is_seo_crawler(ua):
+    if detect_ai_bot(ua) or is_seo_crawler(ua) or is_google_fetcher(ua):
         return False
     return any(fragment in ua for fragment in SUSPICIOUS_UA_FRAGMENTS)
 
