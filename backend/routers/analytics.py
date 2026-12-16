@@ -172,7 +172,11 @@ def put_settings(
         updates.append(("gtm_container_id", gtm_id))
     if payload.gsc_site_url is not None:
         site_url = payload.gsc_site_url.strip()
-        if site_url and not _GSC_SITE_URL_RE.match(site_url):
+        # Regex alone admits https://host:abc/ — normalize parses
+        # the port and rejects it (was: ValueError 500 on save and
+        # again on every GSC report read, 2026-12-16).
+        if site_url and (not _GSC_SITE_URL_RE.match(site_url)
+                         or not analytics_service.normalize_gsc_site_url(site_url)):
             raise HTTPException(status_code=400, detail={
                 "code": "invalid_gsc_site_url", "field": "gsc_site_url"})
         updates.append(("gsc_site_url",

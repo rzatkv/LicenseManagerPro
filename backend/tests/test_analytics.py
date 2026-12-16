@@ -994,3 +994,49 @@ def test_google_error_details_oauth_token_string_shape():
         def json(self):
             raise ValueError("not json")
     assert svc._google_error_details(_Bad())["http_status"] == 502
+
+
+def test_gsc_malformed_site_url_is_structured_not_valueerror(monkeypatch):
+    """Reza 2026-12-16: «500 · unexpected ValueError» in the Search
+    Console tab. urlparse().port raises ValueError on a non-numeric
+    or out-of-range port and urlparse itself on a broken IPv6
+    literal; normalize/_gsc_host let it escape gsc_report. Now the
+    identifier is rejected by name, never a bare ValueError."""
+    for bad in ("https://mrwhmcs.ir:abc/", "https://mrwhmcs.ir:99999/",
+                "mrwhmcs.ir:abc", "https://[::1/"):
+        assert svc.normalize_gsc_site_url(bad) == ""
+        assert svc._gsc_host(bad) in ("", "mrwhmcs.ir")
+        monkeypatch.setattr(svc, "analytics_config",
+                            lambda db, b=bad: {"gsc_site_url": b})
+        try:
+            svc.gsc_report(None)
+            raise AssertionError("expected Ga4Error")
+        except svc.Ga4Error as exc:
+            assert exc.code == "invalid_gsc_site_url"
+    # Valid forms unchanged.
+    assert svc.normalize_gsc_site_url("https://mrwhmcs.ir:443") == \
+        "https://mrwhmcs.ir:443/"
+    assert svc.normalize_gsc_site_url("sc-domain:mrwhmcs.ir") == \
+        "sc-domain:mrwhmcs.ir"
+
+
+def test_gsc_malformed_google_payloads_never_raise_valueerror():
+    # Rows with non-numeric metrics / odd shapes degrade, not raise.
+    rows = svc.parse_gsc_rows({"rows": [
+        {"keys": ["whmcs"], "clicks": "x", "impressions": None,
+         "ctr": [1], "position": "2.5"},
+        "junk", {"keys": "solo", "clicks": 3}]})
+    assert rows[0] == {"query": "whmcs", "clicks": 0.0,
+                       "impressions": 0.0, "ctr": 0.0, "position": 2.5}
+    assert rows[1]["query"] == "solo" and rows[1]["clicks"] == 3.0
+    assert svc.parse_gsc_rows(["not-a-dict"]) == []
+    # Sites list with junk entries resolves instead of AttributeError.
+    assert svc.resolve_gsc_site("https://mrwhmcs.ir", [
+        "junk", {"site_url": "sc-domain:mrwhmcs.ir",
+                 "permission_level": "siteOwner"}]) == "sc-domain:mrwhmcs.ir"
+    # Error detail with a non-integer status never raises ValueError.
+    class _Odd:
+        status_code = "abc"
+        def json(self):
+            return {"error": {"status": "PERMISSION_DENIED"}}
+    assert svc._google_error_details(_Odd())["http_status"] == 0

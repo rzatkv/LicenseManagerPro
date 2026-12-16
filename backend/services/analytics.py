@@ -884,8 +884,12 @@ def oauth_start(db: Session, redirect_uri: str) -> dict:
     client_id, secret = _oauth_client(db)
     if not client_id or not secret:
         raise Ga4Error("oauth_not_configured")
-    parsed = urlparse(redirect_uri or "")
-    if parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1"):
+    try:
+        parsed = urlparse(redirect_uri or "")
+        redirect_host = parsed.hostname
+    except ValueError:
+        raise Ga4Error("oauth_bad_redirect") from None
+    if parsed.scheme != "https" and redirect_host not in ("localhost", "127.0.0.1"):
         raise Ga4Error("oauth_bad_redirect")
     state = _secrets.token_urlsafe(32)
     update_setting(db, "google_oauth_state", json.dumps({
@@ -1001,7 +1005,8 @@ def _google_token_with_method(db: Session, scope: str, sa_setting_key: str) -> t
             sa = json.loads(raw)
         except ValueError:
             raise Ga4Error("bad_key", auth_method="service_account") from None
-        if not sa.get("client_email") or not sa.get("private_key"):
+        if not isinstance(sa, dict) or not sa.get("client_email") \
+                or not sa.get("private_key"):
             raise Ga4Error("bad_key", auth_method="service_account")
         return _google_access_token(sa, scope), "service_account"
     return _oauth_access_token(db), "oauth"
@@ -1022,16 +1027,31 @@ GSC_API_BASE = "https://searchconsole.googleapis.com/webmasters/v3/sites"
 
 
 def parse_gsc_rows(payload: dict) -> list[dict]:
-    """Normalize a searchAnalytics response into report rows."""
+    """Normalize a searchAnalytics response into report rows.
+    Malformed shapes degrade to empty/zero instead of raising
+    ValueError/TypeError out of the report (2026-12-16)."""
+    if not isinstance(payload, dict):
+        return []
     rows = []
-    for row in (payload or {}).get("rows") or []:
+    for row in payload.get("rows") or []:
+        if not isinstance(row, dict):
+            continue
         keys = row.get("keys") or []
+        if not isinstance(keys, list):
+            keys = [keys]
+
+        def num(name):
+            try:
+                return float(row.get(name) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
         rows.append({
-            "query": keys[0] if keys else "",
-            "clicks": float(row.get("clicks") or 0),
-            "impressions": float(row.get("impressions") or 0),
-            "ctr": float(row.get("ctr") or 0),
-            "position": float(row.get("position") or 0),
+            "query": str(keys[0]) if keys else "",
+            "clicks": num("clicks"),
+            "impressions": num("impressions"),
+            "ctr": num("ctr"),
+            "position": num("position"),
         })
     return rows
 
@@ -1107,12 +1127,21 @@ def normalize_gsc_site_url(value: str) -> str:
         return f"sc-domain:{host}" if host else ""
     if "://" not in raw:
         raw = f"https://{raw.strip('/')}"
-    parsed = urlparse(raw)
-    host = (parsed.hostname or "").lower()
+    try:
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").lower()
+        # .port raises ValueError on a non-numeric / out-of-range
+        # port (https://host:abc/) and urlparse itself on a broken
+        # IPv6 literal — Reza's GSC tab surfaced exactly that as
+        # «500 · unexpected ValueError». Malformed identifier = ""
+        # here; callers turn a non-empty-but-unusable stored value
+        # into the structured invalid_gsc_site_url error.
+        port = f":{parsed.port}" if parsed.port else ""
+    except ValueError:
+        return ""
     if not host:
         return ""
     scheme = (parsed.scheme or "https").lower()
-    port = f":{parsed.port}" if parsed.port else ""
     path = parsed.path or "/"
     if not path.endswith("/"):
         path += "/"
@@ -1124,7 +1153,10 @@ def _gsc_host(site_url: str) -> str:
     if raw.startswith("sc-domain:"):
         host = raw.split(":", 1)[1].strip("/")
     else:
-        host = (urlparse(raw).hostname or "").lower()
+        try:
+            host = (urlparse(raw).hostname or "").lower()
+        except ValueError:  # broken IPv6 literal etc.
+            return ""
     return host[4:] if host.startswith("www.") else host
 
 
@@ -1132,8 +1164,8 @@ def resolve_gsc_site(configured: str, sites: list[dict]) -> str:
     """Pick the account's real property matching what was configured:
     exact identifier first, then same host (www-insensitive),
     preferring the domain property over URL-prefix ones."""
-    usable = [s for s in sites
-              if s.get("site_url")
+    usable = [s for s in sites or []
+              if isinstance(s, dict) and s.get("site_url")
               and s.get("permission_level") != "siteUnverifiedUser"]
     wanted = normalize_gsc_site_url(configured)
     for site in usable:
@@ -1172,8 +1204,13 @@ def _fetch_gsc_sites(token: str, auth_method: str) -> list[dict]:
     except Exception:
         raise Ga4Error("upstream", auth_method=auth_method,
                        http_status=response.status_code) from None
+    if not isinstance(payload, dict):
+        raise Ga4Error("upstream", auth_method=auth_method,
+                       http_status=response.status_code)
     sites = []
     for entry in payload.get("siteEntry") or []:
+        if not isinstance(entry, dict):
+            continue
         site_url = str(entry.get("siteUrl") or "")
         if site_url:
             sites.append({
@@ -1232,6 +1269,13 @@ def gsc_report(db: Session, days: int = 28) -> dict:
     auto-resolved from the account's property list and persisted."""
     cfg = analytics_config(db)
     site_url = normalize_gsc_site_url(cfg["gsc_site_url"])
+    if cfg["gsc_site_url"].strip() and not site_url:
+        # Stored identifier is malformed (bad port / broken IPv6 /
+        # no host): name it exactly instead of crashing in urlparse
+        # («500 · unexpected ValueError», 2026-12-16) or silently
+        # auto-discovering a different property.
+        raise Ga4Error("invalid_gsc_site_url",
+                       site_url=cfg["gsc_site_url"].strip()[:255])
     try:
         raw_json = decrypt_secret(
             get_setting_default(db, "gsc_service_account_json", ""))
@@ -1351,10 +1395,14 @@ def _google_error_details(response) -> dict:
             if isinstance(metadata, dict):
                 service = service or str(metadata.get("service") or "")
     message = re.sub(r"\s+", " ", str(error.get("message") or "")).strip()[:500]
+    try:
+        http_status = int(getattr(response, "status_code", 0) or 0)
+    except (TypeError, ValueError):
+        http_status = 0
     return {"google_status": str(error.get("status") or "")[:80],
             "google_message": message, "google_reason": reason[:120],
             "google_service": service[:160],
-            "http_status": int(getattr(response, "status_code", 0) or 0)}
+            "http_status": http_status}
 
 
 def _raise_google_error(response, auth_method: str = "",
@@ -1416,7 +1464,12 @@ def _admin_get(token: str, path: str, auth_method: str, params=None) -> dict:
         raise Ga4Error("upstream", auth_method=auth_method) from None
     if response.status_code != 200:
         _raise_google_error(response, auth_method)
-    return response.json()
+    try:
+        payload = response.json()
+    except Exception:
+        raise Ga4Error("upstream", auth_method=auth_method,
+                       http_status=response.status_code) from None
+    return payload if isinstance(payload, dict) else {}
 
 
 def _property_streams(token: str, property_id: str, auth_method: str) -> list[dict]:
@@ -1567,7 +1620,12 @@ def _ga4_post(token: str, path: str, body: dict, auth_method: str = "") -> dict:
     except Exception:
         raise Ga4Error("upstream") from None
     if response.status_code == 200:
-        return response.json()
+        try:
+            payload = response.json()
+        except Exception:
+            raise Ga4Error("upstream", auth_method=auth_method,
+                           http_status=response.status_code) from None
+        return payload if isinstance(payload, dict) else {}
     _raise_google_error(response, auth_method)
 
 
@@ -1603,17 +1661,23 @@ def estimate_exit_pages(top_pages: list, referrer_rows: list,
         ref = str(row.get("pageReferrer") or "")
         if not ref or ref == "(not set)":
             continue
-        parsed = urlparse(ref if "://" in ref else f"https://{ref}")
-        ref_host = (parsed.hostname or "").lower().removeprefix("www.")
+        try:
+            parsed = urlparse(ref if "://" in ref else f"https://{ref}")
+            ref_host = (parsed.hostname or "").lower().removeprefix("www.")
+            views_onward = float(row.get("screenPageViews") or 0)
+        except (TypeError, ValueError):
+            continue
         if host and ref_host and ref_host != host:
             continue
         path = parsed.path or "/"
-        onward[path] = onward.get(path, 0) + float(
-            row.get("screenPageViews") or 0)
+        onward[path] = onward.get(path, 0) + views_onward
     out = []
     for row in top_pages or []:
         path = str(row.get("pagePath") or "")
-        views = float(row.get("screenPageViews") or 0)
+        try:
+            views = float(row.get("screenPageViews") or 0)
+        except (TypeError, ValueError):
+            views = 0.0
         out.append({
             "pagePath": path,
             "exits": max(0.0, views - onward.get(path, 0)),
@@ -1746,8 +1810,8 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
         "landing_pages": parsed[7],
         "exit_pages": estimate_exit_pages(
             parsed[6], parsed[8],
-            urlparse(get_setting_default(db, "gsc_site_url", "")
-                     if db is not None else "").hostname or ""),
+            _gsc_host(get_setting_default(db, "gsc_site_url", "")
+                      if db is not None else "")),
         "events": parsed[9],
         "devices": parsed[10],
         "browsers": parsed[11],
@@ -1859,7 +1923,11 @@ def matomo_report(db: Session, days: int = 28) -> dict:
         raise Ga4Error("upstream") from None
     if response.status_code != 200:
         _raise_google_error(response)
-    payload = response.json()
+    try:
+        payload = response.json()
+    except Exception:
+        raise Ga4Error("upstream",
+                       http_status=response.status_code) from None
     if isinstance(payload, dict) and payload.get("result") == "error":
         raise Ga4Error("permission", google_message=str(payload.get("message") or "")[:300])
     return {"configured": True, "summary": payload if isinstance(payload, dict) else {}}
