@@ -6,6 +6,7 @@
 // container is set — never both, to avoid double-counting) only
 // when the gate allows it (valid ID + public path + consent).
 // Admin pages never mount this.
+import Link from "next/link";
 import React, {useEffect, useRef, useState} from "react";
 import {usePathname} from "next/navigation";
 import {get, post} from "../utils/api";
@@ -82,7 +83,7 @@ export default function AnalyticsGate() {
         <div className="analytics-consent" role="dialog" aria-label={t("analytics.consentTitle")}>
             <div className="analytics-consent-text">
                 <strong>{t("analytics.consentTitle")}</strong>
-                <span>{t("analytics.consentBody")}</span>
+                <span>{t("analytics.consentBody")} <Link href="/privacy-policy">{t("landing.footerPrivacy")}</Link></span>
             </div>
             <div className="analytics-consent-actions">
                 <button type="button" className="analytics-consent-accept" onClick={() => choose("accepted")}>

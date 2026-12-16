@@ -1,0 +1,30 @@
+"""Branded error pages: every code has a self-contained themed page
+with no server/OS traces, and nginx maps each code to its own page."""
+import os
+import re
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
+CODES = [400, 401, 403, 404, 405, 408, 410, 413, 414, 429,
+         500, 502, 503, 504]
+
+
+def test_every_code_has_branded_page():
+    for code in CODES:
+        path = os.path.join(ROOT, "frontend", "public", "errors",
+                            f"{code}.html")
+        html = open(path, encoding="utf-8").read()
+        assert "WHMCS" in html
+        assert 'href="/"' in html and "/#contact" in html
+        # Self-contained: no external requests, works backend-down.
+        assert "http://" not in html and "https://" not in html
+        assert not re.search(r"nginx|ubuntu|uvicorn|fastapi",
+                             html, re.I)
+
+
+def test_nginx_maps_every_code():
+    install = open(os.path.join(ROOT, "installation", "install.sh"),
+                   encoding="utf-8").read()
+    for code in CODES:
+        assert f"error_page {code} /errors/{code}.html;" in install
+    assert "server_tokens off;" in install
+    assert "etag off;" in install

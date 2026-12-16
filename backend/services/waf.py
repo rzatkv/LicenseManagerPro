@@ -1242,7 +1242,10 @@ def _generate(settings, lists, region, traffic, custom,
         "    proxy_hide_header X-Powered-By;",
         "}",
         "location @lmp_waf_challenge_failopen {",
-        "    try_files $uri $uri.html $uri/ /index.html;",
+        # Trailing-slash static routes: strip internally or the
+        # directory hit 403s (no index.html) — OAuth callback fix.
+        "    rewrite ^(.+)/$ $1 break;",
+        "    try_files $uri $uri.html /index.html;",
         '    add_header X-Frame-Options "DENY" always;',
         '    add_header X-Content-Type-Options "nosniff" always;',
         '    add_header Referrer-Policy "no-referrer" always;',

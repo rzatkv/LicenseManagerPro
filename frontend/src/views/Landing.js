@@ -24,6 +24,7 @@ import {applySeo, fmt, num} from "../utils/magazine";
 import {applyBranding, resolveLogoUrl, resolveSiteName, readBrandingCache, writeBrandingCache, brandingPayloadToCache} from "../utils/branding";
 import ThemeToggle from "../components/ThemeToggle";
 import AnalyticsGate from "../components/AnalyticsGate";
+import PublicMotion, {PublicSkeleton} from "../components/PublicMotion";
 import {pushDataLayer} from "../utils/ga";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -251,6 +252,7 @@ function Landing() {
 
     return (
         <div className="cl">
+            <PublicMotion />
             <AnalyticsGate />
             {/* ---------- header + menu ---------- */}
             <header className="cl-header">
@@ -386,7 +388,7 @@ function Landing() {
                 {/* ---------- showcase ---------- */}
                 <section className="cl-section" id="store">
                     {sectionHead(t("landing.storeTitle"), t("landing.storeSub"))}
-                    {!catalog && !catalogError && <p className="cl-state">{t("landing.storeLoading")}</p>}
+                    {!catalog && !catalogError && <PublicSkeleton count={3} label={t("landing.storeLoading")} />}
                     {catalogError && (
                         <div className="cl-state">
                             <p>{t("landing.storeError")}</p>
@@ -484,7 +486,7 @@ function Landing() {
                 {/* ---------- magazine ---------- */}
                 <section className="cl-section" id="magazine">
                     {sectionHead(t("landing.magTitle"), t("landing.magSub"))}
-                    {magArticles === null && <p className="cl-state">{t("common.loading")}</p>}
+                    {magArticles === null && <PublicSkeleton count={3} label={t("common.loading")} />}
                     {magArticles !== null && magArticles.length === 0 && (
                         <p className="cl-state">{t("landing.magEmpty")}</p>
                     )}
@@ -606,6 +608,8 @@ function Landing() {
                         <a href="#store">{t("landing.navStore")}</a>
                         <Link href="/magazine" prefetch={true}>{t("landing.navMagazine")}</Link>
                         <a href="#faq">{t("landing.navFaq")}</a>
+                        <Link href="/privacy-policy" prefetch={true}>{t("landing.footerPrivacy")}</Link>
+                        <Link href="/terms-of-service" prefetch={true}>{t("landing.footerTerms")}</Link>
                     </nav>
                     <div>
                         <h3>{t("landing.footerServices")}</h3>

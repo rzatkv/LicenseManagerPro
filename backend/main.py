@@ -10,7 +10,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from config import APP_VERSION, CORS_ORIGINS, LMP_ENABLE_DOCS, SECRET_KEY
 from database import SessionLocal, create_tables, ensure_schema, seed_roles, seed_settings
@@ -177,6 +178,39 @@ app = FastAPI(
     redoc_url="/redoc" if LMP_ENABLE_DOCS else None,
     openapi_url="/openapi.json" if LMP_ENABLE_DOCS else None,
 )
+
+
+# Branded error pages (Reza 2026-12-16): browser-facing backend errors
+# serve the same themed static page nginx uses; API clients keep JSON.
+# No response ever names the server software, framework or OS.
+_ERROR_PAGE_CODES = {400, 401, 403, 404, 405, 408, 410, 413, 414, 429,
+                     500, 502, 503, 504}
+
+
+def _branded_error(request: Request, status: int, detail=None):
+    wants_html = "text/html" in request.headers.get("accept", "")
+    if wants_html and not request.url.path.startswith("/api/"):
+        import os
+        code = status if status in _ERROR_PAGE_CODES else 500
+        page = os.path.join(os.path.dirname(__file__), "..", "frontend",
+                            "public", "errors", f"{code}.html")
+        try:
+            with open(page, encoding="utf-8") as fh:
+                return HTMLResponse(fh.read(), status_code=status)
+        except OSError:
+            pass
+    return JSONResponse({"detail": detail or "Error"}, status_code=status)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def branded_http_exception(request: Request, exc):
+    return _branded_error(request, exc.status_code, exc.detail)
+
+
+@app.exception_handler(Exception)
+async def branded_unhandled_exception(request: Request, exc):
+    logger.exception("Unhandled error on %s", request.url.path)
+    return _branded_error(request, 500, "Internal server error")
 
 
 @app.middleware("http")
