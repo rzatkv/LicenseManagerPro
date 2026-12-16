@@ -872,7 +872,7 @@ location @lmp_waf_challenge_failopen {
     if (\$uri ~ \.txt\$) { set \$lmp_rsc ""; }
     if (\$lmp_rsc = "1") { rewrite ^(.*[^/])\$ \$1.txt last; rewrite ^(.*)/\$ \$1.txt last; }
     rewrite ^(.+)/\$ \$1 break;
-    try_files \$uri \$uri.html /index.html;
+    try_files \$uri \$uri.html \$uri/index.html =404;
 }
 EOF
 }
@@ -2842,7 +2842,7 @@ $_more_clear_headers
         # callback, 2026-12-16). Strip the slash internally so
         # \$uri.html resolves; query string is preserved.
         rewrite ^(.+)/\$ \$1 break;
-        try_files \$uri \$uri.html /index.html;
+        try_files \$uri \$uri.html \$uri/index.html =404;
 
         # Security headers for nginx-served static files (audit fix
         # D#5 — the same clickjacking gap as the CRA meta CSP, worker

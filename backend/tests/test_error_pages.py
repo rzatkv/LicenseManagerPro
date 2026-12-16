@@ -28,3 +28,16 @@ def test_nginx_maps_every_code():
         assert f"error_page {code} /errors/{code}.html;" in install
     assert "server_tokens off;" in install
     assert "etag off;" in install
+
+
+def test_unknown_routes_return_404_not_spa_fallback():
+    # Static export: every known route has its own .html, so an
+    # SPA fallback to /index.html only masks unknown URLs as 200.
+    install = open(os.path.join(ROOT, "installation", "install.sh"),
+                   encoding="utf-8").read()
+    waf = open(os.path.join(ROOT, "backend", "services", "waf.py"),
+               encoding="utf-8").read()
+    assert install.count("=404;") >= 2
+    assert "=404" in waf
+    assert r"try_files \$uri \$uri.html /index.html;" not in install
+    assert "try_files $uri $uri.html /index.html;" not in waf
