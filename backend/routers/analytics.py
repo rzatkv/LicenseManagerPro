@@ -398,6 +398,11 @@ def put_matomo_settings(payload: MatomoSettingsRequest, db: Session = Depends(ge
     return get_matomo_settings(db, current_user)
 
 
+@router.get("/trends")
+def get_trends(refresh: bool = False,
+               _current_user: User = Depends(require_permission("analytics:read"))):
+    return analytics_service.google_trends_iran(force=refresh)
+
 @router.get("/matomo")
 def get_matomo(days: int = 28, db: Session = Depends(get_db),
                _u: User = Depends(require_permission("analytics:read"))):

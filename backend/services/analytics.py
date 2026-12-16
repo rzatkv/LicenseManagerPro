@@ -1598,3 +1598,71 @@ def matomo_report(db: Session, days: int = 28) -> dict:
     if isinstance(payload, dict) and payload.get("result") == "error":
         raise Ga4Error("permission", google_message=str(payload.get("message") or "")[:300])
     return {"configured": True, "summary": payload if isinstance(payload, dict) else {}}
+
+# --- Google Trends Iran (Trending now RSS, geo=IR) -------------------
+# Google has no public Trends API; the Trending-now RSS export
+# (trends.google.com/trending/rss?geo=IR) is the available route: the
+# current Iran trending searches with approximate traffic, start time,
+# picture and related news. No keyword history / categories in feed.
+_TRENDS_CACHE = {"at": 0.0, "data": None}
+_TRENDS_TTL = 600  # Google refreshes ~every 10 minutes
+
+def _traffic_num(raw):
+    m = re.match(r"([\d,.]+)\s*([KMB]?)", str(raw or "").replace("+", ""))
+    if not m: return 0
+    mult = {"": 1, "K": 1000, "M": 1000000, "B": 1000000000}[m.group(2)]
+    try: return int(float(m.group(1).replace(",", "")) * mult)
+    except ValueError: return 0
+
+def parse_trends_rss(xml_text):
+    import xml.etree.ElementTree as ET
+    ns = {"ht": "https://trends.google.com/trending/rss"}
+    root = ET.fromstring(xml_text)
+    items = []
+    for it in root.iter("item"):
+        def txt(path):
+            el = it.find(path, ns)
+            return (el.text or "").strip() if el is not None and el.text else ""
+        news = []
+        for n in it.findall("ht:news_item", ns):
+            def ntxt(p):
+                el = n.find(p, ns)
+                return (el.text or "").strip() if el is not None and el.text else ""
+            if ntxt("ht:news_item_title"):
+                news.append({"title": ntxt("ht:news_item_title"),
+                             "url": ntxt("ht:news_item_url"),
+                             "source": ntxt("ht:news_item_source"),
+                             "picture": ntxt("ht:news_item_picture")})
+        title = txt("title")
+        if title:
+            items.append({"title": title, "traffic": txt("ht:approx_traffic"),
+                          "traffic_num": _traffic_num(txt("ht:approx_traffic")),
+                          "published": txt("pubDate"), "picture": txt("ht:picture"),
+                          "picture_source": txt("ht:picture_source"), "news": news})
+    items.sort(key=lambda x: -x["traffic_num"])
+    for i, x in enumerate(items, 1): x["rank"] = i
+    return items
+
+def google_trends_iran(force=False):
+    now = time.time()
+    if not force and _TRENDS_CACHE["data"] and now - _TRENDS_CACHE["at"] < _TRENDS_TTL:
+        return {**_TRENDS_CACHE["data"], "cached": True}
+    import httpx
+    try:
+        with httpx.Client(timeout=15, trust_env=False, follow_redirects=True) as client:
+            r = client.get("https://trends.google.com/trending/rss",
+                           params={"geo": "IR"},
+                           headers={"User-Agent": "Mozilla/5.0 (compatible; LicenseManagerPro/1.0)"})
+            r.raise_for_status()
+        items = parse_trends_rss(r.text)
+        data = {"geo": "IR", "items": items, "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "source": "google-trends-rss", "error": None}
+        _TRENDS_CACHE.update(at=now, data=data)
+        return {**data, "cached": False}
+    except Exception as exc:  # fail-open with stale cache
+        logger.warning("google trends fetch failed: %s", type(exc).__name__)
+        if _TRENDS_CACHE["data"]:
+            return {**_TRENDS_CACHE["data"], "cached": True, "stale": True,
+                    "error": "fetch_failed_stale_cache"}
+        return {"geo": "IR", "items": [], "fetched_at": None, "cached": False,
+                "source": "google-trends-rss", "error": "fetch_failed"}

@@ -8396,6 +8396,15 @@ export async function mockRequest(method, endpoint, body) {
             return {matomo_url: db.settings.matomo_url || "", matomo_site_id: db.settings.matomo_site_id || "",
                 matomo_token_configured: !!db.settings.matomo_token};
         }
+        if (method === "GET" && parts[1] === "trends") {
+            requirePermission("analytics:read");
+            return {geo: "IR", cached: false, fetched_at: new Date().toISOString(), error: null,
+                items: [
+                    {rank: 1, title: "حداقل دستمزد", traffic: "1000+", traffic_num: 1000, picture: "", news: [{title: "خبر نمونه", url: "https://example.com", source: "نمونه"}]},
+                    {rank: 2, title: "قیمت طلا", traffic: "500+", traffic_num: 500, picture: "", news: []},
+                    {rank: 3, title: "فوتبال", traffic: "200+", traffic_num: 200, picture: "", news: []},
+                ]};
+        }
         if (method === "GET" && parts[1] === "matomo") {
             requirePermission("analytics:read");
             return {configured: true, summary: {nb_visits: 4210, nb_uniq_visitors: 3100, nb_actions: 9800}};

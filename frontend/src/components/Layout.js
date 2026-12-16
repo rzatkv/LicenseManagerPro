@@ -327,10 +327,11 @@ function Layout({children}) {
       {to: "/admin/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
     ]},
     // SEO Center (Reza, 2026-12-16): GA + Clarity + Matomo, above Add-ons.
-    {id: "seoCenter", label: t("nav.groupSeoCenter"), icon: ICONS.seo, routes: ["/admin/analytics", "/admin/clarity", "/admin/matomo"], items: [
+    {id: "seoCenter", label: t("nav.groupSeoCenter"), icon: ICONS.seo, routes: ["/admin/analytics", "/admin/clarity", "/admin/matomo", "/admin/trends"], items: [
       {to: "/admin/analytics", label: t("nav.analytics"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
       {to: "/admin/clarity", label: t("nav.clarity"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
       {to: "/admin/matomo", label: t("nav.matomo"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
+      {to: "/admin/trends", label: t("nav.trends"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
     ]},
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
