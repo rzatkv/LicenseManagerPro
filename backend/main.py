@@ -386,6 +386,70 @@ async def analytics_crawler_middleware(request: Request, call_next):
     return response
 
 
+# Anti-AI-scraping (Reza, 2026-12-16): known AI crawler UAs get 403
+# at the app layer (nginx covers the static HTML — services/waf.py),
+# blocked hits are logged to the crawler report, suspicious generic
+# scrapers are rate-limited on public reads, honeypot-banned IPs are
+# refused on public paths, and every response carries the TDM /
+# noai rights-reservation headers. /robots.txt and the TDM file stay
+# readable by AI bots so they can read the rules. Toggle:
+# «مسدودسازی ربات‌های هوش مصنوعی» in the SEO panel, default ON.
+# Registered after the analytics middleware so it runs FIRST
+# (Starlette: last registered = outermost) and a blocked hit is
+# logged once, here, not again by the analytics ingest.
+@app.middleware("http")
+async def ai_bot_block_middleware(request: Request, call_next):
+    from services import ai_bots
+
+    path = request.url.path
+    ua = request.headers.get("user-agent", "")
+    ip = request.client.host if request.client else ""
+    ai_name = ai_bots.detect_ai_bot(ua)
+    banned = ai_bots.honeypot_banned(ip) and not path.startswith(
+        ("/admin", "/api/auth"))
+    if (ai_name or banned) and path not in ai_bots.ALLOWED_PATHS:
+        db = SessionLocal()
+        try:
+            enabled = ai_bots.block_enabled(db)
+            if enabled:
+                try:
+                    from services import analytics as analytics_service
+                    analytics_service.record_event(
+                        db, path=path, status=403,
+                        referrer=request.headers.get("referer"),
+                        user_agent=ua, ip=ip,
+                        source="ai-block" if ai_name else "honeypot",
+                        force=True)
+                except Exception:  # noqa: BLE001 - logging is fail-open
+                    logger.exception("ai-block log failed (ignored)")
+        finally:
+            db.close()
+        if enabled:
+            response = JSONResponse(
+                {"detail": "AI crawlers are not permitted on this site"},
+                status_code=403)
+            for key, value in ai_bots.RESERVATION_HEADERS.items():
+                response.headers[key] = value
+            return response
+    if (
+        request.method == "GET"
+        and path.startswith("/api/public/")
+        and ai_bots.is_suspicious_scraper(ua)
+    ):
+        from fastapi import HTTPException as _HTTPException
+        from utils.rate_limit import _check, _key
+        try:
+            _check(_key(request, "scraper"), 30)
+        except _HTTPException:
+            return JSONResponse(
+                {"detail": "Too many requests, please try again later"},
+                status_code=429)
+    response = await call_next(request)
+    for key, value in ai_bots.RESERVATION_HEADERS.items():
+        response.headers.setdefault(key, value)
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,

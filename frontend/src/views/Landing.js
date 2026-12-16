@@ -1,6 +1,6 @@
 "use client";
 // Client landing at "/" (2026-12-16): public storefront page only —
-// header/menu, video hero, trust boxes, best sellers + special picks,
+// header/menu, WebGL 3D hero, trust boxes, best sellers + special picks,
 // product showcase, solutions, stage selector, quality, customer
 // voices, magazine, FAQ, footer. NO customer panel, login, cart or
 // checkout here; no admin entry is shown anywhere public.
@@ -14,7 +14,7 @@ import React, {useState, useEffect, useRef, useCallback} from "react";
 import {
     Search, Headphones, Zap, RefreshCw, ShieldCheck, ChevronLeft, ChevronRight,
     ChevronDown, ArrowLeft, ArrowRight, Quote, Package, BadgeCheck, Users,
-    Building2, Rocket, TrendingUp, Landmark, Send, MessageSquare, Server,
+    Building2, Rocket, TrendingUp, Landmark,
 } from "lucide-react";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
@@ -24,28 +24,22 @@ import {applySeo, fmt, num} from "../utils/magazine";
 import {applyBranding, resolveLogoUrl, resolveSiteName, readBrandingCache, writeBrandingCache, brandingPayloadToCache} from "../utils/branding";
 import ThemeToggle from "../components/ThemeToggle";
 import AnalyticsGate from "../components/AnalyticsGate";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+
+const HeroScene = dynamic(() => import("../components/HeroScene"), {ssr: false});
 import LanguageMenu from "../components/LanguageMenu";
 import "../styles/Landing.css";
 
-// Hero videos ship as base64 text modules (src/assets/landing/*.js),
-// not binary .mp4 files: the repo is pushed via GitHub push-files,
-// which is UTF-8 text only. Each is dynamic-imported (own chunk, off
-// the initial parse path), decoded to a Blob and played from an
-// object URL created in an effect — never during render, so the
-// static-export prerender and hydration stay identical.
+// Hero is a real-time three.js WebGL scene (components/HeroScene),
+// dynamically imported so three.js stays off the initial bundle.
 const SLIDES = [
-    {id: "modules", load: () => import("../assets/landing/slide-modules"), cta: "#store"},
-    {id: "templates", load: () => import("../assets/landing/slide-templates"), cta: "#store"},
-    {id: "enterprise", load: () => import("../assets/landing/slide-enterprise"), cta: "#solutions"},
-    {id: "websites", load: () => import("../assets/landing/slide-websites"), cta: "#contact"},
+    {id: "modules", cta: "#store"},
+    {id: "templates", cta: "#store"},
+    {id: "enterprise", cta: "#solutions"},
+    {id: "websites", cta: "#contact"},
 ];
 
-const base64ToObjectUrl = (base64) => {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return URL.createObjectURL(new Blob([bytes], {type: "video/mp4"}));
-};
 const TRUST_ICONS = [Headphones, Zap, RefreshCw, ShieldCheck];
 const SOLUTION_ICONS = [Zap, BadgeCheck, Users, Building2];
 const STAGE_ICONS = [Rocket, TrendingUp, Landmark];
@@ -134,7 +128,7 @@ function Landing() {
         jsonLd: [{
             "@context": "https://schema.org",
             "@type": "FAQPage",
-            mainEntity: [1, 2, 3, 4, 5].map((n) => ({
+            mainEntity: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
                 "@type": "Question",
                 name: t(`landing.faq${n}Q`),
                 acceptedAnswer: {"@type": "Answer", text: t(`landing.faq${n}A`)},
@@ -180,33 +174,11 @@ function Landing() {
     const [slide, setSlide] = useState(0);
     const [heroPaused, setHeroPaused] = useState(false);
     const heroRef = useRef(null);
-    const videoRefs = useRef([]);
     const dragX = useRef(null);
     const goTo = useCallback((index) => {
         setSlide(((index % SLIDES.length) + SLIDES.length) % SLIDES.length);
     }, []);
 
-    // Decode the base64 video modules to Blob object URLs.
-    const [videoUrls, setVideoUrls] = useState([]);
-    useEffect(() => {
-        let cancelled = false;
-        let urls = [];
-        Promise.allSettled(SLIDES.map((item) => item.load()))
-            .then((results) => {
-                urls = results.map((result) =>
-                    result.status === "fulfilled" ? base64ToObjectUrl(result.value.default) : null);
-                if (cancelled) {
-                    urls.forEach((url) => url && URL.revokeObjectURL(url));
-                    urls = [];
-                    return;
-                }
-                setVideoUrls(urls);
-            });
-        return () => {
-            cancelled = true;
-            urls.forEach((url) => url && URL.revokeObjectURL(url));
-        };
-    }, []);
 
     useEffect(() => {
         if (heroPaused) return undefined;
@@ -215,24 +187,6 @@ function Landing() {
         return () => clearInterval(timer);
     }, [heroPaused, slide]);
 
-    // Only the visible slide's video plays; all pause offscreen.
-    useEffect(() => {
-        const hero = heroRef.current;
-        if (!hero) return undefined;
-        const sync = (visible) => {
-            videoRefs.current.forEach((video, i) => {
-                if (!video) return;
-                if (visible && i === slide) video.play().catch(() => {});
-                else video.pause();
-            });
-        };
-        const observer = new IntersectionObserver(
-            ([entry]) => sync(entry.isIntersecting), {threshold: 0.25});
-        observer.observe(hero);
-        return () => observer.disconnect();
-        // videoUrls: re-sync once the Blob URLs land so the active
-        // slide starts playing without waiting for a slide change.
-    }, [slide, videoUrls]);
 
     const onDragStart = (event) => { dragX.current = event.clientX; };
     const onDragEnd = (event) => {
@@ -245,7 +199,9 @@ function Landing() {
     };
 
     const [stage, setStage] = useState(0);
-    const [openFaq, setOpenFaq] = useState(0);
+    const [openFaq, setOpenFaq] = useState(1);
+    const [faqQuery, setFaqQuery] = useState("");
+    const [faqCat, setFaqCat] = useState("all");
     // Year in the UI digits but never grouped (۲۰۲۶, not ۲٬۰۲۶).
     const year = String(new Date().getFullYear())
         .replace(/\d/g, (d) => (lang === "fa" ? "۰۱۲۳۴۵۶۷۸۹"[d] : d));
@@ -325,13 +281,13 @@ function Landing() {
                     <div className="cl-wrap cl-menu-row">
                         <a href="#home">{t("landing.navHome")}</a>
                         <a href="#store">{t("landing.navStore")}</a>
-                        <a href="/magazine">{t("landing.navMagazine")}</a>
+                        <Link href="/magazine" prefetch={true}>{t("landing.navMagazine")}</Link>
                         <a href="#faq">{t("landing.navFaq")}</a>
                     </div>
                 </nav>
             </header>
 
-            {/* ---------- hero video slider ---------- */}
+            {/* ---------- hero 3D slider ---------- */}
             <section
                 className="cl-hero" id="home" ref={heroRef}
                 onMouseEnter={() => setHeroPaused(true)}
@@ -339,36 +295,21 @@ function Landing() {
                 onPointerDown={onDragStart}
                 onPointerUp={onDragEnd}
             >
-                <div className="cl-hero-track" dir="ltr"
-                     style={{transform: `translateX(-${slide * 100}%)`}}>
+                <HeroScene slide={slide} rtl={rtl} />
+                <div className="cl-hero-slides">
                     {SLIDES.map((item, i) => (
-                        <div className="cl-hero-slide" key={item.id} aria-hidden={i !== slide}>
-                            <video
-                                ref={(el) => { videoRefs.current[i] = el; }}
-                                src={videoUrls[i] || undefined}
-                                autoPlay muted loop playsInline
-                                preload="auto"
-                            />
-                            <div className="cl-hero-overlay" dir={rtl ? "rtl" : "ltr"}>
-                                <div className="cl-wrap">
-                                    <h1>{t(`landing.slide${i + 1}Title`)}</h1>
-                                    <p>{t(`landing.slide${i + 1}Desc`)}</p>
-                                    <a className="cl-btn" href={item.cta} tabIndex={i === slide ? 0 : -1}>
-                                        {t(`landing.slide${i + 1}Cta`)} <Arrow size={16} aria-hidden="true" />
-                                    </a>
-                                </div>
+                        <div key={item.id}
+                             className={`cl-hero-slide${i === slide ? " is-active" : ""}`}
+                             aria-hidden={i !== slide}>
+                            <div className="cl-wrap">
+                                <h1>{t(`landing.slide${i + 1}Title`)}</h1>
+                                <p>{t(`landing.slide${i + 1}Desc`)}</p>
+                                <a className="cl-btn" href={item.cta} tabIndex={i === slide ? 0 : -1}>
+                                    {t(`landing.slide${i + 1}Cta`)} <Arrow size={16} aria-hidden="true" />
+                                </a>
                             </div>
                         </div>
                     ))}
-                </div>
-                {/* floating solid 3D icon-objects: identity, SMS, Telegram, server */}
-                <div className="cl-hero-floats" aria-hidden="true">
-                    <span className="cl-float cl-float--shield"><ShieldCheck size={26} /></span>
-                    <span className="cl-float cl-float--sms"><MessageSquare size={24} /></span>
-                    <span className="cl-float cl-float--plane"><Send size={24} /></span>
-                    <span className="cl-float cl-float--server"><Server size={24} /></span>
-                    <span className="cl-cube cl-cube--a"><i /><i /><i /></span>
-                    <span className="cl-cube cl-cube--b"><i /><i /><i /></span>
                 </div>
                 <button type="button" className="cl-hero-arrow cl-hero-arrow--prev"
                         aria-label={t("landing.heroPrev")} onClick={() => goTo(slide - 1)}>
@@ -543,9 +484,9 @@ function Landing() {
                                         <span className="cl-badge">{article.category.name}</span>
                                     )}
                                     <h3>
-                                        <a href={`/magazine/article?slug=${encodeURIComponent(article.slug)}`}>
+                                        <Link href={`/magazine/article?slug=${encodeURIComponent(article.slug)}`} prefetch={true}>
                                             {article.title}
-                                        </a>
+                                        </Link>
                                     </h3>
                                     <p>{article.excerpt}</p>
                                     <span className="cl-article-read">
@@ -556,36 +497,69 @@ function Landing() {
                                             : ""}
                                     </span>
                                     <p>
-                                        <a href={`/magazine/article?slug=${encodeURIComponent(article.slug)}`}>
+                                        <Link href={`/magazine/article?slug=${encodeURIComponent(article.slug)}`} prefetch={true}>
                                             {t("landing.magReadMore")}
-                                        </a>
+                                        </Link>
                                     </p>
                                 </article>
                             ))}
                         </div>
                     )}
                     <p className="cl-state">
-                        <a className="cl-btn cl-btn--ghost" href="/magazine">{t("landing.magAll")}</a>
+                        <Link className="cl-btn cl-btn--ghost" href="/magazine" prefetch={true}>{t("landing.magAll")}</Link>
                     </p>
                 </section>
 
                 {/* ---------- FAQ ---------- */}
                 <section className="cl-section" id="faq">
-                    {sectionHead(t("landing.faqTitle"), null)}
+                    {sectionHead(t("landing.faqTitle"), t("landing.faqSub"))}
+                    <div className="cl-faq-tools">
+                        <label className="cl-faq-search">
+                            <Search size={17} aria-hidden="true" />
+                            <input type="search" value={faqQuery}
+                                   onChange={(e) => setFaqQuery(e.target.value)}
+                                   placeholder={t("landing.faqSearch")}
+                                   aria-label={t("landing.faqSearch")} />
+                        </label>
+                        <div className="cl-faq-cats" role="tablist">
+                            {[["all", "landing.faqCatAll"], ["license", "landing.faqCatLicense"],
+                              ["support", "landing.faqCatSupport"], ["custom", "landing.faqCatCustom"]]
+                                .map(([id, key]) => (
+                                    <button key={id} type="button" role="tab"
+                                            aria-selected={faqCat === id}
+                                            className={faqCat === id ? "is-active" : ""}
+                                            onClick={() => setFaqCat(id)}>
+                                        {t(key)}
+                                    </button>
+                                ))}
+                        </div>
+                    </div>
                     <div className="cl-faq">
-                        {[1, 2, 3, 4, 5].map((n) => (
-                            <div className={`cl-faq-item${openFaq === n ? " is-open" : ""}`} key={n}>
-                                <button
-                                    type="button"
-                                    aria-expanded={openFaq === n}
-                                    onClick={() => setOpenFaq(openFaq === n ? 0 : n)}
-                                >
-                                    <span>{t(`landing.faq${n}Q`)}</span>
-                                    <ChevronDown size={18} aria-hidden="true" />
-                                </button>
-                                {openFaq === n && <p>{t(`landing.faq${n}A`)}</p>}
-                            </div>
-                        ))}
+                        {(() => {
+                            const cats = {1: "license", 2: "support", 3: "license", 4: "custom",
+                                          5: "custom", 6: "license", 7: "support", 8: "custom", 9: "support"};
+                            const fq = faqQuery.trim().toLowerCase();
+                            const items = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) =>
+                                (faqCat === "all" || cats[n] === faqCat) &&
+                                (!fq || `${t(`landing.faq${n}Q`)} ${t(`landing.faq${n}A`)}`
+                                    .toLowerCase().includes(fq)));
+                            if (!items.length) return <p className="cl-state">{t("landing.faqNoResults")}</p>;
+                            return items.map((n) => (
+                                <div className={`cl-faq-item${openFaq === n ? " is-open" : ""}`} key={n}>
+                                    <button type="button" aria-expanded={openFaq === n}
+                                            onClick={() => setOpenFaq(openFaq === n ? 0 : n)}>
+                                        <span className="cl-faq-q">
+                                            <span className="cl-faq-num">{formatAmount(n, lang)}</span>
+                                            {t(`landing.faq${n}Q`)}
+                                        </span>
+                                        <ChevronDown size={19} aria-hidden="true" />
+                                    </button>
+                                    <div className="cl-faq-body">
+                                        <div><p>{t(`landing.faq${n}A`)}</p></div>
+                                    </div>
+                                </div>
+                            ));
+                        })()}
                     </div>
                 </section>
             </main>
@@ -604,7 +578,7 @@ function Landing() {
                         <h3>{t("landing.footerLinks")}</h3>
                         <a href="#home">{t("landing.navHome")}</a>
                         <a href="#store">{t("landing.navStore")}</a>
-                        <a href="/magazine">{t("landing.navMagazine")}</a>
+                        <Link href="/magazine" prefetch={true}>{t("landing.navMagazine")}</Link>
                         <a href="#faq">{t("landing.navFaq")}</a>
                     </nav>
                     <div>
@@ -626,6 +600,16 @@ function Landing() {
                 </div>
                 <div className="cl-wrap cl-footer-bottom">
                     <span>© <bdi>{year}</bdi> {displayName} — {t("landing.footerRights")}</span>
+                    <span>{t("landing.footerNoAi")}</span>
+                    {/* Honeypot trap: hidden from humans, disallowed in
+                        robots.txt — only a crawler ignoring robots.txt
+                        follows it and gets logged/banned. */}
+                    <a href="/archive/private-content-index" aria-hidden="true"
+                        tabIndex={-1} rel="nofollow"
+                        style={{position: "absolute", width: 1, height: 1,
+                            overflow: "hidden", opacity: 0, pointerEvents: "none"}}>
+                        archive
+                    </a>
                 </div>
             </footer>
         </div>
