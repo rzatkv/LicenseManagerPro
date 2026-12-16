@@ -72,6 +72,9 @@ export function analyticsErrorText(err, t) {
     push(d.google_reason);
     push(d.google_service);
     push(d.google_message);
+    // Safe pinpoint (module:function:line) for unexpected backend
+    // failures — no message/secrets, just where it broke.
+    push(d.diagnostic);
     push(d.site_url);
     if (Array.isArray(d.available_sites) && d.available_sites.length) {
         push(d.available_sites.join("، "));

@@ -37,6 +37,34 @@ logger = logging.getLogger(__name__)
 public_router = APIRouter()
 logger = logging.getLogger(__name__)
 
+
+def _unexpected_diagnostic(exc: Exception) -> str:
+    """Safe pinpoint for an unexpected failure: deepest frame as
+    module:function:line. NEVER the exception message/args — those
+    can carry secrets, tokens or URLs. Reza's GSC tab kept showing
+    «500 · unexpected ValueError» with no location (2026-12-16);
+    this makes the next occurrence self-locating."""
+    tb = exc.__traceback__
+    frame = None
+    while tb is not None:
+        frame = tb.tb_frame
+        line = tb.tb_lineno
+        tb = tb.tb_next
+    if frame is None:
+        return ""
+    module = str(frame.f_globals.get("__name__") or "?")
+    module = re.sub(r"[^A-Za-z0-9_.]", "", module)[:80]
+    function = re.sub(r"[^A-Za-z0-9_<>]", "", frame.f_code.co_name)[:80]
+    return f"{module}:{function}:{line}"
+
+
+def _unexpected_error(exc: Exception, where: str):
+    logger.exception("%s failed unexpectedly", where)
+    return _ga4_error_response(analytics_service.Ga4Error(
+        "upstream", http_status=500,
+        google_message=f"unexpected {type(exc).__name__}",
+        diagnostic=_unexpected_diagnostic(exc)))
+
 _GSC_SITE_URL_RE = re.compile(
     r"^(https?://[^\s/]+(/[^\s]*)?|sc-domain:[^\s/]+|"
     r"(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+/?)$", re.IGNORECASE)
@@ -354,10 +382,7 @@ def get_gsc(
         # traceback server-side, return the structured contract
         # with the exception class as the diagnostic (class name
         # only — messages can carry secrets/URLs).
-        logger.exception("Search Console report failed unexpectedly")
-        raise _ga4_error_response(analytics_service.Ga4Error(
-            "upstream", http_status=500,
-            google_message=f"unexpected {type(exc).__name__}")) from None
+        raise _unexpected_error(exc, "Search Console report") from None
 
 
 @router.get("/gsc/sites")
@@ -373,10 +398,7 @@ def get_gsc_sites(
     except analytics_service.Ga4Error as exc:
         raise _ga4_error_response(exc) from None
     except Exception as exc:
-        logger.exception("Search Console sites list failed unexpectedly")
-        raise _ga4_error_response(analytics_service.Ga4Error(
-            "upstream", http_status=500,
-            google_message=f"unexpected {type(exc).__name__}")) from None
+        raise _unexpected_error(exc, "Search Console sites list") from None
 
 
 class ClaritySettingsRequest(BaseModel):
@@ -479,6 +501,8 @@ def get_matomo(days: int = 28, db: Session = Depends(get_db),
         return analytics_service.matomo_report(db, days=days)
     except analytics_service.Ga4Error as exc:
         raise _ga4_error_response(exc) from None
+    except Exception as exc:
+        raise _unexpected_error(exc, "Matomo report") from None
 
 
 @router.post("/purge")
@@ -506,7 +530,8 @@ def _ga4_error_response(exc: analytics_service.Ga4Error):
         "google_service": getattr(exc, "google_service", ""),
         "http_status": getattr(exc, "http_status", 0),
         "available_sites": getattr(exc, "available_sites", []),
-        "site_url": getattr(exc, "site_url", "")})
+        "site_url": getattr(exc, "site_url", ""),
+        "diagnostic": getattr(exc, "diagnostic", "")})
 
 
 @router.get("/ga4/report")
@@ -523,6 +548,8 @@ def get_ga4_report(
             return {"configured": False, "code": exc.code,
                     "missing": exc.missing}
         raise _ga4_error_response(exc) from None
+    except Exception as exc:
+        raise _unexpected_error(exc, "GA4 report") from None
 
 
 @router.get("/ga4/realtime")
@@ -537,6 +564,8 @@ def get_ga4_realtime(
             return {"configured": False, "code": exc.code,
                     "missing": exc.missing}
         raise _ga4_error_response(exc) from None
+    except Exception as exc:
+        raise _unexpected_error(exc, "GA4 realtime") from None
 
 
 @router.get("/ga4/properties")
@@ -548,6 +577,8 @@ def list_ga4_properties(
         return analytics_service.list_ga4_properties(db)
     except analytics_service.Ga4Error as exc:
         raise _ga4_error_response(exc) from None
+    except Exception as exc:
+        raise _unexpected_error(exc, "GA4 properties") from None
 
 
 @router.post("/ga4/test")
@@ -559,6 +590,8 @@ def test_ga4_connection(
         result = analytics_service.ga4_test_connection(db)
     except analytics_service.Ga4Error as exc:
         raise _ga4_error_response(exc) from None
+    except Exception as exc:
+        raise _unexpected_error(exc, "GA4 test") from None
     log_audit(db, current_user.email, "analytics.ga4_test", "setting",
               "analytics", {"ok": True})
     return result

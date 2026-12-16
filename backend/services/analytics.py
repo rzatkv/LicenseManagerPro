@@ -54,6 +54,47 @@ from services.settings import get_setting_default, update_setting
 
 logger = logging.getLogger(__name__)
 
+
+def _clean_str(value, default: str = "") -> str:
+    """Coerce a stored/setting/Google value to a clean str.
+
+    Settings are Text in MySQL but a legacy/seeded row can hand back
+    None/bytes/int, and a value round-tripped through a broken
+    encoding can carry lone surrogates — .strip() then AttributeErrors
+    and quote()/header encoding raises UnicodeEncodeError (a
+    ValueError subclass), which surfaced as «500 · unexpected
+    ValueError» in the Search Console tab (2026-12-16). Never raise."""
+    if value is None:
+        return default
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    elif not isinstance(value, str):
+        value = str(value)
+    # Drop lone surrogates / NULs so URL quoting and headers encode.
+    return value.encode("utf-8", "replace").decode("utf-8").replace("\x00", "")
+
+
+def _setting_str(db: Session, key: str, default: str = "") -> str:
+    return _clean_str(get_setting_default(db, key, default), default)  # raw read
+
+
+def _safe_days(days, default: int = 28) -> int:
+    """days query value -> clamped int; "28.5"/junk/None never raise
+    ValueError out of a report (router types it int, direct callers
+    and future routes may not)."""
+    try:
+        value = int(float(days))
+    except (TypeError, ValueError, OverflowError):
+        value = default
+    return min(365, max(1, value or default))
+
+
+def _safe_int(value, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
 GA_MEASUREMENT_ID_RE = re.compile(r"^G-[A-Z0-9]{4,20}$")
 GTM_CONTAINER_ID_RE = re.compile(r"^GTM-[A-Z0-9]{4,20}$")
 CLARITY_PROJECT_ID_RE = re.compile(r"^[a-z0-9]{6,20}$")
@@ -397,20 +438,28 @@ def decrypt_secret(stored: str) -> str:
 
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    stored = (stored or "").strip()
+    stored = _clean_str(stored).strip()
     if not stored:
         return ""
     if not stored.startswith("enc:v1:"):
         return stored  # legacy plaintext, re-encrypted on next save
     key = hashlib.sha256(f"lmp-analytics-secret:{SECRET_KEY}".encode()).digest()
-    raw = base64.b64decode(stored[len("enc:v1:"):])
-    return AESGCM(key).decrypt(raw[:12], raw[12:], None).decode()
+    try:
+        raw = base64.b64decode(stored[len("enc:v1:"):], validate=True)
+    except Exception:
+        # binascii.Error is a ValueError subclass; name it so callers
+        # map it to bad_key instead of an anonymous unexpected 500.
+        raise ValueError("bad_encrypted_secret") from None
+    if len(raw) <= 12:
+        raise ValueError("bad_encrypted_secret")
+    return AESGCM(key).decrypt(raw[:12], raw[12:], None).decode(
+        "utf-8", "replace")
 
 
 def _masked_service_account_email(db: Session, setting_key: str) -> str:
     """Masked status only, e.g. "gsc***@project.iam.gserviceaccount.com"."""
     try:
-        raw = decrypt_secret(get_setting_default(db, setting_key, ""))
+        raw = decrypt_secret(_setting_str(db, setting_key, ""))
         email = json.loads(raw).get("client_email", "") if raw else ""
     except Exception:  # noqa: BLE001 - undecryptable/invalid = no mask
         return ""
@@ -423,7 +472,7 @@ def _masked_service_account_email(db: Session, setting_key: str) -> str:
 
 def normalize_ga4_property_id(value: str) -> str:
     """Accept "123456789" or "properties/123456789"; "" when invalid."""
-    raw = (value or "").strip()
+    raw = _clean_str(value).strip()
     if raw.startswith("properties/"):
         raw = raw[len("properties/"):]
     return raw if raw.isdigit() and 4 <= len(raw) <= 20 else ""
@@ -432,21 +481,21 @@ def normalize_ga4_property_id(value: str) -> str:
 def analytics_config(db: Session) -> dict:
     """Admin-facing config. The GSC service-account JSON is NEVER
     included — only whether one is stored."""
-    ga_id = get_setting_default(db, "ga_measurement_id", "").strip().upper()
-    gtm_id = get_setting_default(db, "gtm_container_id", "").strip().upper()
+    ga_id = _setting_str(db, "ga_measurement_id", "").strip().upper()
+    gtm_id = _setting_str(db, "gtm_container_id", "").strip().upper()
     try:
-        retention = int(get_setting_default(db, "analytics_retention_days", "90"))
+        retention = int(_setting_str(db, "analytics_retention_days", "90"))
     except (TypeError, ValueError):
         retention = 90
     return {
         "ga_measurement_id": ga_id if GA_MEASUREMENT_ID_RE.match(ga_id) else "",
         "gtm_container_id": gtm_id if GTM_CONTAINER_ID_RE.match(gtm_id) else "",
-        "ga_consent_enabled": get_setting_default(db, "ga_consent_enabled", "on") == "on",
-        "ga_ip_anonymize": get_setting_default(db, "ga_ip_anonymize", "on") == "on",
+        "ga_consent_enabled": _setting_str(db, "ga_consent_enabled", "on") == "on",
+        "ga_ip_anonymize": _setting_str(db, "ga_ip_anonymize", "on") == "on",
         "retention_days": min(3650, max(1, retention)),
-        "gsc_site_url": get_setting_default(db, "gsc_site_url", "").strip(),
+        "gsc_site_url": _setting_str(db, "gsc_site_url", "").strip(),
         "gsc_configured": bool(
-            get_setting_default(db, "gsc_service_account_json", "").strip()
+            _setting_str(db, "gsc_service_account_json", "").strip()
         ),
         "gsc_key_masked": _masked_service_account_email(
             db, "gsc_service_account_json"),
@@ -454,9 +503,9 @@ def analytics_config(db: Session) -> dict:
         # service-account key (may be the same Google Cloud key as
         # GSC, uploaded separately so scopes stay least-privilege).
         "ga4_property_id": normalize_ga4_property_id(
-            get_setting_default(db, "ga4_property_id", "")),
+            _setting_str(db, "ga4_property_id", "")),
         "ga4_configured": bool(
-            get_setting_default(db, "ga4_service_account_json", "").strip()
+            _setting_str(db, "ga4_service_account_json", "").strip()
         ),
         "ga4_key_masked": _masked_service_account_email(
             db, "ga4_service_account_json"),
@@ -464,17 +513,17 @@ def analytics_config(db: Session) -> dict:
         "ga4_setup": ga4_setup_status(db),
         # OAuth alternative (service-account email sometimes rejected
         # by GA4 UI): client id shown, secret/refresh never returned.
-        "google_oauth_client_id": get_setting_default(db, "google_oauth_client_id", "").strip(),
-        "google_oauth_secret_configured": bool(get_setting_default(db, "google_oauth_client_secret", "").strip()),
+        "google_oauth_client_id": _setting_str(db, "google_oauth_client_id", "").strip(),
+        "google_oauth_secret_configured": bool(_setting_str(db, "google_oauth_client_secret", "").strip()),
         "google_oauth_connected": oauth_connected(db),
-        "google_oauth_email_masked": _masked_email(get_setting_default(db, "google_oauth_email", "")),
+        "google_oauth_email_masked": _masked_email(_setting_str(db, "google_oauth_email", "")),
         # Anti-AI-scraping toggle (2026-12-16), default ON.
-        "clarity_project_id": (get_setting_default(db, "clarity_project_id", "").strip().lower()
-                               if CLARITY_PROJECT_ID_RE.match(get_setting_default(db, "clarity_project_id", "").strip().lower()) else ""),
-        "matomo_url": get_setting_default(db, "matomo_url", "").strip().rstrip("/"),
-        "matomo_site_id": (get_setting_default(db, "matomo_site_id", "").strip()
-                           if MATOMO_SITE_ID_RE.match(get_setting_default(db, "matomo_site_id", "").strip()) else ""),
-        "matomo_token_configured": bool(get_setting_default(db, "matomo_token", "").strip()),
+        "clarity_project_id": (_setting_str(db, "clarity_project_id", "").strip().lower()
+                               if CLARITY_PROJECT_ID_RE.match(_setting_str(db, "clarity_project_id", "").strip().lower()) else ""),
+        "matomo_url": _setting_str(db, "matomo_url", "").strip().rstrip("/"),
+        "matomo_site_id": (_setting_str(db, "matomo_site_id", "").strip()
+                           if MATOMO_SITE_ID_RE.match(_setting_str(db, "matomo_site_id", "").strip()) else ""),
+        "matomo_token_configured": bool(_setting_str(db, "matomo_token", "").strip()),
         "ai_bot_block_enabled": ai_bots.block_enabled(db),
         "ai_crawlers_blocked": list(ai_bots.AI_CRAWLERS),
     }
@@ -686,7 +735,7 @@ def ingest_access_log(db: Session, max_lines: int = 5000) -> int:
 
 def summary(db: Session, days: int = 30) -> dict:
     """Everything the «آمار و سئو» page renders, for the last `days`."""
-    days = min(365, max(1, int(days or 30)))
+    days = _safe_days(days, 30)
     ingest_access_log(db)
     maybe_purge(db)
     since = utcnow() - timedelta(days=days)
@@ -856,7 +905,7 @@ GOOGLE_OAUTH_SCOPES = (
 
 
 def _masked_email(email: str) -> str:
-    email = (email or "").strip()
+    email = _clean_str(email).strip()
     if "@" not in email:
         return ""
     local, domain = email.split("@", 1)
@@ -864,13 +913,13 @@ def _masked_email(email: str) -> str:
 
 
 def oauth_connected(db: Session) -> bool:
-    return bool(get_setting_default(db, "google_oauth_refresh_token", "").strip())
+    return bool(_setting_str(db, "google_oauth_refresh_token", "").strip())
 
 
 def _oauth_client(db: Session) -> tuple[str, str]:
-    client_id = get_setting_default(db, "google_oauth_client_id", "").strip()
+    client_id = _setting_str(db, "google_oauth_client_id", "").strip()
     try:
-        secret = decrypt_secret(get_setting_default(db, "google_oauth_client_secret", ""))
+        secret = decrypt_secret(_setting_str(db, "google_oauth_client_secret", ""))
     except Exception:
         secret = ""
     return client_id, secret
@@ -910,11 +959,14 @@ def oauth_callback(db: Session, code: str, state: str) -> dict:
     import httpx
 
     try:
-        stored = json.loads(get_setting_default(db, "google_oauth_state", "") or "{}")
+        stored = json.loads(_setting_str(db, "google_oauth_state", "") or "{}")
     except ValueError:
         stored = {}
+    if not isinstance(stored, dict):
+        stored = {}
     update_setting(db, "google_oauth_state", "")  # single use, always
-    if (not stored.get("hash") or stored.get("exp", 0) < time.time()
+    if (not stored.get("hash")
+            or _safe_int(stored.get("exp"), 0) < time.time()
             or not hmac.compare_digest(
                 stored["hash"], hashlib.sha256((state or "").encode()).hexdigest())):
         raise Ga4Error("oauth_bad_state")
@@ -931,17 +983,21 @@ def oauth_callback(db: Session, code: str, state: str) -> dict:
             if response.status_code != 200:
                 raise Ga4Error("oauth_exchange_failed")
             payload = response.json()
-            refresh = payload.get("refresh_token") or ""
+            if not isinstance(payload, dict):
+                raise Ga4Error("oauth_exchange_failed")
+            refresh = _clean_str(payload.get("refresh_token"))
             if not refresh:
                 raise Ga4Error("oauth_no_refresh")
             email = ""
-            access = payload.get("access_token") or ""
+            access = _clean_str(payload.get("access_token"))
             if access:
                 info = client.get(
                     "https://openidconnect.googleapis.com/v1/userinfo",
                     headers={"Authorization": f"Bearer {access}"})
                 if info.status_code == 200:
-                    email = info.json().get("email", "")
+                    info_payload = info.json()
+                    email = _clean_str(info_payload.get("email")) \
+                        if isinstance(info_payload, dict) else ""
     except Ga4Error:
         raise
     except Exception:
@@ -963,7 +1019,7 @@ def _oauth_access_token(db: Session) -> str:
     client_id, secret = _oauth_client(db)
     try:
         refresh = decrypt_secret(
-            get_setting_default(db, "google_oauth_refresh_token", ""))
+            _setting_str(db, "google_oauth_refresh_token", ""))
     except Exception:
         refresh = ""
     if not client_id or not secret or not refresh:
@@ -980,7 +1036,12 @@ def _oauth_access_token(db: Session) -> str:
         raise Ga4Error("oauth_refresh_failed",
                        **_google_error_details(response))
     try:
-        token = response.json()["access_token"]
+        payload = response.json()
+        token = _clean_str(payload.get("access_token")) \
+            if isinstance(payload, dict) else ""
+        if not token:
+            raise Ga4Error("oauth_refresh_failed",
+                           http_status=response.status_code)
     except Exception:
         raise Ga4Error("oauth_refresh_failed",
                        http_status=response.status_code) from None
@@ -997,7 +1058,7 @@ def _google_token_with_method(db: Session, scope: str, sa_setting_key: str) -> t
     if oauth_connected(db):
         return _oauth_access_token(db), "oauth"
     try:
-        raw = decrypt_secret(get_setting_default(db, sa_setting_key, ""))
+        raw = decrypt_secret(_setting_str(db, sa_setting_key, ""))
     except Exception:
         raw = ""
     if raw:
@@ -1066,6 +1127,10 @@ def _google_access_token(service_account: dict, scope: str) -> str:
     def b64url(data: bytes) -> str:
         return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
+    if not isinstance(service_account, dict) \
+            or not isinstance(service_account.get("client_email"), str) \
+            or not isinstance(service_account.get("private_key"), str):
+        raise Ga4Error("bad_key", auth_method="service_account")
     now = int(time.time())
     header = {"alg": "RS256", "typ": "JWT"}
     claims = {
@@ -1102,7 +1167,13 @@ def _google_access_token(service_account: dict, scope: str) -> str:
         raise Ga4Error("bad_key", auth_method="service_account",
                        **_google_error_details(response))
     try:
-        return response.json()["access_token"]
+        payload = response.json()
+        token = _clean_str(payload.get("access_token")) \
+            if isinstance(payload, dict) else ""
+        if not token:
+            raise Ga4Error("upstream", auth_method="service_account",
+                           http_status=response.status_code)
+        return token
     except Exception:
         raise Ga4Error("upstream", auth_method="service_account",
                        http_status=response.status_code) from None
@@ -1119,7 +1190,7 @@ def normalize_gsc_site_url(value: str) -> str:
     form when that is what was actually verified — the exact
     mismatch behind «گزارش بارگذاری نشد» (domain verified, URL
     entered, Google answered 403 and the UI hid it)."""
-    raw = (value or "").strip()
+    raw = _clean_str(value).strip()
     if not raw:
         return ""
     if raw.lower().startswith("sc-domain:"):
@@ -1149,7 +1220,7 @@ def normalize_gsc_site_url(value: str) -> str:
 
 
 def _gsc_host(site_url: str) -> str:
-    raw = (site_url or "").strip().lower()
+    raw = _clean_str(site_url).strip().lower()
     if raw.startswith("sc-domain:"):
         host = raw.split(":", 1)[1].strip("/")
     else:
@@ -1165,21 +1236,21 @@ def resolve_gsc_site(configured: str, sites: list[dict]) -> str:
     exact identifier first, then same host (www-insensitive),
     preferring the domain property over URL-prefix ones."""
     usable = [s for s in sites or []
-              if isinstance(s, dict) and s.get("site_url")
+              if isinstance(s, dict) and _clean_str(s.get("site_url"))
               and s.get("permission_level") != "siteUnverifiedUser"]
     wanted = normalize_gsc_site_url(configured)
     for site in usable:
         if normalize_gsc_site_url(site["site_url"]) == wanted and wanted:
-            return site["site_url"]
+            return _clean_str(site["site_url"])
     host = _gsc_host(configured)
     if not host:
         return ""
     matches = [s for s in usable if _gsc_host(s["site_url"]) == host]
     for prefix in ("sc-domain:", "https://", "http://"):
         for site in matches:
-            if site["site_url"].lower().startswith(prefix):
-                return site["site_url"]
-    return matches[0]["site_url"] if matches else ""
+            if _clean_str(site["site_url"]).lower().startswith(prefix):
+                return _clean_str(site["site_url"])
+    return _clean_str(matches[0]["site_url"]) if matches else ""
 
 
 def _fetch_gsc_sites(token: str, auth_method: str) -> list[dict]:
@@ -1222,7 +1293,7 @@ def _fetch_gsc_sites(token: str, auth_method: str) -> list[dict]:
 
 def list_gsc_sites(db: Session) -> dict:
     """Picker source for the settings form."""
-    if not oauth_connected(db) and not get_setting_default(
+    if not oauth_connected(db) and not _setting_str(
             db, "gsc_service_account_json", "").strip():
         raise Ga4Error("missing_service_account_key",
                        missing=["gsc_service_account_json"])
@@ -1238,7 +1309,8 @@ def _gsc_query(token: str, site_url: str, start, end):
     import httpx
     from urllib.parse import quote
 
-    url = f"{GSC_API_BASE}/{quote(site_url, safe='')}/searchAnalytics/query"
+    url = (f"{GSC_API_BASE}/{quote(_clean_str(site_url), safe='')}"
+           "/searchAnalytics/query")
     with httpx.Client(timeout=20, trust_env=False) as client:
         return client.post(
             url,
@@ -1278,13 +1350,13 @@ def gsc_report(db: Session, days: int = 28) -> dict:
                        site_url=cfg["gsc_site_url"].strip()[:255])
     try:
         raw_json = decrypt_secret(
-            get_setting_default(db, "gsc_service_account_json", ""))
+            _setting_str(db, "gsc_service_account_json", ""))
     except Exception:
         raise Ga4Error("bad_key", auth_method="service_account") from None
     if not raw_json and not oauth_connected(db):
         return {"configured": False, "rows": [], "site_url": site_url}
 
-    days = min(365, max(1, int(days or 28)))
+    days = _safe_days(days, 28)
     end = utcnow().date() - timedelta(days=2)  # GSC data lags ~2 days
     start = end - timedelta(days=days - 1)
 
@@ -1427,7 +1499,7 @@ def classify_ga4_id(value: str) -> str:
     """measurement | property_or_stream | invalid. A bare numeric
     stream ID is indistinguishable from a property ID by shape —
     the picker/stream check is the authoritative validation."""
-    raw = (value or "").strip()
+    raw = _clean_str(value).strip()
     if GA_MEASUREMENT_ID_RE.match(raw.upper()):
         return "measurement"
     if normalize_ga4_property_id(raw):
@@ -1437,8 +1509,14 @@ def classify_ga4_id(value: str) -> str:
 
 def parse_account_summaries(payload: dict) -> list[dict]:
     properties = []
-    for account in (payload or {}).get("accountSummaries") or []:
+    if not isinstance(payload, dict):
+        return properties
+    for account in payload.get("accountSummaries") or []:
+        if not isinstance(account, dict):
+            continue
         for prop in account.get("propertySummaries") or []:
+            if not isinstance(prop, dict):
+                continue
             property_id = normalize_ga4_property_id(str(prop.get("property") or ""))
             if not property_id:
                 continue
@@ -1476,7 +1554,11 @@ def _property_streams(token: str, property_id: str, auth_method: str) -> list[di
     payload = _admin_get(token, f"properties/{property_id}/dataStreams", auth_method)
     streams = []
     for stream in payload.get("dataStreams") or []:
+        if not isinstance(stream, dict):
+            continue
         web = stream.get("webStreamData") or {}
+        if not isinstance(web, dict):
+            web = {}
         streams.append({
             "stream_id": str(stream.get("name") or "").rsplit("/", 1)[-1],
             "display_name": str(stream.get("displayName") or ""),
@@ -1490,7 +1572,7 @@ def _property_streams(token: str, property_id: str, auth_method: str) -> list[di
 def list_ga4_properties(db: Session) -> dict:
     """Accessible properties via Admin API accountSummaries — the
     picker replaces manual ID typing after OAuth/service-account."""
-    if not oauth_connected(db) and not get_setting_default(
+    if not oauth_connected(db) and not _setting_str(
             db, "ga4_service_account_json", "").strip():
         raise Ga4Error("missing_service_account_key",
                        missing=["ga4_service_account_json"])
@@ -1508,7 +1590,7 @@ def list_ga4_properties(db: Session) -> dict:
             break
     configured_measurement = analytics_config(db)["ga_measurement_id"]
     selected = normalize_ga4_property_id(
-        get_setting_default(db, "ga4_property_id", ""))
+        _setting_str(db, "ga4_property_id", ""))
     for prop in properties[:50]:
         try:
             prop["streams"] = _property_streams(token, prop["property_id"], auth_method)
@@ -1537,7 +1619,7 @@ class Ga4Error(Exception):
                  google_message: str = "", google_reason: str = "",
                  google_service: str = "", http_status: int = 0,
                  available_sites: list[str] | None = None,
-                 site_url: str = ""):
+                 site_url: str = "", diagnostic: str = ""):
         super().__init__(code)
         self.code = code
         self.missing = missing or []
@@ -1549,6 +1631,10 @@ class Ga4Error(Exception):
         self.http_status = http_status
         self.available_sites = available_sites or []
         self.site_url = site_url
+        # Safe pinpoint for unexpected failures: module:function:line
+        # of the deepest frame only — never the exception message,
+        # which can carry secrets/URLs (2026-12-16 GSC ValueError).
+        self.diagnostic = diagnostic
 
 
 def ga4_setup_status(db: Session) -> dict:
@@ -1556,10 +1642,10 @@ def ga4_setup_status(db: Session) -> dict:
     required pieces (numeric property ID, service-account key) is
     present, missing, or the classic G- measurement ID typed into
     the numeric property field."""
-    raw_property = get_setting_default(db, "ga4_property_id", "").strip()
+    raw_property = _setting_str(db, "ga4_property_id", "").strip()
     property_id = normalize_ga4_property_id(raw_property)
     key_stored = bool(
-        get_setting_default(db, "ga4_service_account_json", "").strip())
+        _setting_str(db, "ga4_service_account_json", "").strip())
     oauth = oauth_connected(db)
     missing = []
     if not property_id:
@@ -1591,17 +1677,25 @@ def _ga4_credentials(db: Session) -> tuple[str, dict | None]:
 
 def parse_ga4_report(payload: dict) -> list[dict]:
     """Rows as {dimension values by name, metric values as floats}."""
-    dim_headers = [h.get("name") for h in payload.get("dimensionHeaders") or []]
-    metric_headers = [h.get("name") for h in payload.get("metricHeaders") or []]
+    if not isinstance(payload, dict):
+        return []
+    def _headers(key):
+        return [h.get("name") if isinstance(h, dict) else None
+                for h in payload.get(key) or []]
+    dim_headers = _headers("dimensionHeaders")
+    metric_headers = _headers("metricHeaders")
     rows = []
     for row in payload.get("rows") or []:
+        if not isinstance(row, dict):
+            continue
         out: dict = {}
         for name, value in zip(dim_headers, row.get("dimensionValues") or []):
-            out[name] = value.get("value", "")
+            out[name] = value.get("value", "") if isinstance(value, dict) else ""
         for name, value in zip(metric_headers, row.get("metricValues") or []):
             try:
-                out[name] = float(value.get("value") or 0)
-            except (TypeError, ValueError):
+                out[name] = float(value.get("value") or 0) \
+                    if isinstance(value, dict) else 0.0
+            except (TypeError, ValueError, OverflowError):
                 out[name] = 0.0
         rows.append(out)
     return rows
@@ -1690,7 +1784,7 @@ def estimate_exit_pages(top_pages: list, referrer_rows: list,
 def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
     """Full GA4 report bundle for the آمار و سئو page."""
     property_id, service_account = _ga4_credentials(db)
-    days = min(365, max(1, int(days or 28)))
+    days = _safe_days(days, 28)
     cache_key = f"report:{property_id}:{days}:{compare}"
     with _GA4_CACHE_LOCK:
         cached = _GA4_CACHE.get(cache_key)
@@ -1770,7 +1864,8 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
     for batch in (batch1, batch2, batch3, batch4):
         payload = _ga4_post(
             token, f"properties/{property_id}:batchRunReports", batch, auth_method)
-        reports.extend(payload.get("reports") or [])
+        reports.extend(r for r in payload.get("reports") or []
+                       if isinstance(r, dict))
     parsed = [parse_ga4_report(r) for r in reports]
     while len(parsed) < 16:
         parsed.append([])
@@ -1788,7 +1883,7 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
     totals_previous = next(
         (r for r in totals_rows if r.get("dateRange") == "previous"), None)
     trend = sorted(
-        ({"date": f"{r.get('date', '')[:4]}-{r.get('date', '')[4:6]}-{r.get('date', '')[6:8]}",
+        ({"date": (lambda d: f"{d[:4]}-{d[4:6]}-{d[6:8]}")(_clean_str(r.get("date"))),
           "users": r.get("totalUsers", 0), "sessions": r.get("sessions", 0),
           "pageviews": r.get("screenPageViews", 0)} for r in parsed[1]),
         key=lambda r: r["date"],
@@ -1810,7 +1905,7 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
         "landing_pages": parsed[7],
         "exit_pages": estimate_exit_pages(
             parsed[6], parsed[8],
-            _gsc_host(get_setting_default(db, "gsc_site_url", "")
+            _gsc_host(_setting_str(db, "gsc_site_url", "")
                       if db is not None else "")),
         "events": parsed[9],
         "devices": parsed[10],
@@ -1864,7 +1959,7 @@ def ga4_realtime(db: Session) -> dict:
         "devices": parsed[2],
         "countries": parsed[3],
         "by_minute": sorted(parsed[4],
-                            key=lambda r: int(r.get("minutesAgo") or 0),
+                            key=lambda r: _safe_int(r.get("minutesAgo")),
                             reverse=True),
     }
     with _GA4_CACHE_LOCK:
@@ -1906,13 +2001,13 @@ def matomo_report(db: Session, days: int = 28) -> dict:
     """Matomo Reporting API proxy (token stays server-side)."""
     cfg = analytics_config(db)
     try:
-        token = decrypt_secret(get_setting_default(db, "matomo_token", ""))
+        token = decrypt_secret(_setting_str(db, "matomo_token", ""))
     except Exception:
         token = ""
     if not cfg["matomo_url"] or not cfg["matomo_site_id"] or not token:
         return {"configured": False, "rows": []}
     import httpx
-    days = min(365, max(1, int(days or 28)))
+    days = _safe_days(days, 28)
     try:
         with httpx.Client(timeout=20, trust_env=False) as client:
             response = client.get(f"{cfg['matomo_url']}/index.php", params={

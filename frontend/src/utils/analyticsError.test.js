@@ -72,6 +72,16 @@ describe("analyticsErrorText never returns the bare generic line", () => {
         expect(text).toContain("upstream");
     });
 
+    test("unexpected ValueError diagnostic pinpoint is shown", () => {
+        const err = new Error("Error: 502");
+        err.detail = {code: "upstream", http_status: 500,
+            google_message: "unexpected ValueError",
+            diagnostic: "services.analytics:gsc_report:1348"};
+        const text = analyticsErrorText(err, t);
+        expect(text).toContain("unexpected ValueError");
+        expect(text).toContain("services.analytics:gsc_report:1348");
+    });
+
     test("permission + oauth keeps its specific text", () => {
         const err = new Error("x");
         err.detail = {code: "permission", auth_method: "oauth",

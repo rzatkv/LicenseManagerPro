@@ -118,6 +118,9 @@ def test_ga_settings_gating(client, admin_token):
         "gtm_container_id": "",
         "consent_enabled": True,
         "ip_anonymize": True,
+        "clarity_project_id": "",
+        "matomo_url": "",
+        "matomo_site_id": "",
     }
     # Generic settings API must not expose or accept the GSC secret.
     resp = client.put("/api/settings/gsc_service_account_json",
@@ -345,17 +348,19 @@ def test_ga4_test_names_exact_missing_field(client, admin_token):
     _reset_ga4(client, headers)
     resp = client.post("/api/analytics/ga4/test", headers=headers)
     assert resp.status_code == 409
-    assert resp.json()["detail"] == {
-        "code": "missing_both",
-        "missing": ["ga4_property_id", "ga4_service_account_json"],
-        "auth_method": ""}
+    detail = resp.json()["detail"]
+    assert detail["code"] == "missing_both"
+    assert detail["missing"] == ["ga4_property_id",
+                                  "ga4_service_account_json"]
+    assert detail["auth_method"] == "" and detail["diagnostic"] == ""
     # Property only -> key named.
     client.put("/api/analytics/settings", headers=headers,
                json={"ga4_property_id": "123456789"})
     resp = client.post("/api/analytics/ga4/test", headers=headers)
-    assert resp.json()["detail"] == {
-        "code": "missing_service_account_key",
-        "missing": ["ga4_service_account_json"], "auth_method": ""}
+    detail = resp.json()["detail"]
+    assert detail["code"] == "missing_service_account_key"
+    assert detail["missing"] == ["ga4_service_account_json"]
+    assert detail["auth_method"] == ""
     # Key only -> property named; saved status shows masked email.
     _reset_ga4(client, headers)
     resp = client.put("/api/analytics/settings", headers=headers, json={
@@ -363,9 +368,10 @@ def test_ga4_test_names_exact_missing_field(client, admin_token):
     assert resp.json()["ga4_key_masked"] == "ga4***@proj.iam.gserviceaccount.com"
     assert resp.json()["ga4_setup"]["status"] == "missing_property_id"
     resp = client.post("/api/analytics/ga4/test", headers=headers)
-    assert resp.json()["detail"] == {
-        "code": "missing_property_id", "missing": ["ga4_property_id"],
-        "auth_method": ""}
+    detail = resp.json()["detail"]
+    assert detail["code"] == "missing_property_id"
+    assert detail["missing"] == ["ga4_property_id"]
+    assert detail["auth_method"] == ""
     _reset_ga4(client, headers)
 
 
@@ -1040,3 +1046,68 @@ def test_gsc_malformed_google_payloads_never_raise_valueerror():
         def json(self):
             return {"error": {"status": "PERMISSION_DENIED"}}
     assert svc._google_error_details(_Odd())["http_status"] == 0
+
+
+def test_gsc_unexpected_valueerror_diagnostic_pinpoints_frame(
+        client, admin_token, monkeypatch):
+    """Reza 2026-12-16 (again): «500 · unexpected ValueError» with no
+    location. The structured error must now carry a safe pinpoint —
+    module:function:line of the deepest frame — and still never the
+    exception message (secrets/URLs)."""
+    def boom(db, days=28):
+        raise ValueError("secret-bearing https://example.invalid/?k=1")
+    monkeypatch.setattr(svc, "gsc_report", boom)
+    resp = client.get("/api/analytics/gsc",
+                      headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert detail["google_message"] == "unexpected ValueError"
+    assert detail["http_status"] == 500
+    module, function, line = detail["diagnostic"].rsplit(":", 2)
+    assert module.endswith("test_analytics")
+    assert function == "boom"
+    assert line.isdigit() and int(line) > 0
+    assert "secret-bearing" not in resp.text
+    assert "example.invalid" not in resp.text
+
+
+def test_analytics_valueerror_sources_never_raise():
+    """Audit 2026-12-16: every reproduced ValueError source in the
+    analytics service degrades safely — decrypt (binascii/nonce are
+    ValueErrors), surrogate/bytes/int setting values (quote raised
+    UnicodeEncodeError), junk Google payload shapes, float-string
+    days/minutes."""
+    for bad in ("enc:v1:!!!notb64!!!", "enc:v1:aGk=", "enc:v1:"):
+        try:
+            svc.decrypt_secret(bad)
+            raise AssertionError("expected named ValueError")
+        except ValueError as exc:
+            assert str(exc) == "bad_encrypted_secret"
+    assert svc.decrypt_secret(None) == ""
+    assert svc.decrypt_secret(b"legacy") == "legacy"
+    # Surrogates cleaned so quote() in _gsc_query cannot raise.
+    cleaned = svc.normalize_gsc_site_url("https://mrwhmcs.ir/\ud800")
+    cleaned.encode("utf-8")  # must not raise
+    assert svc.normalize_gsc_site_url(b"https://mrwhmcs.ir/") == \
+        "https://mrwhmcs.ir/"
+    assert svc.normalize_gsc_site_url(123) == "https://123/"
+    assert svc.normalize_gsc_site_url(None) == ""
+    assert svc._gsc_host(b"sc-domain:mrwhmcs.ir") == "mrwhmcs.ir"
+    assert svc._clean_str(b"\xff\xfe")  # invalid utf-8 -> replacement
+    assert svc._safe_days("28.5") == 28
+    assert svc._safe_days("junk") == 28
+    assert svc._safe_days(None) == 28
+    assert svc._safe_int("1.0") == 1
+    assert svc.parse_ga4_report({"rows": ["junk"],
+                                 "dimensionHeaders": ["x"],
+                                 "metricHeaders": [None]}) == []
+    assert svc.parse_ga4_report(["junk"]) == []
+    assert svc.parse_account_summaries({"accountSummaries": ["junk"]}) == []
+    assert svc.parse_account_summaries(None) == []
+    # Non-str service-account fields -> bad_key, not TypeError in dumps.
+    try:
+        svc._google_access_token({"client_email": b"a@b", "private_key": 1},
+                                 svc.GSC_SCOPE)
+        raise AssertionError("expected Ga4Error")
+    except svc.Ga4Error as exc:
+        assert exc.code == "bad_key"
