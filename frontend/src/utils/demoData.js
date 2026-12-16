@@ -1636,7 +1636,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "system_currency", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "gtm_container_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "gtm_container_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled", "google_oauth_client_id", "google_oauth_client_secret", "google_oauth_refresh_token", "google_oauth_email", "google_oauth_state"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -8258,6 +8258,10 @@ export async function mockRequest(method, endpoint, body) {
             ga4_configured: true,
             ga4_key_masked: "dem***@demo.iam.gserviceaccount.com",
             ai_bot_block_enabled: db.settings.ai_bot_block_enabled !== "off",
+            google_oauth_client_id: db.settings.google_oauth_client_id || "",
+            google_oauth_secret_configured: !!db.settings.google_oauth_client_secret,
+            google_oauth_connected: !!db.settings.google_oauth_connected,
+            google_oauth_email_masked: db.settings.google_oauth_connected ? "dem***@example.com" : "",
             ai_crawlers_blocked: ["GPTBot", "ClaudeBot", "CCBot", "PerplexityBot"],
             ga4_setup: (() => {
                 const prop = String(db.settings.ga4_property_id || "123456789");
@@ -8346,10 +8350,26 @@ export async function mockRequest(method, endpoint, body) {
                 }
             }
             if (b.gsc_site_url !== undefined) db.settings.gsc_site_url = b.gsc_site_url;
+            if (b.google_oauth_client_id !== undefined) db.settings.google_oauth_client_id = b.google_oauth_client_id;
+            if (b.google_oauth_client_secret) db.settings.google_oauth_client_secret = "stored";
             save();
             const cfgOut = analyticsCfg();
             if (demoWarnings) cfgOut.warnings = demoWarnings;
             return cfgOut;
+        }
+        if (method === "POST" && parts[1] === "oauth" && parts[2] === "start") {
+            requirePermission("analytics:settings");
+            return {auth_url: "https://accounts.google.com/o/oauth2/v2/auth?demo=1"};
+        }
+        if (method === "POST" && parts[1] === "oauth" && parts[2] === "callback") {
+            requirePermission("analytics:settings");
+            db.settings.google_oauth_connected = "on"; save();
+            return {connected: true, email_masked: "dem***@example.com"};
+        }
+        if (method === "POST" && parts[1] === "oauth" && parts[2] === "disconnect") {
+            requirePermission("analytics:settings");
+            db.settings.google_oauth_connected = ""; save();
+            return {connected: false};
         }
         if (method === "POST" && parts[1] === "purge") {
             requirePermission("analytics:settings");

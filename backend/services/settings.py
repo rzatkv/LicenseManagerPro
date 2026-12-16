@@ -172,6 +172,9 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         "ga4_service_account_json",
         # Anti-AI-scraping toggle (2026-12-16): same typed endpoint.
         "ai_bot_block_enabled",
+        "google_oauth_client_id", "google_oauth_client_secret",
+        "google_oauth_refresh_token", "google_oauth_email",
+        "google_oauth_state",
     }
 )
 
@@ -184,7 +187,9 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
 NEVER_EXPOSE_VIA_API: frozenset[str] = frozenset(
     {"captcha_config", "sms_config", "email_config", "telegram_config",
      "google_client_secret", "github_client_secret", "jibit_config",
-     "gsc_service_account_json", "ga4_service_account_json"}
+     "gsc_service_account_json", "ga4_service_account_json",
+     "google_oauth_client_secret", "google_oauth_refresh_token",
+     "google_oauth_state"}
 )
 
 _HOSTNAME_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
