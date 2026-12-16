@@ -376,6 +376,10 @@ function seed() {
         blacklist: [],
         // v3.0.23: custom calendar events (see nextCalendarEventId below).
         calendarEvents: [],
+        // Dariush to-do widget (2026-12-16): per-admin items, seeded
+        // empty — the widget's add/check/delete writes here.
+        todos: [],
+        nextTodoId: 1,
         activations: [
             {id: 1, license_id: 1, fingerprint: "fp-demo-acme-01", label: "acme-web-01", created_at: isoDaysAgo(10)},
         ],
@@ -1038,6 +1042,7 @@ function loadDb() {
                 // v3.0.23: backfill the calendar-events collection for
                 // demo DBs saved before v3.0.23.
                 if (!parsed.calendarEvents) { parsed.calendarEvents = []; parsed.nextCalendarEventId = 1; }
+                if (!parsed.todos) { parsed.todos = []; parsed.nextTodoId = 1; }
                 // Firewall / network / database demo state (2026-12-13):
                 // backfill for demo DBs saved before this round.
                 if (!parsed.monitor) parsed.monitor = fresh.monitor;
@@ -2291,6 +2296,43 @@ export async function mockRequest(method, endpoint, body) {
             ordersCount: (db.orders || []).length,
             activeServicesCount: (db.customerServices || []).filter((s) => s.status === "active").length,
             pendingTicketsCount: (db.tickets || []).filter((t) => ["open", "in_progress"].includes(t.status)).length,
+            ...(() => {
+                const cur = db.settings.system_currency || "toman";
+                const jalali = (d) => {
+                    const parts = new Intl.DateTimeFormat("fa-IR-u-nu-latn", {timeZone: "Asia/Tehran", year: "numeric", month: "numeric", day: "numeric"}).formatToParts(d);
+                    const get = (t) => Number(parts.find((x) => x.type === t)?.value || 0);
+                    return {y: get("year"), m: get("month"), d: get("day")};
+                };
+                const nowJ = jalali(new Date());
+                const paid = (db.invoices || []).filter((i) => i.status === "paid" && i.paid_at && (i.currency || "toman") === cur);
+                const sum = (fn) => paid.filter(fn).reduce((a, i) => a + (i.total || 0), 0);
+                return {
+                    billingToday: sum((i) => { const j = jalali(new Date(i.paid_at)); return j.y === nowJ.y && j.m === nowJ.m && j.d === nowJ.d; }),
+                    billingMonth: sum((i) => { const j = jalali(new Date(i.paid_at)); return j.y === nowJ.y && j.m === nowJ.m; }),
+                    billingYear: sum((i) => jalali(new Date(i.paid_at)).y === nowJ.y),
+                    billingTotal: sum(() => true),
+                    currency: cur,
+                    ticketsAwaitingReply: (db.tickets || []).filter((t) => ["open", "in_progress"].includes(t.status)).length,
+                    ticketsAssignedToMe: (db.tickets || []).filter((t) => t.assignee_id === currentUser().id && t.status !== "closed").length,
+                    activeCustomersCount: (db.customers || []).filter((c) => c.status === "active").length,
+                    onlineCustomersLastHour: null,
+                    invoicesCreatedCount: (db.invoices || []).length,
+                    // Zebra lists mirror the backend gate: rows only
+                    // with the page permission, counts for everyone.
+                    recentTickets: userHasPermission("tickets:read")
+                        ? (db.tickets || []).filter((t) => ["open", "in_progress"].includes(t.status))
+                            .sort((a, b) => new Date(b.last_reply_at || b.created_at) - new Date(a.last_reply_at || a.created_at))
+                            .slice(0, 5)
+                            .map((t) => ({id: t.id, subject: t.subject, status: t.status, last_reply_at: t.last_reply_at || null, created_at: t.created_at || null}))
+                        : [],
+                    recentCustomers: userHasPermission("customers:read")
+                        ? [...(db.customers || [])]
+                            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+                            .slice(0, 8)
+                            .map((c) => ({id: c.id, name: c.full_name, company_name: c.company_name || null, status: c.status, created_at: c.created_at || null}))
+                        : [],
+                };
+            })(),
         };
     }
     if (method === "GET" && barePath === "/dashboard/webhook-stats") {
@@ -2310,6 +2352,114 @@ export async function mockRequest(method, endpoint, body) {
             success_rate: total ? Math.round((1000 * success) / total) / 10 : 100,
             by_event: byEvent,
         };
+    }
+
+    // Dariush Overview chart + Automation sparklines (2026-12-16):
+    // same bucket contract as the backend (Tehran days/months).
+    if (method === "GET" && barePath === "/dashboard/overview") {
+        const period = ["today", "month", "year"].includes(query.get("period")) ? query.get("period") : "month";
+        const cur = db.settings.system_currency || "toman";
+        const tehran = (d) => new Date(new Date(d).getTime() + 3.5 * 3600 * 1000);
+        const nowT = tehran(new Date());
+        let labels = [], keyOf;
+        if (period === "today") {
+            labels = Array.from({length: 24}, (_, h) => String(h));
+            keyOf = (d) => { const t = tehran(d); return t.toISOString().slice(0, 10) === nowT.toISOString().slice(0, 10) ? t.getUTCHours() : -1; };
+        } else if (period === "month") {
+            const days = Array.from({length: 30}, (_, i) => new Date(Date.UTC(nowT.getUTCFullYear(), nowT.getUTCMonth(), nowT.getUTCDate() - 29 + i)).toISOString().slice(0, 10));
+            labels = days;
+            keyOf = (d) => days.indexOf(tehran(d).toISOString().slice(0, 10));
+        } else {
+            const jalali = (d) => {
+                const parts = new Intl.DateTimeFormat("fa-IR-u-nu-latn", {timeZone: "Asia/Tehran", year: "numeric", month: "numeric"}).formatToParts(d);
+                const get = (t) => Number(parts.find((x) => x.type === t)?.value || 0);
+                return {y: get("year"), m: get("month")};
+            };
+            const curJ = jalali(new Date());
+            const months = [];
+            let y = curJ.y, m = curJ.m;
+            for (let i = 0; i < 12; i++) { months.unshift(`${y}-${m}`); m -= 1; if (!m) { y -= 1; m = 12; } }
+            // Gregorian ISO of each Jalali month start, found by
+            // scanning with Intl (the backend computes it exactly).
+            const jalaliDay = (d) => {
+                const parts = new Intl.DateTimeFormat("fa-IR-u-nu-latn", {timeZone: "Asia/Tehran", year: "numeric", month: "numeric", day: "numeric"}).formatToParts(d);
+                const get = (t) => Number(parts.find((x) => x.type === t)?.value || 0);
+                return {y: get("year"), m: get("month"), d: get("day")};
+            };
+            labels = months.map((ym) => {
+                const [yy, mm] = ym.split("-").map(Number);
+                let cursor = Date.UTC(yy + 621, 2, 1);
+                for (let i = 0; i < 400; i++) {
+                    const j = jalaliDay(new Date(cursor));
+                    if (j.y === yy && j.m === mm && j.d === 1) break;
+                    cursor += 86400000;
+                }
+                return new Date(cursor).toISOString().slice(0, 10);
+            });
+            keyOf = (d) => { const j = jalali(new Date(d)); return months.indexOf(`${j.y}-${j.m}`); };
+        }
+        const points = labels.map((label) => ({label, orders: 0, services: 0, income: 0}));
+        (db.orders || []).forEach((o) => { const i = keyOf(o.created_at); if (i >= 0) points[i].orders += 1; });
+        (db.customerServices || []).forEach((sv) => { const i = keyOf(sv.created_at); if (i >= 0) points[i].services += 1; });
+        (db.invoices || []).filter((i) => i.status === "paid" && i.paid_at && (i.currency || "toman") === cur)
+            .forEach((inv) => { const i = keyOf(inv.paid_at); if (i >= 0) points[i].income += inv.total || 0; });
+        return {period, currency: cur, points};
+    }
+    if (method === "GET" && barePath === "/dashboard/automation") {
+        const tehranDay = (d) => new Date(new Date(d).getTime() + 3.5 * 3600 * 1000).toISOString().slice(0, 10);
+        const todayT = tehranDay(new Date());
+        const days = Array.from({length: 7}, (_, i) => new Date(new Date(`${todayT}T00:00:00Z`).getTime() - (6 - i) * 86400000).toISOString().slice(0, 10));
+        const streams = [
+            ["invoicesCreated", db.invoices || [], "created_at"],
+            ["ordersCreated", db.orders || [], "created_at"],
+            ["ticketsCreated", db.tickets || [], "created_at"],
+            ["ticketsClosed", db.tickets || [], "closed_at"],
+            ["customersCreated", db.customers || [], "created_at"],
+            ["servicesActivated", db.customerServices || [], "created_at"],
+        ];
+        let last = null;
+        const metrics = streams.map(([key, rows, field]) => {
+            const series = days.map(() => 0);
+            rows.forEach((r) => {
+                if (!r[field]) return;
+                if (!last || r[field] > last) last = r[field];
+                const i = days.indexOf(tehranDay(r[field]));
+                if (i >= 0) series[i] += 1;
+            });
+            return {key, today: series[6], series};
+        });
+        return {metrics, last_activity_at: last};
+    }
+    // Dariush to-do list (2026-12-16): own items only, like the backend.
+    if (parts[0] === "todos") {
+        if (!db.todos) { db.todos = []; db.nextTodoId = 1; }
+        const me = currentUser().id;
+        const shape = (t) => ({id: t.id, title: t.title, done: !!t.done, created_at: t.created_at, updated_at: t.updated_at});
+        if (method === "GET" && parts.length === 1) {
+            return db.todos.filter((t) => t.admin_id === me)
+                .sort((a, b) => (a.done - b.done) || (a.id - b.id)).map(shape);
+        }
+        if (method === "POST" && parts.length === 1) {
+            if (!body || !String(body.title || "").trim()) fail(422, "title must not be blank");
+            const nowIso = new Date().toISOString();
+            const created = {id: db.nextTodoId++, admin_id: me, title: String(body.title).trim(), done: false, created_at: nowIso, updated_at: nowIso};
+            db.todos.push(created);
+            save();
+            return shape(created);
+        }
+        if ((method === "PUT" || method === "DELETE") && parts.length === 2) {
+            const idx = db.todos.findIndex((t) => t.id === Number(parts[1]) && t.admin_id === me);
+            if (idx === -1) fail(404, "To-do item not found");
+            if (method === "DELETE") { db.todos.splice(idx, 1); save(); return {}; }
+            if (body && body.title !== undefined) {
+                if (!String(body.title).trim()) fail(422, "title must not be blank");
+                db.todos[idx].title = String(body.title).trim();
+            }
+            if (body && body.done !== undefined) db.todos[idx].done = !!body.done;
+            db.todos[idx].updated_at = new Date().toISOString();
+            save();
+            return shape(db.todos[idx]);
+        }
     }
 
     // ---- Products -----------------------------------------------------------

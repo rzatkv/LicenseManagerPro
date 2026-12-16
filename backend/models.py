@@ -355,6 +355,30 @@ class CustomCalendarEvent(Base):
     )
 
 
+class AdminTodo(Base):
+    """A per-admin to-do item (Dariush dashboard widget, 2026-12-16).
+
+    Each admin owns their own list: list/create/update/delete are all
+    scoped to the authenticated user and another admin's id 404s (the
+    CustomCalendarEvent pattern). New table, so create_all() creates
+    it on existing installs too (no Alembic — see
+    CustomCalendarEvent).
+    """
+
+    __tablename__ = "admin_todos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    admin_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
+    )
+
+
 class LicenseActivation(Base):
     """One activation instance of a license (v2.2, Keygen-style).
 

@@ -531,6 +531,30 @@ class SystemSettingResponse(BaseModel):
 
 # --- Dashboard / system -----------------------------------------------------
 
+class DashboardTicketItem(BaseModel):
+    """One awaiting-reply ticket row for the Support widget. Only
+    filled when the caller holds tickets:read (see routers/dashboard)."""
+
+    id: int
+    subject: str
+    status: str
+    last_reply_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class DashboardCustomerItem(BaseModel):
+    """One recent-customer row for the ClientActivity widget. Only
+    filled when the caller holds customers:read. No last-login field
+    exists on Customer, so created_at (registration) is the honest
+    timestamp shown."""
+
+    id: int
+    name: str
+    company_name: str | None = None
+    status: str = "active"
+    created_at: datetime | None = None
+
+
 class DashboardSummaryResponse(BaseModel):
     usersCount: int
     productsCount: int
@@ -538,6 +562,77 @@ class DashboardSummaryResponse(BaseModel):
     ordersCount: int = 0
     activeServicesCount: int = 0
     pendingTicketsCount: int = 0
+    # WHMCS-style dashboard widgets (2026-12-16), real aggregates.
+    billingToday: int = 0
+    billingMonth: int = 0
+    billingYear: int = 0
+    billingTotal: int = 0
+    currency: str = "toman"
+    ticketsAwaitingReply: int = 0
+    ticketsAssignedToMe: int = 0
+    activeCustomersCount: int = 0
+    onlineCustomersLastHour: int | None = None
+    invoicesCreatedCount: int = 0
+    # Dariush widgets (2026-12-16): zebra lists. The lists stay
+    # empty unless the caller holds the page permission
+    # (tickets:read / customers:read) — counts alone never leak rows.
+    recentTickets: list[DashboardTicketItem] = []
+    recentCustomers: list[DashboardCustomerItem] = []
+
+
+class DashboardOverviewPoint(BaseModel):
+    label: str
+    orders: int = 0
+    services: int = 0
+    income: int = 0
+
+
+class DashboardOverviewResponse(BaseModel):
+    period: str
+    currency: str = "toman"
+    points: list[DashboardOverviewPoint] = []
+
+
+class DashboardAutomationMetric(BaseModel):
+    key: str
+    today: int = 0
+    series: list[int] = []
+
+
+class DashboardAutomationResponse(BaseModel):
+    metrics: list[DashboardAutomationMetric] = []
+    last_activity_at: datetime | None = None
+
+
+class TodoCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("title must not be blank")
+        return value
+
+
+class TodoUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    done: bool | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("title must not be blank")
+        return value
+
+
+class TodoResponse(BaseModel):
+    id: int
+    title: str
+    done: bool = False
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 

@@ -51,6 +51,7 @@ from routers import (
     ssl,
     terminal,
     tickets,
+    todos,
     finance,
     users,
     webhooks,
@@ -361,6 +362,7 @@ app.include_router(languages.router, prefix="/api/languages", tags=["Languages"]
 app.include_router(users.router, prefix="/api/users", tags=["Users"])
 app.include_router(customers.router, prefix="/api/customers", tags=["Customers"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["Dashboard"])
+app.include_router(todos.router, prefix="/api/todos", tags=["To-Do"])
 app.include_router(roles.router, prefix="/api/roles", tags=["Roles"])
 app.include_router(search.router, prefix="/api/search", tags=["Search"])
 app.include_router(settings.router, prefix="/api/settings", tags=["Settings"])
