@@ -1379,6 +1379,40 @@ def _report(dimensions, metrics, date_ranges, limit=25, order_metric=None):
     return body
 
 
+def estimate_exit_pages(top_pages: list, referrer_rows: list,
+                        site_host: str = "") -> list:
+    """Estimated exits per page (Data API has no exits metric).
+
+    exits(page) ~= views(page) - views whose pageReferrer is page.
+    Referrer is a full URL; when the site host is known, only
+    same-host (or www-variant) referrers count as onward views.
+    """
+    host = (site_host or "").lower().removeprefix("www.")
+    onward: dict = {}
+    for row in referrer_rows or []:
+        ref = str(row.get("pageReferrer") or "")
+        if not ref or ref == "(not set)":
+            continue
+        parsed = urlparse(ref if "://" in ref else f"https://{ref}")
+        ref_host = (parsed.hostname or "").lower().removeprefix("www.")
+        if host and ref_host and ref_host != host:
+            continue
+        path = parsed.path or "/"
+        onward[path] = onward.get(path, 0) + float(
+            row.get("screenPageViews") or 0)
+    out = []
+    for row in top_pages or []:
+        path = str(row.get("pagePath") or "")
+        views = float(row.get("screenPageViews") or 0)
+        out.append({
+            "pagePath": path,
+            "exits": max(0.0, views - onward.get(path, 0)),
+            "screenPageViews": views,
+            "estimated": True,
+        })
+    return sorted(out, key=lambda r: r["exits"], reverse=True)[:25]
+
+
 def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
     """Full GA4 report bundle for the آمار و سئو page."""
     property_id, service_account = _ga4_credentials(db)
@@ -1431,8 +1465,12 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
                 [current], order_metric="screenPageViews"),
         _report(["landingPage"], ["sessions", "engagementRate", "keyEvents"],
                 [current], order_metric="sessions"),
-        _report(["pagePath"], ["exits", "screenPageViews"],
-                [current], order_metric="exits"),
+        # GA4 Data API has NO exits metric (Explore-only; Reza hit
+        # 400 "Field exits is not a valid metric"). Estimate exits
+        # below: views of a page minus views whose pageReferrer is
+        # that page. pageReferrer + screenPageViews are valid.
+        _report(["pageReferrer"], ["screenPageViews"],
+                [current], limit=1000, order_metric="screenPageViews"),
         _report(["eventName"], ["eventCount", "keyEvents", "totalUsers"],
                 [current], limit=30, order_metric="eventCount"),
     ]}
@@ -1496,7 +1534,10 @@ def ga4_report(db: Session, days: int = 28, compare: bool = True) -> dict:
         "new_vs_returning": parsed[4],
         "top_pages": parsed[6],
         "landing_pages": parsed[7],
-        "exit_pages": parsed[8],
+        "exit_pages": estimate_exit_pages(
+            parsed[6], parsed[8],
+            urlparse(get_setting_default(db, "gsc_site_url", "")
+                     if db is not None else "").hostname or ""),
         "events": parsed[9],
         "devices": parsed[10],
         "browsers": parsed[11],

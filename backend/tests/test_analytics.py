@@ -816,3 +816,22 @@ def test_fetch_trends_image_rejects_disallowed_without_network(monkeypatch):
 def test_trends_cache_ttl_is_realtime():
     assert svc._TRENDS_TTL == 60
     assert svc._TRENDS_WINDOW_HOURS == 4
+
+
+def test_ga4_no_invalid_exits_metric_and_estimate():
+    """Reza: 400 Field exits is not a valid metric (Data API)."""
+    import inspect
+    src = inspect.getsource(svc.ga4_report)
+    assert '"exits"' not in src
+    assert '"pageReferrer"' in src
+    rows = svc.estimate_exit_pages(
+        [{"pagePath": "/", "screenPageViews": 100},
+         {"pagePath": "/magazine", "screenPageViews": 40}],
+        [{"pageReferrer": "https://mrwhmcs.ir/", "screenPageViews": 60},
+         {"pageReferrer": "https://www.mrwhmcs.ir/magazine",
+          "screenPageViews": 55},
+         {"pageReferrer": "https://example.com/", "screenPageViews": 999}],
+        site_host="mrwhmcs.ir")
+    assert rows[0] == {"pagePath": "/", "exits": 40.0,
+                       "screenPageViews": 100.0, "estimated": True}
+    assert rows[1]["exits"] == 0.0
