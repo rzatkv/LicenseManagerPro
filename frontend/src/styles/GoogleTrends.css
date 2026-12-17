@@ -204,7 +204,13 @@
  --gt-hover:#f8f9fa;--gt-blue:#1a73e8;--gt-chip:#f0f4f9;
  background:var(--gt-bg);color:var(--gt-ink);gap:0;padding:28px 40px 48px;
  border:1px solid var(--gt-line);border-radius:8px;
- font-family:Roboto,Arial,"Vazirmatn",Tahoma,sans-serif}
+ font-family:"Vazirmatn",Roboto,Arial,Tahoma,sans-serif}
+/* Vazirmatn first everywhere on this page: Arial/Tahoma carry their
+   own Persian glyphs, so any stack putting them before Vazirmatn
+   silently renders Persian (e.g. the source note) in Arial. Force
+   every descendant — controls and SVG text included — to inherit. */
+.gt-page button,.gt-page input,.gt-page select,.gt-page textarea,
+.gt-page svg text{font-family:inherit}
 html[data-theme="dark"] .gt-page{--gt-bg:#202124;--gt-ink:#e8eaed;
  --gt-grey:#9aa0a6;--gt-line:#3c4043;--gt-hover:#303134;--gt-blue:#8ab4f8;
  --gt-chip:#303134}
@@ -381,3 +387,14 @@ html[data-theme="dark"] .gt-flag-wave{opacity:.38}
 @media (prefers-reduced-motion:reduce){
  .gt-flag-wave,.gt-flag-wave::before{animation:none}
 }
+
+/* Seamless Google-like search focus: the pill itself is the field.
+   Neutralize the admin-wide input:focus accent ring (red border +
+   halo), which otherwise draws a separate rounded rectangle inside
+   the pill; focus only deepens the pill's own soft shadow. */
+.gt-search{transition:box-shadow .18s ease}
+.gt-search:focus-within{box-shadow:0 1px 6px rgba(32,33,36,.28),0 4px 16px rgba(32,33,36,.16)}
+.gt-search input,.gt-search input:focus,.gt-search input:focus-visible{
+ border:0!important;border-radius:0;background:transparent;
+ outline:none!important;box-shadow:none!important}
+.gt-search button:focus-visible{outline:none;box-shadow:none;background:var(--gt-hover)}
