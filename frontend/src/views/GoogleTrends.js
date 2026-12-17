@@ -3,7 +3,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {get, getBlob} from "../utils/api";
 import {buildTrendsExportBlob} from "../utils/trendsExport";
 import {getTrendsCountries} from "../utils/trendsCountries";
-import {addCompareTerm, filterCountries, flagEmoji, MAX_COMPARE,
+import {addCompareTerm, countryBadgeCode, filterCountries, MAX_COMPARE,
     normalizeExplore, normalizeSearch, removeCompareTerm, setFirstTerm,
     TREND_COLORS} from "../utils/trendsExplore";
 import {useLanguage} from "../i18n";
@@ -33,6 +33,29 @@ const EXPLORE_CATEGORY_SLUG = Object.fromEntries(EXPLORE_CATEGORIES);
 const PROPERTIES = [["", "web"], ["images", "images"], ["news", "news"],
     ["youtube", "youtube"], ["froogle", "froogle"]];
 const PAGE_SIZE = 25;
+
+/** Country marker drawn as inline SVG: Windows has no flag-emoji
+ * font, so regional-indicator emoji render as bare letters there.
+ * A code badge (or a globe outline for Worldwide) renders the same
+ * on every platform. */
+function CountryFlag({code}) {
+    const cc = countryBadgeCode(code);
+    if (!cc) {
+        return (<svg className="gt-flag-badge gt-flag-world" viewBox="0 0 24 16"
+            aria-hidden="true" focusable="false">
+            <rect x="0.5" y="0.5" width="23" height="15" rx="3" />
+            <circle cx="12" cy="8" r="4.6" />
+            <path d="M7.4 8h9.2M12 3.4c1.7 1.5 1.7 7.7 0 9.2"
+                fill="none" />
+            <path d="M12 3.4c-1.7 1.5-1.7 7.7 0 9.2" fill="none" />
+        </svg>);
+    }
+    return (<svg className="gt-flag-badge" viewBox="0 0 24 16"
+        aria-hidden="true" focusable="false">
+        <rect x="0.5" y="0.5" width="23" height="15" rx="3" />
+        <text x="12" y="11.2" textAnchor="middle">{cc}</text>
+    </svg>);
+}
 
 function useCountries(lang) {
     // All 250 backend-valid geos (249 ISO + XK); the selector adds
@@ -93,7 +116,7 @@ function CountrySelector({geo, countries, onChange, t, label}) {
             aria-haspopup="listbox" aria-expanded={open}
             aria-label={`${t("trends.selectCountry")}: ${selectedName}`}
             onClick={() => setOpen((v) => !v)}>
-            <span aria-hidden="true">{flagEmoji(geo)}</span>
+            <CountryFlag code={geo} />
             <span className="gt-country-name">{selectedName}</span>
             <span aria-hidden="true">▾</span>
         </button>
@@ -111,7 +134,7 @@ function CountrySelector({geo, countries, onChange, t, label}) {
                         className={`gt-country-option ${i === active ? "active" : ""} ${c.code === geo ? "selected" : ""}`}
                         onMouseEnter={() => setActive(i)}
                         onClick={() => pick(c.code)}>
-                        <span aria-hidden="true">{flagEmoji(c.code)}</span>
+                        <CountryFlag code={c.code} />
                         <span className="gt-country-name">{c.name}</span>
                         {c.code && <small>{c.code}</small>}
                         {c.code === geo && <span aria-hidden="true">✓</span>}
@@ -553,7 +576,7 @@ export default function GoogleTrends() {
         <section className="gt-card gt-explore" id="gt-explore">
             <div className="gt-card-head">
                 <h2>{t("trends.interest")}</h2>
-                <span className="gt-legend">{flagEmoji(geo)} {countryName}</span>
+                <span className="gt-legend"><CountryFlag code={geo} /> {countryName}</span>
             </div>
             <div className="gt-compare">
                 <span className="gt-filter-label">{t("trends.compare")}</span>

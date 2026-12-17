@@ -1,12 +1,13 @@
-import {addCompareTerm, filterCountries, flagEmoji, MAX_COMPARE,
+import {addCompareTerm, countryBadgeCode, filterCountries, MAX_COMPARE,
     normalizeExplore, removeCompareTerm, setFirstTerm}
     from "./trendsExplore";
 
-test("flagEmoji builds regional-indicator flags, globe fallback", () => {
-    expect(flagEmoji("IR")).toBe("🇮🇷");
-    expect(flagEmoji("de")).toBe("🇩🇪");
-    expect(flagEmoji("")).toBe("🌐");
-    expect(flagEmoji("USA")).toBe("🌐");
+test("countryBadgeCode normalizes codes for the SVG badge", () => {
+    expect(countryBadgeCode("IR")).toBe("IR");
+    expect(countryBadgeCode(" de ")).toBe("DE");
+    expect(countryBadgeCode("")).toBe("");
+    expect(countryBadgeCode("USA")).toBe("");
+    expect(countryBadgeCode(null)).toBe("");
 });
 
 test("filterCountries matches fa name, en name and code", () => {

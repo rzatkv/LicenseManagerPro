@@ -338,3 +338,16 @@ html[data-theme="dark"] .gt-list>li.selected{background:#303f5c}
  .gt-select{flex:1 1 44%}
  .gt-term-chip,.gt-compare-add{max-width:none;flex-basis:100%}
 }
+
+/* SVG country-code badge (replaces flag emoji, which Windows lacks). */
+.gt-flag-badge{width:24px;height:16px;flex:none;display:inline-block;
+ vertical-align:-3px}
+.gt-flag-badge rect{fill:#e8f0fe;stroke:#dadce0}
+.gt-flag-badge text{fill:#1967d2;font-size:8.5px;font-weight:700;
+ font-family:Roboto,Arial,sans-serif;letter-spacing:.4px}
+.gt-flag-world circle{fill:none;stroke:#1967d2;stroke-width:1.2}
+.gt-flag-world path{stroke:#1967d2;stroke-width:1}
+html[data-theme="dark"] .gt-flag-badge rect{fill:#303f5c;stroke:#5f6368}
+html[data-theme="dark"] .gt-flag-badge text{fill:#a8c7fa}
+html[data-theme="dark"] .gt-flag-world circle,
+html[data-theme="dark"] .gt-flag-world path{stroke:#a8c7fa}

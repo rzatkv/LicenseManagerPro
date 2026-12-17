@@ -10,12 +10,12 @@ export const MAX_COMPARE = 5;
 export const TREND_COLORS = ["#4285f4", "#ea4335", "#f9ab00",
     "#34a853", "#a142f4"];
 
-/** Regional-indicator flag emoji for an ISO 3166-1 alpha-2 code. */
-export function flagEmoji(code) {
-    const cc = String(code || "").toUpperCase();
-    if (!/^[A-Z]{2}$/.test(cc)) return "🌐";
-    return String.fromCodePoint(
-        ...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+/** Normalized ISO 3166-1 alpha-2 code for the SVG country badge.
+ * Windows does not render regional-indicator flag emoji, so the UI
+ * draws this code itself instead of relying on an emoji font. */
+export function countryBadgeCode(code) {
+    const cc = String(code || "").trim().toUpperCase();
+    return /^[A-Z]{2}$/.test(cc) ? cc : "";
 }
 
 /** Lowercase, strip diacritics and unify Arabic/Persian letterforms
