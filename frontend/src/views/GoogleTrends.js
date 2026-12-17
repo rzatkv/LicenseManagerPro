@@ -1,6 +1,7 @@
 "use client";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {get, getBlob} from "../utils/api";
+import {buildTrendsExportBlob} from "../utils/trendsExport";
 import {useLanguage} from "../i18n";
 import "../styles/Analytics.css";
 import "../styles/GoogleTrends.css";
@@ -141,8 +142,12 @@ export default function GoogleTrends() {
             active_only: String(f.activeOnly), category: String(f.category),
             sort: f.sort, keyword: keyword || "", range, lang});
         try {
-            const blob = await getBlob(`/analytics/trends/export?${params}`);
-            if (!blob) { setExportNote(t("trendsFilter.exportDemo")); return; }
+            // Live panel: the server builds the file. Demo: getBlob
+            // returns null (no server), so build the same file here
+            // from the sample data already on screen.
+            const blob = await getBlob(`/analytics/trends/export?${params}`)
+                || buildTrendsExportBlob(format, data, explore,
+                    {windowHours: f.windowHours, keyword, range}, lang);
             const ext = format === "docx" ? "docx" : format === "rss" ? "xml" : "xlsx";
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -151,7 +156,7 @@ export default function GoogleTrends() {
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 4000);
         } catch (e) { setExportNote(t("trendsFilter.exportError")); }
-        setExporting("");
+        finally { setExporting(""); }
     };
     // Realtime list: refresh every 60s while the tab is visible
     // (backend cache is 60s too, so this never hammers Google).
