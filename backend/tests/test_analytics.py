@@ -1111,3 +1111,153 @@ def test_analytics_valueerror_sources_never_raise():
         raise AssertionError("expected Ga4Error")
     except svc.Ga4Error as exc:
         assert exc.code == "bad_key"
+
+
+# --- Trends filters (4h/24h, active, category, sort) + export --------
+
+_EMBEDDED_HTML = """<script>AF_initDataCallback({key: 'ds:0', hash: '2', data:[null,[
+["فوتبال ایران",null,"IR",[1797470000],null,null,10000,null,1000,["فوتبال"],[17],[],"فوتبال ایران"],
+["قیمت طلا",null,"IR",[1797460000],[1797475000],null,50000,null,200,["طلا"],[3],[],"قیمت طلا"],
+["هواشناسی",null,"IR",[1797479000],null,null,2000,null,500,["آب و هوا"],[20],[],"هواشناسی"]
+]], sideChannel: {}});</script>"""
+
+
+def test_parse_trending_embedded_categories_active_start():
+    items = svc.parse_trending_embedded(_EMBEDDED_HTML, now_ts=1797480000)
+    assert [i["title"] for i in items] == ["فوتبال ایران", "قیمت طلا", "هواشناسی"]
+    assert items[0]["category_ids"] == [17] and items[0]["active"] is True
+    assert items[0]["traffic"] == "10K+" and items[0]["growth_percent"] == 1000
+    assert items[1]["active"] is False and items[1]["ended_at"]
+    assert items[2]["started_ago_minutes"] == 16
+    assert svc.parse_trending_embedded("<html>no data</html>") == []
+    assert svc.parse_trending_embedded(
+        "key: 'ds:0' data:[null,[[broken") == []
+
+
+def test_apply_trends_filters_active_category_sorts():
+    items = svc.parse_trending_embedded(_EMBEDDED_HTML, now_ts=1797480000)
+    assert [i["title"] for i in svc.apply_trends_filters(items, True)] == \
+        ["فوتبال ایران", "هواشناسی"]
+    assert [i["title"] for i in svc.apply_trends_filters(items, False, 17)] == \
+        ["فوتبال ایران"]
+    assert [i["title"] for i in svc.apply_trends_filters(items, sort="volume")] == \
+        ["قیمت طلا", "فوتبال ایران", "هواشناسی"]
+    assert [i["title"] for i in svc.apply_trends_filters(items, sort="growth")] == \
+        ["فوتبال ایران", "هواشناسی", "قیمت طلا"]
+    assert [i["title"] for i in svc.apply_trends_filters(items, sort="start")] == \
+        ["هواشناسی", "فوتبال ایران", "قیمت طلا"]
+    ranked = svc.apply_trends_filters(items, sort="volume")
+    assert [i["rank"] for i in ranked] == [1, 2, 3]
+    assert ranked[0]["relevance_rank"] == 2  # Google order preserved
+    assert svc.normalize_trends_params(48, 1, 999, "junk") == (4, True, 0, "relevance")
+    assert svc.normalize_trends_params(24, 0, 17, "growth") == (24, False, 17, "growth")
+
+
+def test_trends_cache_per_params_and_separate_windows(monkeypatch):
+    svc._TRENDS_CACHE.clear(); svc._TRENDS_POOL_CACHE.clear()
+    calls = []
+    def fake_pool(hours, now):
+        calls.append(hours)
+        items = svc.parse_trending_embedded(_EMBEDDED_HTML, now_ts=1797480000)
+        if hours == 24:
+            items = items + [dict(items[0], title="ترند ۲۴ ساعته", rank=4,
+                                  relevance_rank=4)]
+        return {"items": items, "source": f"google-trends-realtime-{hours}h",
+                "category_supported": True,
+                "fetched_at": "2026-12-17T00:00:00+00:00"}, True
+    monkeypatch.setattr(svc, "_fetch_trends_pool", fake_pool)
+    a = svc.google_trends_iran(hours=4)
+    b = svc.google_trends_iran(hours=4, category=17)
+    c = svc.google_trends_iran(hours=24)
+    d = svc.google_trends_iran(hours=4)  # exact params -> cache
+    assert calls == [4, 24]  # category switch did not refetch Google
+    assert a["total"] == 3 and b["total"] == 1 and c["total"] == 4
+    assert b["category_counts"]["17"] == 1 and b["window_hours"] == 4
+    assert d["cached"] is True and d["items"] == a["items"]
+    svc._TRENDS_CACHE.clear(); svc._TRENDS_POOL_CACHE.clear()
+
+
+def _export_fixture(rows=30):
+    from services import trends_export as te
+    items = [{
+        "rank": i + 1, "relevance_rank": i + 1, "title": f"ترند {i + 1}",
+        "traffic": "5K+", "traffic_num": 5000, "growth_percent": 100 + i,
+        "active": i % 2 == 0, "started_at": "2026-12-17T00:00:00+00:00",
+        "started_ago_minutes": i * 10, "ended_at": None,
+        "category_ids": [17], "breakdown": ["فوتبال"],
+        "news": [{"title": "خبر", "source": "نمونه",
+                  "url": "https://example.com"}],
+        "picture": ""} for i in range(rows)]
+    return te, {"lang": "fa", "keyword": "فوتبال", "range": "1d",
+                "trends": {"window_hours": 24, "active_only": False,
+                           "category": 17, "sort": "volume",
+                           "total": rows, "pool_total": 113,
+                           "source": "google-trends-realtime-24h+rss",
+                           "fetched_at": "2026-12-17T00:00:00+00:00",
+                           "category_counts": {"17": rows}, "items": items},
+                "explore": {
+                    "timeline": [{"time": 1797400000 + i * 3600,
+                                  "label": str(i), "full": f"ساعت {i}",
+                                  "value": i} for i in range(40)],
+                    "regions": [{"name": "تهران", "value": 100}],
+                    "related": [{"query": "فوتبال ایران", "value": 100,
+                                 "formatted": "۱۰۰"}],
+                    "rising": [{"query": "فوتبال زنده", "value": 900,
+                                "formatted": "افزایش"}],
+                    "topics": []}}
+
+
+def test_trends_export_xlsx_complete_rtl_vazirmatn_pagination():
+    import io, zipfile
+    te, data = _export_fixture()
+    z = zipfile.ZipFile(io.BytesIO(te.build_xlsx(data)))
+    assert z.testzip() is None
+    styles = z.read("xl/styles.xml").decode()
+    assert "Vazirmatn" in styles
+    sheets = [z.read(n).decode() for n in z.namelist()
+              if n.startswith("xl/worksheets/")]
+    assert len(sheets) == 8  # overview+trends+4 chart tables+topics+cats
+    assert all('rightToLeft="1"' in s for s in sheets)
+    trends_sheet = sheets[1]
+    assert "ترند 30" in trends_sheet and "ترند 1" in trends_sheet  # all rows
+    assert "<rowBreaks" in trends_sheet  # exact print pagination
+    assert 'state="frozen"' in trends_sheet and "<autoFilter" in trends_sheet
+    assert "ساعت 39" in sheets[2]  # complete timeline data table
+    workbook = z.read("xl/workbook.xml").decode()
+    assert "Print_Titles" in workbook
+
+
+def test_trends_export_docx_complete_rtl_vazirmatn_pagination():
+    import io, zipfile
+    te, data = _export_fixture()
+    z = zipfile.ZipFile(io.BytesIO(te.build_docx(data)))
+    assert z.testzip() is None
+    doc = z.read("word/document.xml").decode()
+    styles = z.read("word/styles.xml").decode()
+    footer = z.read("word/footer1.xml").decode()
+    assert "Vazirmatn" in doc and "Vazirmatn" in styles
+    assert "<w:bidiVisual/>" in doc and "<w:rtl/>" in doc
+    assert "ترند 30" in doc and "ساعت 39" in doc  # complete data
+    assert doc.count('w:type="page"') >= 2  # fixed rows per page
+    assert "<w:tblHeader" in doc and "<w:cantSplit/>" in doc
+    assert "PAGE" in footer and "NUMPAGES" in footer
+    assert 'w:orient="landscape"' in doc  # A4 landscape
+
+
+def test_trends_export_rss_valid_complete():
+    import xml.etree.ElementTree as ET
+    te, data = _export_fixture(rows=30)
+    body = te.build_rss(data)
+    root = ET.fromstring(body)  # must be well-formed XML
+    assert root.tag == "rss" and root.get("version") == "2.0"
+    channel = root.find("channel")
+    assert channel.findtext("language") == "fa-IR"
+    assert channel.findtext("ttl") == "60"
+    items = channel.findall("item")
+    assert len(items) == 30  # complete, not the visible page
+    ns = {"ht": "https://trends.google.com/trending/rss"}
+    assert items[0].findtext("ht:approx_traffic", namespaces=ns) == "5K+"
+    assert items[0].findtext("category") == "ورزش"
+    assert items[-1].findtext("title") == "ترند 30"
+    assert items[0].find("ht:news_item", ns) is not None
+    assert "geo=IR" in items[0].findtext("link")

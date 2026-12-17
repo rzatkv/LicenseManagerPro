@@ -63,6 +63,9 @@ const ICONS = {
   magazine: <Newspaper size={18} />,
   analytics: <BarChart3 size={18} />,
   seo: <SearchCheck size={18} />,
+  userManagement: <Users size={18} />,
+  privacy: <ShieldCheck size={18} />,
+  terms: <ScrollText size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections.
@@ -313,10 +316,12 @@ function Layout({children}) {
       {to: "/admin/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
       {to: "/admin/orders", label: t("nav.orders"), icon: ICONS.orders, show: hasPermission("orders:read")},
     ]},
-    // Magazine group (Reza, 2026-12-16): magazine + customers under it.
-    {id: "magazine", label: t("nav.magazine"), icon: ICONS.magazine, routes: ["/admin/magazine", "/admin/customers"], items: [
+    // Magazine group: magazine + its legal pages (privacy / terms).
+    // Customers moved out to the user-management group below Finance.
+    {id: "magazine", label: t("nav.magazine"), icon: ICONS.magazine, routes: ["/admin/magazine", "/admin/magazine/privacy", "/admin/magazine/terms"], items: [
       {to: "/admin/magazine", label: t("nav.magazine"), icon: ICONS.magazine, show: hasPermission("magazine:read")},
-      {to: "/admin/customers", label: t("nav.customers"), icon: ICONS.customers, show: hasPermission("customers:read")},
+      {to: "/admin/magazine/privacy", label: t("nav.magazinePrivacy"), icon: ICONS.privacy, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/terms", label: t("nav.magazineTerms"), icon: ICONS.terms, show: hasPermission("magazine:read")},
     ]},
     {id: "access", label: t("nav.groupAccess"), icon: ICONS.roles, routes: ["/admin/users", "/admin/roles", "/admin/blacklist"], items: [
       {to: "/admin/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
@@ -346,6 +351,11 @@ function Layout({children}) {
       {to: "/admin/invoices", label: t("nav.invoices"), icon: ICONS.invoices, show: hasPermission("invoices:read")},
       {to: "/admin/financial-reports", label: t("nav.financialReports"), icon: ICONS.reports, show: hasPermission("reports:read")},
       {to: "/admin/transactions", label: t("nav.transactions"), icon: ICONS.transactions, show: hasPermission("finance:read")},
+    ]},
+    // User management (below Finance): customers, moved out of the
+    // Magazine group; route and permission unchanged.
+    {id: "userManagement", label: t("nav.groupUserManagement"), icon: ICONS.userManagement, routes: ["/admin/customers"], items: [
+      {to: "/admin/customers", label: t("nav.customers"), icon: ICONS.customers, show: hasPermission("customers:read")},
     ]},
     // Support (tickets round, 2026-12-15): tickets + departments,
     // permission-gated (default none; the main admin grants per role).
@@ -469,7 +479,7 @@ function Layout({children}) {
             <span className="layout-nav-icon">{ICONS.notifications}</span>
             <span>{t("nav.notifications")}</span>
           </Link>
-          {/* Menu restructure (Reza, 2026-12-16): orders in products, customers under magazine, invoices+reports in finance, tickets in support, analytics in addons. */}
+          {/* Menu restructure: orders in products, magazine legal pages under magazine, invoices+reports in finance, customers in user management below finance, tickets in support. */}
           {GROUPS.map((group) => renderGroup(group.id, group.label, group.icon, group.items, groupActive(group)))}
           {/* Settings is a top-level link, not a group (v3.0.6): it is
               the one configuration area, a different kind of thing from

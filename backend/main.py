@@ -32,6 +32,7 @@ from routers import (
     database_admin,
     firewall,
     languages,
+    legal,
     licenses,
     magazine,
     network,
@@ -512,6 +513,10 @@ app.include_router(
 app.include_router(magazine.router, prefix="/api/magazine", tags=["Magazine"])
 app.include_router(magazine.public_router, prefix="/api/public/magazine", tags=["Magazine Public"])
 app.include_router(magazine.seo_router, tags=["SEO"])
+# Legal pages editor (2026-12-17): admin draft/publish under
+# /api/magazine/legal, published page under /api/public/magazine/legal.
+app.include_router(legal.router, prefix="/api/magazine/legal", tags=["Legal"])
+app.include_router(legal.public_router, prefix="/api/public/magazine/legal", tags=["Legal Public"])
 app.include_router(products.router, prefix="/api/products", tags=["Products"])
 app.include_router(product_groups.router, prefix="/api/product-groups", tags=["Product Groups"])
 app.include_router(blacklist.router, prefix="/api/blacklist", tags=["Blacklist"])

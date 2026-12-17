@@ -4,6 +4,7 @@ import {DEMO_MODE} from "../config";
 // and the real app can never disagree about the version again.
 import {APP_VERSION} from "../version";
 import {estimateReadingTime, renderMarkdownPreview} from "./magazine";
+import {sanitizeLegalHtml} from "./legal";
 
 /**
  * Demo backend: an in-browser mock of the real FastAPI API (v2.3).
@@ -7636,6 +7637,101 @@ export async function mockRequest(method, endpoint, body) {
         const isPublic = parts[0] === "public";
         const rest = isPublic ? parts.slice(2) : parts.slice(1);
         const nowIso = () => new Date().toISOString();
+        // Legal pages editor (2026-12-17): mirrors
+        // backend/routers/legal.py — draft (magazine:write),
+        // publish/reset (magazine:publish), public serves only the
+        // published page; null = built-in seed copy.
+        if (rest[0] === "legal") {
+            const kind = rest[1];
+            const lang = rest[2];
+            if (!["privacy", "terms"].includes(kind)
+                || !["fa", "en"].includes(lang)) {
+                fail(404, "Legal page not found");
+            }
+            if (!mag.legal) mag.legal = {};
+            if (!mag.legal[kind]) mag.legal[kind] = {};
+            if (!mag.legal[kind][lang]) {
+                mag.legal[kind][lang] = {published: null, draft: null};
+            }
+            const entry = mag.legal[kind][lang];
+            const shape = () => ({
+                kind, lang, published: entry.published,
+                draft: entry.draft, has_draft: entry.draft !== null,
+            });
+            const cleanPage = () => ({
+                title: String(body.title || "").replace(/<[^>]*>/g, "").trim().slice(0, 200),
+                lead: String(body.lead || "").replace(/<[^>]*>/g, "").trim().slice(0, 2000),
+                meta: String(body.meta || "").replace(/<[^>]*>/g, "").trim().slice(0, 500),
+                highlights: (Array.isArray(body.highlights) ? body.highlights : [])
+                    .slice(0, 3).map((pair) => [
+                        String(pair?.[0] || "").replace(/<[^>]*>/g, "").trim(),
+                        String(pair?.[1] || "").replace(/<[^>]*>/g, "").trim(),
+                    ]),
+                html: sanitizeLegalHtml(body.html || ""),
+                updated_at: nowIso(),
+                updated_by: currentUser().email,
+            });
+            if (isPublic) {
+                if (method !== "GET") fail(404, `Demo API has no route ${method} ${path}`);
+                const page = entry.published;
+                return {
+                    kind, lang,
+                    page: page ? {
+                        title: page.title, lead: page.lead, meta: page.meta,
+                        highlights: page.highlights, html: page.html,
+                        updated_at: page.updated_at,
+                    } : null,
+                };
+            }
+            if (method === "GET" && rest.length === 3) {
+                requirePermission("magazine:read");
+                return shape();
+            }
+            if (method === "PUT" && rest.length === 3) {
+                requirePermission("magazine:write");
+                const page = cleanPage();
+                if (!page.title) fail(400, "Title is required");
+                entry.draft = page;
+                logAudit("magazine.legal_draft_save", "legal_page",
+                    `${kind}/${lang}`, {title: page.title});
+                save();
+                return shape();
+            }
+            if (method === "POST" && rest[3] === "publish") {
+                requirePermission("magazine:publish");
+                let page = entry.draft;
+                if (body && body.title) {
+                    requirePermission("magazine:write");
+                    page = cleanPage();
+                }
+                if (!page) fail(400, "No draft to publish");
+                entry.published = {...page, updated_at: nowIso(),
+                    updated_by: currentUser().email};
+                entry.draft = null;
+                logAudit("magazine.legal_publish", "legal_page",
+                    `${kind}/${lang}`, {title: entry.published.title});
+                save();
+                return shape();
+            }
+            if (method === "POST" && rest[3] === "discard-draft") {
+                requirePermission("magazine:write");
+                entry.draft = null;
+                logAudit("magazine.legal_draft_discard", "legal_page",
+                    `${kind}/${lang}`, {});
+                save();
+                return shape();
+            }
+            if (method === "POST" && rest[3] === "reset") {
+                requirePermission("magazine:publish");
+                entry.published = null;
+                entry.draft = null;
+                logAudit("magazine.legal_reset", "legal_page",
+                    `${kind}/${lang}`, {});
+                save();
+                return shape();
+            }
+            fail(404, `Demo API has no route ${method} ${path}`);
+        }
         const slugifyMag = (value, fallback) => {
             const slug = String(value || "").trim().toLowerCase()
                 .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/-{2,}/g, "-")
@@ -8409,13 +8505,37 @@ export async function mockRequest(method, endpoint, body) {
         }
         if (method === "GET" && parts[1] === "trends") {
             requirePermission("analytics:read");
-            return {geo: "IR", cached: false, fetched_at: new Date().toISOString(), error: null,
-                window_hours: 4, source: "google-trends-realtime-4h+rss",
-                items: [
-                    {rank: 1, title: "حداقل دستمزد", traffic: "5K+", traffic_num: 5000, picture: "", growth_percent: 1000, started_ago_minutes: 50, active: true, news: [{title: "خبر نمونه", url: "https://example.com", source: "نمونه"}]},
-                    {rank: 2, title: "قیمت طلا", traffic: "2K+", traffic_num: 2000, picture: "", growth_percent: 600, started_ago_minutes: 120, active: true, news: []},
-                    {rank: 3, title: "فوتبال", traffic: "500+", traffic_num: 500, picture: "", growth_percent: 400, started_ago_minutes: 180, active: false, news: []},
-                ]};
+            const hours = query.get("hours") === "24" ? 24 : 4;
+            const activeOnly = query.get("active_only") === "true";
+            const category = Number(query.get("category") || 0);
+            const sort = query.get("sort") || "relevance";
+            const pool4 = [
+                {title: "حداقل دستمزد", traffic: "5K+", traffic_num: 5000, growth_percent: 1000, started_ago_minutes: 50, active: true, category_ids: [3, 9], breakdown: ["حداقل دستمزد ۱۴۰۵"], news: [{title: "خبر نمونه", url: "https://example.com", source: "نمونه"}]},
+                {title: "قیمت طلا", traffic: "2K+", traffic_num: 2000, growth_percent: 600, started_ago_minutes: 120, active: true, category_ids: [3], breakdown: ["قیمت طلا امروز"], news: []},
+                {title: "فوتبال", traffic: "500+", traffic_num: 500, growth_percent: 400, started_ago_minutes: 180, active: false, category_ids: [17], breakdown: ["فوتبال ایران"], news: []},
+                {title: "هواشناسی تهران", traffic: "10K+", traffic_num: 10000, growth_percent: 200, started_ago_minutes: 30, active: true, category_ids: [20], breakdown: ["آب و هوا"], news: []},
+            ];
+            const pool24 = [...pool4,
+                {title: "سریال نمونه", traffic: "20K+", traffic_num: 20000, growth_percent: 900, started_ago_minutes: 900, active: false, category_ids: [4], breakdown: ["سریال"], news: []},
+                {title: "گوشی جدید", traffic: "1K+", traffic_num: 1000, growth_percent: 1500, started_ago_minutes: 1400, active: true, category_ids: [18], breakdown: ["گوشی"], news: []},
+            ];
+            const pool = (hours === 24 ? pool24 : pool4)
+                .map((x, i) => ({...x, picture: "", rank: i + 1, relevance_rank: i + 1}));
+            let items = pool.filter((x) =>
+                (!activeOnly || x.active) &&
+                (!category || x.category_ids.includes(category)));
+            if (sort === "volume") items = [...items].sort((a, b) => b.traffic_num - a.traffic_num);
+            if (sort === "growth") items = [...items].sort((a, b) => b.growth_percent - a.growth_percent);
+            if (sort === "start") items = [...items].sort((a, b) => a.started_ago_minutes - b.started_ago_minutes);
+            items = items.map((x, i) => ({...x, rank: i + 1}));
+            const category_counts = {};
+            pool.forEach((x) => x.category_ids.forEach((id) => {
+                category_counts[id] = (category_counts[id] || 0) + 1; }));
+            return {geo: "IR", cached: false, fetched_at: new Date().toISOString(),
+                error: null, window_hours: hours, active_only: activeOnly,
+                category, sort, category_supported: true, category_counts,
+                total: items.length, pool_total: pool.length,
+                source: `google-trends-realtime-${hours}h+rss`, items};
         }
         if (method === "GET" && parts[1] === "matomo") {
             requirePermission("analytics:read");

@@ -460,9 +460,58 @@ def put_matomo_settings(payload: MatomoSettingsRequest, db: Session = Depends(ge
 
 
 @router.get("/trends")
-def get_trends(refresh: bool = False,
+def get_trends(refresh: bool = False, hours: int = 4,
+               active_only: bool = False, category: int = 0,
+               sort: str = "relevance",
                _current_user: User = Depends(require_permission("analytics:read"))):
-    return analytics_service.google_trends_iran(force=refresh)
+    """Trending now (Iran) like Google's page: past 4h / 24h pools,
+    active-only, category, relevance/volume/growth/start sorting."""
+    if hours not in analytics_service.TRENDS_WINDOWS:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_hours"})
+    if category and category not in analytics_service.TRENDS_CATEGORIES:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_category"})
+    if sort not in analytics_service.TRENDS_SORTS:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_sort"})
+    return analytics_service.google_trends_iran(
+        force=refresh, hours=hours, active_only=active_only,
+        category=category, sort=sort)
+
+
+@router.get("/trends/export")
+def get_trends_export(format: str = "xlsx", hours: int = 4,
+                      active_only: bool = False, category: int = 0,
+                      sort: str = "relevance", keyword: str = "",
+                      range: str = "1d", lang: str = "fa",
+                      _current_user: User = Depends(require_permission("analytics:read"))):
+    """Comprehensive export (Excel / Word / Google-Sheets xlsx / RSS):
+    every filtered row plus the explore chart data tables, Persian
+    RTL, Vazirmatn, exact print pagination. Google Sheets has no
+    write path without the admin's Google account, so `sheets`
+    returns the same import-ready workbook for Sheets upload."""
+    from services import trends_export
+    if format not in trends_export.EXPORT_FORMATS:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_export_format"})
+    if hours not in analytics_service.TRENDS_WINDOWS:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_hours"})
+    if category and category not in analytics_service.TRENDS_CATEGORIES:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_category"})
+    if sort not in analytics_service.TRENDS_SORTS:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_sort"})
+    body, media_type, filename = trends_export.build_trends_export(
+        format, hours=hours, active_only=active_only, category=category,
+        sort=sort, keyword=keyword, range_key=range, lang=lang)
+    return Response(content=body, media_type=media_type, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 @router.get("/trends/image")
 def get_trends_image(request: Request, url: str = "",

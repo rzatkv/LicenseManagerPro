@@ -718,3 +718,19 @@ html[data-theme="dark"] .cl-card { background: var(--surface); }
     .cl-hero-controls { margin-top: 26px; }
     .cl-hero-stage { height: 320px; border-radius: 18px; }
 }
+
+/* Ghost buttons must stay ghost: the solid .cl-btn repaints above
+   (gradient pass, then solid-red pass) come after the original
+   .cl-btn--ghost rule and repainted its background red while the
+   label stayed red — «همه مقاله‌ها» rendered red-on-red, invisible.
+   Higher specificity here wins regardless of rule order. */
+.cl-btn.cl-btn--ghost {
+    background: transparent;
+    color: var(--cl-red);
+    border: 1px solid var(--cl-red);
+    box-shadow: none;
+}
+.cl-btn.cl-btn--ghost:hover {
+    background: var(--surface-2);
+    color: var(--cl-red-dark);
+}

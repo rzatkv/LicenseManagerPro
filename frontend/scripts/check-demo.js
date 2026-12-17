@@ -33,6 +33,10 @@ src = src.replace(/^export \{DEMO_MODE\};.*$/m, "");
 // stub them here (the real ones live in src/utils/magazine.js).
 src = src.replace(/^import \{estimateReadingTime, renderMarkdownPreview\} from "\.\/magazine";.*$/m,
   "const estimateReadingTime = (body, language) => { const words = String(body || '').split(/\\s+/).filter(Boolean).length; return {words, minutes: Math.max(1, Math.ceil(words / (language === 'en' ? 220 : 180)))}; }; const renderMarkdownPreview = (md) => String(md || '');");
+// Legal editor round: demoData imports the HTML sanitizer — stub it
+// here (the real one lives in src/utils/legal.js).
+src = src.replace(/^import \{sanitizeLegalHtml\} from "\.\/legal";.*$/m,
+  "const sanitizeLegalHtml = (html) => String(html || '').replace(/<script[\\s\\S]*?<\\/script>/gi, '');");
 src = src.replace(/^export const /gm, "const ");
 src = src.replace(/^export async function /gm, "async function ");
 src = src.replace(/^export function /gm, "function ");

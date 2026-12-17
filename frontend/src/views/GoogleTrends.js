@@ -6,6 +6,16 @@ import "../styles/Analytics.css";
 import "../styles/GoogleTrends.css";
 
 const RANGES = ["1d", "7d", "30d", "90d", "12m", "5y"];
+const WINDOWS = [4, 24];
+const SORTS = ["relevance", "volume", "growth", "start"];
+// Google's Trending-now categories (id -> translation slug).
+const CATEGORIES = [[1, "autos"], [2, "beauty"], [3, "business"],
+    [4, "entertainment"], [5, "food"], [6, "games"], [7, "health"],
+    [8, "hobbies"], [9, "jobs"], [10, "law"], [11, "other"],
+    [13, "pets"], [14, "politics"], [15, "science"], [16, "shopping"],
+    [17, "sports"], [18, "technology"], [19, "travel"], [20, "climate"]];
+const CATEGORY_SLUG = Object.fromEntries(CATEGORIES);
+const PAGE_SIZE = 25;
 
 function Chart({points, lang}) {
     const [hover, setHover] = useState(null);
@@ -93,15 +103,56 @@ export default function GoogleTrends() {
     const [range, setRange] = useState("1d");
     const [explore, setExplore] = useState(null);
     const [exploring, setExploring] = useState(false);
+    const [windowHours, setWindowHours] = useState(4);
+    const [activeOnly, setActiveOnly] = useState(false);
+    const [category, setCategory] = useState(0);
+    const [sort, setSort] = useState("relevance");
+    const [visible, setVisible] = useState(PAGE_SIZE);
+    const [exportNote, setExportNote] = useState("");
+    const [exporting, setExporting] = useState("");
     const fmt = (n) => new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en-US").format(n);
 
-    const load = useCallback(async (refresh = false, silent = false) => {
+    const filtersRef = useRef({windowHours: 4, activeOnly: false, category: 0, sort: "relevance"});
+    const load = useCallback(async (refresh = false, silent = false, next = null) => {
+        const f = next || filtersRef.current;
+        filtersRef.current = f;
         if (!silent) setLoading(true);
-        try { setData(await get(`/analytics/trends${refresh ? "?refresh=true" : ""}`)); }
+        const params = new URLSearchParams({
+            hours: String(f.windowHours), active_only: String(f.activeOnly),
+            category: String(f.category), sort: f.sort,
+            ...(refresh ? {refresh: "true"} : {})});
+        try { setData(await get(`/analytics/trends?${params}`)); }
         catch (e) { if (!silent) setData({items: [], error: "fetch_failed"}); }
         if (!silent) setLoading(false);
     }, []);
     useEffect(() => { load(); }, [load]);
+    const applyFilters = (patch) => {
+        const next = {...filtersRef.current, ...patch};
+        setWindowHours(next.windowHours); setActiveOnly(next.activeOnly);
+        setCategory(next.category); setSort(next.sort);
+        setVisible(PAGE_SIZE);
+        load(false, false, next);
+    };
+    const exportFile = async (format) => {
+        setExporting(format); setExportNote("");
+        const f = filtersRef.current;
+        const params = new URLSearchParams({
+            format, hours: String(f.windowHours),
+            active_only: String(f.activeOnly), category: String(f.category),
+            sort: f.sort, keyword: keyword || "", range, lang});
+        try {
+            const blob = await getBlob(`/analytics/trends/export?${params}`);
+            if (!blob) { setExportNote(t("trendsFilter.exportDemo")); return; }
+            const ext = format === "docx" ? "docx" : format === "rss" ? "xml" : "xlsx";
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `google-trends-iran-${f.windowHours}h${format === "sheets" ? "-google-sheets" : ""}.${ext}`;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+        } catch (e) { setExportNote(t("trendsFilter.exportError")); }
+        setExporting("");
+    };
     // Realtime list: refresh every 60s while the tab is visible
     // (backend cache is 60s too, so this never hammers Google).
     useEffect(() => {
@@ -140,16 +191,58 @@ export default function GoogleTrends() {
             </form>
         </header>
 
-        <div className="gt-filters">
+        <div className="gt-filters" role="group" aria-label={t("trendsFilter.windowLabel")}>
             <span className="gt-chip active">🇮🇷 {t("trends.iran")}</span>
-            {RANGES.map((r) => (<button key={r} type="button"
-                className={`gt-chip ${range === r ? "active" : ""}`}
-                onClick={() => { setRange(r); if (keyword) pick(keyword, r); }}>
-                {t(`trends.range.${r}`)}</button>))}
+            {WINDOWS.map((h) => (<button key={h} type="button"
+                className={`gt-chip ${windowHours === h ? "active" : ""}`}
+                aria-pressed={windowHours === h}
+                onClick={() => applyFilters({windowHours: h})}>
+                {t(`trendsFilter.window${h}`)}</button>))}
+            <label className="gt-select"><span>{t("trendsFilter.category")}</span>
+                <select value={category} aria-label={t("trendsFilter.category")}
+                    onChange={(e) => applyFilters({category: Number(e.target.value)})}>
+                    <option value={0}>{t("trendsFilter.categoryAll")}</option>
+                    {CATEGORIES.map(([id, slug]) => (
+                        <option key={id} value={id}>
+                            {t(`trendsFilter.category.${slug}`)}
+                            {data?.category_counts?.[id] != null
+                                ? ` (${fmt(data.category_counts[id])})` : ""}
+                        </option>))}
+                </select></label>
+            <button type="button" role="switch" aria-checked={activeOnly}
+                className={`gt-chip gt-switch ${activeOnly ? "active" : ""}`}
+                onClick={() => applyFilters({activeOnly: !activeOnly})}>
+                <i aria-hidden="true" />{t("trendsFilter.activeOnly")}</button>
+            <label className="gt-select"><span>{t("trendsFilter.sort")}</span>
+                <select value={sort} aria-label={t("trendsFilter.sort")}
+                    onChange={(e) => applyFilters({sort: e.target.value})}>
+                    {SORTS.map((key) => (
+                        <option key={key} value={key}>
+                            {t(`trendsFilter.sort${key[0].toUpperCase()}${key.slice(1)}`)}
+                        </option>))}
+                </select></label>
             <button type="button" className="gt-chip" disabled={loading} onClick={() => load(true)}>
                 ⟳ {t("trends.refresh")}</button>
             {data?.fetched_at && <span className="gt-updated">{t("trends.updated")}: {new Date(data.fetched_at)
                 .toLocaleString(lang === "fa" ? "fa-IR" : "en-US")}{data.cached ? ` · ${t("trends.cached")}` : ""}</span>}
+        </div>
+        {category !== 0 && data && data.category_supported === false &&
+            <p className="gt-note gt-warn">{t("trendsFilter.categoryUnsupported")}</p>}
+        <div className="gt-filters gt-export">
+            <span className="gt-filter-label">{t("trendsFilter.export")}</span>
+            {[["xlsx", "exportExcel"], ["docx", "exportWord"], ["sheets", "exportSheets"], ["rss", "exportRss"]]
+                .map(([format, key]) => (
+                    <button key={format} type="button" className="gt-chip"
+                        disabled={!!exporting} onClick={() => exportFile(format)}>
+                        ⬇ {t(`trendsFilter.${key}`)}</button>))}
+            <span className="gt-export-note">{exportNote || t("trendsFilter.exportNote")}</span>
+        </div>
+        <div className="gt-filters">
+            <span className="gt-filter-label">{t("trendsFilter.exploreRange")}</span>
+            {RANGES.map((r) => (<button key={r} type="button"
+                className={`gt-chip ${range === r ? "active" : ""}`}
+                onClick={() => { setRange(r); if (keyword) pick(keyword, r); }}>
+                {t(`trends.range.${r}`)}</button>))}
         </div>
 
         <section className="gt-card gt-explore">
@@ -185,14 +278,17 @@ export default function GoogleTrends() {
 
         <section className="gt-card">
             <div className="gt-card-head"><h2>{t("trends.now")}</h2>
+                <span className="gt-results">{t("trendsFilter.results")
+                    .replace("{count}", fmt(items.length))}</span>
                 <span className="gt-live"><i />{t("trends.live")}</span></div>
             <div className="gt-table-head"><span>{t("trends.colTrend")}</span>
                 <span>{t("trends.colVolume")}</span><span>{t("trends.colChart")}</span></div>
             {loading && <p className="gt-note">{t("trends.loading")}</p>}
             {!loading && data?.error && !items.length && <p className="gt-note">{t("trends.error")}</p>}
-            {!loading && !items.length && !data?.error && <p className="gt-note">{t("trends.empty")}</p>}
+            {!loading && !items.length && !data?.error &&
+                <p className="gt-note">{t("trendsFilter.emptyFiltered")}</p>}
             <ol className="gt-list">
-                {items.map((x) => (<li key={`${x.rank}-${x.title}`}
+                {items.slice(0, visible).map((x) => (<li key={`${x.rank}-${x.title}`}
                     className={keyword === x.title ? "selected" : ""}>
                     <button type="button" className="gt-row" onClick={() => pick(x.title)}>
                         <span className="gt-rank">{fmt(x.rank)}</span>
@@ -211,6 +307,9 @@ export default function GoogleTrends() {
                                                 fmt(Math.max(1, Math.round(x.started_ago_minutes / 60))))}</span>}
                                     {x.growth_percent != null && <span>{
                                         t("trends.growth").replace("{count}", fmt(x.growth_percent))}</span>}
+                                    {(x.category_ids || []).map((id) => CATEGORY_SLUG[id] && (
+                                        <span key={id} className="gt-cat">
+                                            {t(`trendsFilter.category.${CATEGORY_SLUG[id]}`)}</span>))}
                                 </small>)}
                             {(x.news || []).slice(0, 1).map((n, i) => (
                                 <small key={i}>{n.title}{n.source ? ` — ${n.source}` : ""}</small>))}
@@ -228,7 +327,12 @@ export default function GoogleTrends() {
                     </div>)}
                 </li>))}
             </ol>
-            <p className="gt-note">{t("trends.note")}</p>
+            {items.length > visible && (
+                <button type="button" className="gt-chip gt-more"
+                    onClick={() => setVisible((v) => v + PAGE_SIZE)}>
+                    {t("trendsFilter.showMore")} ({fmt(items.length - visible)})</button>)}
+            <p className="gt-note">{t("trendsFilter.note")
+                .replace("{hours}", fmt(data?.window_hours || windowHours))}</p>
         </section>
     </div>);
 }

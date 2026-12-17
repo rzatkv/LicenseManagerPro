@@ -111,3 +111,57 @@
     .legal-section h2 { font-size: 18.5px; }
     .legal-section p { font-size: 15.5px; }
 }
+
+/* Admin-edited rich text (2026-12-17): same rhythm as the seed
+   sections, plus tables/quotes/code/images from the editor. */
+.legal-rich { padding-block: 14px 6px; overflow-wrap: break-word; text-align: start; }
+.legal-rich h1, .legal-rich h2, .legal-rich h3,
+.legal-rich h4, .legal-rich h5, .legal-rich h6 {
+    font-weight: 900; line-height: 1.5; margin: 1.4em 0 0.6em;
+    scroll-margin-top: 140px;
+}
+.legal-rich > :first-child { margin-top: 0.4em; }
+.legal-rich h1 { font-size: 27px; }
+.legal-rich h2 { font-size: 21px; }
+.legal-rich h3 { font-size: 18.5px; }
+.legal-rich h4 { font-size: 16.5px; }
+.legal-rich p { font-size: 16px; line-height: 2; color: var(--cl-ink); margin: 0 0 12px; }
+.legal-rich ul, .legal-rich ol { margin: 4px 0 14px; padding-inline-start: 24px; display: grid; gap: 8px; }
+.legal-rich li { font-size: 15.5px; line-height: 1.9; text-align: start; }
+.legal-rich li::marker { color: var(--cl-red); }
+.legal-rich a { color: var(--cl-red); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.legal-rich blockquote {
+    margin: 16px 0; padding: 14px 18px;
+    border-inline-start: 4px solid var(--cl-red);
+    background: var(--surface-2); border-radius: 0 14px 14px 0;
+}
+[dir="ltr"] .legal-rich blockquote { border-radius: 14px 0 0 14px; }
+.legal-rich blockquote p:last-child { margin-bottom: 0; }
+.legal-rich pre {
+    direction: ltr; text-align: left; overflow-x: auto;
+    background: #101c33; color: #e8eefc; border-radius: 14px;
+    padding: 16px 18px; font-size: 13.5px; line-height: 1.7; margin: 16px 0;
+}
+.legal-rich code {
+    font-family: ui-monospace, Consolas, monospace; font-size: 0.92em;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 1px 6px;
+}
+.legal-rich pre code { background: none; border: 0; padding: 0; }
+.legal-rich hr { border: 0; border-top: 1px solid var(--border); margin: 26px 0; }
+.legal-rich img { max-width: 100%; height: auto; border-radius: 14px; margin: 10px 0; }
+.legal-rich figure { margin: 16px 0; }
+.legal-rich figcaption { font-size: 13.5px; color: var(--cl-muted); text-align: center; margin-top: 6px; }
+.legal-rich table {
+    width: 100%; border-collapse: collapse; margin: 16px 0;
+    font-size: 15px; display: block; overflow-x: auto;
+}
+.legal-rich th, .legal-rich td {
+    border: 1px solid var(--border); padding: 10px 14px;
+    text-align: start; line-height: 1.8; min-width: 110px;
+}
+.legal-rich th { background: var(--surface-2); font-weight: 800; }
+@media (max-width: 560px) {
+    .legal-rich p { font-size: 15.5px; }
+    .legal-rich h2 { font-size: 18.5px; }
+}

@@ -2038,9 +2038,27 @@ def matomo_report(db: Session, days: int = 28) -> dict:
 # Pictures live on encrypted-tbn*.gstatic.com, which the panel CSP
 # (img-src 'self' ...) blocks in the browser, so they are served
 # through the authenticated same-origin proxy below.
-_TRENDS_CACHE = {"at": 0.0, "data": None}
+# Derived responses cached per exact filter params; the raw Google
+# pool cached per window so switching category/sort/active within the
+# TTL never refetches Google (its category/status/sort controls are
+# client-side filters over the same shipped pool — verified live
+# 2026-12-17: category/status/sort URL params do not change the SSR
+# payload, while hours=4 vs hours=24 ship genuinely separate pools).
+_TRENDS_CACHE: dict = {}
+_TRENDS_POOL_CACHE: dict = {}
 _TRENDS_TTL = 60  # realtime list: refetch at most once a minute
 _TRENDS_WINDOW_HOURS = 4
+TRENDS_WINDOWS = (4, 24)
+TRENDS_SORTS = ("relevance", "volume", "growth", "start")
+# Google's Trending-now category ids (its Category menu, 19 entries;
+# id 12 does not exist). 0 = all categories.
+TRENDS_CATEGORIES = {
+    1: "autos", 2: "beauty", 3: "business", 4: "entertainment",
+    5: "food", 6: "games", 7: "health", 8: "hobbies",
+    9: "jobs", 10: "law", 11: "other", 13: "pets", 14: "politics",
+    15: "science", 16: "shopping", 17: "sports", 18: "technology",
+    19: "travel", 20: "climate",
+}
 _TRENDS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
               "AppleWebKit/537.36 Chrome/131 Safari/537.36")
 
@@ -2077,9 +2095,10 @@ def parse_trends_rss(xml_text):
                           "published": txt("pubDate"), "picture": txt("ht:picture"),
                           "picture_source": txt("ht:picture_source"), "news": news,
                           "growth_percent": None, "started_ago_minutes": None,
-                          "active": None})
+                          "active": None, "started_at": None, "ended_at": None,
+                          "category_ids": [], "breakdown": []})
     items.sort(key=lambda x: -x["traffic_num"])
-    for i, x in enumerate(items, 1): x["rank"] = i
+    for i, x in enumerate(items, 1): x["rank"] = x["relevance_rank"] = i
     return items
 
 def _cell_text(cell_html):
@@ -2118,10 +2137,137 @@ def parse_trending_now_html(html_text):
                                if growth_m else None),
             "started_ago_minutes": ago_minutes,
             "active": ("Active" in started) if started else None,
+            "started_at": None, "ended_at": None,
+            "category_ids": [], "breakdown": [],
+            "published": "", "picture": "", "picture_source": "", "news": []})
+    for i, x in enumerate(items, 1):
+        x["rank"] = x["relevance_rank"] = i
+    return items
+
+def _format_traffic(num):
+    num = _safe_int(num, 0)
+    for suffix, mult in (("B", 1_000_000_000), ("M", 1_000_000), ("K", 1000)):
+        if num >= mult:
+            value = num / mult
+            text = f"{value:.0f}" if value == int(value) else f"{value:.1f}"
+            return f"{text}{suffix}+"
+    return f"{num}+"
+
+
+def parse_trending_embedded(html_text, now_ts=None):
+    """Parse the full Trending-now pool Google ships inline
+    (AF_initDataCallback ds:0) on /trending?geo=IR&hours=<4|24>.
+
+    The SSR table only renders the first 25 rows; the embedded pool
+    is every trend in the window (113 for IR/24h when checked) with
+    per-trend category ids, exact start/end timestamps, volume floor
+    and growth — exactly what Google's own category / active-only /
+    sort controls filter client-side. Row shape:
+    [title, _, geo, [start_ts], [end_ts]|None, _, volume, _, growth,
+     [breakdown terms], [category ids], news refs, normalized title].
+    A missing end time means the trend is still Active. Returns []
+    on any shape drift so callers fall back to the SSR table."""
+    text = html_text or ""
+    marker = text.find("key: 'ds:0'")
+    if marker < 0:
+        marker = text.find('key: "ds:0"')
+    if marker < 0:
+        return []
+    start = text.find("data:", marker)
+    if start < 0:
+        return []
+    start = text.find("[", start)
+    if start < 0:
+        return []
+    try:
+        data, _ = json.JSONDecoder().raw_decode(text[start:])
+    except (ValueError, RecursionError):
+        return []
+    rows = data[1] if isinstance(data, list) and len(data) > 1 else None
+    if not isinstance(rows, list):
+        return []
+    now_ts = int(now_ts if now_ts is not None else time.time())
+    items = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) < 11:
+            continue
+        title = _clean_str(row[0]).strip()
+        if not title:
+            continue
+        def _ts(value):
+            if isinstance(value, list) and value:
+                value = value[0]
+            ts = _safe_int(value, 0)
+            return ts if 946684800 < ts < 4102444800 else None
+        started_ts, ended_ts = _ts(row[3]), _ts(row[4])
+        volume = max(0, _safe_int(row[6], 0))
+        growth = row[8] if isinstance(row[8], (int, float)) else None
+        breakdown = [t for t in (row[9] or [])
+                     if isinstance(t, str) and t.strip()][:10] \
+            if isinstance(row[9], list) else []
+        category_ids = [c for c in (row[10] or [])
+                        if isinstance(c, int) and c in TRENDS_CATEGORIES] \
+            if isinstance(row[10], list) else []
+        items.append({
+            "title": title, "traffic": _format_traffic(volume),
+            "traffic_num": volume,
+            "growth_percent": int(growth) if growth is not None else None,
+            "started_ago_minutes": (max(0, (now_ts - started_ts) // 60)
+                                    if started_ts else None),
+            "started_at": (datetime.fromtimestamp(started_ts, timezone.utc)
+                           .isoformat() if started_ts else None),
+            "ended_at": (datetime.fromtimestamp(ended_ts, timezone.utc)
+                         .isoformat() if ended_ts else None),
+            "active": ended_ts is None,
+            "category_ids": category_ids, "breakdown": breakdown,
             "published": "", "picture": "", "picture_source": "", "news": []})
     for i, x in enumerate(items, 1):
         x["rank"] = i
+        x["relevance_rank"] = i
     return items
+
+
+def normalize_trends_params(hours=4, active_only=False, category=0,
+                            sort="relevance"):
+    """Clamp filter params to what Google actually offers; the
+    response echoes the effective values so nothing is silent."""
+    hours = _safe_int(hours, _TRENDS_WINDOW_HOURS)
+    if hours not in TRENDS_WINDOWS:
+        hours = _TRENDS_WINDOW_HOURS
+    category = _safe_int(category, 0)
+    if category not in TRENDS_CATEGORIES:
+        category = 0
+    sort = sort if sort in TRENDS_SORTS else "relevance"
+    return hours, bool(active_only), category, sort
+
+
+def apply_trends_filters(items, active_only=False, category=0,
+                         sort="relevance"):
+    """Google's Trending-now controls over one window pool:
+    active-only toggle, category, sort by relevance (Google order) /
+    search volume / growth / start time (newest first). Pure."""
+    out = [dict(x) for x in items or []]
+    if active_only:
+        out = [x for x in out if x.get("active") is True]
+    if category:
+        out = [x for x in out
+               if category in (x.get("category_ids") or [])]
+    rank = lambda x: x.get("relevance_rank") or x.get("rank") or 0  # noqa: E731
+    if sort == "volume":
+        out.sort(key=lambda x: (-(x.get("traffic_num") or 0), rank(x)))
+    elif sort == "growth":
+        out.sort(key=lambda x: (x.get("growth_percent") is None,
+                                -(x.get("growth_percent") or 0), rank(x)))
+    elif sort == "start":
+        out.sort(key=lambda x: (x.get("started_ago_minutes") is None,
+                                x.get("started_ago_minutes") or 0, rank(x)))
+    else:
+        out.sort(key=rank)
+    for i, x in enumerate(out, 1):
+        x.setdefault("relevance_rank", x.get("rank") or i)
+        x["rank"] = i
+    return out
+
 
 def _norm_trend_title(title):
     text = str(title or "")
@@ -2220,23 +2366,28 @@ def fetch_trends_image(url):
         raise ValueError("image_empty")
     return b"".join(chunks), content_type
 
-def google_trends_iran(force=False):
-    now = time.time()
-    if not force and _TRENDS_CACHE["data"] and now - _TRENDS_CACHE["at"] < _TRENDS_TTL:
-        return {**_TRENDS_CACHE["data"], "cached": True}
+def _fetch_trends_pool(hours, now):
+    """One window's raw pool from Google (embedded ds:0 first, SSR
+    table next, RSS last) with RSS pictures/news merged in. Returns
+    (pool_dict, ok). The RSS feed ignores the window, so it only
+    ever fills picture/news — never the list itself when a realtime
+    pool exists."""
     import httpx
     bust = str(int(now))  # cache-bust: never serve a CDN-cached page
     headers = {"User-Agent": _TRENDS_UA, "Accept-Language": "en-US,en;q=0.9",
                "Cache-Control": "no-cache", "Pragma": "no-cache"}
-    realtime, rss_items = [], []
+    realtime, rss_items, embedded = [], [], False
     with httpx.Client(timeout=15, trust_env=False,
                       follow_redirects=True) as client:
         try:
             r = client.get("https://trends.google.com/trending",
-                           params={"geo": "IR", "hours": _TRENDS_WINDOW_HOURS,
+                           params={"geo": "IR", "hours": hours,
                                    "hl": "en", "_": bust}, headers=headers)
             r.raise_for_status()
-            realtime = parse_trending_now_html(r.text)
+            realtime = parse_trending_embedded(r.text, now_ts=now)
+            embedded = bool(realtime)
+            if not realtime:
+                realtime = parse_trending_now_html(r.text)
         except Exception as exc:
             logger.warning("google trends realtime fetch failed: %s",
                            type(exc).__name__)
@@ -2250,23 +2401,72 @@ def google_trends_iran(force=False):
                            type(exc).__name__)
     if realtime:
         items = merge_trends(realtime, rss_items)
-        source = ("google-trends-realtime-4h+rss" if rss_items
-                  else "google-trends-realtime-4h")
+        source = f"google-trends-realtime-{hours}h" + ("+rss" if rss_items else "")
+        # Only the embedded pool carries Google category ids; the
+        # SSR-table fallback does not, and the UI must say so instead
+        # of pretending a category filter ran.
+        category_supported = embedded
     elif rss_items:
         items, source = rss_items, "google-trends-rss"
+        category_supported = False
     else:
-        if _TRENDS_CACHE["data"]:
-            return {**_TRENDS_CACHE["data"], "cached": True, "stale": True,
-                    "error": "fetch_failed_stale_cache"}
-        return {"geo": "IR", "items": [], "fetched_at": None, "cached": False,
-                "window_hours": _TRENDS_WINDOW_HOURS,
-                "source": "google-trends-realtime-4h", "error": "fetch_failed"}
-    data = {"geo": "IR", "items": items,
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
-            "window_hours": _TRENDS_WINDOW_HOURS,
-            "source": source, "error": None}
-    _TRENDS_CACHE.update(at=now, data=data)
-    return {**data, "cached": False}
+        return None, False
+    return {"items": items, "source": source,
+            "category_supported": category_supported,
+            "fetched_at": datetime.now(timezone.utc).isoformat()}, True
+
+
+def google_trends_iran(force=False, hours=4, active_only=False,
+                       category=0, sort="relevance"):
+    """Trending now in Iran like Google's page: separate past-4h /
+    past-24h pools, active-only toggle, category selector and
+    relevance/volume/growth/start-time sorting. Derived responses
+    are cached per exact params (60s); the raw pool is cached per
+    window so filter switches inside the TTL don't refetch Google."""
+    hours, active_only, category, sort = normalize_trends_params(
+        hours, active_only, category, sort)
+    key = (hours, active_only, category, sort)
+    now = time.time()
+    if not force:
+        hit = _TRENDS_CACHE.get(key)
+        if hit and now - hit[0] < _TRENDS_TTL:
+            return {**hit[1], "cached": True}
+    pool_hit = _TRENDS_POOL_CACHE.get(hours)
+    pool_cached = bool(pool_hit and now - pool_hit[0] < _TRENDS_TTL)
+    if force or not pool_cached:
+        pool, ok = _fetch_trends_pool(hours, now)
+        if ok:
+            _TRENDS_POOL_CACHE[hours] = (now, pool)
+            pool_cached = False
+        elif pool_hit:
+            pool, pool_cached = pool_hit[1], True  # stale pool beats empty
+        else:
+            return {"geo": "IR", "items": [], "total": 0, "pool_total": 0,
+                    "fetched_at": None, "cached": False,
+                    "window_hours": hours, "active_only": active_only,
+                    "category": category, "sort": sort,
+                    "category_supported": False, "category_counts": {},
+                    "source": f"google-trends-realtime-{hours}h",
+                    "error": "fetch_failed"}
+    else:
+        pool = pool_hit[1]
+    items = apply_trends_filters(pool["items"], active_only, category, sort)
+    counts = {}
+    for x in pool["items"]:
+        if active_only and x.get("active") is not True:
+            continue
+        for cid in x.get("category_ids") or []:
+            counts[str(cid)] = counts.get(str(cid), 0) + 1
+    data = {"geo": "IR", "items": items, "total": len(items),
+            "pool_total": len(pool["items"]),
+            "fetched_at": pool["fetched_at"], "window_hours": hours,
+            "active_only": active_only, "category": category, "sort": sort,
+            "category_supported": pool["category_supported"],
+            "category_counts": counts, "source": pool["source"],
+            "error": None}
+    _TRENDS_CACHE[key] = (now, data)
+    return {**data, "cached": pool_cached}
+
 
 _TRENDS_EXPLORE_CACHE = {}
 _TRENDS_RANGES = {"1d": "now 1-d", "7d": "now 7-d", "30d": "today 1-m",
