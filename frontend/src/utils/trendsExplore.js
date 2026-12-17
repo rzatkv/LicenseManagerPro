@@ -10,10 +10,10 @@ export const MAX_COMPARE = 5;
 export const TREND_COLORS = ["#4285f4", "#ea4335", "#f9ab00",
     "#34a853", "#a142f4"];
 
-/** Normalized ISO 3166-1 alpha-2 code for the SVG country badge.
- * Windows does not render regional-indicator flag emoji, so the UI
- * draws this code itself instead of relying on an emoji font. */
-export function countryBadgeCode(code) {
+/** Normalized ISO 3166-1 alpha-2 code selecting the bundled real
+ * flag SVG (styles/TrendsFlags.css). Windows has no flag-emoji
+ * font, so flags are images, never emoji or a printed code. */
+export function countryFlagCode(code) {
     const cc = String(code || "").trim().toUpperCase();
     return /^[A-Z]{2}$/.test(cc) ? cc : "";
 }

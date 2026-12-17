@@ -1,13 +1,13 @@
-import {addCompareTerm, countryBadgeCode, filterCountries, MAX_COMPARE,
+import {addCompareTerm, countryFlagCode, filterCountries, MAX_COMPARE,
     normalizeExplore, removeCompareTerm, setFirstTerm}
     from "./trendsExplore";
 
-test("countryBadgeCode normalizes codes for the SVG badge", () => {
-    expect(countryBadgeCode("IR")).toBe("IR");
-    expect(countryBadgeCode(" de ")).toBe("DE");
-    expect(countryBadgeCode("")).toBe("");
-    expect(countryBadgeCode("USA")).toBe("");
-    expect(countryBadgeCode(null)).toBe("");
+test("countryFlagCode normalizes codes for the bundled flag SVG", () => {
+    expect(countryFlagCode("IR")).toBe("IR");
+    expect(countryFlagCode(" de ")).toBe("DE");
+    expect(countryFlagCode("")).toBe("");
+    expect(countryFlagCode("USA")).toBe("");
+    expect(countryFlagCode(null)).toBe("");
 });
 
 test("filterCountries matches fa name, en name and code", () => {

@@ -339,15 +339,45 @@ html[data-theme="dark"] .gt-list>li.selected{background:#303f5c}
  .gt-term-chip,.gt-compare-add{max-width:none;flex-basis:100%}
 }
 
-/* SVG country-code badge (replaces flag emoji, which Windows lacks). */
-.gt-flag-badge{width:24px;height:16px;flex:none;display:inline-block;
- vertical-align:-3px}
-.gt-flag-badge rect{fill:#e8f0fe;stroke:#dadce0}
-.gt-flag-badge text{fill:#1967d2;font-size:8.5px;font-weight:700;
- font-family:Roboto,Arial,sans-serif;letter-spacing:.4px}
-.gt-flag-world circle{fill:none;stroke:#1967d2;stroke-width:1.2}
-.gt-flag-world path{stroke:#1967d2;stroke-width:1}
-html[data-theme="dark"] .gt-flag-badge rect{fill:#303f5c;stroke:#5f6368}
-html[data-theme="dark"] .gt-flag-badge text{fill:#a8c7fa}
-html[data-theme="dark"] .gt-flag-world circle,
-html[data-theme="dark"] .gt-flag-world path{stroke:#a8c7fa}
+/* Real bundled flag SVGs (TrendsFlags.css): no emoji, no code. */
+.gt-flag{width:24px;height:18px;flex:none;display:inline-block;
+ background-size:cover;background-position:center;border-radius:3px;
+ box-shadow:inset 0 0 0 1px rgba(32,33,36,.18);vertical-align:-4px}
+
+/* Animated waving-flag backdrop, Google Trends page header only.
+   The selected country's flag fills the header at low opacity and
+   drifts/scales slowly while moving light bands fake the folds of
+   a waving cloth; a surface fade keeps text fully readable. */
+.gt-top{position:relative;overflow:hidden;border-radius:16px;
+ padding:18px!important;isolation:isolate}
+.gt-top>*:not(.gt-flag-wave){position:relative;z-index:1}
+.gt-flag-wave{position:absolute;top:-8%;bottom:-8%;
+ inset-inline-end:-2%;width:min(560px,58%);z-index:0;
+ background-size:cover;background-repeat:no-repeat;
+ background-position:center;opacity:.32;
+ -webkit-mask-image:linear-gradient(to right,transparent,#000 48%);
+ mask-image:linear-gradient(to right,transparent,#000 48%);
+ transform-origin:center;pointer-events:none;
+ animation:gt-flag-wave 9s ease-in-out infinite alternate}
+.gt-flag-wave::before{content:"";position:absolute;inset:0;
+ background:repeating-linear-gradient(100deg,
+  rgba(255,255,255,.34) 0 42px,rgba(0,0,0,.10) 42px 84px,
+  rgba(255,255,255,.10) 84px 126px);
+ background-size:220% 100%;mix-blend-mode:soft-light;
+ animation:gt-flag-folds 5.5s linear infinite}
+.gt-flag-wave::after{content:"";position:absolute;inset:0;
+ background:linear-gradient(180deg,transparent 55%,
+  var(--surface) 135%)}
+@keyframes gt-flag-wave{
+ from{transform:scale(1.04) rotate(-.6deg) translateX(-1.2%)}
+ to{transform:scale(1.10) rotate(.6deg) translateX(1.2%)}}
+@keyframes gt-flag-folds{
+ from{background-position:0 0}to{background-position:-220% 0}}
+[dir="rtl"] .gt-flag-wave{
+ -webkit-mask-image:linear-gradient(to left,transparent,#000 48%);
+ mask-image:linear-gradient(to left,transparent,#000 48%)}
+html[data-theme="dark"] .gt-flag-wave{opacity:.38}
+@media(max-width:700px){.gt-flag-wave{width:78%;opacity:.24}}
+@media (prefers-reduced-motion:reduce){
+ .gt-flag-wave,.gt-flag-wave::before{animation:none}
+}

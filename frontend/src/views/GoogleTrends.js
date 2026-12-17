@@ -3,12 +3,13 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {get, getBlob} from "../utils/api";
 import {buildTrendsExportBlob} from "../utils/trendsExport";
 import {getTrendsCountries} from "../utils/trendsCountries";
-import {addCompareTerm, countryBadgeCode, filterCountries, MAX_COMPARE,
+import {addCompareTerm, countryFlagCode, filterCountries, MAX_COMPARE,
     normalizeExplore, normalizeSearch, removeCompareTerm, setFirstTerm,
     TREND_COLORS} from "../utils/trendsExplore";
 import {useLanguage} from "../i18n";
 import "../styles/Analytics.css";
 import "../styles/GoogleTrends.css";
+import "../styles/TrendsFlags.css";
 
 const RANGES = ["1h", "4h", "1d", "7d", "30d", "90d", "12m", "5y", "all"];
 const WINDOWS = [4, 24];
@@ -34,27 +35,24 @@ const PROPERTIES = [["", "web"], ["images", "images"], ["news", "news"],
     ["youtube", "youtube"], ["froogle", "froogle"]];
 const PAGE_SIZE = 25;
 
-/** Country marker drawn as inline SVG: Windows has no flag-emoji
- * font, so regional-indicator emoji render as bare letters there.
- * A code badge (or a globe outline for Worldwide) renders the same
- * on every platform. */
+/** Real flag image (bundled SVG, styles/TrendsFlags.css) for every
+ * country; Worldwide uses the UN flag. No emoji (Windows lacks a
+ * flag-emoji font) and no printed country code. */
 function CountryFlag({code}) {
-    const cc = countryBadgeCode(code);
-    if (!cc) {
-        return (<svg className="gt-flag-badge gt-flag-world" viewBox="0 0 24 16"
-            aria-hidden="true" focusable="false">
-            <rect x="0.5" y="0.5" width="23" height="15" rx="3" />
-            <circle cx="12" cy="8" r="4.6" />
-            <path d="M7.4 8h9.2M12 3.4c1.7 1.5 1.7 7.7 0 9.2"
-                fill="none" />
-            <path d="M12 3.4c-1.7 1.5-1.7 7.7 0 9.2" fill="none" />
-        </svg>);
-    }
-    return (<svg className="gt-flag-badge" viewBox="0 0 24 16"
-        aria-hidden="true" focusable="false">
-        <rect x="0.5" y="0.5" width="23" height="15" rx="3" />
-        <text x="12" y="11.2" textAnchor="middle">{cc}</text>
-    </svg>);
+    const cc = countryFlagCode(code);
+    return (<span aria-hidden="true"
+        className={`gt-flag ${cc ? `gt-flag-${cc.toLowerCase()}`
+            : "gt-flag-worldwide"}`} />);
+}
+
+/** Subtle animated waving-flag backdrop for the selected country,
+ * only behind this page's header. Pure CSS motion; the stylesheet
+ * freezes it under prefers-reduced-motion. */
+function FlagWaveBackground({code}) {
+    const cc = countryFlagCode(code);
+    return (<span aria-hidden="true" data-testid="gt-flag-wave"
+        className={`gt-flag-wave ${cc ? `gt-flag-${cc.toLowerCase()}`
+            : "gt-flag-worldwide"}`} />);
 }
 
 function useCountries(lang) {
@@ -136,7 +134,6 @@ function CountrySelector({geo, countries, onChange, t, label}) {
                         onClick={() => pick(c.code)}>
                         <CountryFlag code={c.code} />
                         <span className="gt-country-name">{c.name}</span>
-                        {c.code && <small>{c.code}</small>}
                         {c.code === geo && <span aria-hidden="true">✓</span>}
                     </button>))}
                 {!options.length &&
@@ -506,6 +503,7 @@ export default function GoogleTrends() {
 
     return (<div className="gt-page">
         <header className="gt-top">
+            <FlagWaveBackground code={geo} />
             <div className="gt-brand"><span className="gt-logo" aria-hidden="true">↗</span>
                 <div><h1>{t("trends.title").replace("{country}", countryName)}</h1>
                 <p>{t(geo === "" ? "trends.subtitleWorldwide"
