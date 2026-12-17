@@ -43,3 +43,36 @@ test("rss export is valid Persian RSS", async () => {
     expect(body).toContain("<title>قیمت طلا</title>");
     expect(body).toContain("<language>fa-ir</language>");
 });
+
+test("compare export carries geo, all terms, category and property", async () => {
+    const compareExplore = {
+        keywords: ["gold", "silver"], geo: "DE",
+        timeline: [{label: "Mon", full: "Monday", values: [40, 20], value: 40}],
+        averages: [40, 20],
+        regions: [{name: "Berlin", values: [100, 55], value: 100}],
+        related_by_keyword: {gold: [{query: "gold price", value: 100}],
+            silver: [{query: "silver price", value: 90}]},
+        rising_by_keyword: {gold: [{query: "gold today", value: 900,
+            formatted: "Breakout"}]},
+        related: [{query: "gold price", value: 100}],
+        rising: [{query: "gold today", value: 900}],
+    };
+    const compareMeta = {windowHours: 24, keyword: "gold",
+        keywords: ["gold", "silver"], geo: "DE", geoName: "Germany",
+        range: "7d", exploreCategory: 7, exploreCategoryLabel: "Finance",
+        property: "news", propertyLabel: "News Search"};
+    const body = await text(buildTrendsExportBlob(
+        "xlsx", data, compareExplore, compareMeta, "en"));
+    for (const expected of ["Google Trends — Germany", "gold | silver",
+            "Finance", "News Search", "Berlin", "silver price", "Breakout"]) {
+        expect(body).toContain(expected);
+    }
+    const rss = await text(buildTrendsExportBlob(
+        "rss", data, compareExplore, compareMeta, "en"));
+    expect(rss).toContain("https://trends.google.com/trending?geo=DE");
+    expect(rss).toContain("google-trends-de-24h-");
+    const worldwide = await text(buildTrendsExportBlob("rss", data,
+        compareExplore, {...compareMeta, geo: "", geoName: "Worldwide"}, "en"));
+    expect(worldwide).toContain("<title>Google Trends — Worldwide</title>");
+    expect(worldwide).toContain("google-trends-worldwide-24h-");
+});

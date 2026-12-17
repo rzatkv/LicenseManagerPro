@@ -50,6 +50,7 @@ from config import SECRET_KEY
 from database import utcnow
 from models import AnalyticsEvent
 from services import ai_bots
+from services.geoip import COUNTRIES as _ISO_COUNTRIES
 from services.settings import get_setting_default, update_setting
 
 logger = logging.getLogger(__name__)
@@ -2027,9 +2028,9 @@ def matomo_report(db: Session, days: int = 28) -> dict:
         raise Ga4Error("permission", google_message=str(payload.get("message") or "")[:300])
     return {"configured": True, "summary": payload if isinstance(payload, dict) else {}}
 
-# --- Google Trends Iran (realtime Trending-now, geo=IR) --------------
+# --- Google Trends (realtime Trending-now, default geo=IR) ----------
 # Primary source is the live Trending page for the past 4 hours
-# (trends.google.com/trending?geo=IR&hours=4): its server-rendered
+# (trends.google.com/trending?geo=<CC>&hours=4): its server-rendered
 # table carries the current title, search volume, growth, how long
 # ago the trend started and whether it is still Active. The older
 # Trending-now RSS export lags that page (it showed the past day),
@@ -2038,8 +2039,9 @@ def matomo_report(db: Session, days: int = 28) -> dict:
 # Pictures live on encrypted-tbn*.gstatic.com, which the panel CSP
 # (img-src 'self' ...) blocks in the browser, so they are served
 # through the authenticated same-origin proxy below.
-# Derived responses cached per exact filter params; the raw Google
-# pool cached per window so switching category/sort/active within the
+# Derived responses cached per exact filter params incl. geo; the
+# raw Google pool cached per (geo, window) so switching
+# category/sort/active within the
 # TTL never refetches Google (its category/status/sort controls are
 # client-side filters over the same shipped pool — verified live
 # 2026-12-17: category/status/sort URL params do not change the SSR
@@ -2061,6 +2063,47 @@ TRENDS_CATEGORIES = {
 }
 _TRENDS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
               "AppleWebKit/537.36 Chrome/131 Safari/537.36")
+# Country contract shared by Trending-now, Explore and export:
+# default "IR", "" is worldwide, otherwise an ISO 3166-1 alpha-2
+# code from the embedded GeoIP table plus XK (Kosovo — not
+# ISO-assigned, but Google Trends lists it as a location).
+# Sub-regions (US-CA) are deliberately not part of this contract.
+# Worldwide is supported by Explore only (verified live
+# 2026-12-17): Google Trending-now has NO worldwide list — its
+# geo="" page silently defaults to the US pool (115 identical
+# titles), so Trending-now must never fetch or label that pool as
+# worldwide; geo="" there returns worldwide_trending_unsupported
+# with no fetch at all.
+TRENDS_DEFAULT_GEO = "IR"
+TRENDS_GEOS = frozenset(_ISO_COUNTRIES) | {"XK", ""}
+
+
+def normalize_trends_geo(geo=TRENDS_DEFAULT_GEO):
+    """Normalized geo ("" = worldwide) or None when invalid.
+
+    None means "not supplied" and falls back to the IR default; an
+    explicit empty string is the worldwide selection and is kept.
+    Lowercase / padded input is normalized, never silently remapped
+    to a different country."""
+    if geo is None:
+        return TRENDS_DEFAULT_GEO
+    if not isinstance(geo, str):
+        return None
+    geo = geo.strip().upper()
+    return geo if geo in TRENDS_GEOS else None
+
+
+def _require_trends_geo(geo):
+    normalized = normalize_trends_geo(geo)
+    if normalized is None:
+        raise ValueError("invalid_trends_geo")
+    return normalized
+
+
+def trends_geo_slug(geo):
+    """Filename/guid/source slug: ir / us / xk / worldwide."""
+    return (geo or "").lower() or "worldwide"
+
 
 def _traffic_num(raw):
     m = re.match(r"([\d,.]+)\s*([KMB]?)", str(raw or "").replace("+", ""))
@@ -2107,7 +2150,7 @@ def _cell_text(cell_html):
     return re.sub(r"\s+", " ", _html.unescape(text)).strip()
 
 def parse_trending_now_html(html_text):
-    """Parse the SSR table of /trending?geo=IR&hours=4 (hl=en labels;
+    """Parse the SSR table of /trending?geo=<CC>&hours=4 (hl=en labels;
     trend titles stay Persian). Rows: title+summary | volume+growth |
     started-ago+status | breakdown | sparkline. Class names are
     obfuscated and rotate, so parse cell text, not classes — the one
@@ -2156,7 +2199,7 @@ def _format_traffic(num):
 
 def parse_trending_embedded(html_text, now_ts=None):
     """Parse the full Trending-now pool Google ships inline
-    (AF_initDataCallback ds:0) on /trending?geo=IR&hours=<4|24>.
+    (AF_initDataCallback ds:0) on /trending?geo=<CC>&hours=<4|24>.
 
     The SSR table only renders the first 25 rows; the embedded pool
     is every trend in the window (113 for IR/24h when checked) with
@@ -2366,12 +2409,19 @@ def fetch_trends_image(url):
         raise ValueError("image_empty")
     return b"".join(chunks), content_type
 
-def _fetch_trends_pool(hours, now):
+def _fetch_trends_pool(hours, now, geo=TRENDS_DEFAULT_GEO):
     """One window's raw pool from Google (embedded ds:0 first, SSR
     table next, RSS last) with RSS pictures/news merged in. Returns
     (pool_dict, ok). The RSS feed ignores the window, so it only
     ever fills picture/news — never the list itself when a realtime
-    pool exists."""
+    pool exists. Worldwide (geo="") has no Trending-now pool:
+    Google's geo="" page defaults to the US pool, so nothing is
+    fetched and (None, False) is returned rather than mislabeling
+    one country's list as worldwide."""
+    geo = _require_trends_geo(geo)
+    if not geo:
+        return None, False
+    slug = trends_geo_slug(geo)
     import httpx
     bust = str(int(now))  # cache-bust: never serve a CDN-cached page
     headers = {"User-Agent": _TRENDS_UA, "Accept-Language": "en-US,en;q=0.9",
@@ -2381,7 +2431,7 @@ def _fetch_trends_pool(hours, now):
                       follow_redirects=True) as client:
         try:
             r = client.get("https://trends.google.com/trending",
-                           params={"geo": "IR", "hours": hours,
+                           params={"geo": geo, "hours": hours,
                                    "hl": "en", "_": bust}, headers=headers)
             r.raise_for_status()
             realtime = parse_trending_embedded(r.text, now_ts=now)
@@ -2391,62 +2441,87 @@ def _fetch_trends_pool(hours, now):
         except Exception as exc:
             logger.warning("google trends realtime fetch failed: %s",
                            type(exc).__name__)
-        try:
-            r = client.get("https://trends.google.com/trending/rss",
-                           params={"geo": "IR", "_": bust}, headers=headers)
-            r.raise_for_status()
-            rss_items = parse_trends_rss(r.text)
-        except Exception as exc:
-            logger.warning("google trends rss fetch failed: %s",
-                           type(exc).__name__)
+        if geo:
+            try:
+                r = client.get("https://trends.google.com/trending/rss",
+                               params={"geo": geo, "_": bust},
+                               headers=headers)
+                r.raise_for_status()
+                rss_items = parse_trends_rss(r.text)
+            except Exception as exc:
+                logger.warning("google trends rss fetch failed: %s",
+                               type(exc).__name__)
     if realtime:
         items = merge_trends(realtime, rss_items)
-        source = f"google-trends-realtime-{hours}h" + ("+rss" if rss_items else "")
+        source = (f"google-trends-realtime-{hours}h-{slug}"
+                  + ("+rss" if rss_items else ""))
         # Only the embedded pool carries Google category ids; the
         # SSR-table fallback does not, and the UI must say so instead
         # of pretending a category filter ran.
         category_supported = embedded
     elif rss_items:
-        items, source = rss_items, "google-trends-rss"
+        items = rss_items
+        source = f"google-trends-rss-{slug}"
         category_supported = False
     else:
         return None, False
-    return {"items": items, "source": source,
+    return {"items": items, "source": source, "geo": geo,
             "category_supported": category_supported,
             "fetched_at": datetime.now(timezone.utc).isoformat()}, True
 
 
 def google_trends_iran(force=False, hours=4, active_only=False,
-                       category=0, sort="relevance"):
-    """Trending now in Iran like Google's page: separate past-4h /
-    past-24h pools, active-only toggle, category selector and
-    relevance/volume/growth/start-time sorting. Derived responses
-    are cached per exact params (60s); the raw pool is cached per
-    window so filter switches inside the TTL don't refetch Google."""
+                       category=0, sort="relevance",
+                       geo=TRENDS_DEFAULT_GEO):
+    """Trending now for one country (default Iran) like Google's
+    page: separate past-4h / past-24h pools, active-only toggle,
+    category selector and relevance/volume/growth/start-time
+    sorting. Derived responses are cached per exact params incl.
+    geo (60s); the raw pool is cached per (geo, window) so filter
+    switches inside the TTL don't refetch Google. Invalid geo
+    raises ValueError ("invalid_trends_geo") — never a silent
+    wrong-country fetch. geo="" (worldwide) is NOT fetched:
+    Google Trending-now has no worldwide list and its geo="" page
+    defaults to the US pool, so this returns items=[] with
+    error="worldwide_trending_unsupported" (Explore geo="" stays
+    worldwide and supported). The historic function name is kept
+    for existing callers."""
+    geo = _require_trends_geo(geo)
     hours, active_only, category, sort = normalize_trends_params(
         hours, active_only, category, sort)
-    key = (hours, active_only, category, sort)
+    if not geo:
+        return {"geo": "", "items": [], "total": 0, "pool_total": 0,
+                "fetched_at": None, "cached": False,
+                "window_hours": hours, "active_only": active_only,
+                "category": category, "sort": sort,
+                "category_supported": False, "category_counts": {},
+                "source": "google-trends-trending-now-worldwide-"
+                          "unsupported",
+                "error": "worldwide_trending_unsupported"}
+    key = (geo, hours, active_only, category, sort)
     now = time.time()
     if not force:
         hit = _TRENDS_CACHE.get(key)
         if hit and now - hit[0] < _TRENDS_TTL:
             return {**hit[1], "cached": True}
-    pool_hit = _TRENDS_POOL_CACHE.get(hours)
+    pool_key = (geo, hours)
+    pool_hit = _TRENDS_POOL_CACHE.get(pool_key)
     pool_cached = bool(pool_hit and now - pool_hit[0] < _TRENDS_TTL)
     if force or not pool_cached:
-        pool, ok = _fetch_trends_pool(hours, now)
+        pool, ok = _fetch_trends_pool(hours, now, geo)
         if ok:
-            _TRENDS_POOL_CACHE[hours] = (now, pool)
+            _TRENDS_POOL_CACHE[pool_key] = (now, pool)
             pool_cached = False
         elif pool_hit:
             pool, pool_cached = pool_hit[1], True  # stale pool beats empty
         else:
-            return {"geo": "IR", "items": [], "total": 0, "pool_total": 0,
+            return {"geo": geo, "items": [], "total": 0, "pool_total": 0,
                     "fetched_at": None, "cached": False,
                     "window_hours": hours, "active_only": active_only,
                     "category": category, "sort": sort,
                     "category_supported": False, "category_counts": {},
-                    "source": f"google-trends-realtime-{hours}h",
+                    "source": (f"google-trends-realtime-{hours}h-"
+                               f"{trends_geo_slug(geo)}"),
                     "error": "fetch_failed"}
     else:
         pool = pool_hit[1]
@@ -2457,7 +2532,7 @@ def google_trends_iran(force=False, hours=4, active_only=False,
             continue
         for cid in x.get("category_ids") or []:
             counts[str(cid)] = counts.get(str(cid), 0) + 1
-    data = {"geo": "IR", "items": items, "total": len(items),
+    data = {"geo": geo, "items": items, "total": len(items),
             "pool_total": len(pool["items"]),
             "fetched_at": pool["fetched_at"], "window_hours": hours,
             "active_only": active_only, "category": category, "sort": sort,
@@ -2469,8 +2544,267 @@ def google_trends_iran(force=False, hours=4, active_only=False,
 
 
 _TRENDS_EXPLORE_CACHE = {}
-_TRENDS_RANGES = {"1d": "now 1-d", "7d": "now 7-d", "30d": "today 1-m",
-                  "90d": "today 3-m", "12m": "today 12-m", "5y": "today 5-y"}
+# Explore range keys -> Google's comparisonItem time strings, exactly
+# the presets Google's Explore page offers (past hour ... 2004-now).
+TRENDS_EXPLORE_RANGES = {
+    "1h": "now 1-H", "4h": "now 4-H", "1d": "now 1-d", "7d": "now 7-d",
+    "30d": "today 1-m", "90d": "today 3-m", "12m": "today 12-m",
+    "5y": "today 5-y", "all": "all",
+}
+_TRENDS_RANGES = TRENDS_EXPLORE_RANGES  # historic alias
+# Google property strings exactly as Explore sends them; "" is Web
+# search, "froogle" is Google Shopping.
+TRENDS_EXPLORE_PROPERTIES = ("", "images", "news", "youtube", "froogle")
+TRENDS_EXPLORE_MAX_KEYWORDS = 5
+TRENDS_EXPLORE_MAX_CATEGORY = 10000
+# Curated top-level Explore categories the frontend offers (id ->
+# Google's English name). The backend accepts any nonnegative id in
+# range (sub-categories included); this map is the shared contract
+# for labels, not an allowlist.
+TRENDS_EXPLORE_CATEGORIES = {
+    0: "All categories", 3: "Arts & Entertainment",
+    47: "Autos & Vehicles", 44: "Beauty & Fitness",
+    22: "Books & Literature", 12: "Business & Industrial",
+    5: "Computers & Electronics", 7: "Finance", 71: "Food & Drink",
+    8: "Games", 45: "Health", 65: "Hobbies & Leisure",
+    11: "Home & Garden", 13: "Internet & Telecom",
+    958: "Jobs & Education", 19: "Law & Government", 16: "News",
+    274: "Online Communities", 14: "People & Society",
+    66: "Pets & Animals", 29: "Real Estate", 533: "Reference",
+    174: "Science", 18: "Shopping", 20: "Sports", 67: "Travel",
+}
+
+
+def parse_trends_keywords(keyword=None, keywords=None):
+    """Compare terms for Explore: up to 5, trimmed, deduped
+    (case-insensitive, first spelling wins).
+
+    `keywords` is the compare input — a "|"-separated string (the
+    pipe lets a term itself contain commas) or a list/tuple of
+    strings. The legacy single `keyword` is used only when
+    `keywords` yields nothing, and is never split. Each term is
+    capped at 100 chars (the historic legacy cap). More than 5
+    distinct terms raises ValueError("invalid_trends_keywords")
+    instead of silently dropping terms Google would not compare."""
+    raw = []
+    if isinstance(keywords, (list, tuple)):
+        for entry in keywords:
+            raw.extend(str(entry or "").split("|"))
+    elif keywords is not None:
+        raw = str(keywords).split("|")
+    terms, seen = [], set()
+    for entry in raw:
+        term = re.sub(r"\s+", " ", _clean_str(entry)).strip()[:100].strip()
+        if term and term.casefold() not in seen:
+            seen.add(term.casefold())
+            terms.append(term)
+    if not terms:
+        legacy = re.sub(r"\s+", " ", _clean_str(keyword)).strip()[:100].strip()
+        if legacy:
+            terms = [legacy]
+    if len(terms) > TRENDS_EXPLORE_MAX_KEYWORDS:
+        raise ValueError("invalid_trends_keywords")
+    return terms
+
+
+def normalize_explore_category(category=0):
+    """Google Explore category id or None when invalid: a
+    nonnegative int (numeric string accepted) within a sane bound.
+    Bools/floats/junk are invalid, never coerced to 0 silently."""
+    if isinstance(category, bool):
+        return None
+    if isinstance(category, str):
+        text = category.strip()
+        if not text.isdigit():
+            return None
+        category = int(text)
+    if not isinstance(category, int):
+        return None
+    return category if 0 <= category <= TRENDS_EXPLORE_MAX_CATEGORY else None
+
+
+def normalize_trends_property(property=""):
+    """Google property string or None when invalid. None means Web
+    (""); case/padding is normalized, "web" is NOT a Google
+    property string and is rejected like any other unknown value."""
+    if property is None:
+        return ""
+    if not isinstance(property, str):
+        return None
+    value = property.strip().lower()
+    return value if value in TRENDS_EXPLORE_PROPERTIES else None
+
+
+def _explore_values(raw, count):
+    """One widget row's value array aligned to `count` terms:
+    numbers kept as-is, junk/missing padded with 0."""
+    values = raw if isinstance(raw, list) else [raw]
+    out = []
+    for i in range(count):
+        value = values[i] if i < len(values) else 0
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            value = _safe_int(value, 0)
+        out.append(value)
+    return out
+
+
+def _parse_explore_timeline(default, keywords):
+    """multiline widgetdata -> (timeline, series, averages).
+
+    timeline points carry `values` aligned to keywords plus the
+    legacy scalar `value` (first term); series is per keyword with
+    aligned `values`, chart `points` and the `average` Google
+    reports (computed from the points when Google omits it)."""
+    count = len(keywords)
+    timeline = []
+    for x in (default or {}).get("timelineData") or []:
+        if not isinstance(x, dict):
+            continue
+        values = _explore_values(x.get("value"), count)
+        formatted = x.get("formattedValue")
+        timeline.append({
+            "time": _safe_int(x.get("time"), 0),
+            "label": _clean_str(x.get("formattedAxisTime")),
+            "full": _clean_str(x.get("formattedTime")),
+            "value": values[0] if values else 0,
+            "values": values,
+            "formatted_values": [
+                _clean_str(formatted[i]) if isinstance(formatted, list)
+                and i < len(formatted) else ""
+                for i in range(count)],
+        })
+    raw_averages = (default or {}).get("averages")
+    averages = []
+    for i, keyword in enumerate(keywords):
+        average = None
+        if isinstance(raw_averages, list) and i < len(raw_averages) \
+                and isinstance(raw_averages[i], (int, float)) \
+                and not isinstance(raw_averages[i], bool):
+            average = raw_averages[i]
+        elif timeline:
+            average = round(
+                sum(p["values"][i] for p in timeline) / len(timeline), 1)
+        else:
+            average = 0
+        averages.append({"keyword": keyword, "average": average})
+    series = [{
+        "keyword": keyword,
+        "average": averages[i]["average"],
+        "values": [p["values"][i] for p in timeline],
+        "points": [{"time": p["time"], "label": p["label"],
+                    "full": p["full"], "value": p["values"][i]}
+                   for p in timeline],
+    } for i, keyword in enumerate(keywords)]
+    return timeline, series, averages
+
+
+def _parse_explore_regions(default, keywords, limit=15):
+    """comparedgeo widgetdata -> region rows with `values` aligned
+    to keywords plus legacy scalar `value` (first term). A row is
+    kept when any term has data there; ordering is by the leading
+    term's value (Google's map shading), which for one term is the
+    historic value-descending order."""
+    count = len(keywords)
+    regions = []
+    for x in (default or {}).get("geoMapData") or []:
+        if not isinstance(x, dict):
+            continue
+        values = _explore_values(x.get("value"), count)
+        has_raw = x.get("hasData")
+        if isinstance(has_raw, list):
+            has_data = [bool(has_raw[i]) if i < len(has_raw) else False
+                        for i in range(count)]
+        else:
+            has_data = [bool(v) for v in values]
+        if not any(has_data):
+            continue
+        formatted = x.get("formattedValue")
+        max_index = x.get("maxValueIndex")
+        if not isinstance(max_index, int) or isinstance(max_index, bool) \
+                or not 0 <= max_index < count:
+            max_index = max(range(count), key=lambda i: values[i]) \
+                if count else 0
+        regions.append({
+            "name": _clean_str(x.get("geoName")),
+            "code": _clean_str(x.get("geoCode")),
+            "value": values[0] if values else 0,
+            "values": values,
+            "has_data": has_data,
+            "max_value_index": max_index,
+            "formatted_values": [
+                _clean_str(formatted[i]) if isinstance(formatted, list)
+                and i < len(formatted) else ""
+                for i in range(count)],
+        })
+    regions.sort(key=lambda r: (-(max(r["values"]) if r["values"] else 0),
+                                -r["value"], r["name"]))
+    return regions[:limit]
+
+
+def _related_rows(ranked_list, index, limit=15):
+    """One rankedList (0=top, 1=rising) of a relatedsearches widget."""
+    if not isinstance(ranked_list, list) or index >= len(ranked_list):
+        return []
+    rows = []
+    for k in (ranked_list[index] or {}).get("rankedKeyword") or []:
+        if not isinstance(k, dict):
+            continue
+        topic = k.get("topic") if isinstance(k.get("topic"), dict) else {}
+        row = {"query": _clean_str(k.get("query"))
+               or _clean_str(topic.get("title")),
+               "value": k.get("value", 0)
+               if isinstance(k.get("value", 0), (int, float))
+               and not isinstance(k.get("value", 0), bool) else 0,
+               "formatted": _clean_str(k.get("formattedValue"))}
+        if topic.get("mid"):
+            row["topic_id"] = _clean_str(topic.get("mid"))
+        if topic.get("type"):
+            row["topic_type"] = _clean_str(topic.get("type"))
+        if row["query"]:
+            rows.append(row)
+    return rows[:limit]
+
+
+def _widget_keyword(widget, keywords, fallback_index):
+    """Which compare term a RELATED_* widget belongs to. Google
+    ships one such widget per term; the term is named in
+    request.restriction.complexKeywordsRestriction[0].keyword.
+    Fallback is widget order, used only when Google omits the name
+    or names a term outside the comparison."""
+    request = widget.get("request") if isinstance(widget, dict) else None
+    restriction = request.get("restriction") \
+        if isinstance(request, dict) else None
+    complex_kw = restriction.get("complexKeywordsRestriction") \
+        if isinstance(restriction, dict) else None
+    if isinstance(complex_kw, list) and complex_kw \
+            and isinstance(complex_kw[0], dict):
+        named = _clean_str(complex_kw[0].get("keyword")).strip()
+        for keyword in keywords:
+            if keyword.casefold() == named.casefold():
+                return keyword
+    if 0 <= fallback_index < len(keywords):
+        return keywords[fallback_index]
+    return keywords[0] if keywords else ""
+
+
+def _empty_explore(keywords, geo, range_key, category, property, error):
+    return {"keyword": keywords[0] if keywords else "",
+            "keywords": list(keywords), "geo": geo, "range": range_key,
+            "category": category, "property": property,
+            "timeline": [],
+            "series": [{"keyword": term, "average": 0, "values": [],
+                        "points": []} for term in keywords],
+            "averages": [{"keyword": term, "average": 0}
+                         for term in keywords],
+            "regions": [], "related": [], "rising": [], "topics": [],
+            "related_by_keyword": [{"keyword": term, "items": []}
+                                   for term in keywords],
+            "rising_by_keyword": [{"keyword": term, "items": []}
+                                  for term in keywords],
+            "topics_by_keyword": [{"keyword": term, "items": []}
+                                  for term in keywords],
+            "error": error}
+
 
 def _trends_json(opener, headers, path, params):
     import urllib.parse, urllib.request
@@ -2479,90 +2813,140 @@ def _trends_json(opener, headers, path, params):
         text = r.read().decode("utf-8", "replace")
     return json.loads(text[text.index("{"):])
 
-def google_trends_explore(keyword, range_key="1d", lang="fa"):
-    """Interest-over-time + region + related queries for one keyword in
-    Iran, via the same widget data the Trends Explore page draws.
-    Cached 30 min; Google may rate-limit (429) — fail soft."""
-    keyword = (keyword or "").strip()[:100]
-    if not keyword:
-        return {"keyword": "", "error": "empty_keyword", "timeline": [],
-                "regions": [], "related": [], "rising": []}
-    range_key = range_key if range_key in _TRENDS_RANGES else "1d"
+
+def google_trends_explore(keyword=None, range_key="1d", lang="fa",
+                          geo=TRENDS_DEFAULT_GEO, keywords=None,
+                          category=0, property=""):
+    """Explore compare for up to 5 terms via the same widget data
+    the Trends Explore page draws: interest over time (multiline),
+    interest by region (comparedgeo) and related queries/topics
+    (one relatedsearches widget per term).
+
+    Backward compatible: legacy `keyword` still works and the
+    response keeps keyword/timeline[].value/regions[].value/
+    related/rising/topics for the first term, plus keywords, geo,
+    category, property, series, averages and *_by_keyword lists.
+    geo="" is worldwide; category is a Google Explore category id
+    (0 = all); property is Google's property string ("" = Web).
+    Invalid geo/range/category/property/keyword-count raises
+    ValueError with the router's stable code. Cached 30 min per
+    exact params; Google may rate-limit (429) — fail soft."""
+    geo = _require_trends_geo(geo)
+    if range_key not in TRENDS_EXPLORE_RANGES:
+        raise ValueError("invalid_trends_range")
+    category = normalize_explore_category(category)
+    if category is None:
+        raise ValueError("invalid_trends_explore_category")
+    property = normalize_trends_property(property)
+    if property is None:
+        raise ValueError("invalid_trends_property")
+    terms = parse_trends_keywords(keyword, keywords)
     lang = "en" if lang == "en" else "fa"
-    key = (keyword, range_key, lang)
+    if not terms:
+        return _empty_explore(terms, geo, range_key, category, property,
+                              "empty_keyword")
+    key = (tuple(terms), geo, range_key, lang, category, property)
     now = time.time()
     hit = _TRENDS_EXPLORE_CACHE.get(key)
     if hit and now - hit[0] < 1800:
         return {**hit[1], "cached": True}
-    import http.cookiejar, urllib.request
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-               "AppleWebKit/537.36 Chrome/131 Safari/537.36",
-               "Accept-Language": lang}
+    import http.cookiejar, urllib.parse, urllib.request
+    headers = {"User-Agent": _TRENDS_UA, "Accept-Language": lang}
     try:
         opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        if True:
-            opener.open(urllib.request.Request(
-                "https://trends.google.com/trending?geo=IR", headers=headers),
-                timeout=20).read()
-            req = {"comparisonItem": [{"keyword": keyword, "geo": "IR",
-                    "time": _TRENDS_RANGES[range_key]}],
-                   "category": 0, "property": ""}
-            explore = _trends_json(opener, headers, "/trends/api/explore",
-                {"hl": lang, "tz": "-210", "req": json.dumps(req, ensure_ascii=False)})
-            endpoints = {"TIMESERIES": "multiline", "GEO_MAP": "comparedgeo",
-                         "RELATED_QUERIES": "relatedsearches",
-                         "RELATED_TOPICS": "relatedsearches"}
-            timeline, regions, related, rising, topics = [], [], [], [], []
-            for w in explore.get("widgets", []):
-                ep = endpoints.get(w.get("id"))
-                if not ep:
-                    continue
-                try:
-                    d = _trends_json(opener, headers, f"/trends/api/widgetdata/{ep}",
-                        {"hl": lang, "tz": "-210",
-                         "req": json.dumps(w["request"], ensure_ascii=False),
-                         "token": w["token"]}).get("default", {})
-                except Exception:
-                    continue
-                if w["id"] == "TIMESERIES":
-                    timeline = [{"time": int(x.get("time", 0)),
-                                 "label": x.get("formattedAxisTime", ""),
-                                 "full": x.get("formattedTime", ""),
-                                 "value": (x.get("value") or [0])[0]}
-                                for x in d.get("timelineData", [])]
-                elif w["id"] == "GEO_MAP":
-                    regions = [{"name": x.get("geoName", ""),
-                                "value": (x.get("value") or [0])[0]}
-                               for x in d.get("geoMapData", [])
-                               if (x.get("hasData") or [False])[0]]
-                    regions.sort(key=lambda x: -x["value"])
-                else:
-                    lists = d.get("rankedList", [])
-                    def rows(i):
-                        if i >= len(lists):
-                            return []
-                        return [{"query": (k.get("query") or
-                                           (k.get("topic") or {}).get("title", "")),
-                                 "value": k.get("value", 0),
-                                 "formatted": k.get("formattedValue", "")}
-                                for k in lists[i].get("rankedKeyword", [])]
-                    if w["id"] == "RELATED_QUERIES":
-                        related, rising = rows(0), rows(1)
-                    else:
-                        topics = rows(0)
-        data = {"keyword": keyword, "geo": "IR", "range": range_key,
-                "timeline": timeline, "regions": regions[:15],
-                "related": related[:15], "rising": rising[:15],
-                "topics": topics[:15], "error": None,
+        warmup = "https://trends.google.com/trending"
+        if geo:
+            warmup += "?" + urllib.parse.urlencode({"geo": geo})
+        opener.open(urllib.request.Request(warmup, headers=headers),
+                    timeout=20).read()
+        req = {"comparisonItem": [
+                   {"keyword": term, "geo": geo,
+                    "time": TRENDS_EXPLORE_RANGES[range_key]}
+                   for term in terms],
+               "category": category, "property": property}
+        explore = _trends_json(opener, headers, "/trends/api/explore",
+            {"hl": lang, "tz": "-210",
+             "req": json.dumps(req, ensure_ascii=False)})
+        endpoints = {"TIMESERIES": "multiline", "GEO_MAP": "comparedgeo",
+                     "RELATED_QUERIES": "relatedsearches",
+                     "RELATED_TOPICS": "relatedsearches"}
+        timeline, series, averages, regions = [], [], [], []
+        related_map = {term: [] for term in terms}
+        rising_map = {term: [] for term in terms}
+        topics_map = {term: [] for term in terms}
+        seen_related = {term: False for term in terms}
+        seen_topics = {term: False for term in terms}
+        related_index = topics_index = 0
+        for w in explore.get("widgets", []) \
+                if isinstance(explore, dict) else []:
+            if not isinstance(w, dict):
+                continue
+            ep = endpoints.get(w.get("id"))
+            if not ep or "request" not in w or "token" not in w:
+                continue
+            try:
+                d = _trends_json(
+                    opener, headers, f"/trends/api/widgetdata/{ep}",
+                    {"hl": lang, "tz": "-210",
+                     "req": json.dumps(w["request"], ensure_ascii=False),
+                     "token": w["token"]}).get("default", {})
+            except Exception:
+                continue
+            if not isinstance(d, dict):
+                d = {}
+            if w["id"] == "TIMESERIES":
+                timeline, series, averages = _parse_explore_timeline(
+                    d, terms)
+            elif w["id"] == "GEO_MAP":
+                regions = _parse_explore_regions(d, terms)
+            elif w["id"] == "RELATED_QUERIES":
+                term = _widget_keyword(w, terms, related_index)
+                related_index += 1
+                if term and not seen_related.get(term):
+                    seen_related[term] = True
+                    related_map[term] = _related_rows(
+                        d.get("rankedList"), 0)
+                    rising_map[term] = _related_rows(
+                        d.get("rankedList"), 1)
+            else:  # RELATED_TOPICS
+                term = _widget_keyword(w, terms, topics_index)
+                topics_index += 1
+                if term and not seen_topics.get(term):
+                    seen_topics[term] = True
+                    topics_map[term] = _related_rows(
+                        d.get("rankedList"), 0)
+        if not series:
+            series = [{"keyword": term, "average": 0, "values": [],
+                       "points": []} for term in terms]
+            averages = [{"keyword": term, "average": 0} for term in terms]
+        first = terms[0]
+        data = {"keyword": first, "keywords": terms, "geo": geo,
+                "range": range_key, "category": category,
+                "property": property,
+                "timeline": timeline, "series": series,
+                "averages": averages, "regions": regions,
+                "related": related_map.get(first, []),
+                "rising": rising_map.get(first, []),
+                "topics": topics_map.get(first, []),
+                "related_by_keyword": [
+                    {"keyword": term, "items": related_map.get(term, [])}
+                    for term in terms],
+                "rising_by_keyword": [
+                    {"keyword": term, "items": rising_map.get(term, [])}
+                    for term in terms],
+                "topics_by_keyword": [
+                    {"keyword": term, "items": topics_map.get(term, [])}
+                    for term in terms],
+                "error": None,
                 "fetched_at": datetime.now(timezone.utc).isoformat()}
         _TRENDS_EXPLORE_CACHE[key] = (now, data)
         return {**data, "cached": False}
     except Exception as exc:
-        logger.warning("google trends explore failed: %s", type(exc).__name__)
+        logger.warning("google trends explore failed: %s",
+                       type(exc).__name__)
         if hit:
             return {**hit[1], "cached": True, "stale": True,
                     "error": "fetch_failed_stale_cache"}
-        return {"keyword": keyword, "geo": "IR", "range": range_key,
-                "timeline": [], "regions": [], "related": [], "rising": [],
-                "topics": [], "error": "fetch_failed"}
+        return _empty_explore(terms, geo, range_key, category, property,
+                              "fetch_failed")

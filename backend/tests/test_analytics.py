@@ -1156,13 +1156,15 @@ def test_apply_trends_filters_active_category_sorts():
 def test_trends_cache_per_params_and_separate_windows(monkeypatch):
     svc._TRENDS_CACHE.clear(); svc._TRENDS_POOL_CACHE.clear()
     calls = []
-    def fake_pool(hours, now):
-        calls.append(hours)
+    def fake_pool(hours, now, geo="IR"):
+        calls.append((geo, hours))
         items = svc.parse_trending_embedded(_EMBEDDED_HTML, now_ts=1797480000)
         if hours == 24:
             items = items + [dict(items[0], title="ترند ۲۴ ساعته", rank=4,
                                   relevance_rank=4)]
-        return {"items": items, "source": f"google-trends-realtime-{hours}h",
+        return {"items": items, "geo": geo,
+                "source": f"google-trends-realtime-{hours}h-"
+                          f"{svc.trends_geo_slug(geo)}",
                 "category_supported": True,
                 "fetched_at": "2026-12-17T00:00:00+00:00"}, True
     monkeypatch.setattr(svc, "_fetch_trends_pool", fake_pool)
@@ -1170,8 +1172,18 @@ def test_trends_cache_per_params_and_separate_windows(monkeypatch):
     b = svc.google_trends_iran(hours=4, category=17)
     c = svc.google_trends_iran(hours=24)
     d = svc.google_trends_iran(hours=4)  # exact params -> cache
-    assert calls == [4, 24]  # category switch did not refetch Google
+    e = svc.google_trends_iran(hours=4, geo="US")  # geo is its own pool
+    f = svc.google_trends_iran(hours=4, geo="")  # worldwide: unsupported
+    # Category switch did not refetch Google; geo/window switches
+    # did — worldwide never fetches (no such Trending-now list).
+    assert calls == [("IR", 4), ("IR", 24), ("US", 4)]
     assert a["total"] == 3 and b["total"] == 1 and c["total"] == 4
+    assert a["geo"] == "IR" and e["geo"] == "US" and f["geo"] == ""
+    assert e["source"].endswith("-us")
+    assert f["items"] == [] and f["total"] == 0 and f["pool_total"] == 0
+    assert f["error"] == "worldwide_trending_unsupported"
+    assert f["source"] == \
+        "google-trends-trending-now-worldwide-unsupported"
     assert b["category_counts"]["17"] == 1 and b["window_hours"] == 4
     assert d["cached"] is True and d["items"] == a["items"]
     svc._TRENDS_CACHE.clear(); svc._TRENDS_POOL_CACHE.clear()
@@ -1261,3 +1273,519 @@ def test_trends_export_rss_valid_complete():
     assert items[-1].findtext("title") == "ترند 30"
     assert items[0].find("ht:news_item", ns) is not None
     assert "geo=IR" in items[0].findtext("link")
+
+
+# --- Trends country (geo) + Explore compare contract ------------------
+
+def test_trends_geo_normalization_contract():
+    assert svc.normalize_trends_geo() == "IR"  # default
+    assert svc.normalize_trends_geo(None) == "IR"  # not supplied
+    assert svc.normalize_trends_geo("") == ""  # worldwide
+    assert svc.normalize_trends_geo(" us ") == "US"
+    assert svc.normalize_trends_geo("XK") == "XK"  # Kosovo (Google list)
+    assert svc.normalize_trends_geo("IR") == "IR"
+    for bad in ("XX", "IRN", "US-CA", "I1", "IR ", "🇮🇷", 123, ["IR"]):
+        # "IR " is padded-valid; everything else must be rejected.
+        if bad == "IR ":
+            assert svc.normalize_trends_geo(bad) == "IR"
+        else:
+            assert svc.normalize_trends_geo(bad) is None, bad
+    # Full ISO table + XK + worldwide, nothing else.
+    from services.geoip import COUNTRIES
+    assert svc.TRENDS_GEOS == frozenset(COUNTRIES) | {"XK", ""}
+    for fn in (lambda: svc.google_trends_iran(geo="XX"),
+               lambda: svc.google_trends_explore("x", geo="XX")):
+        try:
+            fn()
+            raise AssertionError("expected invalid_trends_geo")
+        except ValueError as exc:
+            assert str(exc) == "invalid_trends_geo"
+
+
+def test_fetch_trends_pool_geo_params_and_worldwide_no_fetch(monkeypatch):
+    import httpx
+    calls = []
+    class _Resp:
+        def __init__(self, text):
+            self.text = text
+        def raise_for_status(self):
+            pass
+    class _Client:
+        def __init__(self, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+        def get(self, url, params=None, headers=None):
+            calls.append((url, dict(params or {})))
+            if url.endswith("/rss"):
+                return _Resp(_TRENDS_RSS)
+            return _Resp(_EMBEDDED_HTML)
+    monkeypatch.setattr(httpx, "Client", _Client)
+    pool, ok = svc._fetch_trends_pool(4, 1797480000, "US")
+    assert ok and pool["geo"] == "US"
+    assert pool["source"] == "google-trends-realtime-4h-us+rss"
+    assert calls[0][1]["geo"] == "US" and calls[1][1]["geo"] == "US"
+    assert calls[1][0].endswith("/trending/rss")
+    calls.clear()
+    pool, ok = svc._fetch_trends_pool(4, 1797480000, "")
+    # Worldwide Trending-now does not exist (geo="" page = US pool):
+    # nothing is fetched at all, neither page nor RSS.
+    assert pool is None and ok is False
+    assert calls == []
+
+
+def test_google_trends_worldwide_unsupported_no_fetch(monkeypatch):
+    # Even force=True and a stale fake worldwide cache must not
+    # fetch or serve items: Google has no worldwide Trending-now.
+    svc._TRENDS_CACHE.clear(); svc._TRENDS_POOL_CACHE.clear()
+    import time as _time
+    fake = {"items": [{"title": "US pool title"}], "geo": "",
+            "source": "google-trends-realtime-4h-worldwide",
+            "category_supported": True,
+            "fetched_at": "2026-12-17T00:00:00+00:00"}
+    svc._TRENDS_POOL_CACHE[("", 4)] = (_time.time(), fake)
+    svc._TRENDS_CACHE[("", 4, False, 0, "relevance")] = (
+        _time.time(), {**fake, "total": 1, "pool_total": 1,
+                       "error": None})
+    def boom(*a, **kw):
+        raise AssertionError("worldwide Trending-now must not fetch")
+    monkeypatch.setattr(svc, "_fetch_trends_pool", boom)
+    for kwargs in ({"geo": ""}, {"geo": "", "force": True},
+                   {"geo": "  ", "hours": 24, "active_only": True,
+                    "category": 17, "sort": "volume"}):
+        data = svc.google_trends_iran(**kwargs)
+        assert data["geo"] == "" and data["items"] == []
+        assert data["total"] == 0 and data["pool_total"] == 0
+        assert data["error"] == "worldwide_trending_unsupported"
+        assert data["fetched_at"] is None and data["cached"] is False
+        assert data["category_supported"] is False
+        assert data["category_counts"] == {}
+    data = svc.google_trends_iran(geo="", hours=24, active_only=True,
+                                  category=17, sort="volume")
+    assert (data["window_hours"], data["active_only"],
+            data["category"], data["sort"]) == (24, True, 17, "volume")
+    svc._TRENDS_CACHE.clear(); svc._TRENDS_POOL_CACHE.clear()
+
+
+def test_trends_keywords_parse_dedupe_legacy_and_cap():
+    assert svc.parse_trends_keywords("legacy", "") == ["legacy"]
+    assert svc.parse_trends_keywords("legacy", None) == ["legacy"]
+    # Pipe separator: commas inside a term survive; trim + dedupe.
+    assert svc.parse_trends_keywords(
+        "legacy", " قیمت طلا, دلار | WHMCS | whmcs |  ") == \
+        ["قیمت طلا, دلار", "WHMCS"]
+    assert svc.parse_trends_keywords("", ["a|b", " c "]) == ["a", "b", "c"]
+    assert svc.parse_trends_keywords("", "  ") == []
+    try:
+        svc.parse_trends_keywords("", "a|b|c|d|e|f")
+        raise AssertionError("expected invalid_trends_keywords")
+    except ValueError as exc:
+        assert str(exc) == "invalid_trends_keywords"
+
+
+def test_explore_ranges_categories_property_validation():
+    assert svc.TRENDS_EXPLORE_RANGES == {
+        "1h": "now 1-H", "4h": "now 4-H", "1d": "now 1-d",
+        "7d": "now 7-d", "30d": "today 1-m", "90d": "today 3-m",
+        "12m": "today 12-m", "5y": "today 5-y", "all": "all"}
+    # Curated top-level Google category ids offered by the frontend.
+    assert svc.TRENDS_EXPLORE_CATEGORIES[0] == "All categories"
+    assert svc.TRENDS_EXPLORE_CATEGORIES[958] == "Jobs & Education"
+    assert svc.TRENDS_EXPLORE_CATEGORIES[274] == "Online Communities"
+    assert svc.TRENDS_EXPLORE_CATEGORIES[533] == "Reference"
+    assert len(svc.TRENDS_EXPLORE_CATEGORIES) == 26
+    assert svc.normalize_explore_category(0) == 0
+    assert svc.normalize_explore_category("958") == 958
+    assert svc.normalize_explore_category(1234) == 1234  # sub-category
+    for bad in (-1, 10001, 1.5, True, "x", None):
+        assert svc.normalize_explore_category(bad) is None, bad
+    assert svc.normalize_trends_property("") == ""
+    assert svc.normalize_trends_property(None) == ""
+    for good in ("images", "news", "youtube", "froogle"):
+        assert svc.normalize_trends_property(good) == good
+    for bad in ("web", "shopping", "google", 0):
+        assert svc.normalize_trends_property(bad) is None, bad
+    for kwargs, code in (
+            ({"range_key": "2d"}, "invalid_trends_range"),
+            ({"category": -1}, "invalid_trends_explore_category"),
+            ({"property": "web"}, "invalid_trends_property")):
+        try:
+            svc.google_trends_explore("x", **kwargs)
+            raise AssertionError(f"expected {code}")
+        except ValueError as exc:
+            assert str(exc) == code
+
+
+def _fake_explore_google(monkeypatch, captured):
+    """Stub the Explore widget flow: 2 compared terms, per-term
+    related/topics widgets named via complexKeywordsRestriction."""
+    import urllib.request
+    svc._TRENDS_EXPLORE_CACHE.clear()
+    def widget(wid, token, keyword=None):
+        w = {"id": wid, "token": token, "request": {"restriction": {}}}
+        if keyword:
+            w["request"]["restriction"]["complexKeywordsRestriction"] = \
+                [{"keyword": keyword}]
+        return w
+    widgets = [
+        widget("TIMESERIES", "t-time"), widget("GEO_MAP", "t-geo"),
+        widget("RELATED_QUERIES", "t-rel-a", "alpha"),
+        widget("RELATED_QUERIES", "t-rel-b", "beta"),
+        widget("RELATED_TOPICS", "t-top-a", "alpha"),
+        widget("RELATED_TOPICS", "t-top-b", "beta"),
+    ]
+    payloads = {
+        "t-time": {"default": {
+            "averages": [40, 60],
+            "timelineData": [
+                {"time": 1000, "formattedAxisTime": "10:00",
+                 "formattedTime": "today 10:00", "value": [10, 90],
+                 "formattedValue": ["10", "90"]},
+                {"time": 2000, "formattedAxisTime": "11:00",
+                 "formattedTime": "today 11:00", "value": [70],
+                 "formattedValue": ["70"]},
+            ]}},
+        "t-geo": {"default": {"geoMapData": [
+            {"geoName": "Tehran", "geoCode": "IR-07", "value": [100, 20],
+             "hasData": [True, True], "maxValueIndex": 0,
+             "formattedValue": ["100", "20"]},
+            {"geoName": "Fars", "geoCode": "IR-14", "value": [0, 80],
+             "hasData": [False, True], "maxValueIndex": 1},
+            {"geoName": "Nowhere", "geoCode": "IR-99", "value": [0, 0],
+             "hasData": [False, False]},
+        ]}},
+        "t-rel-a": {"default": {"rankedList": [
+            {"rankedKeyword": [{"query": "alpha top", "value": 100,
+                                "formattedValue": "100"}]},
+            {"rankedKeyword": [{"query": "alpha rising", "value": 900,
+                                "formattedValue": "Breakout"}]}]}},
+        "t-rel-b": {"default": {"rankedList": [
+            {"rankedKeyword": [{"query": "beta top", "value": 80,
+                                "formattedValue": "80"}]},
+            {"rankedKeyword": [{"query": "beta rising", "value": 300,
+                                "formattedValue": "300%"}]}]}},
+        "t-top-a": {"default": {"rankedList": [
+            {"rankedKeyword": [{"topic": {"title": "Alpha topic",
+                                          "mid": "/m/alpha",
+                                          "type": "Topic"},
+                                "value": 100, "formattedValue": "100"}]}]}},
+        "t-top-b": {"default": {"rankedList": [
+            {"rankedKeyword": [{"topic": {"title": "Beta topic"},
+                                "value": 50, "formattedValue": "50"}]}]}},
+    }
+    def fake_json(opener, headers, path, params):
+        if path == "/trends/api/explore":
+            captured["explore_req"] = json.loads(params["req"])
+            return {"widgets": widgets}
+        captured.setdefault("widget_paths", []).append(path)
+        return payloads[params["token"]]
+    class _Opener:
+        def open(self, request, timeout=None):
+            captured["warmup"] = request.full_url
+            class _R:
+                def read(self):
+                    return b"ok"
+            return _R()
+    monkeypatch.setattr(svc, "_trends_json", fake_json)
+    monkeypatch.setattr(urllib.request, "build_opener",
+                        lambda *a, **k: _Opener())
+
+
+def test_explore_compare_multi_term_contract(monkeypatch):
+    captured = {}
+    _fake_explore_google(monkeypatch, captured)
+    data = svc.google_trends_explore(
+        "", "all", "en", geo="", keywords="alpha|beta",
+        category=958, property="youtube")
+    # Request sent to Google: worldwide, all-time, category, property.
+    req = captured["explore_req"]
+    assert req["category"] == 958 and req["property"] == "youtube"
+    assert req["comparisonItem"] == [
+        {"keyword": "alpha", "geo": "", "time": "all"},
+        {"keyword": "beta", "geo": "", "time": "all"}]
+    assert captured["warmup"] == "https://trends.google.com/trending"
+    # Backward-compatible first-term fields plus compare fields.
+    assert data["keyword"] == "alpha"
+    assert data["keywords"] == ["alpha", "beta"]
+    assert data["geo"] == "" and data["range"] == "all"
+    assert data["category"] == 958 and data["property"] == "youtube"
+    assert data["timeline"][0]["value"] == 10
+    assert data["timeline"][0]["values"] == [10, 90]
+    assert data["timeline"][1]["values"] == [70, 0]  # padded aligned
+    assert data["averages"] == [{"keyword": "alpha", "average": 40},
+                                {"keyword": "beta", "average": 60}]
+    assert [s["keyword"] for s in data["series"]] == ["alpha", "beta"]
+    assert data["series"][1]["values"] == [90, 0]
+    assert data["series"][1]["points"][0]["value"] == 90
+    assert data["series"][0]["average"] == 40
+    # Regions: values aligned, no-data row dropped, leading-term sort.
+    assert [r["name"] for r in data["regions"]] == ["Tehran", "Fars"]
+    assert data["regions"][0]["value"] == 100
+    assert data["regions"][0]["values"] == [100, 20]
+    assert data["regions"][1]["values"] == [0, 80]
+    assert data["regions"][1]["has_data"] == [False, True]
+    assert data["regions"][1]["max_value_index"] == 1
+    # Related/rising/topics per keyword; legacy = first term.
+    assert data["related"][0]["query"] == "alpha top"
+    assert data["rising"][0]["query"] == "alpha rising"
+    assert data["topics"][0]["query"] == "Alpha topic"
+    assert data["topics"][0]["topic_id"] == "/m/alpha"
+    assert data["related_by_keyword"][1] == {
+        "keyword": "beta",
+        "items": [{"query": "beta top", "value": 80, "formatted": "80"}]}
+    assert data["rising_by_keyword"][1]["items"][0]["query"] == \
+        "beta rising"
+    assert data["topics_by_keyword"][1]["items"][0]["query"] == \
+        "Beta topic"
+    # Exact-params cache: same call is cached, other geo is not.
+    again = svc.google_trends_explore(
+        "", "all", "en", geo="", keywords="alpha|beta",
+        category=958, property="youtube")
+    assert again["cached"] is True
+    svc._TRENDS_EXPLORE_CACHE.clear()
+
+
+def test_explore_legacy_single_keyword_defaults(monkeypatch):
+    captured = {}
+    _fake_explore_google(monkeypatch, captured)
+    data = svc.google_trends_explore("alpha")
+    req = captured["explore_req"]
+    assert req["comparisonItem"] == [
+        {"keyword": "alpha", "geo": "IR", "time": "now 1-d"}]
+    assert req["category"] == 0 and req["property"] == ""
+    assert data["geo"] == "IR" and data["keywords"] == ["alpha"]
+    assert "geo=IR" in captured["warmup"]
+    empty = svc.google_trends_explore("", geo="US", category=7,
+                                      property="news")
+    assert empty["error"] == "empty_keyword"
+    assert empty["geo"] == "US" and empty["category"] == 7
+    assert empty["property"] == "news" and empty["keywords"] == []
+    assert empty["series"] == [] and empty["related_by_keyword"] == []
+    svc._TRENDS_EXPLORE_CACHE.clear()
+
+
+def test_trends_router_geo_and_explore_validation(
+        client, admin_token, monkeypatch):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    for url in ("/api/analytics/trends?geo=XX",
+                "/api/analytics/trends?geo=US-CA",
+                "/api/analytics/trends/explore?keyword=x&geo=XX",
+                "/api/analytics/trends/export?geo=XX"):
+        resp = client.get(url, headers=headers)
+        assert resp.status_code == 400, url
+        assert resp.json()["detail"]["code"] == "invalid_trends_geo"
+    seen = {}
+    monkeypatch.setattr(
+        svc, "google_trends_iran",
+        lambda **kw: seen.update(kw) or {"geo": kw["geo"], "items": []})
+    resp = client.get("/api/analytics/trends?geo=us", headers=headers)
+    assert resp.status_code == 200 and seen["geo"] == "US"
+    resp = client.get("/api/analytics/trends?geo=", headers=headers)
+    assert resp.status_code == 200 and seen["geo"] == ""
+    monkeypatch.setattr(
+        svc, "google_trends_explore",
+        lambda *a, **kw: seen.update(kw) or {"keywords": []})
+    resp = client.get(
+        "/api/analytics/trends/explore?keywords=a%7Cb&geo=XK&range=1h"
+        "&category=958&property=froogle", headers=headers)
+    assert resp.status_code == 200
+    assert seen["geo"] == "XK" and seen["keywords"] == "a|b"
+    assert seen["category"] == 958 and seen["property"] == "froogle"
+    for url, code in (
+            ("/api/analytics/trends/explore?keyword=x&range=2d",
+             "invalid_trends_range"),
+            ("/api/analytics/trends/explore?keyword=x&category=-1",
+             "invalid_trends_explore_category"),
+            ("/api/analytics/trends/explore?keyword=x&property=web",
+             "invalid_trends_property"),
+            ("/api/analytics/trends/explore?keywords=a%7Cb%7Cc%7Cd%7Ce%7Cf",
+             "invalid_trends_keywords"),
+            ("/api/analytics/trends/export?explore_category=-1",
+             "invalid_trends_explore_category"),
+            ("/api/analytics/trends/export?property=shopping",
+             "invalid_trends_property")):
+        resp = client.get(url, headers=headers)
+        assert resp.status_code == 400, url
+        assert resp.json()["detail"]["code"] == code, url
+
+
+def test_trends_export_geo_keywords_category_property(monkeypatch):
+    from services import trends_export as te
+    seen = {}
+    def fake_trends(**kw):
+        seen["trends"] = kw
+        if not kw["geo"]:  # real service: worldwide unsupported
+            return {"geo": "", "window_hours": 4, "active_only": False,
+                    "category": 0, "sort": "relevance", "total": 0,
+                    "pool_total": 0,
+                    "source": "google-trends-trending-now-worldwide-"
+                              "unsupported",
+                    "fetched_at": None, "category_counts": {},
+                    "items": [],
+                    "error": "worldwide_trending_unsupported"}
+        return {"geo": kw["geo"], "window_hours": 4, "active_only": False,
+                "category": 0, "sort": "relevance", "total": 1,
+                "pool_total": 1, "source": "google-trends-realtime-4h-us",
+                "fetched_at": "2026-12-17T00:00:00+00:00",
+                "category_counts": {},
+                "items": [{"rank": 1, "relevance_rank": 1,
+                           "title": "alpha trend", "traffic": "5K+",
+                           "traffic_num": 5000, "growth_percent": 100,
+                           "active": True,
+                           "started_at": "2026-12-17T00:00:00+00:00",
+                           "started_ago_minutes": 5, "ended_at": None,
+                           "category_ids": [17], "breakdown": ["alpha"],
+                           "news": [], "picture": ""}]}
+    def fake_explore(keyword, range_key, lang, **kw):
+        seen["explore"] = {"keyword": keyword, "range": range_key, **kw}
+        return {"keyword": "alpha", "keywords": ["alpha", "beta"],
+                "geo": kw["geo"], "range": range_key,
+                "category": kw["category"], "property": kw["property"],
+                "timeline": [{"time": 1797400000, "label": "10:00",
+                              "full": "today 10:00", "value": 10,
+                              "values": [10, 90]}],
+                "averages": [{"keyword": "alpha", "average": 40},
+                             {"keyword": "beta", "average": 60}],
+                "regions": [{"name": "California", "value": 100,
+                             "values": [100, 20]}],
+                "related": [{"query": "alpha top", "value": 100,
+                             "formatted": "100"}],
+                "rising": [], "topics": [],
+                "related_by_keyword": [
+                    {"keyword": "alpha", "items": [
+                        {"query": "alpha top", "value": 100,
+                         "formatted": "100"}]},
+                    {"keyword": "beta", "items": [
+                        {"query": "beta top", "value": 80,
+                         "formatted": "80"}]}],
+                "rising_by_keyword": [], "topics_by_keyword": []}
+    monkeypatch.setattr(svc, "google_trends_iran", fake_trends)
+    monkeypatch.setattr(svc, "google_trends_explore", fake_explore)
+    body, _media, filename = te.build_trends_export(
+        "xlsx", geo="US", keywords="alpha|beta", range_key="5y",
+        explore_category=20, property="images", lang="en")
+    assert filename.startswith("google-trends-us-4h-")
+    assert seen["trends"]["geo"] == "US"
+    assert seen["explore"]["geo"] == "US"
+    assert seen["explore"]["keywords"] == ["alpha", "beta"]
+    assert seen["explore"]["category"] == 20
+    assert seen["explore"]["property"] == "images"
+    import io, zipfile
+    z = zipfile.ZipFile(io.BytesIO(body))
+    sheets = [z.read(n).decode() for n in z.namelist()
+              if n.startswith("xl/worksheets/")]
+    overview, timeline = sheets[0], sheets[2]
+    assert "Google Trends — United States" in overview
+    assert "United States (US)" in overview
+    assert "alpha | beta" in overview
+    assert "Sports (20)" in overview and "Images" in overview
+    assert "alpha: 40" in overview and "beta: 60" in overview
+    # Timeline/region/related tables carry every compare term.
+    assert "alpha" in timeline and "beta" in timeline
+    assert "<v>10</v>" in timeline and "<v>90</v>" in timeline
+    assert "beta top" in sheets[4]
+    # Worldwide RSS: NO trending items (none exist), channel states
+    # unsupported + worldwide Explore metadata, link is Explore.
+    body, _media, filename = te.build_trends_export(
+        "rss", geo="", keywords="alpha|beta", range_key="5y",
+        explore_category=20, property="images", lang="en")
+    assert filename.startswith("google-trends-worldwide-4h-")
+    assert seen["trends"]["geo"] == "" and seen["explore"]["geo"] == ""
+    import xml.etree.ElementTree as ET
+    channel = ET.fromstring(body).find("channel")
+    assert "Worldwide" in channel.findtext("title")
+    assert "Worldwide Trending now unsupported" in \
+        channel.findtext("title")
+    assert channel.findall("item") == []
+    link = channel.findtext("link")
+    assert link.startswith("https://trends.google.com/trends/explore?")
+    assert "geo=" not in link and "cat=20" in link
+    assert "gprop=images" in link and "date=today+5-y" in link
+    assert "q=alpha%2Cbeta" in link
+    description = channel.findtext("description")
+    assert "no worldwide Trending-now list" in description
+    assert "alpha | beta" in description and "Sports (20)" in description
+    assert "alpha: 40" in description and "beta: 60" in description
+    # IR default filename preserved.
+    _body, _media, filename = te.build_trends_export("rss", lang="en")
+    assert filename.startswith("google-trends-iran-4h-")
+
+
+def test_trends_export_worldwide_explore_note_empty_trends(monkeypatch):
+    # Real google_trends_iran (geo="" must not fetch) + fake Explore:
+    # xlsx/docx keep worldwide Explore tables, overview carries the
+    # unsupported note, trends section is empty.
+    from services import trends_export as te
+    seen = {}
+    def boom(*a, **kw):
+        raise AssertionError("worldwide Trending-now must not fetch")
+    monkeypatch.setattr(svc, "_fetch_trends_pool", boom)
+    def fake_explore(keyword, range_key, lang, **kw):
+        seen["explore"] = {"keyword": keyword, "range": range_key, **kw}
+        return {"keyword": "alpha", "keywords": ["alpha", "beta"],
+                "geo": kw["geo"], "range": range_key,
+                "category": kw["category"], "property": kw["property"],
+                "timeline": [{"time": 1797400000, "label": "10:00",
+                              "full": "today 10:00", "value": 10,
+                              "values": [10, 90]}],
+                "averages": [{"keyword": "alpha", "average": 40},
+                             {"keyword": "beta", "average": 60}],
+                "regions": [{"name": "United States", "value": 100,
+                             "values": [100, 20]}],
+                "related": [{"query": "alpha top", "value": 100,
+                             "formatted": "100"}],
+                "rising": [], "topics": [],
+                "related_by_keyword": [], "rising_by_keyword": [],
+                "topics_by_keyword": []}
+    monkeypatch.setattr(svc, "google_trends_explore", fake_explore)
+    import io, zipfile
+    body, _media, filename = te.build_trends_export(
+        "xlsx", geo="", keywords="alpha|beta", range_key="5y",
+        explore_category=20, property="images", lang="en")
+    assert filename.startswith("google-trends-worldwide-4h-")
+    assert seen["explore"]["geo"] == ""
+    assert seen["explore"]["keywords"] == ["alpha", "beta"]
+    z = zipfile.ZipFile(io.BytesIO(body))
+    sheets = [z.read(n).decode() for n in z.namelist()
+              if n.startswith("xl/worksheets/")]
+    overview, trends_sheet, timeline = sheets[0], sheets[1], sheets[2]
+    assert "Worldwide" in overview
+    assert "no worldwide Trending-now list" in overview
+    assert "alpha | beta" in overview and "alpha: 40" in overview
+    assert "alpha trend" not in trends_sheet
+    assert "<v>10</v>" in timeline and "<v>90</v>" in timeline
+    assert "United States" in sheets[3]  # worldwide Explore regions
+    body, _media, filename = te.build_trends_export(
+        "docx", geo="", keywords="alpha|beta", range_key="5y",
+        explore_category=20, property="images", lang="en")
+    assert filename.startswith("google-trends-worldwide-4h-")
+    z = zipfile.ZipFile(io.BytesIO(body))
+    doc = z.read("word/document.xml").decode()
+    assert "no worldwide Trending-now list" in doc
+    assert "No data." in doc  # empty trends section
+    assert "today 10:00" in doc and "United States" in doc
+
+
+def test_trends_export_worldwide_suppresses_fake_items():
+    # Defence in depth: even a stale/mocked payload carrying items
+    # under geo="" must not export them as worldwide trending.
+    import io, zipfile
+    import xml.etree.ElementTree as ET
+    te, data = _export_fixture(rows=3)
+    data["geo"] = ""
+    data["trends"]["geo"] = ""
+    data["trends"]["error"] = "worldwide_trending_unsupported"
+    channel = ET.fromstring(te.build_rss(data)).find("channel")
+    assert channel.findall("item") == []
+    assert "فهرست سراسری ندارد" in channel.findtext("description")
+    assert "ترند هم‌اکنون سراسری پشتیبانی نمی‌شود" in \
+        channel.findtext("title")
+    assert "/trends/explore" in channel.findtext("link")
+    z = zipfile.ZipFile(io.BytesIO(te.build_xlsx(data)))
+    sheets = [z.read(n).decode() for n in z.namelist()
+              if n.startswith("xl/worksheets/")]
+    assert "فهرست سراسری ندارد" in sheets[0]  # overview note (fa)
+    assert "ترند 1" not in sheets[1]  # trends sheet empty
+    assert "ساعت 39" in sheets[2]  # Explore timeline still exported

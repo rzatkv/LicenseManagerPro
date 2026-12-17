@@ -459,13 +459,59 @@ def put_matomo_settings(payload: MatomoSettingsRequest, db: Session = Depends(ge
     return get_matomo_settings(db, current_user)
 
 
+def _trends_geo_or_400(geo: str) -> str:
+    """geo contract: default IR, "" worldwide (Explore only;
+    Trending-now geo="" returns worldwide_trending_unsupported
+    with no fetch), else ISO alpha-2 (+XK). Anything else is a
+    stable 400, never a silent remap."""
+    normalized = analytics_service.normalize_trends_geo(geo)
+    if normalized is None:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_geo"})
+    return normalized
+
+
+def _trends_explore_params_or_400(keyword, keywords, range_key,
+                                  category, property):
+    """Validate Explore compare params; returns normalized
+    (terms, category, property). `keywords` is "|"-separated (up to
+    5 terms, commas allowed inside a term); legacy `keyword` is the
+    single-term fallback. Category is a Google Explore category id
+    (0 = all); property is Google's property string ("" = Web)."""
+    if range_key not in analytics_service.TRENDS_EXPLORE_RANGES:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_range"})
+    category = analytics_service.normalize_explore_category(category)
+    if category is None:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_trends_explore_category"})
+    property = analytics_service.normalize_trends_property(property)
+    if property is None:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_property"})
+    try:
+        terms = analytics_service.parse_trends_keywords(keyword, keywords)
+    except ValueError:
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_trends_keywords"}) \
+            from None
+    return terms, category, property
+
+
 @router.get("/trends")
 def get_trends(refresh: bool = False, hours: int = 4,
                active_only: bool = False, category: int = 0,
-               sort: str = "relevance",
+               sort: str = "relevance", geo: str = "IR",
                _current_user: User = Depends(require_permission("analytics:read"))):
-    """Trending now (Iran) like Google's page: past 4h / 24h pools,
-    active-only, category, relevance/volume/growth/start sorting."""
+    """Trending now like Google's page for `geo` (default IR):
+    past 4h / 24h pools, active-only, category,
+    relevance/volume/growth/start sorting. geo="" (worldwide)
+    returns items=[] + error="worldwide_trending_unsupported"
+    with no fetch — Google Trending-now has no worldwide list
+    (its geo="" page defaults to the US pool); worldwide is
+    Explore-only."""
+    geo = _trends_geo_or_400(geo)
     if hours not in analytics_service.TRENDS_WINDOWS:
         raise HTTPException(status_code=400,
                             detail={"code": "invalid_trends_hours"})
@@ -477,21 +523,33 @@ def get_trends(refresh: bool = False, hours: int = 4,
                             detail={"code": "invalid_trends_sort"})
     return analytics_service.google_trends_iran(
         force=refresh, hours=hours, active_only=active_only,
-        category=category, sort=sort)
+        category=category, sort=sort, geo=geo)
 
 
 @router.get("/trends/export")
 def get_trends_export(format: str = "xlsx", hours: int = 4,
                       active_only: bool = False, category: int = 0,
                       sort: str = "relevance", keyword: str = "",
-                      range: str = "1d", lang: str = "fa",
+                      keywords: str = "", range: str = "1d",
+                      lang: str = "fa", geo: str = "IR",
+                      explore_category: int = 0, property: str = "",
                       _current_user: User = Depends(require_permission("analytics:read"))):
     """Comprehensive export (Excel / Word / Google-Sheets xlsx / RSS):
     every filtered row plus the explore chart data tables, Persian
     RTL, Vazirmatn, exact print pagination. Google Sheets has no
     write path without the admin's Google account, so `sheets`
-    returns the same import-ready workbook for Sheets upload."""
+    returns the same import-ready workbook for Sheets upload.
+    `category` is the Trending-now category; `explore_category`,
+    `keywords` ("|"-separated, up to 5), `property` and `geo`
+    scope the Explore compare data exactly as /trends/explore.
+    Worldwide (geo="") exports keep the worldwide Explore data
+    with an overview note and an empty trends section; RSS then
+    has no trending items, only the unsupported channel note +
+    Explore metadata."""
     from services import trends_export
+    geo = _trends_geo_or_400(geo)
+    _terms, explore_category, property = _trends_explore_params_or_400(
+        keyword, keywords, range, explore_category, property)
     if format not in trends_export.EXPORT_FORMATS:
         raise HTTPException(status_code=400,
                             detail={"code": "invalid_trends_export_format"})
@@ -506,7 +564,9 @@ def get_trends_export(format: str = "xlsx", hours: int = 4,
                             detail={"code": "invalid_trends_sort"})
     body, media_type, filename = trends_export.build_trends_export(
         format, hours=hours, active_only=active_only, category=category,
-        sort=sort, keyword=keyword, range_key=range, lang=lang)
+        sort=sort, keyword=keyword, keywords=keywords, range_key=range,
+        lang=lang, geo=geo, explore_category=explore_category,
+        property=property)
     return Response(content=body, media_type=media_type, headers={
         "Content-Disposition": f'attachment; filename="{filename}"',
         "Cache-Control": "private, no-store",
@@ -539,9 +599,22 @@ def get_trends_image(request: Request, url: str = "",
     })
 
 @router.get("/trends/explore")
-def get_trends_explore(keyword: str = "", range: str = "1d", lang: str = "fa",
+def get_trends_explore(keyword: str = "", keywords: str = "",
+                       range: str = "1d", lang: str = "fa",
+                       geo: str = "IR", category: int = 0,
+                       property: str = "",
                        _current_user: User = Depends(require_permission("analytics:read"))):
-    return analytics_service.google_trends_explore(keyword, range, lang)
+    """Explore compare: `keywords` "|"-separated up to 5 terms
+    (legacy single `keyword` still works), geo default IR / ""
+    worldwide, range 1h|4h|1d|7d|30d|90d|12m|5y|all, category =
+    Google Explore category id (0 = all), property = Google
+    property string ("" Web, images, news, youtube, froogle)."""
+    geo = _trends_geo_or_400(geo)
+    _terms, category, property = _trends_explore_params_or_400(
+        keyword, keywords, range, category, property)
+    return analytics_service.google_trends_explore(
+        keyword, range, lang, geo=geo, keywords=keywords,
+        category=category, property=property)
 
 @router.get("/matomo")
 def get_matomo(days: int = 28, db: Session = Depends(get_db),

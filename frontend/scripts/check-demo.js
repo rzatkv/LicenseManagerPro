@@ -29,6 +29,17 @@ const versionMatch = versionSrc.match(/APP_VERSION = "([^"]+)"/);
 const APP_VERSION_VALUE = versionMatch ? versionMatch[1] : "unknown";
 src = src.replace(/^import \{APP_VERSION\} from "\.\.\/version";.*$/m, `const APP_VERSION = ${JSON.stringify(APP_VERSION_VALUE)};`);
 src = src.replace(/^export \{DEMO_MODE\};.*$/m, "");
+// Trends country/compare round: demoData imports the country/province
+// lists — resolve them from locations.js the same way.
+let locationsSrc = fs.readFileSync(path.join(__dirname, "..", "src", "utils", "locations.js"), "utf8");
+locationsSrc = locationsSrc.replace(/^"use client";.*$/m, "")
+  .replace(/^export const /gm, "const ")
+  .replace(/^export async function /gm, "async function ")
+  .replace(/^export function /gm, "function ");
+globalThis.__lmpLocations = new Function(
+  `${locationsSrc}\nreturn {getCountries, getProvinces};`)();
+src = src.replace(/^import \{getCountries, getProvinces\} from "\.\/locations";.*$/m,
+  "const {getCountries, getProvinces} = globalThis.__lmpLocations;");
 // Magazine round: demoData imports the reading-time/preview helpers —
 // stub them here (the real ones live in src/utils/magazine.js).
 src = src.replace(/^import \{estimateReadingTime, renderMarkdownPreview\} from "\.\/magazine";.*$/m,

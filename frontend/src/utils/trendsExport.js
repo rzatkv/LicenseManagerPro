@@ -72,7 +72,10 @@ export function zipStored(files) {
 }
 
 const L = {
-    fa: {title: "ترندهای گوگل — ایران", overview: "مشخصات گزارش",
+    fa: {title: "ترندهای گوگل", worldwide: "سراسر جهان",
+        country: "کشور", keywords: "عبارت‌های مقایسه", average: "میانگین",
+        exploreCategory: "دسته‌بندی کاوش", searchType: "نوع جستجو",
+        overview: "مشخصات گزارش",
         trends: "ترندها", timeline: "داده نمودار علاقه در طول زمان",
         regions: "علاقه بر اساس ناحیه", related: "عبارت‌های مرتبط",
         rising: "جستجوهای در حال رشد", rank: "رتبه", trend: "ترند",
@@ -85,7 +88,10 @@ const L = {
         range: "بازه نمودار", generated: "زمان تولید گزارش",
         total: "تعداد ردیف‌های گزارش", empty: "داده‌ای نیست.",
         page: "صفحه", of: "از"},
-    en: {title: "Google Trends — Iran", overview: "Report details",
+    en: {title: "Google Trends", worldwide: "Worldwide",
+        country: "Country", keywords: "Compared terms", average: "Average",
+        exploreCategory: "Explore category", searchType: "Search type",
+        overview: "Report details",
         trends: "Trends", timeline: "Interest-over-time chart data",
         regions: "Interest by region", related: "Related queries",
         rising: "Rising queries", rank: "Rank", trend: "Trend",
@@ -100,19 +106,72 @@ const L = {
         page: "Page", of: "of"},
 };
 
+function reportTitle(meta, lang) {
+    const l = L[lang] || L.fa;
+    const place = meta.geoName || meta.geo || l.worldwide;
+    return `${l.title} — ${place}`;
+}
+
+function exportKeywords(explore, meta) {
+    const raw = meta.keywords?.length ? meta.keywords
+        : explore?.keywords?.length ? explore.keywords
+        : [meta.keyword || explore?.keyword].filter(Boolean);
+    return raw.map((k) => typeof k === "string" ? k
+        : k.keyword || k.term || k.query || k.name || "")
+        .filter(Boolean).slice(0, 5);
+}
+
 function tables(data, explore, meta, lang) {
     const l = L[lang] || L.fa;
     const items = data?.items || [];
+    const keywords = exportKeywords(explore, meta);
+    const width = Math.max(1, keywords.length);
+    const valuesOf = (row) => Array.from({length: width}, (_, i) =>
+        Array.isArray(row?.values) ? row.values[i] ?? ""
+            : i === 0 ? row?.value ?? "" : "");
+    const timeline = explore?.timeline?.length ? explore.timeline
+        : (explore?.series?.[0]?.values || []).map((_, i) => ({
+            label: explore.labels?.[i]?.label || explore.labels?.[i] || "",
+            full: explore.labels?.[i]?.full || "",
+            values: explore.series.map((s) => s.values?.[i] ?? "")}));
+    const averages = Array.isArray(explore?.averages)
+        ? explore.averages
+        : keywords.map((_, i) => timeline.length
+            ? Math.round(timeline.reduce((sum, p) =>
+                sum + (Number(valuesOf(p)[i]) || 0), 0) / timeline.length)
+            : "");
+    const grouped = (byKeyword, flat) => {
+        if (!byKeyword) {
+            return {header: [l.query, l.value, l.formatted],
+                rows: (flat || []).map((r) =>
+                    [r.query, r.value, r.formatted || ""])};
+        }
+        const entries = Array.isArray(byKeyword)
+            ? byKeyword.map((g) => [g.keyword || g.term || "",
+                g.related || g.rising || g.items || []])
+            : Object.entries(byKeyword).map(([kw, g]) =>
+                [kw, Array.isArray(g) ? g : g.related || g.rising || []]);
+        return {header: [l.keyword, l.query, l.value, l.formatted],
+            rows: entries.flatMap(([kw, rows]) => (rows || []).map((r) =>
+                [kw, r.query || r.name || "", r.value, r.formatted || ""]))};
+    };
     const newsText = (x) => (x.news || [])
         .map((n) => [n.title, n.source, n.url].filter(Boolean).join(" — "))
         .join("\n");
     return [
         {name: l.overview, rows: [
-            [l.title, ""],
+            [reportTitle(meta, lang), ""],
             [l.generated, new Date().toLocaleString(lang === "fa" ? "fa-IR" : "en-US")],
+            [l.country, meta.geoName || meta.geo || l.worldwide],
             [l.window, `${meta.windowHours} ${l.hours}`],
-            [l.keyword, meta.keyword || explore?.keyword || ""],
+            [l.keyword, keywords[0] || ""],
+            [l.keywords, keywords.join(" | ")],
+            [l.average, keywords.map((kw, i) =>
+                `${kw}: ${averages[i] ?? ""}`).join(" | ")],
             [l.range, meta.range || ""],
+            [l.exploreCategory, meta.exploreCategoryLabel
+                ?? meta.exploreCategory ?? ""],
+            [l.searchType, meta.propertyLabel ?? meta.property ?? ""],
             [l.total, items.length],
         ]},
         {name: l.trends, header: [l.rank, l.trend, l.volume, l.growth,
@@ -122,14 +181,16 @@ function tables(data, explore, meta, lang) {
                 : x.active ? l.active : l.lasting,
             x.started_ago_minutes ?? "",
             (x.breakdown || []).join("، "), newsText(x)])},
-        {name: l.timeline, header: [l.time, l.value],
-         rows: (explore?.timeline || []).map((p) => [p.full || p.label, p.value])},
-        {name: l.regions, header: [l.name, l.value],
-         rows: (explore?.regions || []).map((r) => [r.name, r.value])},
-        {name: l.related, header: [l.query, l.value, l.formatted],
-         rows: (explore?.related || []).map((r) => [r.query, r.value, r.formatted || ""])},
-        {name: l.rising, header: [l.query, l.value, l.formatted],
-         rows: (explore?.rising || []).map((r) => [r.query, r.value, r.formatted || ""])},
+        {name: l.timeline,
+         header: [l.time, ...(keywords.length ? keywords : [l.value])],
+         rows: timeline.map((p) => [p.full || p.label, ...valuesOf(p)])},
+        {name: l.regions,
+         header: [l.name, ...(keywords.length ? keywords : [l.value])],
+         rows: (explore?.regions || []).map((r) => [r.name, ...valuesOf(r)])},
+        {name: l.related,
+         ...grouped(explore?.related_by_keyword, explore?.related)},
+        {name: l.rising,
+         ...grouped(explore?.rising_by_keyword, explore?.rising)},
     ];
 }
 
@@ -244,7 +305,7 @@ function buildDocx(data, explore, meta, lang) {
         + para(table.name, true, 30) + tableXml(table)).join("");
     const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:body>${para(l.title, true, 36)}${sections}
+<w:body>${para(reportTitle(meta, lang), true, 36)}${sections}
 <w:sectPr><w:pgSz w:w="11906" w:h="16838"/>
 <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>
 ${rtl ? "<w:bidi/>" : ""}</w:sectPr></w:body></w:document>`;
@@ -265,17 +326,19 @@ ${rtl ? "<w:bidi/>" : ""}</w:sectPr></w:body></w:document>`;
 
 function buildRss(data, meta, lang) {
     const l = L[lang] || L.fa;
+    const geo = meta.geo ?? data?.geo ?? "IR";
+    const link = `https://trends.google.com/trending${geo ? `?geo=${encodeURIComponent(geo)}` : ""}`;
     const items = (data?.items || []).map((x) => `  <item>
     <title>${esc(x.title)}</title>
-    <link>${esc(x.news?.[0]?.url || "https://trends.google.com/trending?geo=IR")}</link>
-    <guid isPermaLink="false">google-trends-iran-${meta.windowHours}h-${esc(x.rank)}-${esc(x.title)}</guid>
+    <link>${esc(x.news?.[0]?.url || link)}</link>
+    <guid isPermaLink="false">google-trends-${esc((geo || "worldwide").toLowerCase())}-${meta.windowHours}h-${esc(x.rank)}-${esc(x.title)}</guid>
     <pubDate>${new Date().toUTCString()}</pubDate>
     <description>${esc(`${l.volume}: ${x.traffic || ""}`)}</description>
   </item>`).join("\n");
     return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel>
-  <title>${esc(l.title)}</title>
-  <link>https://trends.google.com/trending?geo=IR</link>
+  <title>${esc(reportTitle(meta, lang))}</title>
+  <link>${esc(link)}</link>
   <description>${esc(l.trends)}</description>
   <language>${lang === "fa" ? "fa-ir" : "en-us"}</language>
 ${items}
@@ -291,7 +354,10 @@ const MIME = {
 
 /** Build one export file from the data already on screen (demo). */
 export function buildTrendsExportBlob(format, data, explore, meta = {}, lang = "fa") {
-    const m = {windowHours: 4, keyword: "", range: "1d", ...meta};
+    const m = {windowHours: 4, keyword: "", keywords: [], geo: "IR",
+        geoName: "", range: "1d", exploreCategory: 0,
+        exploreCategoryLabel: "", property: "", propertyLabel: "",
+        ...meta};
     if (format === "rss") {
         return new Blob([buildRss(data, m, lang)], {type: MIME.rss});
     }

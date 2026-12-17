@@ -5,6 +5,7 @@ import {DEMO_MODE} from "../config";
 import {APP_VERSION} from "../version";
 import {estimateReadingTime, renderMarkdownPreview} from "./magazine";
 import {sanitizeLegalHtml} from "./legal";
+import {getCountries, getProvinces} from "./locations";
 
 /**
  * Demo backend: an in-browser mock of the real FastAPI API (v2.3).
@@ -8494,33 +8495,187 @@ export async function mockRequest(method, endpoint, body) {
         }
         if (method === "GET" && parts[1] === "trends" && parts[2] === "explore") {
             requirePermission("analytics:read");
-            const kw = query.get("keyword") || "قیمت طلا";
-            const timeline = Array.from({length: 60}, (_, i) => ({
-                time: 1796824800 + i * 3600, label: `روز ${1 + Math.floor(i / 10)}`,
-                full: `روز ${1 + Math.floor(i / 10)}`, value: Math.round(45 + 35 * Math.sin(i / 7) + (i % 5) * 4)}));
-            return {keyword: kw, geo: "IR", range: query.get("range") || "1d", timeline, error: null,
-                regions: [{name: "تهران", value: 100}, {name: "اصفهان", value: 82}, {name: "خراسان رضوی", value: 74}],
-                related: [{query: "قیمت امروز طلا", value: 100, formatted: "۱۰۰"}, {query: "قیمت لحظه طلا", value: 42, formatted: "۴۲"}],
-                rising: [{query: "قیمت طلا امروز", value: 900, formatted: "افزایش ناگهانی"}]};
+            const geoParam = query.get("geo");
+            const geo = geoParam === null ? "IR" : geoParam.toUpperCase();
+            const lang = query.get("lang") === "en" ? "en" : "fa";
+            const range = ["1h", "4h", "1d", "7d", "30d", "90d", "12m",
+                "5y", "all"].includes(query.get("range"))
+                ? query.get("range") : "1d";
+            const exploreCategory = Number(query.get("category") || 0);
+            const property = ["", "images", "news", "youtube", "froogle"]
+                .includes(query.get("property") || "")
+                ? query.get("property") || "" : "";
+            let keywords = (query.get("keywords") || "").split("|")
+                .map((k) => k.trim()).filter(Boolean);
+            if (!keywords.length && query.get("keyword")) {
+                keywords = [query.get("keyword")];
+            }
+            if (!keywords.length) {
+                keywords = [lang === "fa" ? "قیمت طلا" : "gold price"];
+            }
+            keywords = [...new Map(keywords.map((k) =>
+                [k.toLowerCase(), k])).values()].slice(0, 5);
+            const hash = (str) => {
+                let h = 2166136261;
+                for (const ch of String(str)) {
+                    h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+                }
+                return Math.abs(h);
+            };
+            const counts = {"1h": 60, "4h": 48, "1d": 48, "7d": 56,
+                "30d": 60, "90d": 52, "12m": 52, "5y": 60, all: 60};
+            const steps = {"1h": 60e3, "4h": 5 * 60e3, "1d": 30 * 60e3,
+                "7d": 3 * 3600e3, "30d": 12 * 3600e3, "90d": 86400e3,
+                "12m": 7 * 86400e3, "5y": 30 * 86400e3, all: 120 * 86400e3};
+            const count = counts[range];
+            const nowMs = Date.now();
+            const fmtDate = (ms, opts) => new Date(ms).toLocaleString(
+                lang === "fa" ? "fa-IR" : "en-US", opts);
+            const labelOpts = ["1h", "4h", "1d"].includes(range)
+                ? {hour: "2-digit", minute: "2-digit"}
+                : ["7d", "30d", "90d"].includes(range)
+                    ? {day: "numeric", month: "short"}
+                    : {month: "short", year: "numeric"};
+            // Deterministic sample series per term; geo, range,
+            // category and search type all shift the shape so every
+            // Explore control visibly does something in the demo.
+            const rawSeries = keywords.map((kw) => {
+                const seed = hash(`${kw}|${geo}|${range}|${exploreCategory}|${property}`);
+                const phase = (seed % 628) / 100;
+                const freq = 4 + (seed % 7);
+                const amp = 24 + (seed % 18);
+                return Array.from({length: count}, (_, i) =>
+                    50 + amp * Math.sin(i / freq + phase)
+                    + (hash(`${kw}:${i}`) % 13) - 6);
+            });
+            const peak = Math.max(...rawSeries.flat(), 1);
+            const seriesValues = rawSeries.map((values) =>
+                values.map((v) => Math.max(1, Math.round((v / peak) * 100))));
+            const timeline = Array.from({length: count}, (_, i) => {
+                const ms = nowMs - (count - 1 - i) * steps[range];
+                const values = seriesValues.map((values) => values[i]);
+                return {time: Math.floor(ms / 1000),
+                    label: fmtDate(ms, labelOpts),
+                    full: fmtDate(ms, {...labelOpts, day: "numeric",
+                        month: "short", year: "numeric"}),
+                    value: values[0], values};
+            });
+            const averages = seriesValues.map((values) =>
+                Math.round(values.reduce((a, b) => a + b, 0) / values.length));
+            let regionNames;
+            if (geo === "") {
+                const byCode = Object.fromEntries(getCountries(lang)
+                    .map((c) => [c.code, c.name]));
+                regionNames = ["US", "IN", "GB", "DE", "BR", "JP", "TR", "IR"]
+                    .map((code) => byCode[code]).filter(Boolean);
+            } else {
+                regionNames = getProvinces(geo, lang).slice(0, 8)
+                    .map((province) => province.label);
+                if (regionNames.length < 3) {
+                    const country = getCountries(lang)
+                        .find((c) => c.code === geo);
+                    regionNames = [country?.name || geo,
+                        lang === "fa" ? "سایر مناطق" : "Other regions"];
+                }
+            }
+            const regions = regionNames.map((name, ri) => {
+                const values = keywords.map((kw) => Math.max(3, Math.min(100,
+                    Math.round(100 - ri * 9
+                        + (hash(`${kw}|${name}|${geo}`) % 17) - 8))));
+                return {name, value: values[0], values};
+            });
+            const fmtNum = (n) => new Intl.NumberFormat(
+                lang === "fa" ? "fa-IR" : "en-US").format(n);
+            const relatedFor = (kw) => (lang === "fa"
+                ? [`${kw} امروز`, `${kw} چیست`, `آخرین خبر ${kw}`]
+                : [`${kw} today`, `what is ${kw}`, `${kw} news`])
+                .map((q, i) => ({query: q, value: [100, 64, 38][i],
+                    formatted: fmtNum([100, 64, 38][i])}));
+            const risingFor = (kw) => [
+                {query: lang === "fa" ? `${kw} جدید` : `${kw} latest`,
+                 value: 900,
+                 formatted: lang === "fa" ? "افزایش ناگهانی" : "Breakout"},
+                {query: lang === "fa" ? `${kw} فردا` : `${kw} tomorrow`,
+                 value: 250, formatted: lang === "fa" ? "+۲۵۰٪" : "+250%"},
+            ];
+            const related_by_keyword = Object.fromEntries(
+                keywords.map((kw) => [kw, relatedFor(kw)]));
+            const rising_by_keyword = Object.fromEntries(
+                keywords.map((kw) => [kw, risingFor(kw)]));
+            return {keyword: keywords[0], keywords, geo, range,
+                category: exploreCategory,
+                explore_category: exploreCategory, property,
+                timeline, error: null,
+                series: keywords.map((kw, i) => ({keyword: kw,
+                    values: seriesValues[i], average: averages[i]})),
+                averages, regions,
+                related: related_by_keyword[keywords[0]],
+                rising: rising_by_keyword[keywords[0]],
+                related_by_keyword, rising_by_keyword};
         }
         if (method === "GET" && parts[1] === "trends") {
             requirePermission("analytics:read");
+            const geoParam = query.get("geo");
+            const geo = geoParam === null ? "IR" : geoParam.toUpperCase();
             const hours = query.get("hours") === "24" ? 24 : 4;
             const activeOnly = query.get("active_only") === "true";
             const category = Number(query.get("category") || 0);
             const sort = query.get("sort") || "relevance";
-            const pool4 = [
-                {title: "حداقل دستمزد", traffic: "5K+", traffic_num: 5000, growth_percent: 1000, started_ago_minutes: 50, active: true, category_ids: [3, 9], breakdown: ["حداقل دستمزد ۱۴۰۵"], news: [{title: "خبر نمونه", url: "https://example.com", source: "نمونه"}]},
-                {title: "قیمت طلا", traffic: "2K+", traffic_num: 2000, growth_percent: 600, started_ago_minutes: 120, active: true, category_ids: [3], breakdown: ["قیمت طلا امروز"], news: []},
-                {title: "فوتبال", traffic: "500+", traffic_num: 500, growth_percent: 400, started_ago_minutes: 180, active: false, category_ids: [17], breakdown: ["فوتبال ایران"], news: []},
-                {title: "هواشناسی تهران", traffic: "10K+", traffic_num: 10000, growth_percent: 200, started_ago_minutes: 30, active: true, category_ids: [20], breakdown: ["آب و هوا"], news: []},
+            // Google's Trending-now list is per country; there is
+            // no worldwide list (geo="" would default to the US),
+            // so never invent worldwide rows. Explore above does
+            // support worldwide and keeps working.
+            if (geo === "") {
+                return {geo, cached: false,
+                    fetched_at: new Date().toISOString(),
+                    error: "worldwide_trending_unsupported",
+                    window_hours: hours, active_only: activeOnly,
+                    category, sort, category_supported: false,
+                    category_counts: {}, total: 0, pool_total: 0,
+                    source: null, items: []};
+            }
+            const iranPool4 = [
+                {title: "حداقل دستمزد", traffic_num: 5000, growth_percent: 1000, started_ago_minutes: 50, active: true, category_ids: [3, 9], breakdown: ["حداقل دستمزد ۱۴۰۵"], news: [{title: "خبر نمونه", url: "https://example.com", source: "نمونه"}]},
+                {title: "قیمت طلا", traffic_num: 2000, growth_percent: 600, started_ago_minutes: 120, active: true, category_ids: [3], breakdown: ["قیمت طلا امروز"], news: []},
+                {title: "فوتبال", traffic_num: 500, growth_percent: 400, started_ago_minutes: 180, active: false, category_ids: [17], breakdown: ["فوتبال ایران"], news: []},
+                {title: "هواشناسی تهران", traffic_num: 10000, growth_percent: 200, started_ago_minutes: 30, active: true, category_ids: [20], breakdown: ["آب و هوا"], news: []},
             ];
-            const pool24 = [...pool4,
-                {title: "سریال نمونه", traffic: "20K+", traffic_num: 20000, growth_percent: 900, started_ago_minutes: 900, active: false, category_ids: [4], breakdown: ["سریال"], news: []},
-                {title: "گوشی جدید", traffic: "1K+", traffic_num: 1000, growth_percent: 1500, started_ago_minutes: 1400, active: true, category_ids: [18], breakdown: ["گوشی"], news: []},
+            const iranPool24 = [...iranPool4,
+                {title: "سریال نمونه", traffic_num: 20000, growth_percent: 900, started_ago_minutes: 900, active: false, category_ids: [4], breakdown: ["سریال"], news: []},
+                {title: "گوشی جدید", traffic_num: 1000, growth_percent: 1500, started_ago_minutes: 1400, active: true, category_ids: [18], breakdown: ["گوشی"], news: []},
             ];
-            const pool = (hours === 24 ? pool24 : pool4)
-                .map((x, i) => ({...x, picture: "", rank: i + 1, relevance_rank: i + 1}));
+            // Sample pool for every country other than Iran
+            // (Worldwide returns early above); traffic is scaled
+            // per geo so switching country visibly changes the
+            // list in the demo.
+            const samplePool4 = [
+                {title: "weather today", traffic_num: 50000, growth_percent: 300, started_ago_minutes: 40, active: true, category_ids: [20], breakdown: ["weather forecast"], news: [{title: "Sample news", url: "https://example.com", source: "Sample"}]},
+                {title: "football", traffic_num: 20000, growth_percent: 800, started_ago_minutes: 90, active: true, category_ids: [17], breakdown: ["football results"], news: []},
+                {title: "gold price", traffic_num: 10000, growth_percent: 500, started_ago_minutes: 150, active: true, category_ids: [3], breakdown: ["gold price today"], news: []},
+                {title: "exchange rate", traffic_num: 5000, growth_percent: 250, started_ago_minutes: 200, active: false, category_ids: [3], breakdown: ["currency exchange"], news: []},
+            ];
+            const samplePool24 = [...samplePool4,
+                {title: "new movie", traffic_num: 100000, growth_percent: 1200, started_ago_minutes: 800, active: false, category_ids: [4], breakdown: ["movie trailer"], news: []},
+                {title: "new phone", traffic_num: 2000, growth_percent: 1500, started_ago_minutes: 1300, active: true, category_ids: [18], breakdown: ["phone release"], news: []},
+            ];
+            const hash = (str) => {
+                let h = 2166136261;
+                for (const ch of String(str)) {
+                    h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+                }
+                return Math.abs(h);
+            };
+            const basePool = geo === "IR"
+                ? (hours === 24 ? iranPool24 : iranPool4)
+                : (hours === 24 ? samplePool24 : samplePool4);
+            const pool = basePool.map((x, i) => {
+                const scaled = Math.max(100, Math.round(x.traffic_num
+                    * (0.6 + (hash(`${geo}|${x.title}`) % 120) / 100)));
+                return {...x, traffic_num: scaled,
+                    traffic: scaled >= 1000
+                        ? `${Math.round(scaled / 1000)}K+` : `${scaled}+`,
+                    picture: "", rank: i + 1, relevance_rank: i + 1};
+            });
             let items = pool.filter((x) =>
                 (!activeOnly || x.active) &&
                 (!category || x.category_ids.includes(category)));
@@ -8531,11 +8686,12 @@ export async function mockRequest(method, endpoint, body) {
             const category_counts = {};
             pool.forEach((x) => x.category_ids.forEach((id) => {
                 category_counts[id] = (category_counts[id] || 0) + 1; }));
-            return {geo: "IR", cached: false, fetched_at: new Date().toISOString(),
+            return {geo, cached: false, fetched_at: new Date().toISOString(),
                 error: null, window_hours: hours, active_only: activeOnly,
                 category, sort, category_supported: true, category_counts,
                 total: items.length, pool_total: pool.length,
-                source: `google-trends-realtime-${hours}h+rss`, items};
+                source: `google-trends-realtime-${hours}h+rss`,
+                items};
         }
         if (method === "GET" && parts[1] === "matomo") {
             requirePermission("analytics:read");
