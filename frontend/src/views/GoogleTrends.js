@@ -491,12 +491,15 @@ export default function GoogleTrends() {
                 e.preventDefault();
                 if (query.trim()) { pick(query.trim()); setQuery(""); }
             }}>
-                <span aria-hidden="true">⌕</span>
                 <input value={query} onChange={(e) => setQuery(e.target.value)}
                        placeholder={t("trends.searchPlaceholder")} aria-label={t("trends.search")} />
-                <button type="submit">{t("trends.explore")}</button>
+                <button type="submit" aria-label={t("trends.explore")} title={t("trends.explore")}>⌕</button>
             </form>
         </header>
+        <nav className="gt-tabs" aria-label={t("trends.title").replace("{country}", countryName)}>
+            <a href="#gt-trending">{t("trends.now")}</a>
+            <a href="#gt-explore">{t("trends.explore")}</a>
+        </nav>
 
         <div className="gt-filters" role="group" aria-label={t("trendsFilter.windowLabel")}>
             <CountrySelector geo={geo} countries={countries}
@@ -547,7 +550,7 @@ export default function GoogleTrends() {
             <span className="gt-export-note">{exportNote || t("trendsFilter.exportNote")}</span>
         </div>
 
-        <section className="gt-card gt-explore">
+        <section className="gt-card gt-explore" id="gt-explore">
             <div className="gt-card-head">
                 <h2>{t("trends.interest")}</h2>
                 <span className="gt-legend">{flagEmoji(geo)} {countryName}</span>
@@ -556,7 +559,7 @@ export default function GoogleTrends() {
                 <span className="gt-filter-label">{t("trends.compare")}</span>
                 {keywords.map((kw, i) => (
                     <span key={kw} className="gt-term-chip"
-                        style={{borderColor: TREND_COLORS[i % TREND_COLORS.length]}}>
+                        style={{borderBottomColor: TREND_COLORS[i % TREND_COLORS.length]}}>
                         <i style={{background: TREND_COLORS[i % TREND_COLORS.length]}} />
                         <span>{kw}</span>
                         <button type="button" onClick={() => removeTerm(kw)}
@@ -641,7 +644,7 @@ export default function GoogleTrends() {
             </section>
         </div>
 
-        <section className="gt-card">
+        <section className="gt-card gt-trending" id="gt-trending">
             <div className="gt-card-head"><h2>{t("trends.now")}</h2>
                 <span className="gt-results">{t("trendsFilter.results")
                     .replace("{count}", fmt(items.length))}</span>
@@ -651,7 +654,8 @@ export default function GoogleTrends() {
                 <p className="gt-note gt-warn">
                     {t("trends.worldwideTrendingUnsupported")}</p>}
             {!trendingUnsupported && (<div className="gt-table-head"><span>{t("trends.colTrend")}</span>
-                <span>{t("trends.colVolume")}</span><span>{t("trends.colChart")}</span></div>)}
+                <span>{t("trends.colVolume")}</span><span>{t("trends.colStarted")}</span>
+                <span>{t("trends.colBreakdown")}</span><span>{t("trends.colChart")}</span></div>)}
             {!trendingUnsupported && loading &&
                 <p className="gt-note">{t("trends.loading")}</p>}
             {!trendingUnsupported && !loading && data?.error && !items.length &&
@@ -662,8 +666,6 @@ export default function GoogleTrends() {
                 {items.slice(0, visible).map((x) => (<li key={`${x.rank}-${x.title}`}
                     className={keyword === x.title ? "selected" : ""}>
                     <button type="button" className="gt-row" onClick={() => pick(x.title)}>
-                        <span className="gt-rank">{fmt(x.rank)}</span>
-                        <TrendImage picture={x.picture} />
                         <span className="gt-main"><strong>{x.title}</strong>
                             {(x.started_ago_minutes != null || x.active != null ||
                               x.growth_percent != null) && (
@@ -685,7 +687,24 @@ export default function GoogleTrends() {
                             {(x.news || []).slice(0, 1).map((n, i) => (
                                 <small key={i}>{n.title}{n.source ? ` — ${n.source}` : ""}</small>))}
                         </span>
-                        <span className="gt-volume">{x.traffic}</span>
+                        <span className="gt-volume"><strong>{x.traffic}</strong>
+                            {x.growth_percent != null && <small>↑ {fmt(x.growth_percent)}٪</small>}</span>
+                        <span className="gt-started">
+                            {x.started_ago_minutes != null && <strong>{
+                                x.started_ago_minutes < 60
+                                    ? t("trends.startedMinutesAgo").replace("{count}", fmt(x.started_ago_minutes))
+                                    : t("trends.startedHoursAgo").replace("{count}",
+                                        fmt(Math.max(1, Math.round(x.started_ago_minutes / 60))))}</strong>}
+                            {x.active != null && <small className={x.active ? "gt-active" : "gt-lasting"}>
+                                {t(x.active ? "trends.active" : "trends.lasting")}</small>}
+                        </span>
+                        <span className="gt-breakdown">
+                            <TrendImage picture={x.picture} />
+                            {(x.news || []).slice(0, 2).map((n, i) => (
+                                <span key={i} className="gt-break-chip">{n.title}</span>))}
+                            {(x.news || []).length > 2 && (
+                                <span className="gt-break-more">+{fmt(x.news.length - 2)}</span>)}
+                        </span>
                         <span className="gt-spark" aria-hidden="true">
                             <svg viewBox="0 0 120 36" preserveAspectRatio="none">
                                 <path d={`M0,${34 - (x.traffic_num / max) * 8} L30,${30 - (x.traffic_num / max) * 14} L60,${32 - (x.traffic_num / max) * 20} L90,${24 - (x.traffic_num / max) * 16} L120,${30 - (x.traffic_num / max) * 26}`} />
