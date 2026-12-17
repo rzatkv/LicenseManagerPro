@@ -87,6 +87,27 @@ const handleResponse = async (response, endpoint) => {
 // body (JSON.stringify(undefined) is undefined, so a missing body sends
 // nothing, as before). Errors are logged as `${METHOD} ${endpoint}
 // failed:` and rethrown in both modes.
+// In-flight counter for the branded data loader
+// (components/LoadingExperience.js): every API call broadcasts the
+// running count; the loader shows its top bar only when a request
+// is still running after 350ms, so fast polls never flash it.
+let inFlightCount = 0;
+const broadcastInFlight = () => {
+    try {
+        window.dispatchEvent(new CustomEvent("lmp:api-loading", {detail: {count: inFlightCount}}));
+    } catch (e) { /* non-browser context */ }
+};
+const withLoading = async (fn) => {
+    inFlightCount += 1;
+    broadcastInFlight();
+    try {
+        return await fn();
+    } finally {
+        inFlightCount = Math.max(0, inFlightCount - 1);
+        broadcastInFlight();
+    }
+};
+
 async function request(method, endpoint, body) {
     if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
         try {
@@ -118,7 +139,7 @@ async function request(method, endpoint, body) {
  * @param {string} endpoint
  * @returns {Promise<any>}
  */
-export const get = (endpoint) => request("GET", endpoint);
+export const get = (endpoint) => withLoading(() => request("GET", endpoint));
 
 /**
  * Send a POST request to the API
@@ -126,7 +147,7 @@ export const get = (endpoint) => request("GET", endpoint);
  * @param {object} body
  * @returns {Promise<any>}
  */
-export const post = (endpoint, body) => request("POST", endpoint, body);
+export const post = (endpoint, body) => withLoading(() => request("POST", endpoint, body));
 
 /**
  * Send a PUT request to the API
@@ -134,7 +155,7 @@ export const post = (endpoint, body) => request("POST", endpoint, body);
  * @param {object} body
  * @returns {Promise<any>}
  */
-export const put = (endpoint, body) => request("PUT", endpoint, body);
+export const put = (endpoint, body) => withLoading(() => request("PUT", endpoint, body));
 
 /**
  * Send a PATCH request to the API (partial update, e.g. the Jibit
@@ -143,14 +164,14 @@ export const put = (endpoint, body) => request("PUT", endpoint, body);
  * @param {object} body
  * @returns {Promise<any>}
  */
-export const patch = (endpoint, body) => request("PATCH", endpoint, body);
+export const patch = (endpoint, body) => withLoading(() => request("PATCH", endpoint, body));
 
 /**
  * Send a DELETE request to the API
  * @param {string} endpoint
  * @returns {Promise<any>}
  */
-export const del = (endpoint) => request("DELETE", endpoint);
+export const del = (endpoint) => withLoading(() => request("DELETE", endpoint));
 
 /**
  * DELETE with a JSON body (e.g. DELETE /database/{db}/tables/{t}/rows
@@ -159,7 +180,7 @@ export const del = (endpoint) => request("DELETE", endpoint);
  * @param {object} body
  * @returns {Promise<any>}
  */
-export const delBody = (endpoint, body) => request("DELETE", endpoint, body);
+export const delBody = (endpoint, body) => withLoading(() => request("DELETE", endpoint, body));
 
 /**
  * Authenticated binary GET (Trends picture proxy): an <img> cannot
@@ -168,7 +189,7 @@ export const delBody = (endpoint, body) => request("DELETE", endpoint, body);
  * (blob: is allowed by img-src). Demo has no proxy: returns null so
  * the caller renders its placeholder instead of a broken image.
  */
-export const getBlob = async (endpoint) => {
+const getBlobInner = async (endpoint) => {
     if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") return null;
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         headers: {...authHeaders()},
@@ -188,7 +209,7 @@ export const getBlob = async (endpoint) => {
  * @param {FormData} formData
  * @returns {Promise<any>}
  */
-export const postForm = async (endpoint, formData) => {
+const postFormInner = async (endpoint, formData) => {
     if (DEMO_MODE) throw new Error("File upload is not available in demo mode");
     try {
         const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -213,7 +234,7 @@ export const postForm = async (endpoint, formData) => {
  * @param {{skip?: number, limit?: number}} opts
  * @returns {Promise<{items: any[], total: number}>}
  */
-export const getList = async (path, {skip = 0, limit = 10} = {}) => {
+const getListInner = async (path, {skip = 0, limit = 10} = {}) => {
     const sep = path.includes("?") ? "&" : "?";
     const url = `${path}${sep}skip=${skip}&limit=${limit}`;
     if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
@@ -246,3 +267,7 @@ export const getList = async (path, {skip = 0, limit = 10} = {}) => {
         throw error;
     }
 };
+
+export const getBlob = (endpoint) => withLoading(() => getBlobInner(endpoint));
+export const postForm = (endpoint, formData) => withLoading(() => postFormInner(endpoint, formData));
+export const getList = (path, opts) => withLoading(() => getListInner(path, opts));

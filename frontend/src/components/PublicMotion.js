@@ -85,6 +85,9 @@ export default function PublicMotion() {
 export function PublicSkeleton({count = 3, label}) {
     return (
         <div className="pm-skeleton-grid" role="status" aria-label={label || undefined}>
+            <div className="skeleton-dots" style={{gridColumn: "1 / -1"}}>
+                <span className="lmp-loading-dots" aria-hidden="true"><i /><i /><i /></span>
+            </div>
             {Array.from({length: count}, (_, i) => (
                 <div className="pm-skeleton" key={i} aria-hidden="true">
                     <span className="pm-skeleton-cover" />

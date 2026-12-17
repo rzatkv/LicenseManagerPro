@@ -517,6 +517,170 @@ pre::-webkit-scrollbar-track { background: transparent; }
 .skeleton-card { padding: 16px; margin: 12px 0; }
 .skeleton-table-row { height: 44px; margin: 8px 0; }
 
+/* ---- Branded loading experience (2026-12-17) -------------------------
+   Boot splash (static HTML in app/layout.js, visible before any JS),
+   route/data loader (components/LoadingExperience.js) and the
+   loading.js page loader. Brand colours: آقای WHMCS red, SimPart
+   magenta, trust teal. Transform/opacity only; fully still under
+   prefers-reduced-motion. */
+.lmp-boot {
+    position: fixed; inset: 0; z-index: 3000;
+    display: grid; place-items: center;
+    background:
+        radial-gradient(46vw 46vw at 12% -10%, rgba(217,4,41,.20), transparent 68%),
+        radial-gradient(42vw 42vw at 88% 18%, rgba(236,0,140,.18), transparent 68%),
+        radial-gradient(40vw 40vw at 50% 112%, rgba(20,184,166,.18), transparent 68%),
+        var(--bg);
+    transition: opacity .45s ease, visibility .45s ease;
+    font-family: 'Vazirmatn', 'Poppins', system-ui, Tahoma, sans-serif;
+}
+.lmp-boot--hide { opacity: 0; visibility: hidden; pointer-events: none; }
+.lmp-boot-card {
+    display: grid; justify-items: center; gap: 18px;
+    padding: 38px 46px 32px; border-radius: 28px;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    animation: lmp-boot-in .55s cubic-bezier(.22,.8,.3,1) both;
+}
+@keyframes lmp-boot-in {
+    from { opacity: 0; transform: translateY(16px) scale(.97); }
+    to { opacity: 1; transform: none; }
+}
+.lmp-boot-orbit {
+    position: relative; width: 112px; height: 112px;
+    display: grid; place-items: center;
+}
+.lmp-boot-ring {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, #d90429, #ec008c 38%, #7c3aed 62%, #14b8a6 85%, #d90429);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+    animation: lmp-spin 1.5s linear infinite;
+}
+.lmp-boot-logo {
+    width: 76px; height: 76px; border-radius: 22px; overflow: hidden;
+    display: grid; place-items: center;
+    box-shadow: 0 14px 34px rgba(217,4,41,.28);
+    animation: lmp-boot-pulse 1.8s ease-in-out infinite;
+}
+.lmp-boot-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@keyframes lmp-boot-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.055); }
+}
+.lmp-boot-sat {
+    position: absolute; width: 11px; height: 11px; border-radius: 50%;
+    top: 50%; left: 50%; margin: -5.5px;
+}
+.lmp-boot-sat--a { background: #d90429; animation: lmp-orbit 2.6s linear infinite; }
+.lmp-boot-sat--b { background: #ec008c; animation: lmp-orbit 2.6s linear infinite; animation-delay: -.87s; }
+.lmp-boot-sat--c { background: #14b8a6; animation: lmp-orbit 2.6s linear infinite; animation-delay: -1.73s; }
+@keyframes lmp-orbit {
+    from { transform: rotate(0deg) translateX(56px) scale(1); }
+    50% { transform: rotate(180deg) translateX(56px) scale(.65); }
+    to { transform: rotate(360deg) translateX(56px) scale(1); }
+}
+@keyframes lmp-spin { to { transform: rotate(360deg); } }
+.lmp-boot-name {
+    font-size: 19px; font-weight: 800; color: var(--text); text-align: center;
+}
+.lmp-boot-text { font-size: 14px; color: var(--muted); text-align: center; margin-top: -10px; }
+.lmp-boot-track {
+    width: 190px; height: 6px; border-radius: 999px; overflow: hidden;
+    background: var(--surface-2);
+}
+.lmp-boot-track-fill {
+    display: block; height: 100%; width: 42%; border-radius: 999px;
+    background: linear-gradient(90deg, #d90429, #ec008c 55%, #14b8a6);
+    animation: lmp-boot-slide 1.25s ease-in-out infinite;
+}
+@keyframes lmp-boot-slide {
+    0% { transform: translateX(-70%); }
+    100% { transform: translateX(175%); }
+}
+[dir="rtl"] .lmp-boot-track-fill { animation-name: lmp-boot-slide-rtl; }
+@keyframes lmp-boot-slide-rtl {
+    0% { transform: translateX(175%); }
+    100% { transform: translateX(-70%); }
+}
+
+/* Route / data loader: top progress bar + floating pill. */
+.lmp-loader { position: fixed; inset: 0; z-index: 2900; pointer-events: none; }
+.lmp-loader-bar {
+    position: absolute; top: 0; inset-inline: 0; height: 4px;
+    background: rgba(15,42,84,.08); overflow: hidden;
+}
+.lmp-loader-bar-fill {
+    display: block; height: 100%; width: 38%; border-radius: 999px;
+    background: linear-gradient(90deg, #d90429, #ec008c 55%, #14b8a6);
+    box-shadow: 0 0 12px rgba(236,0,140,.55);
+    animation: lmp-boot-slide 1.1s ease-in-out infinite;
+}
+[dir="rtl"] .lmp-loader-bar-fill { animation-name: lmp-boot-slide-rtl; }
+.lmp-loader--done .lmp-loader-bar-fill {
+    width: 100%; animation: none; transition: width .3s ease;
+}
+.lmp-loader-pill {
+    position: absolute; bottom: 26px; inset-inline: 0; margin-inline: auto;
+    width: fit-content; max-width: calc(100vw - 32px);
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 16px 9px 12px; border-radius: 999px;
+    background: var(--glass-menu); border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-lg); color: var(--text);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    font-size: 13.5px; font-weight: 600;
+    animation: lmp-pill-in .32s cubic-bezier(.22,.8,.3,1) both;
+}
+[dir="rtl"] .lmp-loader-pill { padding: 9px 12px 9px 16px; }
+@keyframes lmp-pill-in {
+    from { opacity: 0; transform: translateY(14px) scale(.96); }
+    to { opacity: 1; transform: none; }
+}
+.lmp-loader-ring {
+    position: relative; width: 30px; height: 30px; flex: none;
+    display: grid; place-items: center;
+}
+.lmp-loader-ring::before {
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, #d90429, #ec008c 40%, #14b8a6 85%, #d90429);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+    animation: lmp-spin 1.1s linear infinite;
+}
+.lmp-loader-ring img { width: 19px; height: 19px; border-radius: 6px; object-fit: cover; }
+
+/* Bouncing brand dots (skeletons, page loader, pill). */
+.lmp-loading-dots { display: inline-flex; gap: 5px; align-items: center; }
+.lmp-loading-dots i {
+    width: 7px; height: 7px; border-radius: 50%; display: block;
+    animation: lmp-dot-bounce 1s ease-in-out infinite;
+}
+.lmp-loading-dots i:nth-child(1) { background: #d90429; }
+.lmp-loading-dots i:nth-child(2) { background: #ec008c; animation-delay: .15s; }
+.lmp-loading-dots i:nth-child(3) { background: #14b8a6; animation-delay: .3s; }
+@keyframes lmp-dot-bounce {
+    0%, 100% { transform: translateY(0); opacity: .55; }
+    45% { transform: translateY(-5px); opacity: 1; }
+}
+.skeleton-dots { display: flex; justify-content: center; padding: 4px 0 8px; }
+
+/* loading.js route-segment loader. */
+.lmp-page-loader {
+    min-height: 52vh; display: grid; place-items: center;
+    align-content: center; gap: 20px; padding: 48px 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lmp-boot-card, .lmp-boot-ring, .lmp-boot-logo, .lmp-boot-sat,
+    .lmp-boot-track-fill, .lmp-loader-bar-fill, .lmp-loader-pill,
+    .lmp-loader-ring::before, .lmp-loading-dots i {
+        animation: none !important;
+    }
+    .lmp-boot { transition: none; }
+    .lmp-boot-track-fill, .lmp-loader-bar-fill { width: 100%; }
+}
+
 /* Toasts */
 .toast-container {
     position: fixed;

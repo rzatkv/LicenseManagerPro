@@ -38,7 +38,7 @@ const CSP =
 
 export default function RootLayout({children}) {
     return (
-        <html lang="en" dir="ltr">
+        <html lang="en" dir="ltr" suppressHydrationWarning>
             <head>
                 <meta charSet="utf-8" />
                 <title>License Manager Pro</title>
@@ -66,6 +66,54 @@ export default function RootLayout({children}) {
             </head>
             <body>
                 <noscript>You need to enable JavaScript to run this app.</noscript>
+                {/* Boot splash (2026-12-17): painted with the first
+                    HTML, before the JS bundle arrives, so a slow load
+                    never looks like a frozen blank page. The inline
+                    script localizes it (stored language + cached
+                    branding) pre-paint; Providers fades it out after
+                    mount via hideBootSplash(). */}
+                <div id="lmp-boot" className="lmp-boot" role="status" aria-label="Loading">
+                    <div className="lmp-boot-card">
+                        <span className="lmp-boot-orbit" aria-hidden="true">
+                            <span className="lmp-boot-ring" />
+                            <span className="lmp-boot-logo">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img id="lmp-boot-logo" src={`${BASE_PATH}/logo.svg`} alt="" suppressHydrationWarning />
+                            </span>
+                            <i className="lmp-boot-sat lmp-boot-sat--a" />
+                            <i className="lmp-boot-sat lmp-boot-sat--b" />
+                            <i className="lmp-boot-sat lmp-boot-sat--c" />
+                        </span>
+                        <div className="lmp-boot-name" id="lmp-boot-name" suppressHydrationWarning>LicenseManagerPro</div>
+                        <div className="lmp-boot-text" id="lmp-boot-text" suppressHydrationWarning>Loading…</div>
+                        <span className="lmp-boot-track" aria-hidden="true">
+                            <span className="lmp-boot-track-fill" />
+                        </span>
+                    </div>
+                </div>
+                <script
+                    dangerouslySetInnerHTML={{
+                        __html:
+                            "(function(){try{" +
+                            "var lang=localStorage.getItem('lmp-lang')||(navigator.language||'en').slice(0,2).toLowerCase();" +
+                            "var fa=lang==='fa';" +
+                            "document.documentElement.lang=fa?'fa':'en';" +
+                            "document.documentElement.dir=fa?'rtl':'ltr';" +
+                            "var cache=null;try{cache=JSON.parse(localStorage.getItem('lmp-branding')||'null');}catch(e){}" +
+                            "var clean=function(v){return v&&String(v).trim()?String(v).trim():'';};" +
+                            "var name=fa?'لایسنس منیجر پرو':'LicenseManagerPro';" +
+                            "if(cache){var legacy=clean(cache.siteName);var custom=legacy&&legacy!=='License Manager Pro'?legacy:'';" +
+                            "name=(fa?clean(cache.siteNameFa):clean(cache.siteNameEn))||custom||name;" +
+                            "var mode=document.documentElement.dataset.theme;" +
+                            "var logo=clean(mode==='dark'?cache.logoUrlDark:cache.logoUrlLight)||clean(mode==='dark'?cache.logoUrlLight:cache.logoUrlDark)||clean(cache.logoUrl);" +
+                            "if(logo){var img=document.getElementById('lmp-boot-logo');" +
+                            "if(img&&!/^(https?:|data:|blob:|\\/\\/)/i.test(logo)&&logo.charAt(0)!=='/')logo='" + BASE_PATH + "/'+logo.replace(/^\\.\\//,'');" +
+                            "if(img)img.src=logo;}}" +
+                            "var n=document.getElementById('lmp-boot-name');if(n)n.textContent=name;" +
+                            "var t=document.getElementById('lmp-boot-text');if(t)t.textContent=fa?'در حال بارگذاری…':'Loading…';" +
+                            "}catch(e){}})();",
+                    }}
+                />
                 <Providers>{children}</Providers>
             </body>
         </html>

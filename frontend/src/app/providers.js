@@ -20,11 +20,15 @@ import {ToastProvider} from "../components/Toast";
 import {LanguageProvider} from "../i18n";
 import {ThemeProvider} from "../theme";
 import {CalendarSystemProvider} from "../calendarSystem";
+import LoadingExperience, {hideBootSplash} from "../components/LoadingExperience";
 
 export default function Providers({children}) {
     const [mounted, setMounted] = useState(false);
     useEffect(() => {
         setMounted(true);
+        // The static boot splash (app/layout.js) covered the load
+        // until now — fade it out over the mounted app.
+        hideBootSplash();
     }, []);
     // v2.3: NEVER register the service worker. The old CRA worker kept
     // the previous bundle controlling the page across revisits, so
@@ -47,6 +51,7 @@ export default function Providers({children}) {
                 <LanguageProvider>
                     <ToastProvider>
                         {mounted ? children : <div className="app-boot" aria-hidden="true" />}
+                        {mounted && <LoadingExperience />}
                     </ToastProvider>
                 </LanguageProvider>
             </CalendarSystemProvider>
