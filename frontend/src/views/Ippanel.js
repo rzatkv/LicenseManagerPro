@@ -15,7 +15,7 @@ import DatePicker from "../components/DatePicker";
 import {useCalendarSystem} from "../calendarSystem";
 import {formatDateTimeInSystem, formatCurrency} from "../utils/format";
 import {
-    Send, Inbox, FileText, BookOpen, Hash, Users, Ticket,
+    Send, Inbox, FileText, BookOpen, Hash, Users, Ticket, ContactRound, FolderLock,
     Package, MessageSquare, ChevronDown, Paperclip, Download,
 } from "lucide-react";
 import "../styles/Ippanel.css";
@@ -2732,10 +2732,10 @@ const SECTIONS = [
     {id: "reports", icon: <FileText size={16} />},
     {id: "inbox", icon: <Inbox size={16} />},
     {id: "patterns", icon: <BookOpen size={16} />},
-    {id: "phonebook", icon: <BookOpen size={16} />},
+    {id: "phonebook", icon: <ContactRound size={16} />},
     {id: "numbers", icon: <Hash size={16} />},
     {id: "users", icon: <Users size={16} />},
-    {id: "documents", labelKey: "ippanel.documents", icon: <FileText size={16} />},
+    {id: "documents", labelKey: "ippanel.documents", icon: <FolderLock size={16} />},
     {id: "tickets", icon: <Ticket size={16} />},
     {id: "packages", icon: <Package size={16} />},
 ];

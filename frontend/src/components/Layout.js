@@ -16,11 +16,15 @@ import LanguageMenu from "./LanguageMenu";
 import ProfileMenu from "./ProfileMenu";
 import {DEMO_MODE} from "../config";
 import {
-  LayoutDashboard, Package, Users, ShieldCheck, Globe,
-  BookOpen, Settings as SettingsIcon, Info, ScrollText, Ban,
-  Bell, Folder, ChevronDown, MessageSquare, Puzzle, CalendarDays,
-  ChevronsLeft, ChevronsRight, Shield, Network as NetworkIcon, Database as DatabaseIcon, Terminal as TerminalIcon,
-  Gauge, Activity, ShieldAlert, Clock, FolderUp, LockKeyhole, SearchCheck, UserCheck, LifeBuoy, Building2, ReceiptText, Wallet, BarChart3, ClipboardList, Newspaper,
+  LayoutDashboard, Package, Users, Settings as SettingsIcon,
+  Info, Ban, BellRing, ChevronDown, Puzzle, CalendarDays,
+  ChevronsLeft, ChevronsRight, ShieldAlert, MessageSquareText, Fingerprint,
+  Boxes, Layers3, ClipboardList, LibraryBig, Newspaper, FileLock2, Scale,
+  KeyRound, ShieldUser, Blocks, Braces, Radar, ChartNoAxesCombined, ScanEye,
+  ChartPie, Flame, Landmark, ReceiptText, FileChartColumn, WalletCards,
+  UserCog, ContactRound, Headset, Ticket, Building2, Gauge, MonitorCog,
+  BrickWall, Waypoints, DatabaseZap, SquareTerminal, Clock3, FolderSync,
+  BadgeCheck, History,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -28,44 +32,52 @@ import "./Layout.css";
    hand-rolled inline SVGs these replace drew the same shapes. */
 const ICONS = {
   dashboard: <LayoutDashboard size={18} />,
+  notifications: <BellRing size={18} />,
+  productsGroup: <Boxes size={18} />,
   products: <Package size={18} />,
+  groups: <Layers3 size={18} />,
+  orders: <ClipboardList size={18} />,
+  magazineGroup: <LibraryBig size={18} />,
+  magazine: <Newspaper size={18} />,
+  privacy: <FileLock2 size={18} />,
+  terms: <Scale size={18} />,
+  access: <KeyRound size={18} />,
   users: <Users size={18} />,
-  customers: <UserCheck size={18} />,
-  roles: <ShieldCheck size={18} />,
-  languages: <Globe size={18} />,
-  docs: <BookOpen size={18} />,
-  settings: <SettingsIcon size={18} />,
-  about: <Info size={18} />,
-  audit: <ScrollText size={18} />,
+  roles: <ShieldUser size={18} />,
   blacklist: <Ban size={18} />,
-  notifications: <Bell size={18} />,
-  groups: <Folder size={18} />,
-  ippanel: <MessageSquare size={18} />,
-  jibit: <SearchCheck size={18} />,
+  resources: <Blocks size={18} />,
+  docs: <Braces size={18} />,
+  seo: <Radar size={18} />,
+  analytics: <ChartNoAxesCombined size={18} />,
+  clarity: <ScanEye size={18} />,
+  matomo: <ChartPie size={18} />,
+  trends: <Flame size={18} />,
   addons: <Puzzle size={18} />,
   calendarEvents: <CalendarDays size={18} />,
-  firewall: <Shield size={18} />,
-  network: <NetworkIcon size={18} />,
-  database: <DatabaseIcon size={18} />,
-  terminal: <TerminalIcon size={18} />,
-  monitor: <Activity size={18} />,
-  waf: <ShieldAlert size={18} />,
-  cron: <Clock size={18} />,
-  ftp: <FolderUp size={18} />,
-  ssl: <LockKeyhole size={18} />,
-  control: <Gauge size={18} />,
-  tickets: <LifeBuoy size={18} />,
-  departments: <Building2 size={18} />,
-  orders: <ClipboardList size={18} />,
+  ippanel: <MessageSquareText size={18} />,
+  jibit: <Fingerprint size={18} />,
+  finance: <Landmark size={18} />,
   invoices: <ReceiptText size={18} />,
-  transactions: <Wallet size={18} />,
-  reports: <BarChart3 size={18} />,
-  magazine: <Newspaper size={18} />,
-  analytics: <BarChart3 size={18} />,
-  seo: <SearchCheck size={18} />,
-  userManagement: <Users size={18} />,
-  privacy: <ShieldCheck size={18} />,
-  terms: <ScrollText size={18} />,
+  reports: <FileChartColumn size={18} />,
+  transactions: <WalletCards size={18} />,
+  userManagement: <UserCog size={18} />,
+  customers: <ContactRound size={18} />,
+  support: <Headset size={18} />,
+  tickets: <Ticket size={18} />,
+  departments: <Building2 size={18} />,
+  control: <Gauge size={18} />,
+  monitor: <MonitorCog size={18} />,
+  waf: <ShieldAlert size={18} />,
+  cron: <Clock3 size={18} />,
+  ftp: <FolderSync size={18} />,
+  ssl: <BadgeCheck size={18} />,
+  firewall: <BrickWall size={18} />,
+  network: <Waypoints size={18} />,
+  database: <DatabaseZap size={18} />,
+  terminal: <SquareTerminal size={18} />,
+  settings: <SettingsIcon size={18} />,
+  audit: <History size={18} />,
+  about: <Info size={18} />,
 };
 
 /** Mobile bottom nav (v2.3, ≤1024px only): the five most-used sections.
@@ -311,32 +323,32 @@ function Layout({children}) {
      History is a record of what happened, not a setting. */
   const [openGroups, setOpenGroups] = useState({});
   const GROUPS = [
-    {id: "products", label: t("nav.groupProducts"), icon: ICONS.products, routes: ["/admin/products", "/admin/product-groups", "/admin/orders"], items: [
+    {id: "products", label: t("nav.groupProducts"), icon: ICONS.productsGroup, routes: ["/admin/products", "/admin/product-groups", "/admin/orders"], items: [
       {to: "/admin/products", label: t("nav.products"), icon: ICONS.products, show: true},
       {to: "/admin/product-groups", label: t("nav.productGroups"), icon: ICONS.groups, show: true},
       {to: "/admin/orders", label: t("nav.orders"), icon: ICONS.orders, show: hasPermission("orders:read")},
     ]},
     // Magazine group: magazine + its legal pages (privacy / terms).
     // Customers moved out to the user-management group below Finance.
-    {id: "magazine", label: t("nav.magazine"), icon: ICONS.magazine, routes: ["/admin/magazine", "/admin/magazine/privacy", "/admin/magazine/terms"], items: [
+    {id: "magazine", label: t("nav.magazine"), icon: ICONS.magazineGroup, routes: ["/admin/magazine", "/admin/magazine/privacy", "/admin/magazine/terms"], items: [
       {to: "/admin/magazine", label: t("nav.magazine"), icon: ICONS.magazine, show: hasPermission("magazine:read")},
       {to: "/admin/magazine/privacy", label: t("nav.magazinePrivacy"), icon: ICONS.privacy, show: hasPermission("magazine:read")},
       {to: "/admin/magazine/terms", label: t("nav.magazineTerms"), icon: ICONS.terms, show: hasPermission("magazine:read")},
     ]},
-    {id: "access", label: t("nav.groupAccess"), icon: ICONS.roles, routes: ["/admin/users", "/admin/roles", "/admin/blacklist"], items: [
+    {id: "access", label: t("nav.groupAccess"), icon: ICONS.access, routes: ["/admin/users", "/admin/roles", "/admin/blacklist"], items: [
       {to: "/admin/users", label: t("nav.users"), icon: ICONS.users, show: canManageUsers},
       {to: "/admin/roles", label: t("nav.roles"), icon: ICONS.roles, show: canManageUsers},
       {to: "/admin/blacklist", label: t("nav.blacklist"), icon: ICONS.blacklist, show: canManageUsers},
     ]},
-    {id: "resources", label: t("nav.groupResources"), icon: ICONS.docs, routes: ["/admin/docs"], items: [
+    {id: "resources", label: t("nav.groupResources"), icon: ICONS.resources, routes: ["/admin/docs"], items: [
       {to: "/admin/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
     ]},
     // SEO Center (Reza, 2026-12-16): GA + Clarity + Matomo, above Add-ons.
     {id: "seoCenter", label: t("nav.groupSeoCenter"), icon: ICONS.seo, routes: ["/admin/analytics", "/admin/clarity", "/admin/matomo", "/admin/trends"], items: [
       {to: "/admin/analytics", label: t("nav.analytics"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
-      {to: "/admin/clarity", label: t("nav.clarity"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
-      {to: "/admin/matomo", label: t("nav.matomo"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
-      {to: "/admin/trends", label: t("nav.trends"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
+      {to: "/admin/clarity", label: t("nav.clarity"), icon: ICONS.clarity, show: hasPermission("analytics:read")},
+      {to: "/admin/matomo", label: t("nav.matomo"), icon: ICONS.matomo, show: hasPermission("analytics:read")},
+      {to: "/admin/trends", label: t("nav.trends"), icon: ICONS.trends, show: hasPermission("analytics:read")},
     ]},
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
@@ -347,7 +359,7 @@ function Layout({children}) {
       {to: "/admin/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
     ]},
     // Finance (2026-12-15): orders/invoices/transactions/reports.
-    {id: "finance", label: t("nav.groupFinance"), icon: ICONS.invoices, routes: ["/admin/invoices", "/admin/financial-reports", "/admin/transactions"], items: [
+    {id: "finance", label: t("nav.groupFinance"), icon: ICONS.finance, routes: ["/admin/invoices", "/admin/financial-reports", "/admin/transactions"], items: [
       {to: "/admin/invoices", label: t("nav.invoices"), icon: ICONS.invoices, show: hasPermission("invoices:read")},
       {to: "/admin/financial-reports", label: t("nav.financialReports"), icon: ICONS.reports, show: hasPermission("reports:read")},
       {to: "/admin/transactions", label: t("nav.transactions"), icon: ICONS.transactions, show: hasPermission("finance:read")},
@@ -359,7 +371,7 @@ function Layout({children}) {
     ]},
     // Support (tickets round, 2026-12-15): tickets + departments,
     // permission-gated (default none; the main admin grants per role).
-    {id: "support", label: t("nav.groupSupport"), icon: ICONS.tickets, routes: ["/admin/tickets", "/admin/departments"], items: [
+    {id: "support", label: t("nav.groupSupport"), icon: ICONS.support, routes: ["/admin/tickets", "/admin/departments"], items: [
       {to: "/admin/tickets", label: t("nav.tickets"), icon: ICONS.tickets, show: hasPermission("tickets:read")},
       {to: "/admin/departments", label: t("nav.departments"), icon: ICONS.departments, show: hasPermission("departments:read") || hasPermission("tickets:read")},
     ]},
