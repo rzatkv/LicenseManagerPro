@@ -13,8 +13,10 @@
 import React, {useState, useEffect, useRef, useCallback} from "react";
 import {
     Search, Headphones, Zap, RefreshCw, ShieldCheck, ChevronLeft, ChevronRight,
-    ChevronDown, ArrowLeft, ArrowRight, Quote, Package, BadgeCheck, Users,
-    Building2, Rocket, TrendingUp, Landmark,
+    ArrowLeft, ArrowRight, Quote, Package, BadgeCheck, Users,
+    Building2, Rocket, TrendingUp, Landmark, KeyRound, LifeBuoy, Wrench,
+    MessageCircleQuestion, Globe2, Download, Puzzle, ArrowRightLeft, Sparkles,
+    Heart, Star, Check, Server, Palette,
 } from "lucide-react";
 import {useLanguage} from "../i18n";
 import {useTheme} from "../theme";
@@ -26,6 +28,7 @@ import ThemeToggle from "../components/ThemeToggle";
 import AnalyticsGate from "../components/AnalyticsGate";
 import PublicMotion, {PublicSkeleton} from "../components/PublicMotion";
 import {pushDataLayer} from "../utils/ga";
+import {normalizeLandingSections} from "../utils/landingContent";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
@@ -35,16 +38,30 @@ import "../styles/Landing.css";
 
 // Hero is a real-time three.js WebGL scene (components/HeroScene),
 // dynamically imported so three.js stays off the initial bundle.
-const SLIDES = [
-    {id: "modules", cta: "#store"},
-    {id: "templates", cta: "#store"},
-    {id: "enterprise", cta: "#solutions"},
-    {id: "websites", cta: "#contact"},
-];
+// Section copy comes from the مجله landing editors (published
+// backend content), falling back to the built-in seed per section.
+const SCENE_INDEX = {modules: 0, templates: 1, enterprise: 2, websites: 3};
+const ICON_MAP = {
+    headphones: Headphones, zap: Zap, refresh: RefreshCw,
+    shield: ShieldCheck, badge: BadgeCheck, users: Users,
+    building: Building2, rocket: Rocket, trending: TrendingUp,
+    landmark: Landmark, key: KeyRound, globe: Globe2,
+    download: Download, puzzle: Puzzle, message: MessageCircleQuestion,
+    package: Package, sparkles: Sparkles, heart: Heart, star: Star,
+    check: Check, server: Server, palette: Palette, wrench: Wrench,
+    "life-buoy": LifeBuoy,
+};
+const iconFor = (name) => ICON_MAP[name] || Sparkles;
 
-const TRUST_ICONS = [Headphones, Zap, RefreshCw, ShieldCheck];
-const SOLUTION_ICONS = [Zap, BadgeCheck, Users, Building2];
-const STAGE_ICONS = [Rocket, TrendingUp, Landmark];
+// FAQ answers are rendered open in semantic cards (not hidden behind
+// an accordion), so visitors and crawlers see the full answer text
+// immediately. Search/category controls only narrow the card grid.
+const FAQ_CATEGORY_ICONS = {
+    all: Sparkles, license: KeyRound, support: LifeBuoy, custom: Wrench,
+};
+const FAQ_ITEM_ICONS = [Zap, RefreshCw, Globe2, Puzzle,
+    MessageCircleQuestion, Download, Headphones, ArrowRightLeft,
+    ShieldCheck];
 
 const byNewest = (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""));
 const cheapestPeriod = (product) =>
@@ -106,6 +123,32 @@ function Landing() {
     }, []);
     useEffect(loadCatalog, [loadCatalog]);
 
+    // ---- landing section content (مجله editors): published
+    // backend copy per section/language, seed fallback until then.
+    const [content, setContent] = useState(() =>
+        normalizeLandingSections(null, lang === "en" ? "en" : "fa"));
+    useEffect(() => {
+        let cancelled = false;
+        const contentLang = lang === "en" ? "en" : "fa";
+        setContent(normalizeLandingSections(null, contentLang));
+        get(`/public/magazine/landing/${contentLang}`)
+            .then((data) => {
+                if (!cancelled) {
+                    setContent(normalizeLandingSections(
+                        data?.sections, contentLang));
+                }
+            })
+            .catch(() => { /* seed copy stays */ });
+        return () => { cancelled = true; };
+    }, [lang]);
+    const header = content.header;
+    const slides = (content.slider.slides || [])
+        .filter((item) => item.enabled !== false && item.title);
+    const trustCards = (content.trust.cards || [])
+        .filter((item) => item.enabled !== false && item.title);
+    const faqItems = (content.faq.items || [])
+        .filter((item) => item.enabled !== false && item.question && item.answer);
+
     // ---- magazine (مجله): real latest articles only; live-empty is
     // an honest empty state, demo answers from demoData seed. ----
     const [magArticles, setMagArticles] = useState(null);
@@ -123,20 +166,20 @@ function Landing() {
     // export injects head tags client-side; see utils/magazine). ----
     useEffect(() => applySeo({
         title: displayName,
-        description: siteMetaDescription || t("landing.footerAbout"),
+        description: siteMetaDescription || content.footer.about,
         canonicalPath: "/",
         image: resolvedLogo,
         lang,
         jsonLd: [{
             "@context": "https://schema.org",
             "@type": "FAQPage",
-            mainEntity: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+            mainEntity: faqItems.map((item) => ({
                 "@type": "Question",
-                name: t(`landing.faq${n}Q`),
-                acceptedAnswer: {"@type": "Answer", text: t(`landing.faq${n}A`)},
+                name: item.question,
+                acceptedAnswer: {"@type": "Answer", text: item.answer},
             })),
         }],
-    }), [displayName, siteMetaDescription, resolvedLogo, lang, t]);
+    }), [displayName, siteMetaDescription, resolvedLogo, lang, content, faqItems]);
 
     const products = catalog ? catalog.products : [];
     const currency = catalog ? catalog.currency : "toman";
@@ -177,17 +220,23 @@ function Landing() {
     const [heroPaused, setHeroPaused] = useState(false);
     const heroRef = useRef(null);
     const dragX = useRef(null);
+    const slideCount = Math.max(slides.length, 1);
     const goTo = useCallback((index) => {
-        setSlide(((index % SLIDES.length) + SLIDES.length) % SLIDES.length);
-    }, []);
+        setSlide(((index % slideCount) + slideCount) % slideCount);
+    }, [slideCount]);
+    useEffect(() => {
+        if (slide >= slideCount) setSlide(0);
+    }, [slide, slideCount]);
 
 
     useEffect(() => {
-        if (heroPaused) return undefined;
+        const seconds = Number(content.slider.autoplay_seconds);
+        if (heroPaused || !seconds || slideCount < 2) return undefined;
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
-        const timer = setInterval(() => setSlide((s) => (s + 1) % SLIDES.length), 6000);
+        const timer = setInterval(
+            () => setSlide((s) => (s + 1) % slideCount), seconds * 1000);
         return () => clearInterval(timer);
-    }, [heroPaused, slide]);
+    }, [heroPaused, slide, slideCount, content.slider.autoplay_seconds]);
 
 
     const onDragStart = (event) => { dragX.current = event.clientX; };
@@ -201,7 +250,6 @@ function Landing() {
     };
 
     const [stage, setStage] = useState(0);
-    const [openFaq, setOpenFaq] = useState(1);
     const [faqQuery, setFaqQuery] = useState("");
     const [faqCat, setFaqCat] = useState("all");
     // Year in the UI digits but never grouped (۲۰۲۶, not ۲٬۰۲۶).
@@ -263,34 +311,43 @@ function Landing() {
                             : <span className="cl-logo cl-logo--pending" aria-hidden="true" />}
                         <span className="cl-brand-name">{brandingReady ? displayName : ""}</span>
                     </a>
-                    <label className="cl-search">
-                        <Search size={17} aria-hidden="true" />
-                        <input
-                            type="search"
-                            value={query}
-                            onChange={(e) => onSearch(e.target.value)}
-                            placeholder={t("landing.searchPlaceholder")}
-                            aria-label={t("landing.searchLabel")}
-                        />
-                    </label>
+                    {header.show_search !== false && (
+                        <label className="cl-search">
+                            <Search size={17} aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={query}
+                                onChange={(e) => onSearch(e.target.value)}
+                                placeholder={header.search_placeholder}
+                                aria-label={header.search_label}
+                            />
+                        </label>
+                    )}
                     <div className="cl-header-tools">
                         <ThemeToggle />
                         <LanguageMenu />
                     </div>
-                    <a className="cl-consult" href="#contact">
-                        <span className="cl-consult-icon"><Headphones size={25} strokeWidth={2.25} aria-hidden="true" /></span>
-                        <span>
-                            <strong>{t("landing.consultTitle")}</strong>
-                            <small>{t("landing.consultSub")}</small>
-                        </span>
-                    </a>
+                    {header.show_consult !== false && (
+                        <a className="cl-consult" href={header.consult_href || "#contact"}>
+                            <span className="cl-consult-icon"><Headphones size={25} strokeWidth={2.25} aria-hidden="true" /></span>
+                            <span>
+                                <strong>{header.consult_title}</strong>
+                                <small>{header.consult_sub}</small>
+                            </span>
+                        </a>
+                    )}
                 </div>
                 <nav className="cl-menu">
                     <div className="cl-wrap cl-menu-row">
-                        <a href="#home">{t("landing.navHome")}</a>
-                        <a href="#store">{t("landing.navStore")}</a>
-                        <Link href="/magazine" prefetch={true}>{t("landing.navMagazine")}</Link>
-                        <a href="#faq">{t("landing.navFaq")}</a>
+                        {(header.nav_items || [])
+                            .filter((item) => item.enabled !== false && item.label)
+                            .map((item, i) => item.href === "/magazine" ? (
+                                <Link key={i} href="/magazine" prefetch={true}>
+                                    {item.label}
+                                </Link>
+                            ) : (
+                                <a key={i} href={item.href || "#"}>{item.label}</a>
+                            ))}
                     </div>
                 </nav>
             </header>
@@ -313,15 +370,17 @@ function Landing() {
                 <div className="cl-hero-grid">
                     <div className="cl-hero-text">
                         <div className="cl-hero-slides">
-                            {SLIDES.map((item, i) => (
-                                <div key={item.id}
+                            {slides.map((item, i) => (
+                                <div key={i}
                                      className={`cl-hero-slide${i === slide ? " is-active" : ""}`}
                                      aria-hidden={i !== slide}>
-                                    <h1>{t(`landing.slide${i + 1}Title`)}</h1>
-                                    <p>{t(`landing.slide${i + 1}Desc`)}</p>
-                                    <a className="cl-btn" href={item.cta} tabIndex={i === slide ? 0 : -1}>
-                                        {t(`landing.slide${i + 1}Cta`)} <Arrow size={16} aria-hidden="true" />
-                                    </a>
+                                    <h1>{item.title}</h1>
+                                    <p>{item.description}</p>
+                                    {item.cta_label && (
+                                        <a className="cl-btn" href={item.cta_href || "#store"} tabIndex={i === slide ? 0 : -1}>
+                                            {item.cta_label} <Arrow size={16} aria-hidden="true" />
+                                        </a>
+                                    )}
                                 </div>
                             ))}
                         </div>
@@ -331,9 +390,9 @@ function Landing() {
                                 {rtl ? <ArrowRight size={24} strokeWidth={2.75} /> : <ArrowLeft size={24} strokeWidth={2.75} />}
                             </button>
                             <div className="cl-hero-dots">
-                                {SLIDES.map((item, i) => (
+                                {slides.map((item, i) => (
                                     <button
-                                        key={item.id} type="button"
+                                        key={i} type="button"
                                         className={i === slide ? "is-active" : ""}
                                         aria-label={`${t("landing.heroGoTo")} ${formatAmount(i + 1, lang)}`}
                                         aria-current={i === slide}
@@ -348,7 +407,7 @@ function Landing() {
                         </div>
                     </div>
                     <div className="cl-hero-stage">
-                        <HeroScene slide={slide} rtl={rtl} />
+                        <HeroScene slide={SCENE_INDEX[slides[slide]?.scene] ?? 0} rtl={rtl} />
                     </div>
                 </div>
             </section>
@@ -356,13 +415,16 @@ function Landing() {
             <main className="cl-wrap">
                 {/* ---------- trust boxes ---------- */}
                 <section className="cl-trust">
-                    {TRUST_ICONS.map((Icon, i) => (
-                        <article className="cl-card cl-trust-card" key={i}>
-                            <span className="cl-trust-icon"><Icon size={22} aria-hidden="true" /></span>
-                            <h3>{t(`landing.trust${i + 1}Title`)}</h3>
-                            <p>{t(`landing.trust${i + 1}Desc`)}</p>
-                        </article>
-                    ))}
+                    {trustCards.map((card, i) => {
+                        const Icon = iconFor(card.icon);
+                        return (
+                            <article className="cl-card cl-trust-card" key={i}>
+                                <span className="cl-trust-icon"><Icon size={22} aria-hidden="true" /></span>
+                                <h3>{card.title}</h3>
+                                <p>{card.description}</p>
+                            </article>
+                        );
+                    })}
                 </section>
 
                 {/* ---------- best sellers + special picks ---------- */}
@@ -409,77 +471,111 @@ function Landing() {
 
                 {/* ---------- solutions ---------- */}
                 <section className="cl-section" id="solutions">
-                    {sectionHead(t("landing.solutionsTitle"), t("landing.solutionsSub"))}
+                    {sectionHead(content.solutions.title,
+                                 content.solutions.subtitle)}
                     <div className="cl-grid">
-                        {SOLUTION_ICONS.map((Icon, i) => (
-                            <article className="cl-card" key={i}>
-                                <span className="cl-trust-icon"><Icon size={22} aria-hidden="true" /></span>
-                                <h3>{t(`landing.sol${i + 1}Title`)}</h3>
-                                <p>{t(`landing.sol${i + 1}Desc`)}</p>
-                            </article>
-                        ))}
+                        {(content.solutions.cards || [])
+                            .filter((card) => card.enabled !== false && card.title)
+                            .map((card, i) => {
+                                const Icon = iconFor(card.icon);
+                                return (
+                                    <article className="cl-card" key={i}>
+                                        <span className="cl-trust-icon"><Icon size={22} aria-hidden="true" /></span>
+                                        <h3>{card.title}</h3>
+                                        <p>{card.description}</p>
+                                    </article>
+                                );
+                            })}
                     </div>
                 </section>
 
                 {/* ---------- stage selector ---------- */}
                 <section className="cl-section">
-                    {sectionHead(t("landing.stageTitle"), t("landing.stageSub"))}
-                    <div className="cl-stage">
-                        <div className="cl-stage-tabs" role="tablist">
-                            {STAGE_ICONS.map((Icon, i) => (
-                                <button
-                                    key={i} type="button" role="tab"
-                                    aria-selected={stage === i}
-                                    className={stage === i ? "is-active" : ""}
-                                    onClick={() => setStage(i)}
-                                >
-                                    <Icon size={18} aria-hidden="true" /> {t(`landing.stage${i + 1}Tab`)}
-                                </button>
-                            ))}
-                        </div>
-                        <article className="cl-card cl-stage-panel" key={stage}>
-                            <h3>{t(`landing.stage${stage + 1}Title`)}</h3>
-                            <p>{t(`landing.stage${stage + 1}Desc`)}</p>
-                            <ul>
-                                {[1, 2, 3].map((n) => (
-                                    <li key={n}>
-                                        <BadgeCheck size={16} aria-hidden="true" />
-                                        {t(`landing.stage${stage + 1}Point${n}`)}
-                                    </li>
-                                ))}
-                            </ul>
-                            <a className="cl-btn" href="#contact">
-                                {t("landing.stageCta")} <Arrow size={16} aria-hidden="true" />
-                            </a>
-                        </article>
-                    </div>
+                    {sectionHead(content.stage.title, content.stage.subtitle)}
+                    {(() => {
+                        const stages = (content.stage.stages || [])
+                            .filter((item) => item.enabled !== false && item.title);
+                        if (!stages.length) return null;
+                        const active = stages[Math.min(stage, stages.length - 1)];
+                        return (
+                            <div className="cl-stage">
+                                <div className="cl-stage-tabs" role="tablist">
+                                    {stages.map((item, i) => {
+                                        const Icon = iconFor(item.icon);
+                                        return (
+                                            <button
+                                                key={i} type="button" role="tab"
+                                                aria-selected={stage === i}
+                                                className={stage === i ? "is-active" : ""}
+                                                onClick={() => setStage(i)}
+                                            >
+                                                <Icon size={18} aria-hidden="true" /> {item.tab || item.title}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <article className="cl-card cl-stage-panel" key={stage}>
+                                    <h3>{active.title}</h3>
+                                    <p>{active.description}</p>
+                                    <ul>
+                                        {(active.points || []).filter(Boolean)
+                                            .map((point, i) => (
+                                                <li key={i}>
+                                                    <BadgeCheck size={16} aria-hidden="true" />
+                                                    {point}
+                                                </li>
+                                            ))}
+                                    </ul>
+                                    {content.stage.cta_label && (
+                                        <a className="cl-btn"
+                                           href={content.stage.cta_href || "#contact"}>
+                                            {content.stage.cta_label} <Arrow size={16} aria-hidden="true" />
+                                        </a>
+                                    )}
+                                </article>
+                            </div>
+                        );
+                    })()}
                 </section>
 
                 {/* ---------- quality ---------- */}
                 <section className="cl-section cl-quality">
-                    {sectionHead(t("landing.qualityTitle"), t("landing.qualityDesc"))}
+                    {sectionHead(content.quality.title,
+                                 content.quality.subtitle)}
                     <div className="cl-grid cl-grid--3">
-                        {[1, 2, 3].map((n) => (
-                            <article className="cl-card" key={n}>
-                                <span className="cl-trust-icon"><ShieldCheck size={22} aria-hidden="true" /></span>
-                                <h3>{t(`landing.quality${n}Title`)}</h3>
-                                <p>{t(`landing.quality${n}Desc`)}</p>
-                            </article>
-                        ))}
+                        {(content.quality.cards || [])
+                            .filter((card) => card.enabled !== false && card.title)
+                            .map((card, i) => {
+                                const Icon = iconFor(card.icon);
+                                return (
+                                    <article className="cl-card" key={i}>
+                                        <span className="cl-trust-icon"><Icon size={22} aria-hidden="true" /></span>
+                                        <h3>{card.title}</h3>
+                                        <p>{card.description}</p>
+                                    </article>
+                                );
+                            })}
                     </div>
                 </section>
 
                 {/* ---------- customer voices ---------- */}
                 <section className="cl-section">
-                    {sectionHead(t("landing.voicesTitle"), t("landing.voicesSub"))}
+                    {sectionHead(content.testimonials.title,
+                                 content.testimonials.subtitle)}
                     <div className="cl-grid cl-grid--3">
-                        {[1, 2, 3].map((n) => (
-                            <figure className="cl-card cl-voice" key={n}>
-                                <Quote size={20} aria-hidden="true" />
-                                <blockquote>{t(`landing.voice${n}Text`)}</blockquote>
-                                <figcaption>{t(`landing.voice${n}Role`)}</figcaption>
-                            </figure>
-                        ))}
+                        {(content.testimonials.items || [])
+                            .filter((item) => item.enabled !== false && item.text)
+                            .map((item, i) => (
+                                <figure className="cl-card cl-voice" key={i}>
+                                    <Quote size={20} aria-hidden="true" />
+                                    <blockquote>{item.text}</blockquote>
+                                    <figcaption>
+                                        {item.name
+                                            ? `${item.name} — ${item.role}`
+                                            : item.role}
+                                    </figcaption>
+                                </figure>
+                            ))}
                     </div>
                 </section>
 
@@ -531,63 +627,138 @@ function Landing() {
                     </p>
                 </section>
 
-                {/* ---------- FAQ ---------- */}
-                <section className="cl-section" id="faq">
-                    {sectionHead(t("landing.faqTitle"), t("landing.faqSub"))}
-                    <div className="cl-faq-tools">
-                        <label className="cl-faq-search">
-                            <Search size={17} aria-hidden="true" />
-                            <input type="search" value={faqQuery}
-                                   onChange={(e) => setFaqQuery(e.target.value)}
-                                   placeholder={t("landing.faqSearch")}
-                                   aria-label={t("landing.faqSearch")} />
-                        </label>
-                        <div className="cl-faq-cats" role="tablist">
-                            {[["all", "landing.faqCatAll"], ["license", "landing.faqCatLicense"],
-                              ["support", "landing.faqCatSupport"], ["custom", "landing.faqCatCustom"]]
-                                .map(([id, key]) => (
-                                    <button key={id} type="button" role="tab"
-                                            aria-selected={faqCat === id}
-                                            className={faqCat === id ? "is-active" : ""}
-                                            onClick={() => setFaqCat(id)}>
-                                        {t(key)}
-                                    </button>
-                                ))}
+                {/* ---------- FAQ: open answer cards ---------- */}
+                <section className="cl-section cl-faq-section" id="faq" aria-labelledby="faq-title">
+                    <div className="cl-faq-shell">
+                        <span className="cl-faq-mark" aria-hidden="true">{rtl ? "؟" : "?"}</span>
+                        <span className="cl-faq-bubble cl-faq-bubble--a" aria-hidden="true" />
+                        <span className="cl-faq-bubble cl-faq-bubble--b" aria-hidden="true" />
+                        <span className="cl-faq-bubble cl-faq-bubble--c" aria-hidden="true" />
+
+                        <div className="cl-faq-head">
+                            <span className="cl-faq-eyebrow">
+                                <MessageCircleQuestion size={17} aria-hidden="true" />
+                                {content.faq.eyebrow}
+                            </span>
+                            <h2 id="faq-title">{content.faq.title}</h2>
+                            <p>{content.faq.subtitle}</p>
                         </div>
-                    </div>
-                    <div className="cl-faq">
+
+                        <div className="cl-faq-tools">
+                            <label className="cl-faq-search">
+                                <Search size={19} aria-hidden="true" />
+                                <input type="search" value={faqQuery}
+                                       onChange={(e) => setFaqQuery(e.target.value)}
+                                       placeholder={content.faq.search_placeholder}
+                                       aria-label={content.faq.search_placeholder} />
+                                {faqQuery && (
+                                    <button type="button" className="cl-faq-clear"
+                                            aria-label={t("landing.faqClear")}
+                                            onClick={() => setFaqQuery("")}>×</button>
+                                )}
+                            </label>
+                            <div className="cl-faq-cats" aria-label={content.faq.title}>
+                                {[
+                                    ["all", content.faq.category_all],
+                                    ["license", content.faq.category_license],
+                                    ["support", content.faq.category_support],
+                                    ["custom", content.faq.category_custom],
+                                ].map(([id, label]) => {
+                                    const Icon = FAQ_CATEGORY_ICONS[id];
+                                    const count = id === "all"
+                                        ? faqItems.length
+                                        : faqItems.filter((item) => item.category === id).length;
+                                    return (
+                                        <button key={id} type="button"
+                                                aria-pressed={faqCat === id}
+                                                className={`cl-faq-cat--${id}${faqCat === id ? " is-active" : ""}`}
+                                                onClick={() => setFaqCat(id)}>
+                                            <Icon size={17} aria-hidden="true" />
+                                            <span>{label}</span>
+                                            <bdi>{formatAmount(count, lang)}</bdi>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
                         {(() => {
-                            const cats = {1: "license", 2: "support", 3: "license", 4: "custom",
-                                          5: "custom", 6: "license", 7: "support", 8: "custom", 9: "support"};
                             const fq = faqQuery.trim().toLowerCase();
-                            const items = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) =>
-                                (faqCat === "all" || cats[n] === faqCat) &&
-                                (!fq || `${t(`landing.faq${n}Q`)} ${t(`landing.faq${n}A`)}`
-                                    .toLowerCase().includes(fq)));
-                            if (!items.length) return <p className="cl-state">{t("landing.faqNoResults")}</p>;
-                            return items.map((n) => (
-                                <div className={`cl-faq-item${openFaq === n ? " is-open" : ""}`} key={n}>
-                                    <button type="button" aria-expanded={openFaq === n}
-                                            onClick={() => {
-                                                if (openFaq !== n) {
-                                                    pushDataLayer("faq_open", {
-                                                        faq_id: n, faq_category: cats[n],
-                                                    });
-                                                }
-                                                setOpenFaq(openFaq === n ? 0 : n);
-                                            }}>
-                                        <span className="cl-faq-q">
-                                            <span className="cl-faq-num">{formatAmount(n, lang)}</span>
-                                            {t(`landing.faq${n}Q`)}
-                                        </span>
-                                        <ChevronDown size={19} aria-hidden="true" />
-                                    </button>
-                                    <div className="cl-faq-body">
-                                        <div><p>{t(`landing.faq${n}A`)}</p></div>
-                                    </div>
-                                </div>
-                            ));
+                            const items = faqItems
+                                .map((item, index) => ({...item, index}))
+                                .filter((item) =>
+                                    (faqCat === "all" || item.category === faqCat) &&
+                                    (!fq || `${item.question} ${item.answer}`
+                                        .toLowerCase().includes(fq)));
+                            return (
+                                <>
+                                    <p className="cl-faq-count" aria-live="polite">
+                                        {fmt(t("landing.faqResults"),
+                                             {count: num(items.length, lang)})}
+                                    </p>
+                                    {items.length ? (
+                                        <div className="cl-faq">
+                                            {items.map((item) => {
+                                                const cat = item.category || "license";
+                                                const Icon = FAQ_ITEM_ICONS[
+                                                    item.index % FAQ_ITEM_ICONS.length];
+                                                const categoryLabel = {
+                                                    license: content.faq.category_license,
+                                                    support: content.faq.category_support,
+                                                    custom: content.faq.category_custom,
+                                                }[cat];
+                                                return (
+                                                    <article
+                                                        className={`cl-faq-item cl-faq-item--${cat}`}
+                                                        id={`faq-${item.index + 1}`}
+                                                        key={item.index}>
+                                                        <div className="cl-faq-card-top">
+                                                            <span className="cl-faq-icon">
+                                                                <Icon size={23} aria-hidden="true" />
+                                                            </span>
+                                                            <span className="cl-faq-badge">
+                                                                {categoryLabel}
+                                                            </span>
+                                                            <span className="cl-faq-num" aria-hidden="true">
+                                                                {formatAmount(item.index + 1, lang)}
+                                                            </span>
+                                                        </div>
+                                                        <h3>{item.question}</h3>
+                                                        <p>{item.answer}</p>
+                                                    </article>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <div className="cl-faq-empty">
+                                            <MessageCircleQuestion size={34} aria-hidden="true" />
+                                            <p>{t("landing.faqNoResults")}</p>
+                                            <button type="button"
+                                                    onClick={() => {
+                                                        setFaqQuery("");
+                                                        setFaqCat("all");
+                                                    }}>
+                                                {content.faq.category_all}
+                                            </button>
+                                        </div>
+                                    )}
+                                </>
+                            );
                         })()}
+
+                        <div className="cl-faq-help">
+                            <span className="cl-faq-help-icon">
+                                <Headphones size={25} aria-hidden="true" />
+                            </span>
+                            <div>
+                                <h3>{content.faq.help_title}</h3>
+                                <p>{content.faq.help_text}</p>
+                            </div>
+                            <a href={header.consult_href || "#contact"}>
+                                {header.consult_title}
+                                <Arrow size={17} aria-hidden="true" />
+                            </a>
+                        </div>
                     </div>
                 </section>
             </main>
@@ -600,37 +771,44 @@ function Landing() {
                             {brandingReady && <img src={resolvedLogo} alt="" className="cl-logo" />}
                             <span className="cl-brand-name">{brandingReady ? displayName : ""}</span>
                         </span>
-                        <p>{t("landing.footerAbout")}</p>
+                        <p>{content.footer.about}</p>
                     </div>
-                    <nav aria-label={t("landing.footerLinks")}>
-                        <h3>{t("landing.footerLinks")}</h3>
-                        <a href="#home">{t("landing.navHome")}</a>
-                        <a href="#store">{t("landing.navStore")}</a>
-                        <Link href="/magazine" prefetch={true}>{t("landing.navMagazine")}</Link>
-                        <a href="#faq">{t("landing.navFaq")}</a>
-                        <Link href="/privacy-policy" prefetch={true}>{t("landing.footerPrivacy")}</Link>
-                        <Link href="/terms-of-service" prefetch={true}>{t("landing.footerTerms")}</Link>
+                    <nav aria-label={content.footer.links_title}>
+                        <h3>{content.footer.links_title}</h3>
+                        {(content.footer.quick_links || [])
+                            .filter((item) => item.enabled !== false && item.label)
+                            .map((item, i) => item.href?.startsWith("/")
+                                && !item.href.startsWith("/#") ? (
+                                <Link key={i} href={item.href} prefetch={true}>
+                                    {item.label}
+                                </Link>
+                            ) : (
+                                <a key={i} href={item.href || "#"}>{item.label}</a>
+                            ))}
                     </nav>
                     <div>
-                        <h3>{t("landing.footerServices")}</h3>
-                        <a href="#solutions">{t("landing.slide1Title")}</a>
-                        <a href="#solutions">{t("landing.slide2Title")}</a>
-                        <a href="#solutions">{t("landing.slide3Title")}</a>
-                        <a href="#solutions">{t("landing.slide4Title")}</a>
+                        <h3>{content.footer.services_title}</h3>
+                        {(content.footer.service_links || [])
+                            .filter((item) => item.enabled !== false && item.label)
+                            .map((item, i) => (
+                                <a key={i} href={item.href || "#solutions"}>
+                                    {item.label}
+                                </a>
+                            ))}
                     </div>
                     <div>
-                        <h3>{t("landing.footerContact")}</h3>
-                        <p>{t("landing.footerContactText")}</p>
+                        <h3>{content.footer.contact_title}</h3>
+                        <p>{content.footer.contact_text}</p>
                         <div className="cl-trust-symbols">
-                            <span>{t("landing.footerTrust1")}</span>
-                            <span>{t("landing.footerTrust2")}</span>
+                            <span>{content.footer.trust_1}</span>
+                            <span>{content.footer.trust_2}</span>
                         </div>
-                        <small>{t("landing.footerTrustNote")}</small>
+                        <small>{content.footer.trust_note}</small>
                     </div>
                 </div>
                 <div className="cl-wrap cl-footer-bottom">
-                    <span>© <bdi>{year}</bdi> {displayName} — {t("landing.footerRights")}</span>
-                    <span>{t("landing.footerNoAi")}</span>
+                    <span>© <bdi>{year}</bdi> {displayName} — {content.footer.rights}</span>
+                    <span>{content.footer.no_ai}</span>
                     {/* Honeypot trap: hidden from humans, disallowed in
                         robots.txt — only a crawler ignoring robots.txt
                         follows it and gets logged/banned. */}

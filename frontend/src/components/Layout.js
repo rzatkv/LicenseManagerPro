@@ -24,7 +24,8 @@ import {
   ChartPie, Flame, Landmark, ReceiptText, FileChartColumn, WalletCards,
   UserCog, ContactRound, Headset, Ticket, Building2, Gauge, MonitorCog,
   BrickWall, Waypoints, DatabaseZap, SquareTerminal, Clock3, FolderSync,
-  BadgeCheck, History,
+  BadgeCheck, History, PanelTop, GalleryHorizontalEnd, HeartHandshake,
+  Workflow, Route, ShieldCheck, Quote, CircleHelp, PanelBottom,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -41,6 +42,15 @@ const ICONS = {
   magazine: <Newspaper size={18} />,
   privacy: <FileLock2 size={18} />,
   terms: <Scale size={18} />,
+  landingHeader: <PanelTop size={18} />,
+  landingSlider: <GalleryHorizontalEnd size={18} />,
+  landingTrust: <HeartHandshake size={18} />,
+  landingSolutions: <Workflow size={18} />,
+  landingStage: <Route size={18} />,
+  landingQuality: <ShieldCheck size={18} />,
+  landingTestimonials: <Quote size={18} />,
+  landingFaq: <CircleHelp size={18} />,
+  landingFooter: <PanelBottom size={18} />,
   access: <KeyRound size={18} />,
   users: <Users size={18} />,
   roles: <ShieldUser size={18} />,
@@ -330,8 +340,17 @@ function Layout({children}) {
     ]},
     // Magazine group: magazine + its legal pages (privacy / terms).
     // Customers moved out to the user-management group below Finance.
-    {id: "magazine", label: t("nav.magazine"), icon: ICONS.magazineGroup, routes: ["/admin/magazine", "/admin/magazine/privacy", "/admin/magazine/terms"], items: [
+    {id: "magazine", label: t("nav.magazine"), icon: ICONS.magazineGroup, routes: ["/admin/magazine", "/admin/magazine/privacy", "/admin/magazine/terms", "/admin/magazine/header", "/admin/magazine/slider", "/admin/magazine/trust", "/admin/magazine/solutions", "/admin/magazine/stage", "/admin/magazine/quality", "/admin/magazine/testimonials", "/admin/magazine/faq", "/admin/magazine/footer"], items: [
       {to: "/admin/magazine", label: t("nav.magazine"), icon: ICONS.magazine, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/header", label: t("nav.landingHeader"), icon: ICONS.landingHeader, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/slider", label: t("nav.landingSlider"), icon: ICONS.landingSlider, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/trust", label: t("nav.landingTrust"), icon: ICONS.landingTrust, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/solutions", label: t("nav.landingSolutions"), icon: ICONS.landingSolutions, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/stage", label: t("nav.landingStage"), icon: ICONS.landingStage, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/quality", label: t("nav.landingQuality"), icon: ICONS.landingQuality, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/testimonials", label: t("nav.landingTestimonials"), icon: ICONS.landingTestimonials, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/faq", label: t("nav.landingFaq"), icon: ICONS.landingFaq, show: hasPermission("magazine:read")},
+      {to: "/admin/magazine/footer", label: t("nav.landingFooter"), icon: ICONS.landingFooter, show: hasPermission("magazine:read")},
       {to: "/admin/magazine/privacy", label: t("nav.magazinePrivacy"), icon: ICONS.privacy, show: hasPermission("magazine:read")},
       {to: "/admin/magazine/terms", label: t("nav.magazineTerms"), icon: ICONS.terms, show: hasPermission("magazine:read")},
     ]},

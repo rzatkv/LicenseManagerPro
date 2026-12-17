@@ -2,13 +2,14 @@
 // Public-page motion system (2026-12-16): animated friendly
 // background, scroll progress, scroll-reveal and branded loading
 // skeletons for the client/public pages only (landing, magazine,
+// FAQ answer cards are excluded from reveal-hiding on purpose,
 // legal). Pure CSS transforms/opacity — no layout work, no extra
 // library — and everything stops under prefers-reduced-motion.
 import React, {useEffect} from "react";
 import "../styles/PublicMotion.css";
 
 const REVEAL_SELECTOR = [
-    ".cl-section-head", ".cl-card", ".cl-faq-item", ".cl-stage-panel",
+    ".cl-section-head", ".cl-card", ".cl-stage-panel",
     ".mag-hero", ".mag-card", ".mag-filters",
     ".legal-hero", ".legal-section", ".legal-toc", ".legal-highlight",
 ].join(",");

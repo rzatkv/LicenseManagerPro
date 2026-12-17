@@ -32,6 +32,7 @@ from routers import (
     database_admin,
     firewall,
     languages,
+    landing_content,
     legal,
     licenses,
     magazine,
@@ -517,6 +518,10 @@ app.include_router(magazine.seo_router, tags=["SEO"])
 # /api/magazine/legal, published page under /api/public/magazine/legal.
 app.include_router(legal.router, prefix="/api/magazine/legal", tags=["Legal"])
 app.include_router(legal.public_router, prefix="/api/public/magazine/legal", tags=["Legal Public"])
+# Landing section editors (2026-12-17): header/slider/trust/solutions/
+# stage/quality/testimonials/FAQ/footer under مجله.
+app.include_router(landing_content.router, prefix="/api/magazine/landing", tags=["Landing Content"])
+app.include_router(landing_content.public_router, prefix="/api/public/magazine/landing", tags=["Landing Content Public"])
 app.include_router(products.router, prefix="/api/products", tags=["Products"])
 app.include_router(product_groups.router, prefix="/api/product-groups", tags=["Product Groups"])
 app.include_router(blacklist.router, prefix="/api/blacklist", tags=["Blacklist"])

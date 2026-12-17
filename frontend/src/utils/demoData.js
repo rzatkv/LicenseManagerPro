@@ -7638,6 +7638,122 @@ export async function mockRequest(method, endpoint, body) {
         const isPublic = parts[0] === "public";
         const rest = isPublic ? parts.slice(2) : parts.slice(1);
         const nowIso = () => new Date().toISOString();
+        // Landing section editors (2026-12-17): mirrors
+        // backend/routers/landing_content.py — draft/publish/reset
+        // per section+lang, public serves published sections only.
+        if (rest[0] === "landing") {
+            const sections = ["header", "slider", "trust", "solutions",
+                "stage", "quality", "testimonials", "faq", "footer"];
+            if (!mag.landing) mag.landing = {};
+            const entryFor = (section, lang) => {
+                if (!mag.landing[section]) mag.landing[section] = {};
+                if (!mag.landing[section][lang]) {
+                    mag.landing[section][lang] = {published: null, draft: null};
+                }
+                return mag.landing[section][lang];
+            };
+            const strip = (value) => {
+                if (Array.isArray(value)) return value.map(strip);
+                if (value && typeof value === "object") {
+                    return Object.fromEntries(Object.entries(value)
+                        .filter(([k]) => !["updated_at", "updated_by"].includes(k))
+                        .map(([k, v]) => [k, strip(v)]));
+                }
+                if (typeof value === "string") {
+                    return value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+                }
+                return value;
+            };
+            const safeLinks = (value) => {
+                if (Array.isArray(value)) return value.map(safeLinks);
+                if (value && typeof value === "object") {
+                    const out = {};
+                    for (const [k, v] of Object.entries(value)) {
+                        out[k] = (k === "href" || k.endsWith("_href"))
+                            && typeof v === "string"
+                            && !/^(https?:\/\/|mailto:|tel:|\/(?![/\\])|#)/i.test(v.trim())
+                            ? "#" : safeLinks(v);
+                    }
+                    return out;
+                }
+                return value;
+            };
+            const clean = () => ({
+                ...safeLinks(strip(body || {})),
+                updated_at: nowIso(), updated_by: currentUser().email,
+            });
+            if (isPublic) {
+                const lang = rest[1];
+                if (method !== "GET" || !["fa", "en"].includes(lang)) {
+                    fail(404, "Landing section not found");
+                }
+                const out = {};
+                for (const section of sections) {
+                    const published = entryFor(section, lang).published;
+                    out[section] = published
+                        ? Object.fromEntries(Object.entries(published)
+                            .filter(([k]) => k !== "updated_by"))
+                        : null;
+                }
+                return {lang, sections: out};
+            }
+            const section = rest[1];
+            const lang = rest[2];
+            if (!sections.includes(section) || !["fa", "en"].includes(lang)) {
+                fail(404, "Landing section not found");
+            }
+            const entry = entryFor(section, lang);
+            const shape = () => ({
+                section, lang, published: entry.published,
+                draft: entry.draft, has_draft: entry.draft !== null,
+            });
+            if (method === "GET" && rest.length === 3) {
+                requirePermission("magazine:read");
+                return shape();
+            }
+            if (method === "PUT" && rest.length === 3) {
+                requirePermission("magazine:write");
+                entry.draft = clean();
+                logAudit("magazine.landing_draft_save", "landing_section",
+                    `${section}/${lang}`, {});
+                save();
+                return shape();
+            }
+            if (method === "POST" && rest[3] === "publish") {
+                requirePermission("magazine:publish");
+                let content = entry.draft;
+                if (body && Object.keys(body).length) {
+                    requirePermission("magazine:write");
+                    content = clean();
+                }
+                if (!content) fail(400, "No draft to publish");
+                entry.published = {...content, updated_at: nowIso(),
+                    updated_by: currentUser().email};
+                entry.draft = null;
+                logAudit("magazine.landing_publish", "landing_section",
+                    `${section}/${lang}`, {});
+                save();
+                return shape();
+            }
+            if (method === "POST" && rest[3] === "discard-draft") {
+                requirePermission("magazine:write");
+                entry.draft = null;
+                logAudit("magazine.landing_draft_discard", "landing_section",
+                    `${section}/${lang}`, {});
+                save();
+                return shape();
+            }
+            if (method === "POST" && rest[3] === "reset") {
+                requirePermission("magazine:publish");
+                entry.published = null;
+                entry.draft = null;
+                logAudit("magazine.landing_reset", "landing_section",
+                    `${section}/${lang}`, {});
+                save();
+                return shape();
+            }
+            fail(404, `Demo API has no route ${method} ${path}`);
+        }
         // Legal pages editor (2026-12-17): mirrors
         // backend/routers/legal.py — draft (magazine:write),
         // publish/reset (magazine:publish), public serves only the
