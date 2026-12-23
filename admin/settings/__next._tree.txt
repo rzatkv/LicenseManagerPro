@@ -8,11 +8,11 @@
 :HL["/LicenseManagerPro/_next/static/chunks/3a072z46lqt84.css","style"]
 :HL["/LicenseManagerPro/_next/static/chunks/3scf48kf6kyho.css","style"]
 :HL["/LicenseManagerPro/_next/static/chunks/05odmfcwwsz8u.css","style"]
-:HL["/LicenseManagerPro/_next/static/chunks/27g4og6r5hsx_.css","style"]
+:HL["/LicenseManagerPro/_next/static/chunks/1omsgisrfnw7s.css","style"]
 :HL["/LicenseManagerPro/_next/static/chunks/03x_xnwky8p-c.css","style"]
 :HL["/LicenseManagerPro/logo.svg","image"]
 4:[["children",{"s":"__PAGE__","h":160}]]
 3:[["children",{"s":"settings","h":96,"c":"$Q4"}]]
 2:[["children",{"s":"(protected)","h":96,"c":"$Q3"}]]
 1:[["children",{"s":"admin","h":68,"c":"$Q2"}]]
-0:{"b":"iMZHxUXkvoqvDL6A-Oip7","t":{"t":{"s":"","h":28,"c":"$Q1"}}}
+0:{"b":"R10o7VXK8O6U7BZ1Y6bZ7","t":{"t":{"s":"","h":28,"c":"$Q1"}}}
