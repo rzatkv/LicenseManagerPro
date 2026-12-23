@@ -873,13 +873,14 @@ location @lmp_waf_challenge {
     proxy_hide_header X-Powered-By;
 }
 location @lmp_waf_challenge_failopen {
-    # Next.js SPA navigation: RSC requests (?_rsc=) need the
-    # static-export .txt flight file, not .html (Reza 2026-12-16:
-    # magazine navigation must not visibly reload).
-    set \$lmp_rsc "";
-    if (\$arg__rsc) { set \$lmp_rsc "1"; }
-    if (\$uri ~ \.txt\$) { set \$lmp_rsc ""; }
-    if (\$lmp_rsc = "1") { rewrite ^(.*[^/])\$ \$1.txt last; rewrite ^(.*)/\$ \$1.txt last; }
+    # No RSC if-blocks here (unlike location /): nginx if inside a
+    # location breaks the try_files fallback to @lmp_site_root for
+    # .txt URIs (proven live 2026-12-23), and the backend generator
+    # (services/waf.py) emits this same if-free shape on every
+    # sync, so the initial template must not diverge from it.
+    # Top-level/.well-known .txt never reaches this location at
+    # all: the vhost's explicit .txt site-root location (before
+    # location /) serves it without the challenge auth_request.
     rewrite ^(.+)/\$ \$1 break;
     try_files \$uri \$uri.html \$uri/index.html @lmp_site_root;
 }
@@ -1157,7 +1158,19 @@ ensure_waf_include_after_certbot() {
 # secret* names return 404 even if planted on disk by hand).
 # location / falls back to @lmp_site_root instead of =404, so panel
 # routes keep priority and only otherwise-404 paths reach site-root.
+# Exception, proven live 2026-12-23: the RSC if-blocks inside
+# location / break that try_files fallback for .txt URIs (nginx
+# if-in-location), so top-level and .well-known .txt files get an
+# explicit regex location before location / (root site-root,
+# fallback @lmp_txt_frontend = frontend/out, so a top-level RSC
+# flight .txt still serves; nested flight .txt under panel routes
+# never matches the regex). Exact locations (= /robots.txt) still
+# win over the regex.
 # The named location inherits the server-level branded error_pages.
+# Step 10 re-verifies the wiring in the installer vhost AND in every
+# other config file `nginx -T` shows serving the site host (a
+# foreign/duplicate vhost can shadow the installer file), then
+# probes actual serving with a temporary site-root file.
 # ---------------------------------------------------------------------------
 
 # setup_site_root - Step 8, beside setup_waf_files. Idempotent and
@@ -1185,142 +1198,715 @@ setup_site_root() {
     info "File-manager site root ready: $site_root (served at the domain root, static only)."
 }
 
-# site_root_insert_vhost FILE - ensure every serving server block in
-# FILE (an existing vhost, e.g. after certbot rewrote it for HTTPS)
-# carries the file-manager site-root wiring: the @lmp_site_root named
-# location, the location / try_files fallback to it (instead of
-# =404), and client_max_body_size 64m (50MB panel upload + multipart
-# overhead). Prints "changed" or "unchanged"; exits non-zero (file
-# untouched) on a parse failure. Step 8 rewrites the vhost from
-# render_nginx_vhost on every install/repair, so this is the
-# belt-and-braces pass for whatever certbot / the SSL helper did to
-# the file afterwards - the same pattern as waf_insert_server_include.
-# Keep the location block in sync with render_nginx_vhost.
-site_root_insert_vhost() {
-    python3 - "$1" "$INSTALL_DIR" <<'PYEOF'
+# site_root_vhost_tool MODE FILE HOST - the nginx-config editor
+# behind site_root_insert_vhost / site_root_scan_dump. One small
+# parser shared by both modes so "serving block" means exactly the
+# same thing when discovering candidate files and when patching
+# them:
+#   insert FILE HOST - ensure every serving server block in FILE
+#     carries the file-manager site-root wiring (see below).
+#     HOST empty = every serving block (the installer-generated
+#     vhost); HOST set = only blocks whose server_name contains
+#     HOST as an exact token (ai.example.com, *.example.com and
+#     example.com.evil.com never match example.com). Prints
+#     "changed" or "unchanged"; exits non-zero, file untouched,
+#     on a parse failure or when no serving block matches.
+#   scan FILE HOST - FILE is an `nginx -T` dump; print, one per
+#     line, every "# configuration file <path>:" section that
+#     contains a serving server block for HOST (exact token).
+# Serving = the block can actually answer content requests for the
+# host: redirect/return-only blocks (certbot HTTP->HTTPS, a
+# location / that only returns 3xx, return 404/444 catch-alls)
+# are skipped, because site-root files must be served by the real
+# 443 / non-redirect 80 block, never by a redirect.
+#
+# Wiring inserted per serving block (idempotent; a second run is
+# byte-identical):
+#   * client_max_body_size 64m at server level (50MB panel upload
+#     + multipart overhead; an existing smaller value is raised,
+#     a larger one is kept).
+#   * the @lmp_site_root named location (static only, sensitive
+#     names 404, sandbox CSP - keep in sync with
+#     render_nginx_vhost). An actual `location @lmp_site_root {`
+#     definition is required; a comment mentioning it does not
+#     count. A stale root inside it is corrected.
+#   * a route from location / to the site root, by shape:
+#       - try_files ending in =404 (any spacing/variant): the
+#         trailing =404 becomes @lmp_site_root, so panel routes
+#         keep priority and only otherwise-404 paths fall through.
+#       - try_files ending in a $uri-derived check: @lmp_site_root
+#         is appended as the final fallback.
+#       - try_files ending in a named location / other =code / a
+#         static URI (e.g. /index.html SPA fallback, which would
+#         shadow site-root files if @lmp_site_root were appended
+#         after it), a proxy_pass location / (aaPanel-style), a
+#         return-only location /, or no location / at all: an
+#         existence route is inserted - if a file-like URI (or a
+#         .well-known path) exists as a real file in site-root,
+#         rewrite to the internal /__lmp_site_root/ location
+#         (alias to site-root, same sensitive guard and headers,
+#         ^~ so no regex/fastcgi location can execute uploads);
+#         every other request is handled exactly as before.
+#       - a static location / with no try_files: a try_files
+#         fallback to @lmp_site_root is added.
+#   * for the static try_files shapes above (the shape whose
+#     fallback the RSC if-blocks in location / break for .txt
+#     URIs): an explicit regex location for top-level and
+#     .well-known .txt (root site-root, try_files fallback
+#     @lmp_txt_frontend rooted at the block's effective docroot,
+#     else frontend/out) inserted before location /, plus the
+#     @lmp_txt_frontend named location. Nested .txt (RSC flight
+#     files under panel routes) never matches. An existing
+#     @lmp_txt_frontend (e.g. Reza's manual live patch
+#     ^/[^/]+\.txt$, 2026-12-23) is recognised and left exactly
+#     as is - never duplicated, never removed. Proxy/existence-
+#     route shapes get no .txt location: their existence route
+#     already serves site-root .txt, and a regex location there
+#     would shadow backend/docroot .txt (e.g. /robots.txt).
+site_root_vhost_tool() {
+    python3 - "$1" "$2" "$3" "$INSTALL_DIR" <<'PYEOF'
 import re
 import sys
 
-path, install_dir = sys.argv[1], sys.argv[2]
+mode, path, host, install_dir = sys.argv[1:5]
+site_root = install_dir + "/site-root"
+frontend_root = install_dir + "/frontend/out"
+
 try:
     with open(path, encoding="utf-8") as fh:
-        lines = fh.read().splitlines(keepends=True)
-except OSError as exc:
+        text = fh.read()
+except (OSError, UnicodeDecodeError) as exc:
     print(f"cannot read {path}: {exc}", file=sys.stderr)
     sys.exit(1)
 
-LOCATION = [
-    "\n",
-    "    # File manager site root (install.sh): static files only,\n",
-    "    # sensitive names 404 (mirrors the backend guard).\n",
-    "    location @lmp_site_root {\n",
-    f"        root {install_dir}/site-root;\n",
-    "        autoindex off;\n",
-    '        if ($uri ~* "(^|/)\\.(?!well-known(/|$))|'
-    "(^|/)(config\\.|credential|secret)|"
-    '\\.(key|pem|p12|pfx|sql|bak|log|ini|conf|config|yml|yaml|toml)$")'
-    " { return 404; }\n",
-    "        try_files $uri =404;\n",
-    '        add_header X-Content-Type-Options "nosniff" always;\n',
-    '        add_header Content-Security-Policy "sandbox" always;\n',
-    '        add_header X-Robots-Tag "noindex" always;\n',
-    '        add_header Strict-Transport-Security '
-    '"max-age=31536000; includeSubDomains" always;\n',
-    "    }\n",
-]
+
+class ParseError(Exception):
+    pass
 
 
-def code_only(line):
-    if line.lstrip().startswith("#"):
-        return ""
-    line = re.sub(r'"[^"]*"', '""', line)
-    if "#" in line:
-        line = line.split("#", 1)[0]
-    return line
+class Tok:
+    __slots__ = ("text", "start", "end")
+
+    def __init__(self, text, start, end):
+        self.text = text
+        self.start = start
+        self.end = end
 
 
-blocks = []
-idx = 0
-while idx < len(lines):
-    if re.match(r"\s*server\s*\{", lines[idx]):
-        depth = 0
-        end = None
-        for j in range(idx, len(lines)):
-            code = code_only(lines[j])
-            depth += code.count("{") - code.count("}")
-            if depth == 0:
-                end = j
+class Node:
+    __slots__ = ("name", "args", "children", "brace", "close", "semi")
+
+    def __init__(self, name, args, children, brace, close, semi):
+        self.name = name
+        self.args = args
+        self.children = children
+        self.brace = brace
+        self.close = close
+        self.semi = semi
+
+
+def tokenize(src):
+    toks = []
+    i, n = 0, len(src)
+    while i < n:
+        ch = src[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch == "#":
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if ch in ";{}":
+            toks.append(Tok(ch, i, i + 1))
+            i += 1
+            continue
+        start = i
+        buf = []
+        while i < n and not src[i].isspace() and src[i] not in ";{}":
+            ch = src[i]
+            if ch in "\"'":
+                quote = ch
+                i += 1
+                while i < n and src[i] != quote:
+                    if src[i] == "\\" and i + 1 < n \
+                            and src[i + 1] in (quote, "\\"):
+                        buf.append(src[i + 1])
+                        i += 2
+                    else:
+                        buf.append(src[i])
+                        i += 1
+                if i < n:
+                    i += 1  # closing quote
+                continue
+            if ch == "$" and i + 1 < n and src[i + 1] == "{":
+                end = src.find("}", i + 2)
+                if end != -1:
+                    buf.append(src[i:end + 1])
+                    i = end + 1
+                    continue
+            buf.append(ch)
+            i += 1
+        toks.append(Tok("".join(buf), start, i))
+    return toks
+
+
+def parse(toks, pos):
+    nodes = []
+    while pos < len(toks):
+        if toks[pos].text == "}":
+            return nodes, pos
+        name = toks[pos]
+        pos += 1
+        args = []
+        while pos < len(toks) and toks[pos].text not in (";", "{", "}"):
+            args.append(toks[pos])
+            pos += 1
+        if pos >= len(toks):
+            raise ParseError(
+                f"unterminated directive '{name.text}' "
+                f"at offset {name.start}")
+        if toks[pos].text == ";":
+            nodes.append(Node(name.text, args, None, None, None,
+                              toks[pos]))
+            pos += 1
+        elif toks[pos].text == "{":
+            brace = toks[pos]
+            children, close_pos = parse(toks, pos + 1)
+            if close_pos >= len(toks):
+                raise ParseError(
+                    f"unbalanced braces in the '{name.text}' block "
+                    f"at offset {name.start}")
+            nodes.append(Node(name.text, args, children, brace,
+                              toks[close_pos], None))
+            pos = close_pos + 1
+        else:
+            raise ParseError(
+                f"missing ';' after '{name.text}' "
+                f"at offset {name.start}")
+    return nodes, pos
+
+
+def find_servers(nodes):
+    found = []
+    for node in nodes:
+        if node.children is None:
+            continue
+        if node.name == "server":
+            found.append(node)
+        else:
+            found.extend(find_servers(node.children))
+    return found
+
+
+def direct(node, name):
+    return [child for child in node.children or []
+            if child.name == name]
+
+
+def arg_texts(node):
+    return [arg.text for arg in node.args]
+
+
+def locations(server):
+    return direct(server, "location")
+
+
+def root_location(server):
+    for loc in locations(server):
+        if arg_texts(loc) in (["/"], ["^~", "/"]):
+            return loc
+    return None
+
+
+def is_redirect_return(node):
+    args = arg_texts(node)
+    return bool(args) and re.fullmatch(r"3[0-9][0-9]", args[0])
+
+
+def is_serving(server):
+    # A server-level return/rewrite-redirect preempts location
+    # selection entirely: this block only redirects or rejects.
+    for node in direct(server, "return"):
+        if arg_texts(node) and re.fullmatch(
+                r"[0-9]{3}", arg_texts(node)[0]):
+            return False
+    for node in direct(server, "rewrite"):
+        args = arg_texts(node)
+        if args and args[-1] in ("permanent", "redirect"):
+            return False
+    loc_root = root_location(server)
+    if loc_root is not None:
+        for node in direct(loc_root, "return"):
+            if is_redirect_return(node):
+                return False
+    if not locations(server) and not direct(server, "root") \
+            and not direct(server, "include"):
+        return False
+    return True
+
+
+def host_matches(server):
+    if not host:
+        return True
+    wanted = host.lower()
+    for node in direct(server, "server_name"):
+        for name in arg_texts(node):
+            if name.lower() == wanted:
+                return True
+    return False
+
+
+if mode == "scan":
+    if not host:
+        print("site-root scan: no host given", file=sys.stderr)
+        sys.exit(1)
+    sections = []
+    current_path = None
+    current_lines = []
+    for line in text.splitlines(keepends=True):
+        match = re.match(r"# configuration file (.+):[ \t]*\r?\n?$",
+                         line)
+        if match:
+            if current_path is not None:
+                sections.append((current_path,
+                                 "".join(current_lines)))
+            current_path = match.group(1)
+            current_lines = []
+        elif current_path is not None:
+            current_lines.append(line)
+    if current_path is not None:
+        sections.append((current_path, "".join(current_lines)))
+    seen = set()
+    for section_path, body in sections:
+        if section_path in seen:
+            continue
+        # Cheap pre-filter: a matching server_name token must
+        # appear literally, so mime.types / geoip map sections
+        # are never parsed.
+        if host.lower() not in body.lower():
+            continue
+        try:
+            toks = tokenize(body)
+            nodes, pos = parse(toks, 0)
+            if pos != len(toks):
+                raise ParseError("stray '}'")
+        except ParseError as exc:
+            print(f"site-root scan: cannot parse the "
+                  f"{section_path} section of the nginx -T dump "
+                  f"({exc}); it is skipped, so a serving block "
+                  f"there would not be patched",
+                  file=sys.stderr)
+            continue
+        for server in find_servers(nodes):
+            if is_serving(server) and host_matches(server):
+                seen.add(section_path)
+                print(section_path)
                 break
-        if end is None:
-            print(
-                f"{path}: unbalanced braces in the server block "
-                f"starting at line {idx + 1}",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        blocks.append((idx, end))
-        idx = end + 1
-    else:
-        idx += 1
+    sys.exit(0)
 
-if not blocks:
+if mode != "insert":
+    print(f"site-root tool: unknown mode '{mode}'", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    toks = tokenize(text)
+    nodes, pos = parse(toks, 0)
+    if pos != len(toks):
+        raise ParseError("stray '}'")
+except ParseError as exc:
+    print(f"{path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+servers = find_servers(nodes)
+if not servers:
     print(f"{path}: no server block found", file=sys.stderr)
     sys.exit(1)
 
-# In-place line replacements and insertions, applied back to front
-# so earlier indices stay valid.
-replacements = {}
-insertions = []
+GUARD = (
+    r'if ($uri ~* "(^|/)\.(?!well-known(/|$))'
+    r'|(^|/)(config\.|credential|secret)'
+    r'|\.(key|pem|p12|pfx|sql|bak|log|ini|conf|config|yml|yaml'
+    r'|toml)$") { return 404; }'
+)
+HEADERS = [
+    'add_header X-Content-Type-Options "nosniff" always;',
+    'add_header Content-Security-Policy "sandbox" always;',
+    'add_header X-Robots-Tag "noindex" always;',
+    'add_header Strict-Transport-Security '
+    '"max-age=31536000; includeSubDomains" always;',
+]
+
+
+def named_location_text():
+    lines = [
+        "    # File manager site root (install.sh): static files",
+        "    # only, sensitive names 404 (mirrors the backend",
+        "    # guard).",
+        "    location @lmp_site_root {",
+        f"        root {site_root};",
+        "        autoindex off;",
+        f"        {GUARD}",
+        "        try_files $uri =404;",
+    ] + [f"        {header}" for header in HEADERS] + [
+        "    }",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def internal_location_text():
+    lines = [
+        "    # File manager site root (install.sh): internal",
+        "    # target of the existence route above; static files",
+        "    # only (^~ keeps regex/fastcgi locations from ever",
+        "    # executing an uploaded file), sensitive names 404.",
+        "    location ^~ /__lmp_site_root/ {",
+        "        internal;",
+        f"        alias {site_root}/;",
+        "        autoindex off;",
+        f"        {GUARD}",
+        "        try_files $uri =404;",
+    ] + [f"        {header}" for header in HEADERS] + [
+        "    }",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+# Top-level and .well-known .txt only: nested .txt is the RSC
+# flight file of a panel route and must keep serving from the
+# static export via location / (its fallback below preserves a
+# top-level flight .txt the same way). Keep in sync with
+# render_nginx_vhost.
+TXT_PATTERN = r"^/(?:\.well-known/.+|[^/]+)\.txt$"
+
+
+def txt_location_text(frontend, with_regex=True, with_named=True):
+    lines = []
+    if with_regex:
+        lines += [
+            "    # File manager site root (install.sh): explicit",
+            "    # .txt location - the RSC if-blocks in location /",
+            "    # break its try_files fallback to @lmp_site_root",
+            "    # for .txt URIs (nginx if-in-location, proven live",
+            "    # 2026-12-23), so domain-verification .txt files",
+            "    # are served here, before location /. Static only,",
+            "    # sensitive names 404; a .txt the site root does",
+            "    # not have falls back to the static export, so a",
+            "    # top-level RSC flight .txt still serves.",
+            f"    location ~* {TXT_PATTERN} {{",
+            f"        root {site_root};",
+            "        autoindex off;",
+            f"        {GUARD}",
+            "        try_files $uri @lmp_txt_frontend;",
+        ] + [f"        {header}" for header in HEADERS] + [
+            "    }",
+        ]
+    if with_named:
+        lines += [
+            "    location @lmp_txt_frontend {",
+            f"        root {frontend};",
+            "        autoindex off;",
+            f"        {GUARD}",
+            "        try_files $uri =404;",
+        ] + [f"        {header}" for header in HEADERS] + [
+            "    }",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def route_text(indent):
+    lines = [
+        "# File manager site root (install.sh): serve an existing",
+        "# site-root file before the handler below; every other",
+        "# request is handled exactly as before. File-like URIs",
+        "# (and .well-known paths) only, so panel routes can",
+        "# never be shadowed by a same-named site-root file.",
+        'set $lmp_site_root_hit "";',
+        r'if ($uri ~* "(^/\.well-known/|\.[a-z0-9]{1,16}$)")'
+        ' { set $lmp_site_root_hit "1"; }',
+        f"if (-f {site_root}$uri)"
+        ' { set $lmp_site_root_hit "${lmp_site_root_hit}1"; }',
+        'if ($lmp_site_root_hit = "11")'
+        " { rewrite ^ /__lmp_site_root$uri last; }",
+    ]
+    return "".join(f"{indent}{line}\n" for line in lines)
+
+
+edits = []  # (start, end, replacement), applied back to front
+
+
+def add_edit(start, end, replacement):
+    edits.append((start, end, replacement))
+
+
+def tail_insert_offset(server):
+    # Insert before the closing-brace line when it stands alone,
+    # so the inserted locations keep the block's indentation.
+    line_start = text.rfind("\n", 0, server.close.start) + 1
+    if text[line_start:server.close.start].strip() == "":
+        return line_start
+    return server.close.start
+
+
 serving = 0
-for start, end in blocks:
-    block = lines[start:end + 1]
-    block_text = "".join(block)
-    # Non-serving block (certbot redirect/404): no locations and no
-    # root - site-root files are only served by the real vhost.
-    if "location" not in block_text and "root " not in block_text:
+for server in servers:
+    if not is_serving(server) or not host_matches(server):
         continue
     serving += 1
-    has_location = "@lmp_site_root" in block_text
-    has_body_size = False
-    for offset, line in enumerate(block):
-        if line.lstrip().startswith("#"):
-            continue
-        body = re.match(r"(\s*)client_max_body_size\s+[^;\s]+\s*;", line)
-        if body:
-            has_body_size = True
-            wanted = f"{body.group(1)}client_max_body_size 64m;\n"
-            if line != wanted:
-                replacements[start + offset] = wanted
-        if "try_files $uri $uri.html $uri/index.html =404;" in line:
-            replacements[start + offset] = line.replace(
-                "try_files $uri $uri.html $uri/index.html =404;",
-                "try_files $uri $uri.html $uri/index.html @lmp_site_root;")
-    if not has_body_size:
-        insert_at = start + 1
-        for offset, line in enumerate(block):
-            if re.match(r"\s*server_name\s", line):
-                insert_at = start + offset + 1
+    tail_parts = []
+
+    # client_max_body_size 64m at server level (raise a smaller
+    # value, keep a larger or unparseable one).
+    body_sizes = direct(server, "client_max_body_size")
+    if body_sizes:
+        for node in body_sizes:
+            if not node.args:
+                continue
+            match = re.fullmatch(r"([0-9]+)([kKmMgG]?)",
+                                 node.args[0].text)
+            if not match:
+                continue
+            size = int(match.group(1)) * {
+                "": 1, "k": 1024, "m": 1024 ** 2,
+                "g": 1024 ** 3}[match.group(2).lower()]
+            if size < 64 * 1024 ** 2:
+                add_edit(node.args[0].start, node.args[-1].end,
+                         "64m")
+    else:
+        names = direct(server, "server_name")
+        if names:
+            add_edit(names[0].semi.end, names[0].semi.end,
+                     "\n    client_max_body_size 64m;")
+        else:
+            add_edit(server.brace.end, server.brace.end,
+                     "\n    client_max_body_size 64m;")
+
+    # The @lmp_site_root named location: an actual definition,
+    # not a comment or a try_files reference to it.
+    named = None
+    internal = None
+    txt_named = None
+    txt_regex = None
+    for loc in locations(server):
+        args = arg_texts(loc)
+        if args == ["@lmp_site_root"]:
+            named = loc
+        if args == ["^~", "/__lmp_site_root/"]:
+            internal = loc
+        if args == ["@lmp_txt_frontend"]:
+            txt_named = loc
+        if len(args) == 2 and args[0] in ("~", "~*") \
+                and ".txt" in args[1]:
+            # Our .txt location, or Reza's manual live patch
+            # (^/[^/]+\.txt$, root site-root, fallback
+            # @lmp_txt_frontend): recognised, never duplicated
+            # or removed. An unrelated .txt regex location (no
+            # site-root root, no @lmp_txt_frontend fallback)
+            # does not count.
+            roots = direct(loc, "root")
+            try_files = direct(loc, "try_files")
+            if args[1] == TXT_PATTERN \
+                    or (roots
+                        and arg_texts(roots[0]) == [site_root]) \
+                    or (try_files and "@lmp_txt_frontend"
+                        in arg_texts(try_files[0])):
+                txt_regex = loc
+    if named is None:
+        tail_parts.append(named_location_text())
+    else:
+        roots = direct(named, "root")
+        if not roots:
+            add_edit(named.brace.end, named.brace.end,
+                     f"\n        root {site_root};")
+        elif arg_texts(roots[0]) != [site_root] and roots[0].args:
+            add_edit(roots[0].args[0].start,
+                     roots[0].args[-1].end, site_root)
+    if internal is not None:
+        aliases = direct(internal, "alias")
+        if not aliases:
+            add_edit(internal.brace.end, internal.brace.end,
+                     f"\n        alias {site_root}/;")
+        elif arg_texts(aliases[0]) != [site_root + "/"] \
+                and aliases[0].args:
+            add_edit(aliases[0].args[0].start,
+                     aliases[0].args[-1].end, site_root + "/")
+
+    # Route from location / (or the server block) to site-root.
+    loc_root = root_location(server)
+    route_hosts = [server] + ([loc_root] if loc_root else [])
+
+    def has_internal_route(holder):
+        # The route rewrite sits inside an if block; search
+        # descendants but never a nested location (a route in
+        # some other location does not wire location /).
+        stack = list(holder.children or [])
+        while stack:
+            node = stack.pop()
+            if node.name == "location":
+                continue
+            if node.name == "rewrite" and any(
+                    "__lmp_site_root" in arg
+                    for arg in arg_texts(node)):
+                return True
+            if node.children:
+                stack.extend(node.children)
+        return False
+
+    has_route = any(has_internal_route(holder)
+                    for holder in route_hosts)
+    need_internal = has_route and internal is None
+    # Static try_files shape: the one whose @lmp_site_root
+    # fallback the RSC if-blocks break for .txt URIs, so it also
+    # gets the explicit .txt location below. Existence-route
+    # shapes already serve site-root .txt by file existence.
+    static_fallback = False
+
+    if not has_route:
+        if loc_root is None:
+            # No location / of our own to extend (it may come
+            # from an include): a server-level existence route
+            # at the end of the block, after any WAF/redirect
+            # server rewrites that must run first. Adding a
+            # location / here could duplicate an included one.
+            tail_parts.insert(0, route_text("    "))
+            need_internal = internal is None
+        else:
+            try_files = direct(loc_root, "try_files")
+            if try_files:
+                node = try_files[0]
+                params = arg_texts(node)
+                if "@lmp_site_root" in params:
+                    static_fallback = True
+                elif params and params[-1] == "=404":
+                    static_fallback = True
+                    add_edit(node.args[-1].start,
+                             node.args[-1].end, "@lmp_site_root")
+                elif params and "$" in params[-1] \
+                        and "?" not in params[-1] \
+                        and not params[-1].startswith(("@", "=")):
+                    static_fallback = True
+                    add_edit(node.semi.start, node.semi.start,
+                             " @lmp_site_root")
+                else:
+                    # Named/=code/static-URI fallback: appending
+                    # after it would never be reached (or would
+                    # break it), so route by file existence.
+                    add_edit(loc_root.brace.end, loc_root.brace.end,
+                             "\n" + route_text("        "))
+                    need_internal = internal is None
+            elif direct(loc_root, "proxy_pass") \
+                    or direct(loc_root, "return") \
+                    or direct(loc_root, "fastcgi_pass"):
+                add_edit(loc_root.brace.end, loc_root.brace.end,
+                         "\n" + route_text("        "))
+                need_internal = internal is None
+            else:
+                index_args = []
+                for holder in (loc_root, server):
+                    for node in direct(holder, "index"):
+                        index_args.extend(arg_texts(node))
+                if any(not name.endswith(".html")
+                       for name in index_args):
+                    fallback = "try_files $uri $uri/ " \
+                        "@lmp_site_root;"
+                else:
+                    fallback = "try_files $uri $uri.html " \
+                        "$uri/index.html @lmp_site_root;"
+                static_fallback = True
+                add_edit(loc_root.brace.end, loc_root.brace.end,
+                         f"\n        {fallback}\n")
+    if static_fallback and arg_texts(loc_root) == ["^~", "/"]:
+        # ^~ / stops regex-location matching, so an explicit
+        # .txt regex location would never be reached; route by
+        # file existence inside location / instead (rewrite
+        # last to the internal location, if-safe).
+        if not has_route:
+            add_edit(loc_root.brace.end, loc_root.brace.end,
+                     "\n" + route_text("        "))
+            need_internal = internal is None
+    elif static_fallback:
+        # Explicit .txt site-root location (see TXT_PATTERN).
+        # The fallback root is the block's effective docroot, so
+        # a foreign static vhost keeps serving its own .txt
+        # files; the installer shape resolves to frontend/out.
+        frontend = frontend_root
+        for holder in (loc_root, server):
+            roots = direct(holder, "root")
+            if roots and roots[0].args:
+                frontend = arg_texts(roots[0])[0]
                 break
-        insertions.append(
-            (insert_at, ["    client_max_body_size 64m;\n"]))
-    if not has_location:
-        insertions.append((end, LOCATION))
+        if txt_regex is not None:
+            roots = direct(txt_regex, "root")
+            try_files = direct(txt_regex, "try_files")
+            if not roots:
+                add_edit(txt_regex.brace.end, txt_regex.brace.end,
+                         f"\n        root {site_root};")
+            elif roots[0].args \
+                    and arg_texts(roots[0]) != [site_root] \
+                    and try_files and "@lmp_txt_frontend" \
+                    in arg_texts(try_files[0]):
+                add_edit(roots[0].args[0].start,
+                         roots[0].args[-1].end, site_root)
+        if txt_named is not None:
+            roots = direct(txt_named, "root")
+            if not roots:
+                add_edit(txt_named.brace.end, txt_named.brace.end,
+                         f"\n        root {frontend};")
+            elif roots[0].args \
+                    and arg_texts(roots[0]) != [frontend] \
+                    and arg_texts(roots[0])[0].endswith(
+                        "/frontend/out"):
+                # Stale install-dir frontend root only; a
+                # recognised manual/foreign root is left alone.
+                add_edit(roots[0].args[0].start,
+                         roots[0].args[-1].end, frontend)
+        if txt_regex is None or txt_named is None:
+            block = txt_location_text(
+                frontend, with_regex=txt_regex is None,
+                with_named=txt_named is None)
+            inserted = False
+            if loc_root.args:
+                line_start = text.rfind(
+                    "\n", 0, loc_root.args[0].start) + 1
+                if text[line_start:loc_root.args[0].start] \
+                        .strip() == "location":
+                    add_edit(line_start, line_start, block)
+                    inserted = True
+            if not inserted:
+                tail_parts.append(block)
+    if need_internal:
+        # Internal location before the named one in the tail.
+        at = 1 if tail_parts and "__lmp_site_root" in tail_parts[0] \
+            and "location" not in tail_parts[0] else 0
+        tail_parts.insert(at, internal_location_text())
+    if tail_parts:
+        offset = tail_insert_offset(server)
+        add_edit(offset, offset, "".join(tail_parts))
 
 if serving == 0:
-    print(f"{path}: no serving server block found", file=sys.stderr)
+    if host:
+        print(f"{path}: no serving server block for {host} found",
+              file=sys.stderr)
+    else:
+        print(f"{path}: no serving server block found",
+              file=sys.stderr)
     sys.exit(1)
-if not replacements and not insertions:
+if not edits:
     print("unchanged")
     sys.exit(0)
 
-for index, new_line in replacements.items():
-    lines[index] = new_line
-for index, new_lines in sorted(insertions, key=lambda item: -item[0]):
-    lines[index:index] = new_lines
+edits.sort(key=lambda edit: (edit[0], edit[1]))
+for earlier, later in zip(edits, edits[1:]):
+    if later[0] < earlier[1]:
+        print(f"{path}: overlapping edits; refusing to guess",
+              file=sys.stderr)
+        sys.exit(1)
+for start, end, replacement in reversed(edits):
+    text = text[:start] + replacement + text[end:]
 
 try:
     with open(path, "w", encoding="utf-8") as fh:
-        fh.writelines(lines)
+        fh.write(text)
 except OSError as exc:
     print(f"cannot write {path}: {exc}", file=sys.stderr)
     sys.exit(1)
@@ -1328,51 +1914,193 @@ print("changed")
 PYEOF
 }
 
-# ensure_site_root_vhost - Step 10, after certbot / the custom-SSL
-# reapply rewrote the vhost: verify the site-root wiring survived in
-# every serving block, insert it where missing, gate on `nginx -t`,
-# reload on success, restore the previous file and warn on failure.
-# Warn-only, never die (the ensure_waf_include_after_certbot pattern):
-# HTTPS without the site-root fallback beats a broken site, and the
-# next --repair rewrites the vhost from the template anyway.
-ensure_site_root_vhost() {
-    local backup="" result=""
-    if [ "$DRY_RUN" = "1" ]; then
-        info "Would verify the file-manager site-root location (@lmp_site_root, try_files fallback, client_max_body_size 64m) is present in every serving server block of the rewritten vhost; if a block lacks it, insert it, gate on 'nginx -t', reload on success, restore the previous vhost and warn on failure (never fail the install for this)."
-        return 0
-    fi
-    if [ -z "${NGINX_VHOST_FILE:-}" ] || [ ! -f "$NGINX_VHOST_FILE" ]; then
-        warn "File manager: vhost file '${NGINX_VHOST_FILE:-}' not found; cannot verify the site-root location. Files placed in $INSTALL_DIR/site-root will not be served until the vhost contains the @lmp_site_root location and location / falls back to it."
-        return 0
-    fi
+# site_root_insert_vhost FILE [HOST] - see site_root_vhost_tool.
+site_root_insert_vhost() {
+    site_root_vhost_tool insert "$1" "${2:-}"
+}
+
+# site_root_scan_dump FILE HOST - see site_root_vhost_tool.
+site_root_scan_dump() {
+    site_root_vhost_tool scan "$1" "$2"
+}
+
+# site_root_patch_one FILE [HOST] - one transactional patch:
+# content backup, insert, `nginx -t` gate, reload on success,
+# byte-exact rollback + loud warn on failure. The backup is a
+# content copy (cat), never cp -a: a symlinked vhost (sites-
+# enabled -> sites-available, aaPanel links) must stay a symlink
+# and its target must get the restored bytes. Warn-only.
+site_root_patch_one() {
+    local file="$1" host="${2:-}" backup="" result=""
     backup="$(mktemp)" || backup=""
-    if [ -z "$backup" ] || ! cp -a "$NGINX_VHOST_FILE" "$backup"; then
+    if [ -z "$backup" ] || ! cat "$file" > "$backup"; then
         [ -n "$backup" ] && rm -f "$backup"
-        warn "File manager: could not back up $NGINX_VHOST_FILE, so the site-root vhost check is skipped (the vhost is left exactly as it is)."
+        warn "File manager: could not back up $file, so its site-root vhost check is skipped (the file is left exactly as it is)."
         return 0
     fi
-    if ! result="$(site_root_insert_vhost "$NGINX_VHOST_FILE")"; then
+    if ! result="$(site_root_insert_vhost "$file" "$host")"; then
         rm -f "$backup"
-        warn "File manager: could not verify/insert the site-root location in $NGINX_VHOST_FILE (see the error above); the vhost is left exactly as it is. Check that every serving server block contains the @lmp_site_root location and that location / falls back to it instead of =404."
+        warn "File manager: could not verify/insert the site-root location in $file (see the error above); the file is left exactly as it is. Check that every serving server block for ${host:-the site} contains the @lmp_site_root location and that location / falls back or routes to the site root."
         return 0
     fi
     if [ "$result" = "unchanged" ]; then
         rm -f "$backup"
-        info "File-manager site-root location verified in the vhost ($NGINX_VHOST_FILE)."
+        info "File-manager site-root location verified in $file."
         return 0
     fi
     if nginx -t && systemctl reload nginx; then
         rm -f "$backup"
-        info "Inserted the file-manager site-root location into the vhost and reloaded nginx."
-    else
-        if cp -a "$backup" "$NGINX_VHOST_FILE"; then
-            warn "File manager: inserting the site-root location into $NGINX_VHOST_FILE failed 'nginx -t' or the reload, so the vhost was restored to its previous version. The site stays up, but files in $INSTALL_DIR/site-root will not be served until the @lmp_site_root location is added by hand and nginx is reloaded."
-        else
-            warn "File manager: inserting the site-root location into $NGINX_VHOST_FILE failed AND the previous vhost could not be restored from $backup. Check $NGINX_VHOST_FILE and run 'nginx -t' by hand; the running nginx still serves its previous config."
-            return 0
-        fi
+        info "Inserted the file-manager site-root location into $file and reloaded nginx."
+    elif cat "$backup" > "$file"; then
         rm -f "$backup"
+        warn "File manager: inserting the site-root location into $file failed 'nginx -t' or the reload, so $file was restored byte-for-byte to its previous version. The site stays up, but files in $INSTALL_DIR/site-root will not be served by this vhost until the @lmp_site_root location is added by hand and nginx is reloaded."
+    else
+        warn "File manager: inserting the site-root location into $file failed AND the previous version could not be restored from $backup. Check $file and run 'nginx -t' by hand; the running nginx still serves its previous config."
     fi
+    return 0
+}
+
+# verify_site_root_serving - probe the actually-serving nginx,
+# not the config files: drop a unique probe file into site-root,
+# fetch it from 127.0.0.1 with the site Host (HTTP) and via
+# --resolve (HTTPS), require HTTP 200 with the probe content
+# (a SPA fallback answering 200 HTML for every path must not
+# count), then delete the probe. Warn-only, never die, but
+# never silently claim success either: a failed probe names
+# the likely causes (foreign/duplicate vhost, no reload,
+# permissions/SELinux).
+verify_site_root_serving() {
+    local site_root="$INSTALL_DIR/site-root"
+    local probe_name="" probe_file="" token=""
+    local http_body="" https_body="" http_code="000" https_code="000"
+    if [ -z "${SITE_HOST:-}" ]; then
+        warn "File manager: no site host is known, so site-root serving cannot be probed. Check by hand that a file placed in $site_root answers at the domain root."
+        return 0
+    fi
+    if [ ! -d "$site_root" ]; then
+        warn "File manager: $site_root does not exist, so site-root serving cannot be probed and files placed there will not be served."
+        return 0
+    fi
+    if ! command -v curl >/dev/null 2>&1; then
+        warn "File manager: curl is not available, so site-root serving cannot be probed. Check by hand that a file placed in $site_root answers at https://$SITE_HOST/."
+        return 0
+    fi
+    probe_name="lmp-site-root-probe-$$-$RANDOM.txt"
+    while [ -e "$site_root/$probe_name" ]; do
+        probe_name="lmp-site-root-probe-$$-$RANDOM.txt"
+    done
+    probe_file="$site_root/$probe_name"
+    token="lmp-site-root-probe-$$-$RANDOM"
+    if ! printf '%s\n' "$token" > "$probe_file"; then
+        warn "File manager: could not create the site-root probe file $probe_file (permissions/ownership), so serving cannot be verified. Files the panel places in $site_root may not be served."
+        return 0
+    fi
+    chmod 644 "$probe_file" 2>/dev/null || true
+    http_body="$(mktemp)" || http_body=""
+    https_body="$(mktemp)" || https_body=""
+    http_code="$(curl -sS --max-time 10 -A 'Mozilla/5.0' \
+        -o "${http_body:-/dev/null}" -w '%{http_code}' \
+        -H "Host: $SITE_HOST" \
+        "http://127.0.0.1/$probe_name" 2>/dev/null)" \
+        || http_code="000"
+    [ -n "$http_code" ] || http_code="000"
+    https_code="$(curl -ksS --max-time 10 -A 'Mozilla/5.0' \
+        -o "${https_body:-/dev/null}" -w '%{http_code}' \
+        --resolve "$SITE_HOST:443:127.0.0.1" \
+        "https://$SITE_HOST/$probe_name" 2>/dev/null)" \
+        || https_code="000"
+    [ -n "$https_code" ] || https_code="000"
+    rm -f "$probe_file" \
+        || warn "File manager: could not delete the site-root probe file $probe_file; remove it by hand."
+    if [ "$https_code" = "200" ] && [ -n "$https_body" ] \
+            && grep -Fq "$token" "$https_body"; then
+        info "File-manager site root verified live: https://$SITE_HOST/$probe_name answered 200 with the probe content (probe deleted)."
+    elif [ "$http_code" = "200" ] && [ -n "$http_body" ] \
+            && grep -Fq "$token" "$http_body" \
+            && [ "${HTTPS_OK:-0}" != "1" ]; then
+        info "File-manager site root verified live: http://$SITE_HOST/$probe_name answered 200 with the probe content (probe deleted)."
+    else
+        warn "File manager: SITE-ROOT SERVING PROBE FAILED - a probe file placed in $site_root was NOT served at the domain root (HTTP $http_code, HTTPS $https_code; expected 200 with the probe content). Files placed in the site root (e.g. domain-verification files) will 404 until this is fixed. Likely causes: a foreign or duplicate vhost for $SITE_HOST is the block actually serving and still lacks the site-root wiring, nginx was not reloaded with the patched config, or $site_root permissions/SELinux block nginx. Check 'nginx -T' for every server_name $SITE_HOST block. The install continues; re-run --repair after fixing the vhost."
+    fi
+    [ -n "$http_body" ] && rm -f "$http_body"
+    [ -n "$https_body" ] && rm -f "$https_body"
+    return 0
+}
+
+# ensure_site_root_vhost - Step 10, after certbot / the custom-SSL
+# reapply rewrote the vhost: verify the site-root wiring survived
+# in every serving block of the installer vhost AND of every
+# other config file nginx actually loads that serves $SITE_HOST
+# (aaPanel-style vhost, an old duplicate server_name block, a
+# file certbot edited instead - the installer file can be
+# perfect while the live 443 block has no wiring, which is
+# exactly how mrwhmcs.ir/27112110.txt 404ed on 2026-12-23).
+# Discovery parses `nginx -T`; only exact server_name token
+# matches are patched, never sibling subdomains. Each file is
+# patched transactionally (site_root_patch_one), then actual
+# serving is probed (verify_site_root_serving). Warn-only,
+# never die: HTTPS without the site-root fallback beats a
+# broken site, and the next --repair retries.
+ensure_site_root_vhost() {
+    local dump="" candidates_file="" candidate="" canon=""
+    local installer_canon=""
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would verify the file-manager site-root location (@lmp_site_root, explicit top-level/.well-known .txt location with @lmp_txt_frontend fallback, try_files fallback or existence route, client_max_body_size 64m) is present in every serving server block of the rewritten vhost and of every other config file 'nginx -T' shows serving ${SITE_HOST:-the site host} (exact server_name token only, never sibling subdomains); where a block lacks it, insert it per file with a backup, gate on 'nginx -t', reload on success, restore the previous file byte-for-byte and warn on failure; then probe actual serving with a temporary site-root probe file fetched from 127.0.0.1 (HTTP Host header and HTTPS --resolve) and warn loudly if it is not served (never fail the install for this)."
+        return 0
+    fi
+    if [ -z "${NGINX_VHOST_FILE:-}" ] || [ ! -f "$NGINX_VHOST_FILE" ]; then
+        warn "File manager: vhost file '${NGINX_VHOST_FILE:-}' not found; cannot verify the site-root location there. Files placed in $INSTALL_DIR/site-root will not be served until a serving vhost contains the @lmp_site_root location and location / falls back or routes to it."
+    else
+        installer_canon="$(readlink -f "$NGINX_VHOST_FILE" 2>/dev/null \
+            || printf '%s' "$NGINX_VHOST_FILE")"
+        site_root_patch_one "$NGINX_VHOST_FILE" ""
+    fi
+    if [ -z "${SITE_HOST:-}" ]; then
+        warn "File manager: no site host is known, so other vhost files serving the site cannot be discovered from 'nginx -T' and site-root serving cannot be probed."
+        return 0
+    fi
+    dump="$(mktemp)" || dump=""
+    candidates_file="$(mktemp)" || candidates_file=""
+    if [ -z "$dump" ] || [ -z "$candidates_file" ]; then
+        [ -n "$dump" ] && rm -f "$dump"
+        [ -n "$candidates_file" ] && rm -f "$candidates_file"
+        warn "File manager: could not create temp files for the 'nginx -T' vhost discovery, so only the installer vhost was checked; a foreign vhost serving $SITE_HOST could still lack the site-root wiring."
+    elif ! nginx -T > "$dump" 2> "$candidates_file"; then
+        cat "$candidates_file" >&2 || true
+        rm -f "$dump" "$candidates_file"
+        warn "File manager: 'nginx -T' failed (see the nginx error above), so other vhost files serving $SITE_HOST cannot be discovered; only the installer vhost was checked. A foreign or duplicate vhost could still be the block actually serving without the site-root wiring - fix the nginx config error and re-run --repair."
+    elif ! site_root_scan_dump "$dump" "$SITE_HOST" \
+            > "$candidates_file"; then
+        rm -f "$dump" "$candidates_file"
+        warn "File manager: scanning the 'nginx -T' dump for vhosts serving $SITE_HOST failed (see the error above); only the installer vhost was checked."
+    else
+        rm -f "$dump"
+        while IFS= read -r candidate; do
+            [ -n "$candidate" ] || continue
+            case "$candidate" in
+                /*) ;;
+                *)
+                    warn "File manager: 'nginx -T' lists the relative config path '$candidate' as serving $SITE_HOST; it cannot be patched safely without knowing the nginx prefix, so it is skipped. Add the @lmp_site_root wiring there by hand."
+                    continue
+                    ;;
+            esac
+            if [ ! -f "$candidate" ]; then
+                warn "File manager: 'nginx -T' lists $candidate as serving $SITE_HOST, but it is not a regular file; it is skipped. Add the @lmp_site_root wiring there by hand."
+                continue
+            fi
+            canon="$(readlink -f "$candidate" 2>/dev/null \
+                || printf '%s' "$candidate")"
+            # The installer vhost (and any symlink to it) was
+            # already patched above; a duplicate symlink to a
+            # foreign file re-checks as unchanged, harmlessly.
+            [ "$canon" = "$installer_canon" ] && continue
+            info "File manager: $candidate also serves $SITE_HOST; verifying its site-root wiring."
+            site_root_patch_one "$candidate" "$SITE_HOST"
+        done < "$candidates_file"
+        rm -f "$candidates_file"
+    fi
+    verify_site_root_serving
+    return 0
 }
 
 # setup_waf_files - Step 8, before the vhost is written and before
@@ -1678,19 +2406,31 @@ ipsum|ipsum.txt|10000|https://raw.githubusercontent.com/stamparm/ipsum/master/ip
 #                                 server block lacks it, print
 #                                 changed/unchanged, then exit
 #   --site-root-vhost=FILE        insert the file-manager site-root
-#                                 location + try_files fallback +
+#                                 location + location / fallback or
+#                                 existence route +
 #                                 client_max_body_size 64m into FILE
 #                                 (a vhost) where a serving server
 #                                 block lacks them, print
-#                                 changed/unchanged, then exit
-# The two WAF modes honour --install-dir for the include path and
-# only edit the named file (no nginx -t / reload - the Step 8/10
-# wrappers around the same helpers do that).
+#                                 changed/unchanged, then exit;
+#                                 with --domain=HOST only blocks
+#                                 whose server_name has HOST as an
+#                                 exact token are patched
+#   --site-root-scan=FILE         FILE is an `nginx -T` dump; with
+#                                 --domain=HOST, print every config
+#                                 file in it that contains a
+#                                 serving server block for HOST
+#                                 (exact server_name token), then
+#                                 exit
+# The WAF and site-root modes honour --install-dir for the paths
+# they write and only edit/read the named file (no nginx -t /
+# reload - the Step 8/10 wrappers around the same helpers do
+# that).
 CHECK_TREE=""
 PRUNE_TREE=""
 WAF_HTTP_INCLUDE_FILE=""
 WAF_VHOST_INCLUDE_FILE=""
 SITE_ROOT_VHOST_FILE=""
+SITE_ROOT_SCAN_FILE=""
 SYNC_TREE_SRC=""
 SYNC_TREE_DST=""
 REMOVE_STALE_FRONTEND=""
@@ -1709,6 +2449,7 @@ for arg in "$@"; do
         --waf-http-include=*) WAF_HTTP_INCLUDE_FILE="${arg#--waf-http-include=}" ;;
         --waf-vhost-include=*) WAF_VHOST_INCLUDE_FILE="${arg#--waf-vhost-include=}" ;;
         --site-root-vhost=*) SITE_ROOT_VHOST_FILE="${arg#--site-root-vhost=}" ;;
+        --site-root-scan=*) SITE_ROOT_SCAN_FILE="${arg#--site-root-scan=}" ;;
         --sync-tree-src=*) SYNC_TREE_SRC="${arg#--sync-tree-src=}" ;;
         --sync-tree-dst=*) SYNC_TREE_DST="${arg#--sync-tree-dst=}" ;;
         --remove-stale-frontend=*) REMOVE_STALE_FRONTEND="${arg#--remove-stale-frontend=}" ;;
@@ -1748,8 +2489,14 @@ if [ -n "$WAF_VHOST_INCLUDE_FILE" ]; then
     waf_insert_server_include "$WAF_VHOST_INCLUDE_FILE"
     exit 0
 fi
+if [ -n "$SITE_ROOT_SCAN_FILE" ]; then
+    [ -n "$DOMAIN" ] \
+        || die "--site-root-scan needs --domain=HOST (the exact server_name token to look for)."
+    site_root_scan_dump "$SITE_ROOT_SCAN_FILE" "$DOMAIN"
+    exit 0
+fi
 if [ -n "$SITE_ROOT_VHOST_FILE" ]; then
-    site_root_insert_vhost "$SITE_ROOT_VHOST_FILE"
+    site_root_insert_vhost "$SITE_ROOT_VHOST_FILE" "$DOMAIN"
     exit 0
 fi
 
@@ -3109,6 +3856,42 @@ $_more_clear_headers
     # version when absent and never overwrites it.
     include $INSTALL_DIR/waf/waf-server.conf;
 
+    # File manager site root .txt (Reza 2026-12-23): explicit
+    # location for top-level and .well-known .txt files, BEFORE
+    # location /. The RSC if-blocks inside location / break its
+    # try_files fallback to @lmp_site_root for .txt URIs (nginx
+    # if-in-location; proven live: site-root/probe123 answered
+    # 200, probe123.txt 404ed), so domain-verification files
+    # (e.g. /27112110.txt) are served here instead, without the
+    # challenge auth_request. Static only, sensitive names 404
+    # (same guard as @lmp_site_root); a .txt the site root does
+    # not have falls back to @lmp_txt_frontend (the static
+    # export), so a top-level RSC flight .txt still serves.
+    # Nested .txt under panel routes never matches this regex
+    # and keeps serving via location /; exact locations below
+    # (= /robots.txt) still win over the regex. Keep in sync
+    # with site_root_insert_vhost above.
+    location ~* ^/(?:\.well-known/.+|[^/]+)\.txt\$ {
+        root $INSTALL_DIR/site-root;
+        autoindex off;
+        if (\$uri ~* "(^|/)\.(?!well-known(/|\$))|(^|/)(config\.|credential|secret)|\.(key|pem|p12|pfx|sql|bak|log|ini|conf|config|yml|yaml|toml)\$") { return 404; }
+        try_files \$uri @lmp_txt_frontend;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "sandbox" always;
+        add_header X-Robots-Tag "noindex" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    }
+    location @lmp_txt_frontend {
+        root $INSTALL_DIR/frontend/out;
+        autoindex off;
+        if (\$uri ~* "(^|/)\.(?!well-known(/|\$))|(^|/)(config\.|credential|secret)|\.(key|pem|p12|pfx|sql|bak|log|ini|conf|config|yml|yaml|toml)\$") { return 404; }
+        try_files \$uri =404;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "sandbox" always;
+        add_header X-Robots-Tag "noindex" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    }
+
     location / {
         # Suspicious-IP challenge (2026-12-14): auth_request asks
         # the backend for a verdict; block rules above already ran
@@ -3147,8 +3930,11 @@ $_more_clear_headers
         rewrite ^(.+)/\$ \$1 break;
         # File manager site root: panel routes keep priority; only
         # paths the static export does not have fall through to
-        # @lmp_site_root (admin-placed public files, e.g. domain
-        # verification .txt), which 404s when the file is absent.
+        # @lmp_site_root (admin-placed public files), which 404s
+        # when the file is absent. Top-level/.well-known .txt is
+        # the exception: the RSC if-blocks above break this
+        # fallback for .txt URIs, so the explicit .txt location
+        # before location / serves those from the site root.
         try_files \$uri \$uri.html \$uri/index.html @lmp_site_root;
 
         # Security headers for nginx-served static files (audit fix

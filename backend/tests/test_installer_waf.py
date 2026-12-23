@@ -269,7 +269,12 @@ def test_vhost_include_insert_skips_redirect_block(tmp_path):
     assert vhost.read_text(encoding="utf-8").count("waf-server.conf") == 1
 
 
-def test_vhost_include_unchanged_when_present(tmp_path):
+def test_vhost_include_present_hardens_redirect_then_unchanged(tmp_path):
+    # The WAF include is already in the serving block, so it must not
+    # be duplicated - but the certbot redirect block is still
+    # unhardened (its stock 301/404 body names the web server), so
+    # the first run fingerprint-hardens that block and reports
+    # "changed"; the second run is a byte-exact no-op.
     vhost = tmp_path / "license-manager"
     original = CERTBOT_VHOST.replace(
         "    index index.html;\n",
@@ -277,13 +282,26 @@ def test_vhost_include_unchanged_when_present(tmp_path):
         "    include /opt/license-manager-pro/waf/waf-server.conf;\n",
     )
     vhost.write_text(original, encoding="utf-8")
-    result = _run_installer(
-        "--install-dir=/opt/license-manager-pro",
-        f"--waf-vhost-include={vhost}",
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip() == "unchanged"
-    assert vhost.read_text(encoding="utf-8") == original
+    args = ("--install-dir=/opt/license-manager-pro",
+            f"--waf-vhost-include={vhost}")
+
+    first = _run_installer(*args)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert first.stdout.strip() == "changed"
+    text = vhost.read_text(encoding="utf-8")
+    # Include untouched: still exactly one, in the serving block.
+    assert text.count("waf-server.conf") == 1
+    assert text.index("waf-server.conf") < text.index("listen 443")
+    # Redirect block hardened exactly once, after the serving block.
+    assert text.count("lmp-fingerprint-redirect") == 1
+    assert text.index("lmp-fingerprint-redirect") > text.index("listen 443")
+    assert "error_page 301 =301 /lmp-error.html;" in text
+    assert "root /opt/license-manager-pro/frontend/out;" in text
+
+    second = _run_installer(*args)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert second.stdout.strip() == "unchanged"
+    assert vhost.read_text(encoding="utf-8") == text
 
 
 def test_vhost_include_refuses_unbalanced_braces(tmp_path):

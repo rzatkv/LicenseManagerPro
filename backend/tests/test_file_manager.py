@@ -11,6 +11,7 @@ into an existing vhost, client_max_body_size 64m, sandbox header).
 """
 import json
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -860,6 +861,40 @@ def test_installer_static_contract():
     assert 'add_header X-Robots-Tag "noindex" always;' in text
     assert "setup_site_root" in text
     assert "ensure_site_root_vhost" in text
+    # Foreign/duplicate vhost discovery + live probe (2026-12-23
+    # mrwhmcs.ir/27112110.txt 404: the installer vhost was wired
+    # but the block actually serving was not).
+    assert "nginx -T" in text
+    assert "--site-root-scan" in text
+    assert "location ^~ /__lmp_site_root/ {" in text
+    assert "lmp-site-root-probe-" in text
+    assert "SITE-ROOT SERVING PROBE FAILED" in text
+    # Explicit .txt site-root location (2026-12-23): the RSC
+    # if-blocks in location / break its try_files fallback to
+    # @lmp_site_root for .txt URIs, so top-level/.well-known
+    # .txt is served before location / with a frontend fallback
+    # (top-level RSC flight .txt preserved; nested flight .txt
+    # never matches the regex).
+    pattern = r"^/(?:\.well-known/.+|[^/]+)\.txt$"
+    assert pattern in text  # patcher TXT_PATTERN
+    assert ("location ~* ^/(?:\\.well-known/.+|[^/]+)\\.txt\\$ {"
+            in text)  # generated vhost (heredoc-escaped $)
+    assert "location @lmp_txt_frontend {" in text
+    assert "try_files \\$uri @lmp_txt_frontend;" in text
+    assert "root $INSTALL_DIR/frontend/out;" in text
+    for uri in ("/27112110.txt", "/.well-known/security.txt",
+                "/.well-known/pki-validation/abc.txt"):
+        assert re.match(pattern, uri), uri
+    for uri in ("/admin/analytics.txt", "/admin.txt.bak",
+                "/robots.txt/extra"):
+        assert not re.match(pattern, uri), uri
+    # RSC navigation if-blocks stay in location / exactly once:
+    # the WAF failopen template must not carry them (they break
+    # its @lmp_site_root fallback for .txt, and the backend WAF
+    # generator emits the if-free shape on every sync).
+    assert text.count('\n        set \\$lmp_rsc "";') == 1
+    assert 'if (\\$lmp_rsc = "1") { rewrite ^(.*[^/])\\$ ' \
+        '\\$1.txt last; rewrite ^(.*)/\\$ \\$1.txt last; }' in text
 
 
 def test_installer_dry_run_renders_site_root_vhost(tmp_path):
@@ -881,6 +916,23 @@ def test_installer_dry_run_renders_site_root_vhost(tmp_path):
         in output
     assert "well-known" in output  # sensitive-name guard rendered
     assert "Would verify the file-manager site-root location" in output
+    # Explicit .txt location rendered before location /, with
+    # the frontend fallback; RSC rewrite and the exact
+    # /robots.txt location (which wins over the regex) intact.
+    assert ("location ~* ^/(?:\\.well-known/.+|[^/]+)\\.txt$ {"
+            in output)
+    assert "location @lmp_txt_frontend {" in output
+    assert f"root {target}/frontend/out;" in output
+    assert "try_files $uri @lmp_txt_frontend;" in output
+    assert output.index("@lmp_txt_frontend") \
+        < output.index("    location / {")
+    assert 'set $lmp_rsc "";' in output
+    assert 'if ($lmp_rsc = "1") { rewrite ^(.*[^/])$ ' \
+        '$1.txt last; rewrite ^(.*)/$ $1.txt last; }' in output
+    assert "location = /robots.txt {" in output
+    # Dry-run describes discovery + probe, performs neither.
+    assert "nginx -T" in output
+    assert "probe actual serving" in output
 
 
 def test_installer_site_root_vhost_insertion(tmp_path):
@@ -957,3 +1009,399 @@ def test_installer_sync_and_prune_preserve_site_root(tmp_path):
     assert (dst / "site-root" / "27112110.txt").is_file()
     assert (dst / "site-root" / "test_keep.py").is_file()
     assert not (dst / "backend" / "tests" / "test_drop.py").exists()
+
+
+def _site_root_vhost(vhost, domain=None):
+    """Run the hidden --site-root-vhost mode; return (result, text)."""
+    args = ["--install-dir=/opt/license-manager"]
+    if domain:
+        args.append(f"--domain={domain}")
+    args.append(f"--site-root-vhost={vhost}")
+    result = _run_installer(*args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result, vhost.read_text(encoding="utf-8")
+
+
+def _assert_site_root_idempotent(vhost, domain=None):
+    """Second run must report unchanged and not touch a byte."""
+    before = vhost.read_text(encoding="utf-8")
+    result, after = _site_root_vhost(vhost, domain)
+    assert result.stdout.strip() == "unchanged"
+    assert after == before
+
+
+def test_installer_site_root_vhost_already_wired_unchanged(tmp_path):
+    # (i) Installer-generated shape: explicit .txt location +
+    # fallback + named location + 64m already present, so the
+    # pass is a byte-exact no-op.
+    vhost = tmp_path / "license-manager"
+    original = (
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    client_max_body_size 64m;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    location ~* ^/(?:\\.well-known/.+|[^/]+)\\.txt$ {\n"
+        "        root /opt/license-manager/site-root;\n"
+        "        autoindex off;\n"
+        "        try_files $uri @lmp_txt_frontend;\n"
+        "    }\n"
+        "    location @lmp_txt_frontend {\n"
+        "        root /opt/license-manager/frontend/out;\n"
+        "        autoindex off;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+        "    location / {\n"
+        "        try_files $uri $uri.html $uri/index.html "
+        "@lmp_site_root;\n"
+        "    }\n"
+        "    location @lmp_site_root {\n"
+        "        root /opt/license-manager/site-root;\n"
+        "        autoindex off;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+        "}\n")
+    vhost.write_text(original, encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "unchanged"
+    assert text == original
+
+
+def test_installer_site_root_vhost_aapanel_proxy(tmp_path):
+    # (ii) aaPanel-style foreign vhost: location / proxies, no
+    # try_files, foreign root. The existence route + internal
+    # alias location must be inserted, the proxy preserved, and
+    # the sibling ai.* block in the same file left untouched
+    # (exact server_name token match only).
+    vhost = tmp_path / "example.com.conf"
+    vhost.write_text(
+        "server {\n"
+        "    listen 443 ssl http2;\n"
+        "    server_name example.com www.example.com;\n"
+        "    root /www/wwwroot/example.com;\n"
+        "    index index.php index.html;\n"
+        "    client_max_body_size 50m;\n"
+        "    location / {\n"
+        "        proxy_pass http://127.0.0.1:8000;\n"
+        "        proxy_set_header Host $host;\n"
+        "    }\n"
+        "    location ~ \\.php$ {\n"
+        "        fastcgi_pass unix:/tmp/php.sock;\n"
+        "    }\n"
+        "}\n"
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name ai.example.com;\n"
+        "    root /www/wwwroot/ai;\n"
+        "    location / { proxy_pass http://127.0.0.1:9000; }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost, domain="example.com")
+    assert result.stdout.strip() == "changed"
+    # Existence route inside location /, before the proxy.
+    assert "if (-f /opt/license-manager/site-root$uri)" in text
+    assert "rewrite ^ /__lmp_site_root$uri last;" in text
+    assert text.index("/__lmp_site_root$uri") \
+        < text.index("proxy_pass http://127.0.0.1:8000;")
+    assert "proxy_pass http://127.0.0.1:8000;" in text
+    # Internal static location: alias, sensitive guard, sandbox.
+    assert "location ^~ /__lmp_site_root/ {" in text
+    assert "internal;" in text
+    assert "alias /opt/license-manager/site-root/;" in text
+    assert "location @lmp_site_root {" in text
+    assert "root /opt/license-manager/site-root;" in text
+    # No explicit .txt regex location on the proxy shape: the
+    # existence route already serves site-root .txt, and a regex
+    # location would shadow backend .txt (e.g. /robots.txt).
+    assert "@lmp_txt_frontend" not in text
+    assert text.count("well-known") >= 2  # guard in both locations
+    assert 'add_header Content-Security-Policy "sandbox" always;' \
+        in text
+    assert "client_max_body_size 64m;" in text
+    assert "client_max_body_size 50m;" not in text
+    # The ai.* sibling block is byte-untouched.
+    ai_block = text[text.index("server_name ai.example.com;"):]
+    assert "lmp_site_root" not in ai_block
+    assert "client_max_body_size" not in ai_block
+    _assert_site_root_idempotent(vhost, domain="example.com")
+
+
+def test_installer_site_root_vhost_try_files_variants(tmp_path):
+    # (iii) Variant try_files: odd spacing and a $uri/ form ending
+    # in =404 get the trailing =404 replaced; a static-URI SPA
+    # fallback (/index.html) gets the existence route instead,
+    # because appending @lmp_site_root after it would never be
+    # reached. Both serving blocks (80 non-redirect and 443) wire.
+    vhost = tmp_path / "license-manager"
+    vhost.write_text(
+        "server {\n"
+        "    listen 80;\n"
+        "    server_name example.com;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    location / {\n"
+        "        try_files   $uri    $uri.html     =404;\n"
+        "    }\n"
+        "}\n"
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    location / {\n"
+        "        try_files $uri $uri/ /index.html;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    assert "try_files   $uri    $uri.html     @lmp_site_root;" in text
+    # SPA fallback preserved, existence route added before it.
+    assert "try_files $uri $uri/ /index.html;" in text
+    assert "if (-f /opt/license-manager/site-root$uri)" in text
+    assert text.count("location @lmp_site_root {") == 2
+    assert text.count("location ^~ /__lmp_site_root/ {") == 1
+    assert text.count("client_max_body_size 64m;") == 2
+    # Only the static try_files block gets the explicit .txt
+    # location; the SPA-fallback block routes by existence.
+    assert text.count("location @lmp_txt_frontend {") == 1
+    assert text.count(r"\.txt$ {") == 1
+    _assert_site_root_idempotent(vhost)
+
+
+def test_installer_site_root_vhost_comment_mention_only(tmp_path):
+    # (iv) @lmp_site_root mentioned only in comments does not
+    # count as wired: the real location and fallback are added.
+    vhost = tmp_path / "license-manager"
+    vhost.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    # location @lmp_site_root { } TODO: add this\n"
+        "    location / {\n"
+        "        # try_files $uri @lmp_site_root;\n"
+        "        try_files $uri $uri.html =404;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    assert "\n    location @lmp_site_root {\n" in text
+    assert "root /opt/license-manager/site-root;" in text
+    assert "try_files $uri $uri.html @lmp_site_root;" in text
+    _assert_site_root_idempotent(vhost)
+
+
+def test_installer_site_root_scan_discovers_duplicate_vhost(tmp_path):
+    # (v) `nginx -T` discovery: the installer file and a foreign
+    # duplicate serving the same host are both found; sibling,
+    # wildcard, look-alike and redirect-only blocks are not.
+    # Patching every discovered file wires both, idempotently.
+    installer = tmp_path / "license-manager"
+    installer.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    location / {\n"
+        "        try_files $uri $uri.html =404;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    foreign = tmp_path / "example.com.conf"
+    foreign.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com www.example.com;\n"
+        "    root /www/wwwroot/example.com;\n"
+        "    location / { proxy_pass http://127.0.0.1:8000; }\n"
+        "}\n",
+        encoding="utf-8")
+    ai = tmp_path / "ai.example.com.conf"
+    ai.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name ai.example.com;\n"
+        "    root /www/wwwroot/ai;\n"
+        "    location / { proxy_pass http://127.0.0.1:9000; }\n"
+        "}\n",
+        encoding="utf-8")
+    ai_before = ai.read_text(encoding="utf-8")
+    dump = tmp_path / "nginx-T.txt"
+    dump.write_text(
+        "# configuration file /etc/nginx/nginx.conf:\n"
+        "user www-data;\n"
+        "http {\n"
+        "    include /etc/nginx/sites-enabled/*;\n"
+        "    upstream backend { server 127.0.0.1:8000; }\n"
+        "}\n"
+        "# configuration file /etc/nginx/mime.types:\n"
+        "types { text/html html; text/plain txt; }\n"
+        f"# configuration file {installer}:\n"
+        + installer.read_text(encoding="utf-8")
+        + f"# configuration file {foreign}:\n"
+        + foreign.read_text(encoding="utf-8")
+        + f"# configuration file {ai}:\n"
+        + ai_before
+        + "# configuration file /etc/nginx/conf.d/redirect.conf:\n"
+        "server {\n"
+        "    listen 80;\n"
+        "    server_name example.com;\n"
+        "    return 301 https://$host$request_uri;\n"
+        "}\n"
+        "# configuration file /etc/nginx/conf.d/wild.conf:\n"
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name *.example.com example.com.evil.com;\n"
+        "    root /www/wwwroot/wild;\n"
+        "    location / { proxy_pass http://127.0.0.1:9001; }\n"
+        "}\n",
+        encoding="utf-8")
+    result = _run_installer(
+        "--domain=example.com", f"--site-root-scan={dump}")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == [str(installer), str(foreign)]
+
+    # Patch every discovered file, as ensure_site_root_vhost does.
+    for candidate in (installer, foreign):
+        result, text = _site_root_vhost(
+            candidate, domain="example.com")
+        assert result.stdout.strip() == "changed"
+        assert "location @lmp_site_root {" in text
+        assert "root /opt/license-manager/site-root;" in text
+        _assert_site_root_idempotent(candidate, domain="example.com")
+    # The foreign proxy block got the existence route.
+    assert "location ^~ /__lmp_site_root/ {" in \
+        foreign.read_text(encoding="utf-8")
+    # The sibling was never discovered or patched.
+    assert ai.read_text(encoding="utf-8") == ai_before
+
+
+_RSC_BLOCK = (
+    '        set $lmp_rsc "";\n'
+    '        if ($arg__rsc) { set $lmp_rsc "1"; }\n'
+    '        if ($uri ~ \\.txt$) { set $lmp_rsc ""; }\n'
+    '        if ($lmp_rsc = "1") { rewrite ^(.*[^/])$ $1.txt last; '
+    'rewrite ^(.*)/$ $1.txt last; }\n')
+
+
+def test_installer_txt_location_inserted_into_existing_vhost(
+        tmp_path):
+    # (vi) Live installer shape before the fix: RSC if-blocks in
+    # location / + try_files fallback to @lmp_site_root (broken
+    # for .txt URIs). Repair inserts the explicit .txt location
+    # before location /, preserves the RSC lines verbatim, and
+    # is idempotent.
+    vhost = tmp_path / "license-manager"
+    vhost.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    client_max_body_size 64m;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    location / {\n"
+        + _RSC_BLOCK
+        + "        try_files $uri $uri.html $uri/index.html "
+        "@lmp_site_root;\n"
+        "    }\n"
+        "    location @lmp_site_root {\n"
+        "        root /opt/license-manager/site-root;\n"
+        "        autoindex off;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+        "    location = /robots.txt {\n"
+        "        proxy_pass http://127.0.0.1:8000;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    # Inserted once, before location /, site-root first with a
+    # frontend fallback (top-level RSC flight .txt preserved).
+    assert text.count(
+        r"location ~* ^/(?:\.well-known/.+|[^/]+)\.txt$ {") == 1
+    assert text.count("location @lmp_txt_frontend {") == 1
+    assert text.index("@lmp_txt_frontend") \
+        < text.index("    location / {")
+    txt_block = text[text.index("location ~*"):
+                     text.index("    location / {")]
+    assert "root /opt/license-manager/site-root;" in txt_block
+    assert "try_files $uri @lmp_txt_frontend;" in txt_block
+    assert "root /opt/license-manager/frontend/out;" in txt_block
+    assert "try_files $uri =404;" in txt_block
+    assert 'add_header X-Content-Type-Options "nosniff" always;' \
+        in txt_block
+    assert 'add_header Content-Security-Policy "sandbox" always;' \
+        in txt_block
+    assert 'add_header X-Robots-Tag "noindex" always;' in txt_block
+    # RSC navigation and the exact /robots.txt location intact.
+    assert _RSC_BLOCK in text
+    assert "location = /robots.txt {" in text
+    _assert_site_root_idempotent(vhost)
+
+
+def test_installer_txt_location_manual_block_recognised(tmp_path):
+    # (vii) Reza's manual live patch (2026-12-23, verified 200):
+    # ^/[^/]+\.txt$ + @lmp_txt_frontend. Repair recognises it:
+    # neither duplicated nor removed. Fully wired otherwise, so
+    # the pass is a byte-exact no-op.
+    manual = (
+        "    location ~ ^/[^/]+\\.txt$ {\n"
+        "        root /opt/license-manager/site-root;\n"
+        "        try_files $uri @lmp_txt_frontend;\n"
+        '        add_header X-Content-Type-Options "nosniff" '
+        "always;\n"
+        '        add_header Content-Security-Policy "sandbox" '
+        "always;\n"
+        '        add_header X-Robots-Tag "noindex" always;\n'
+        "    }\n"
+        "    location @lmp_txt_frontend {\n"
+        "        root /opt/license-manager/frontend/out;\n"
+        "        try_files $uri =404;\n"
+        "    }\n")
+    vhost = tmp_path / "license-manager"
+    original = (
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    client_max_body_size 64m;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        + manual
+        + "    location / {\n"
+        + _RSC_BLOCK
+        + "        try_files $uri $uri.html $uri/index.html "
+        "@lmp_site_root;\n"
+        "    }\n"
+        "    location @lmp_site_root {\n"
+        "        root /opt/license-manager/site-root;\n"
+        "        autoindex off;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+        "}\n")
+    vhost.write_text(original, encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "unchanged"
+    assert text == original
+    assert text.count("@lmp_txt_frontend") == 2  # ref + definition
+
+    # Manual .txt block present but the rest unwired: the other
+    # wiring is added, the manual block stays exactly once.
+    vhost.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        + manual
+        + "    location / {\n"
+        + _RSC_BLOCK
+        + "        try_files $uri $uri.html =404;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    assert manual in text
+    assert text.count("location @lmp_txt_frontend {") == 1
+    assert text.count(r"location ~ ^/[^/]+\.txt$ {") == 1
+    assert "location @lmp_site_root {" in text
+    assert _RSC_BLOCK in text
+    _assert_site_root_idempotent(vhost)
