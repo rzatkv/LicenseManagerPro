@@ -1222,11 +1222,22 @@ setup_site_root() {
 #
 # Wiring inserted per serving block (idempotent; a second run is
 # byte-identical):
-#   * admin noindex (2026-12-23): location / sets
-#     $lmp_robots_tag (noindex/nofollow for /admin in any form +
-#     legacy panel/auth routes, the previous literal tag as the
-#     public default) and its X-Robots-Tag add_header emits the
-#     variable - see ADMIN_ROBOTS_PATTERN in the tool.
+#   * admin noindex (2026-12-23; map design 2026-12-24):
+#     location /'s X-Robots-Tag add_header emits
+#     $lmp_robots_tag, computed by the http-context map in the
+#     fingerprint conf (write_fingerprint_conf, written in
+#     Step 8 before this Step 10 patching) - noindex/nofollow
+#     for /admin in any form + legacy panel/auth routes, the
+#     noai reservation otherwise. The tool only ensures the
+#     header and REMOVES the broken set/if wiring the first
+#     version inserted here: an if inside location / creates
+#     an implicit location, so for /admin and /admin/ (and
+#     nested routes like /admin/files, whose static-export
+#     directory exists beside files.html) the trailing-slash
+#     rewrite and try_files were bypassed, $uri matched the
+#     admin/ directory and nginx 301-redirected /admin/ to
+#     itself forever (live 2026-12-24, panel unreachable).
+#     NEVER re-add a set/if for this variable in location /.
 #   * client_max_body_size 64m at server level (50MB panel upload
 #     + multipart overhead; an existing smaller value is raised,
 #     a larger one is kept).
@@ -1585,16 +1596,24 @@ def internal_location_text():
 TXT_PATTERN = r"^/(?:\.well-known/.+|[^/]+)\.txt$"
 
 # Admin noindex (Reza, 2026-12-23: /admin in ANY form out of
-# Google): location / sets $lmp_robots_tag to noindex/nofollow
-# (+ the noai reservation) for the admin segment, the legacy
-# pre-/admin-move panel routes and the legacy auth paths, and
-# the location's X-Robots-Tag add_header emits the variable.
+# Google; map design 2026-12-24): $lmp_robots_tag is
+# noindex/nofollow (+ the noai reservation) for the admin
+# segment, the legacy pre-/admin-move panel routes and the
+# legacy auth paths, and location /'s X-Robots-Tag add_header
+# emits the variable. The value is computed by the
+# http-context map write_fingerprint_conf emits into the
+# fingerprint conf - NOT by a set/if inside location /: that
+# if created an implicit location and looped /admin/ onto
+# itself with a 301 (live 2026-12-24). This tool therefore
+# only ensures the header and removes any set/if wiring an
+# earlier version (or a manual patch) left in location /.
 # $uri is decoded/normalised by nginx and ~* is case-insensitive,
 # so /ADMIN, /Admin, mixed case, /%61dmin, //admin, trailing
 # slash, subpaths and any query string are all covered; \.txt$
 # covers the RSC flight file of the segment root (/admin.txt).
-# Keep the path list in sync with render_nginx_vhost below and
-# LEGACY_ADMIN_PATHS in backend/services/ai_bots.py.
+# Keep the path list in sync with the map in
+# write_fingerprint_conf below and LEGACY_ADMIN_PATHS in
+# backend/services/ai_bots.py.
 ADMIN_ROBOTS_PATTERN = (
     r"^/(admin|about|analytics|api-keys|audit-logs|auth|"
     r"blacklist|calendar-events|cron|dashboard|database|docs|"
@@ -1671,6 +1690,80 @@ def tail_insert_offset(server):
     if text[line_start:server.close.start].strip() == "":
         return line_start
     return server.close.start
+
+
+def directive_start(node):
+    # The parser stores no name token; walk back from the first
+    # argument (or the brace) over whitespace and the name.
+    first = node.args[0].start if node.args else node.brace.start
+    pos = first
+    while pos > 0 and text[pos - 1] in " \t":
+        pos -= 1
+    end = pos
+    while pos > 0 and (text[pos - 1].isalnum()
+                       or text[pos - 1] == "_"):
+        pos -= 1
+    return pos if text[pos:end] == node.name else first
+
+
+def node_end(node):
+    return node.semi.end if node.semi is not None \
+        else node.close.end
+
+
+def line_span(start, end):
+    # Whole-line span when the directive stands alone on its
+    # line(s) (the installer/patcher shapes); otherwise just
+    # the directive itself, so a same-line neighbour survives.
+    line_start = text.rfind("\n", 0, start) + 1
+    if text[line_start:start].strip():
+        return start, end
+    newline = text.find("\n", end)
+    if newline == -1:
+        return line_start, len(text)
+    if text[end:newline].strip() \
+            and not text[end:newline].strip().startswith("#"):
+        return start, end
+    return line_start, newline + 1
+
+
+def comment_block_start(span_start, marker):
+    # Start of the contiguous comment block immediately above
+    # span_start, but only when it carries the marker (our own
+    # wiring comment); any other comment is left untouched.
+    lines = text[:span_start].splitlines(keepends=True)
+    block = []
+    for line in reversed(lines):
+        if line.strip().startswith("#"):
+            block.append(line)
+        else:
+            break
+    block.reverse()
+    # From the marker line down only: an unrelated comment
+    # glued directly above ours is not ours to delete.
+    for index, line in enumerate(block):
+        if marker in line:
+            return span_start - sum(
+                len(part) for part in block[index:])
+    return span_start
+
+
+def add_removal_edits(spans):
+    # Merge overlapping/adjacent spans (comment + set + if are
+    # contiguous) into single deletions. A span sandwiched
+    # between blank lines also swallows the following blank
+    # line, so no double blank is left behind.
+    merged = []
+    for start, end in sorted(spans):
+        if merged and text[merged[-1][1]:start].strip() == "":
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    for start, end in merged:
+        if text[:start].endswith("\n\n") \
+                and text[end:end + 1] == "\n":
+            end += 1
+        add_edit(start, end, "")
 
 
 serving = 0
@@ -1899,20 +1992,70 @@ for server in servers:
                     inserted = True
             if not inserted:
                 tail_parts.append(block)
-    # Admin noindex wiring in location / (see
-    # ADMIN_ROBOTS_PATTERN). Idempotent: a block already carrying
-    # the set/if + variable header (installer vhost, or a second
-    # repair run) is left byte-identical. An existing literal
-    # X-Robots-Tag without noindex becomes the variable's
-    # default value, so public pages keep exactly the header
-    # they had; a literal already containing noindex is left
-    # alone (the whole location is already noindex). A foreign
-    # variable-valued header is left alone too. No location /
-    # (it may come from an include) = nothing safe to patch.
+    # Admin noindex (see ADMIN_ROBOTS_PATTERN): the value of
+    # $lmp_robots_tag comes from the http-context map in the
+    # fingerprint conf (Step 8, before this patching); here we
+    # only (a) remove the broken set/if wiring an earlier
+    # version inserted into location / - its if created an
+    # implicit location and looped /admin/ onto itself with a
+    # 301 (live 2026-12-24) - and (b) ensure location / emits
+    # the variable. NEVER insert a set/if for it here.
+    # Idempotent: a clean block (map-era installer vhost, or a
+    # second repair run) is left byte-identical. An existing
+    # literal X-Robots-Tag without noindex becomes the
+    # variable (public pages then carry the map default,
+    # "noai, noimageai"); a literal already containing
+    # noindex is left alone (the whole location is already
+    # noindex), as is a foreign variable-valued header. The
+    # set/if removal happens regardless of the header shape.
+    # No location / (it may come from an include) = no header
+    # to patch, but a marked emergency admin location below
+    # is still removed.
+    removal_spans = []
+    # A manual emergency admin location (added live while the
+    # panel was unreachable) is removed ONLY when clearly
+    # marked "# Admin emergency" in the comment block above
+    # it; an unmarked admin location may be intentional, so
+    # it is left exactly as is and reported on stderr.
+    for loc in locations(server):
+        args = arg_texts(loc)
+        is_admin_loc = args in (
+            ["/admin"], ["/admin/"],
+            ["^~", "/admin"], ["^~", "/admin/"]) or (
+            len(args) == 2 and args[0] in ("~", "~*") and args[1]
+            in ("^/admin(/|$)", "^/admin(/.*)?$", "^/admin/?$",
+                "^/admin(/.*)$", "^/admin$"))
+        if not is_admin_loc:
+            continue
+        span = line_span(directive_start(loc), node_end(loc))
+        marked = comment_block_start(span[0], "# Admin emergency")
+        if marked < span[0]:
+            removal_spans.append((marked, span[1]))
+        else:
+            print(f"{path}: unmarked admin location "
+                  f"({' '.join(args)}) left untouched; remove "
+                  "it by hand if it was an emergency patch",
+                  file=sys.stderr)
     if loc_root is not None:
-        robots_sets = [
+        # Broken wiring: every direct set of the variable and
+        # every direct if whose body sets it (installer shape
+        # and patcher-inserted shape alike), plus our
+        # "Admin noindex" comment block above the first one.
+        broken = [
             node for node in direct(loc_root, "set")
             if arg_texts(node)[:1] == ["$lmp_robots_tag"]]
+        broken += [
+            node for node in direct(loc_root, "if")
+            if any(child.name == "set"
+                   and arg_texts(child)[:1]
+                   == ["$lmp_robots_tag"]
+                   for child in node.children or [])]
+        for node in broken:
+            span = line_span(directive_start(node),
+                             node_end(node))
+            removal_spans.append(
+                (comment_block_start(span[0], "Admin noindex"),
+                 span[1]))
         robots_headers = [
             node for node in direct(loc_root, "add_header")
             if arg_texts(node)
@@ -1933,32 +2076,7 @@ for server in servers:
         already_noindex = literal is not None and "noindex" in \
             arg_texts(literal)[1].lower()
         if not already_noindex and not foreign_var:
-            default_tag = arg_texts(literal)[1] \
-                if literal is not None else "noai, noimageai"
-            admin_tag = "noindex, nofollow" + (
-                f", {default_tag}" if default_tag else "")
-            loc_text = text[loc_root.brace.end:loc_root.close.start]
-            set_lines = (
-                "        # Admin noindex (install.sh): /admin in\n"
-                "        # any form (case/encoded/slash/query)\n"
-                "        # out of search; public pages keep the\n"
-                "        # default tag below.\n"
-                f'        set $lmp_robots_tag "{default_tag}";\n'
-                f'        if ($uri ~* "{ADMIN_ROBOTS_PATTERN}")'
-                f' {{ set $lmp_robots_tag "{admin_tag}"; }}\n')
             insert_parts = []
-            if not robots_sets:
-                insert_parts.append(set_lines)
-            elif "noindex" not in loc_text:
-                # Partial/manual wiring: a default set with no
-                # admin branch. Add the branch right after the
-                # last set so it is not overwritten by it.
-                add_edit(
-                    robots_sets[-1].semi.end,
-                    robots_sets[-1].semi.end,
-                    f'\n        if ($uri ~* '
-                    f'"{ADMIN_ROBOTS_PATTERN}")'
-                    f' {{ set $lmp_robots_tag "{admin_tag}"; }}')
             if literal is not None:
                 add_edit(literal.args[1].start,
                          literal.args[1].end, "$lmp_robots_tag")
@@ -1982,6 +2100,8 @@ for server in servers:
             if insert_parts:
                 add_edit(loc_root.brace.end, loc_root.brace.end,
                          "\n" + "".join(insert_parts))
+    if removal_spans:
+        add_removal_edits(removal_spans)
     if need_internal:
         # Internal location before the named one in the tail.
         at = 1 if tail_parts and "__lmp_site_root" in tail_parts[0] \
@@ -3856,29 +3976,64 @@ headers_more_available() {
 # got server_tokens/more_clear_headers. A conf.d drop-in is included
 # in the http context, so EVERY server block on the host inherits it.
 NGINX_FINGERPRINT_CONF="$NGINX_CONF_DIR/license-manager-fingerprint.conf"
+# render_fingerprint_conf EXISTING - print the conf.d drop-in.
+# EXISTING is the relevant directives found in OTHER http-context
+# files (see write_fingerprint_conf); anything already defined
+# there is not repeated. Split from the writer so --dry-run can
+# print exactly what would be written.
+render_fingerprint_conf() {
+    echo "# LicenseManagerPro fingerprint hardening - generated by install.sh."
+    echo "# http-context: applies to every server block on this host,"
+    echo "# including redirect/default/sibling vhosts."
+    case "$1" in *"server_tokens"*) ;; *) echo "server_tokens off;" ;; esac
+    case "$1" in *"etag"*) ;; *) echo "etag off;" ;; esac
+    if headers_more_available; then
+        case "$1" in *"more_clear_headers"*) ;; *) echo "more_clear_headers Server X-Powered-By;" ;; esac
+    fi
+    # Admin noindex (Reza 2026-12-23; map design 2026-12-24):
+    # $lmp_robots_tag is computed HERE, in the http context, and
+    # location / only emits it via add_header. The first version
+    # computed it with a set/if inside location /: that if
+    # created an implicit location, so for /admin and /admin/
+    # (and nested routes like /admin/files, whose static-export
+    # directory exists beside files.html) the trailing-slash
+    # rewrite and try_files were bypassed, $uri matched the
+    # admin/ directory and nginx 301-redirected /admin/ to
+    # itself forever (live 2026-12-24, panel unreachable; home
+    # fine because the if was false there). A map has no such
+    # interaction with location processing. $uri is
+    # decoded/normalised and ~* is case-insensitive, so /ADMIN,
+    # /Admin, mixed case, /%61dmin, //admin, trailing slash,
+    # subpaths and any query string are all covered; \.txt$
+    # covers the RSC flight file of the segment root
+    # (/admin.txt, also where the ?_rsc= rewrite lands). The
+    # whole regex key is quoted, the form nginx documents for
+    # map regexes. Keep the path list in sync with
+    # ADMIN_ROBOTS_PATTERN in site_root_vhost_tool above and
+    # LEGACY_ADMIN_PATHS in backend/services/ai_bots.py. If
+    # another http-context file already defines the variable,
+    # do not redefine it (duplicate map variable = emerg).
+    case "$1" in
+        *'$lmp_robots_tag'*) ;;
+        *) echo 'map $uri $lmp_robots_tag { "~*^/(admin|about|analytics|api-keys|audit-logs|auth|blacklist|calendar-events|cron|dashboard|database|docs|downloads|firewall|ftp|ippanel|jibit|languages|licenses|monitor|network|notifications|product-groups|products|profile|reset-password|roles|settings|ssl|terminal|users|waf)(/|\.txt$|$)" "noindex, nofollow, noai, noimageai"; default "noai, noimageai"; }' ;;
+    esac
+}
 write_fingerprint_conf() {
     mkdir -p "$NGINX_CONF_DIR" || return 1
     # A host may already set these in the http context (stock Ubuntu
     # nginx.conf ships `server_tokens off;`): repeating one in conf.d
     # is an emerg duplicate and nginx -t fails (live 2026-12-16).
     # Emit only directives not already present outside our own file.
+    # Same for the $lmp_robots_tag map: another file defining that
+    # variable wins and ours is skipped.
     _fp_existing=""
     for _fp_file in "$NGINX_MAIN_CONF" "$NGINX_CONF_DIR"/*.conf; do
         [ -f "$_fp_file" ] || continue
         [ "$_fp_file" = "$NGINX_FINGERPRINT_CONF" ] && continue
         _fp_existing="$_fp_existing
-$(grep -E '^[[:space:]]*(server_tokens|etag|more_clear_headers)[[:space:]]' "$_fp_file" 2>/dev/null || true)"
+$(grep -E '^[[:space:]]*(server_tokens|etag|more_clear_headers)[[:space:]]|^[[:space:]]*map[[:space:]].*\$lmp_robots_tag([[:space:]]|\{)' "$_fp_file" 2>/dev/null || true)"
     done
-    {
-        echo "# LicenseManagerPro fingerprint hardening - generated by install.sh."
-        echo "# http-context: applies to every server block on this host,"
-        echo "# including redirect/default/sibling vhosts."
-        case "$_fp_existing" in *"server_tokens"*) ;; *) echo "server_tokens off;" ;; esac
-        case "$_fp_existing" in *"etag"*) ;; *) echo "etag off;" ;; esac
-        if headers_more_available; then
-            case "$_fp_existing" in *"more_clear_headers"*) ;; *) echo "more_clear_headers Server X-Powered-By;" ;; esac
-        fi
-    } > "$NGINX_FINGERPRINT_CONF"
+    render_fingerprint_conf "$_fp_existing" > "$NGINX_FINGERPRINT_CONF"
 }
 
 render_nginx_vhost() { # $1 = server_name(s), $2 = listen directive
@@ -4025,25 +4180,25 @@ $_more_clear_headers
         error_page 429 /errors/429.html;
 
         # Admin noindex (Reza, 2026-12-23: /admin in ANY form out
-        # of Google): X-Robots-Tag gains noindex/nofollow for the
+        # of Google; map design 2026-12-24): the X-Robots-Tag
+        # add_header below emits \$lmp_robots_tag, computed by
+        # the http-context map in the fingerprint conf
+        # (write_fingerprint_conf): noindex/nofollow for the
         # admin segment, the legacy pre-/admin-move panel routes
         # and the legacy auth paths; public pages keep only the
-        # noai reservation. A set/if inside location / (not a
-        # separate admin location) so the challenge auth_request,
-        # RSC rewrite and try_files below keep working untouched,
-        # and no add_header inheritance is dropped. \$uri is
-        # decoded and normalised by nginx before matching, so
-        # /%61dmin, //admin and /admin%2fdashboard all match;
-        # ~* makes /ADMIN, /Admin and mixed case match; the
-        # query string is not part of \$uri, so ?_rsc= and any
-        # other query cannot evade it; \.txt\$ covers the RSC
-        # flight file of the segment root (/admin.txt). Keep the
-        # path list in sync with LEGACY_ADMIN_PATHS in
-        # backend/services/ai_bots.py (robots.txt) and with
-        # admin_robots_insert in site_root_vhost_tool above,
-        # which patches existing/certbot/foreign vhosts.
-        set \$lmp_robots_tag "noai, noimageai";
-        if (\$uri ~* "^/(admin|about|analytics|api-keys|audit-logs|auth|blacklist|calendar-events|cron|dashboard|database|docs|downloads|firewall|ftp|ippanel|jibit|languages|licenses|monitor|network|notifications|product-groups|products|profile|reset-password|roles|settings|ssl|terminal|users|waf)(/|\.txt\$|\$)") { set \$lmp_robots_tag "noindex, nofollow, noai, noimageai"; }
+        # noai reservation. NEVER compute it with a set/if in
+        # this location: that if created an implicit location,
+        # so for /admin and /admin/ (and nested routes like
+        # /admin/files, whose static-export directory exists
+        # beside files.html) the trailing-slash rewrite and
+        # try_files below were bypassed, \$uri matched the
+        # admin/ directory and nginx 301-redirected /admin/ to
+        # itself forever (live 2026-12-24, panel unreachable).
+        # The map matches the decoded/normalised \$uri
+        # case-insensitively, so /ADMIN, /%61dmin, //admin,
+        # trailing slash, subpaths and any query string are
+        # covered; its \.txt\$ branch covers the RSC flight
+        # file of the segment root (/admin.txt).
 
         # Next.js SPA navigation: RSC requests (?_rsc=) need the
         # static-export .txt flight file, not .html (Reza 2026-12-16:
@@ -4087,9 +4242,9 @@ $_more_clear_headers
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
         # Anti-AI-scraping rights reservation (2026-12-16): noai /
         # TDM headers on the static HTML; mirrors backend/main.py.
-        # The value is the variable set at the top of this
-        # location: admin/legacy/auth paths also carry
-        # noindex, nofollow (2026-12-23, see above).
+        # The value is the http-context map variable (see
+        # above): admin/legacy/auth paths also carry
+        # noindex, nofollow (2026-12-23).
         add_header X-Robots-Tag \$lmp_robots_tag always;
         add_header TDM-Reservation "1" always;
         add_header Link '</.well-known/tdmrep.json>; rel="tdmrep"' always;
@@ -4338,6 +4493,8 @@ if [ "$DRY_RUN" = "1" ]; then
     ensure_waf_http_include
     info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/out, SPA fallback to the file-manager site root $INSTALL_DIR/site-root; /api proxy to 127.0.0.1:8000; WAF server include inside the server block)."
     render_nginx_vhost "$SERVER_NAMES" "80"
+    info "Would write the http-context fingerprint conf $NGINX_FINGERPRINT_CONF (fingerprint hardening + the \$lmp_robots_tag admin-noindex map; directives another http-context file already defines are skipped there):"
+    render_fingerprint_conf ""
     info "Would back up $NGINX_MAIN_CONF and the current vhost, write the vhost, then run: nginx -t && systemctl enable --now nginx && systemctl reload nginx"
     info "On 'nginx -t' failure the backups are restored and the install aborts WITHOUT reloading - the running nginx keeps serving its previous config."
     download_geoip
@@ -4382,7 +4539,7 @@ else
         FINGERPRINT_BACKUP="$(mktemp)" || FINGERPRINT_BACKUP=""
         [ -n "$FINGERPRINT_BACKUP" ] && cp -a "$NGINX_FINGERPRINT_CONF" "$FINGERPRINT_BACKUP" || FINGERPRINT_BACKUP=""
     fi
-    write_fingerprint_conf || warn "Could not write $NGINX_FINGERPRINT_CONF; sibling/redirect vhosts may still reveal the web server."
+    write_fingerprint_conf || warn "Could not write $NGINX_FINGERPRINT_CONF; sibling/redirect vhosts may still reveal the web server, and the vhost's \$lmp_robots_tag admin-noindex map is missing, so the nginx -t below will fail and the previous config stays live."
     write_nginx_vhost
     if ! nginx -t; then
         if [ -n "$NGINX_CONF_BACKUP" ]; then

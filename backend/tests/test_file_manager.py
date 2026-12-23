@@ -895,20 +895,28 @@ def test_installer_static_contract():
     assert text.count('\n        set \\$lmp_rsc "";') == 1
     assert 'if (\\$lmp_rsc = "1") { rewrite ^(.*[^/])\\$ ' \
         '\\$1.txt last; rewrite ^(.*)/\\$ \\$1.txt last; }' in text
-    # Admin noindex (2026-12-23): one case-insensitive pattern,
-    # shared by the rendered vhost (heredoc-escaped $) and the
-    # repair patcher, driving a variable X-Robots-Tag in
-    # location / - public pages keep the noai default, admin in
-    # any form gains noindex/nofollow.
+    # Admin noindex (2026-12-23; map design 2026-12-24): one
+    # case-insensitive pattern, shared by the http-context map
+    # in the fingerprint conf and the repair patcher's
+    # ADMIN_ROBOTS_PATTERN, driving a variable X-Robots-Tag in
+    # location / - public pages keep the noai default, admin
+    # in any form gains noindex/nofollow. The value must NEVER
+    # be computed by a set/if inside location / again: that if
+    # created an implicit location and 301-looped /admin/ onto
+    # itself (live 2026-12-24, panel unreachable).
     assert "ADMIN_ROBOTS_PATTERN" in text
-    assert _ADMIN_ROBOTS_PATTERN.replace("$", "\\$") in text
-    assert 'set \\$lmp_robots_tag "noai, noimageai";' in text
-    assert 'set \\$lmp_robots_tag "noindex, nofollow, noai, ' \
-        'noimageai";' in text
+    assert _ROBOTS_MAP_LINE in text
+    # Full pattern once (the map); the patcher constant is
+    # the same pattern split across concatenated lines.
+    assert text.count(_ADMIN_ROBOTS_PATTERN) == 1
+    assert "ADMIN_ROBOTS_PATTERN = (" in text
+    assert 'set $lmp_robots_tag' not in text
+    assert 'set \\$lmp_robots_tag' not in text
     assert "add_header X-Robots-Tag \\$lmp_robots_tag always;" \
         in text
     for uri in ("/admin", "/admin/", "/ADMIN", "/Admin",
-                "/AdMiN/login", "/admin/login", "/admin.txt",
+                "/AdMiN/login", "/admin/login", "/admin/files",
+                "/admin/files/", "/admin.txt",
                 "/ADMIN.txt", "/dashboard", "/settings",
                 "/auth/callback", "/reset-password",
                 "/product-groups", "/products"):
@@ -954,10 +962,14 @@ def test_installer_dry_run_renders_site_root_vhost(tmp_path):
     assert 'if ($lmp_rsc = "1") { rewrite ^(.*[^/])$ ' \
         '$1.txt last; rewrite ^(.*)/$ $1.txt last; }' in output
     assert "location = /robots.txt {" in output
-    # Admin noindex rendered inside location /: case-insensitive
-    # pattern, variable header, public default unchanged.
-    assert 'set $lmp_robots_tag "noai, noimageai";' in output
-    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' in output
+    # Admin noindex: the http-context map is rendered with the
+    # fingerprint conf, location / only emits the variable -
+    # no set/if computing it there (the 2026-12-24 /admin/
+    # 301 self-loop).
+    assert _ROBOTS_MAP_LINE in output
+    assert "license-manager-fingerprint.conf" in output
+    assert 'set $lmp_robots_tag' not in output
+    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' not in output
     assert "add_header X-Robots-Tag $lmp_robots_tag always;" \
         in output
     assert 'add_header X-Robots-Tag "noai, noimageai" always;' \
@@ -1064,8 +1076,9 @@ def _assert_site_root_idempotent(vhost, domain=None):
 
 def test_installer_site_root_vhost_already_wired_unchanged(tmp_path):
     # (i) Installer-generated shape: explicit .txt location +
-    # fallback + named location + 64m + admin-noindex wiring
-    # already present, so the pass is a byte-exact no-op.
+    # fallback + named location + 64m + admin-noindex header
+    # (map-era shape) already present, so the pass is a
+    # byte-exact no-op.
     vhost = tmp_path / "license-manager"
     original = (
         "server {\n"
@@ -1084,7 +1097,7 @@ def test_installer_site_root_vhost_already_wired_unchanged(tmp_path):
         "        try_files $uri =404;\n"
         "    }\n"
         "    location / {\n"
-        + _ROBOTS_BLOCK
+        + _ROBOTS_HEADER
         + "        try_files $uri $uri.html $uri/index.html "
         "@lmp_site_root;\n"
         "    }\n"
@@ -1316,9 +1329,10 @@ _RSC_BLOCK = (
     '        if ($lmp_rsc = "1") { rewrite ^(.*[^/])$ $1.txt last; '
     'rewrite ^(.*)/$ $1.txt last; }\n')
 
-# Admin noindex (2026-12-23): the exact pattern render_nginx_vhost
-# and the vhost patcher emit. $uri is decoded/normalised and ~*
-# is case-insensitive, so this one regex covers /admin, /ADMIN,
+# Admin noindex (2026-12-23; map design 2026-12-24): the exact
+# pattern the fingerprint-conf http-context map and the vhost
+# patcher share. $uri is decoded/normalised and ~* is
+# case-insensitive, so this one regex covers /admin, /ADMIN,
 # /Admin, mixed case, /%61dmin (decoded before matching),
 # trailing slash, subpaths, any query string (not in $uri) and
 # the RSC flight file /admin.txt.
@@ -1330,12 +1344,26 @@ _ADMIN_ROBOTS_PATTERN = (
     r"profile|reset-password|roles|settings|ssl|terminal|"
     r"users|waf)(/|\.txt$|$)")
 
-_ROBOTS_BLOCK = (
+_ROBOTS_MAP_LINE = (
+    'map $uri $lmp_robots_tag { '
+    f'"~*{_ADMIN_ROBOTS_PATTERN}" '
+    '"noindex, nofollow, noai, noimageai"; '
+    'default "noai, noimageai"; }')
+
+_ROBOTS_HEADER = (
+    "        add_header X-Robots-Tag $lmp_robots_tag always;\n")
+
+# The BROKEN first-version wiring (2026-12-23, removed
+# 2026-12-24): a set/if inside location / whose if created an
+# implicit location and 301-looped /admin/ (and nested routes
+# like /admin/files, whose static-export directory exists
+# beside files.html) onto itself. Repair must strip it and
+# keep only the header; the map computes the value.
+_BROKEN_ROBOTS_WIRING = (
     '        set $lmp_robots_tag "noai, noimageai";\n'
     f'        if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}") '
     '{ set $lmp_robots_tag "noindex, nofollow, noai, '
-    'noimageai"; }\n'
-    "        add_header X-Robots-Tag $lmp_robots_tag always;\n")
+    'noimageai"; }\n')
 
 
 def test_installer_txt_location_inserted_into_existing_vhost(
@@ -1421,7 +1449,7 @@ def test_installer_txt_location_manual_block_recognised(tmp_path):
         "    root /opt/license-manager/frontend/out;\n"
         + manual
         + "    location / {\n"
-        + _ROBOTS_BLOCK
+        + _ROBOTS_HEADER
         + _RSC_BLOCK
         + "        try_files $uri $uri.html $uri/index.html "
         "@lmp_site_root;\n"
@@ -1464,9 +1492,10 @@ def test_installer_txt_location_manual_block_recognised(tmp_path):
 
 def test_installer_admin_noindex_inserted_into_live_vhost(tmp_path):
     # (viii) Reza's live shape: certbot HTTPS block, location /
-    # with the literal noai X-Robots-Tag. Repair wires the
-    # variable (public default = the old literal), leaves the
-    # redirect block and /api/ alone, and is idempotent.
+    # with the literal noai X-Robots-Tag. Repair points the
+    # header at the map variable (public default = the old
+    # literal), leaves the redirect block and /api/ alone,
+    # and is idempotent.
     vhost = tmp_path / "license-manager"
     vhost.write_text(
         "server {\n"
@@ -1501,8 +1530,10 @@ def test_installer_admin_noindex_inserted_into_live_vhost(tmp_path):
         encoding="utf-8")
     result, text = _site_root_vhost(vhost)
     assert result.stdout.strip() == "changed"
-    assert _ROBOTS_BLOCK.splitlines()[0] in text
-    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' in text
+    # Header only: the map computes the value, no set/if is
+    # inserted into location / (2026-12-24 redirect loop).
+    assert 'set $lmp_robots_tag' not in text
+    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' not in text
     assert "add_header X-Robots-Tag $lmp_robots_tag always;" \
         in text
     assert 'add_header X-Robots-Tag "noai, noimageai" always;' \
@@ -1512,7 +1543,7 @@ def test_installer_admin_noindex_inserted_into_live_vhost(tmp_path):
     assert "auth_request /__lmp_waf_challenge_check;" in text
     assert _RSC_BLOCK in text
     assert 'add_header TDM-Reservation "1" always;' in text
-    assert text.count("$lmp_robots_tag") == 3
+    assert text.count("$lmp_robots_tag") == 1
     assert text.index("$lmp_robots_tag") \
         > text.index("listen 443")
     _assert_site_root_idempotent(vhost)
@@ -1541,7 +1572,8 @@ def test_installer_admin_noindex_foreign_vhost_keeps_hsts(tmp_path):
         '"max-age=31536000; includeSubDomains" always;' in loc
     assert "add_header X-Robots-Tag $lmp_robots_tag always;" \
         in loc
-    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' in loc
+    assert 'set $lmp_robots_tag' not in loc
+    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' not in loc
     _assert_site_root_idempotent(vhost)
 
 
@@ -1568,4 +1600,125 @@ def test_installer_admin_noindex_existing_noindex_left_alone(
     assert 'add_header X-Robots-Tag "noindex, nofollow" always;' \
         in text
     assert "$lmp_robots_tag" not in text
+    _assert_site_root_idempotent(vhost)
+
+
+def test_installer_admin_noindex_broken_set_if_removed(tmp_path):
+    # (xi) The live 2026-12-24 defect: the first admin-noindex
+    # version computed $lmp_robots_tag with a set/if inside
+    # location /. The if created an implicit location, so for
+    # /admin and /admin/ (and nested routes like /admin/files,
+    # whose static-export directory exists beside files.html)
+    # the trailing-slash rewrite and try_files were bypassed,
+    # $uri matched the admin/ directory and nginx
+    # 301-redirected /admin/ to itself forever. Repair strips
+    # the set/if (installer comment shape AND patcher-inserted
+    # comment shape), keeps the variable header (the
+    # fingerprint-conf map computes the value), leaves
+    # challenge/RSC/try_files untouched, and is idempotent.
+    shapes = (
+        # Installer shape: long comment, blank lines around.
+        "        auth_request /__lmp_waf_challenge_check;\n"
+        "\n"
+        "        # Admin noindex (Reza, 2026-12-23: /admin in\n"
+        "        # ANY form out of Google): X-Robots-Tag gains\n"
+        "        # noindex/nofollow for the admin segment.\n"
+        + _BROKEN_ROBOTS_WIRING
+        + "\n",
+        # Patcher-inserted shape: short comment at the top.
+        "        # Admin noindex (install.sh): /admin in\n"
+        "        # any form (case/encoded/slash/query)\n"
+        "        # out of search; public pages keep the\n"
+        "        # default tag below.\n"
+        + _BROKEN_ROBOTS_WIRING,
+    )
+    for shape in shapes:
+        vhost = tmp_path / "license-manager"
+        vhost.write_text(
+            "server {\n"
+            "    listen 443 ssl;\n"
+            "    server_name example.com;\n"
+            "    client_max_body_size 64m;\n"
+            "    root /opt/license-manager/frontend/out;\n"
+            "    location / {\n"
+            + shape
+            + _RSC_BLOCK
+            + "        rewrite ^(.+)/$ $1 break;\n"
+            "        try_files $uri $uri.html $uri/index.html "
+            "@lmp_site_root;\n"
+            + _ROBOTS_HEADER
+            + "    }\n"
+            "    location @lmp_site_root {\n"
+            "        root /opt/license-manager/site-root;\n"
+            "        autoindex off;\n"
+            "        try_files $uri =404;\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8")
+        result, text = _site_root_vhost(vhost)
+        assert result.stdout.strip() == "changed"
+        assert 'set $lmp_robots_tag' not in text
+        assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' \
+            not in text
+        assert "Admin noindex (Reza" not in text
+        assert "Admin noindex (install.sh)" not in text
+        # Header survives exactly once; the rest untouched.
+        assert text.count("$lmp_robots_tag") == 1
+        assert _ROBOTS_HEADER in text
+        assert _RSC_BLOCK in text
+        assert "rewrite ^(.+)/$ $1 break;" in text
+        assert "try_files $uri $uri.html $uri/index.html " \
+            "@lmp_site_root;" in text
+        _assert_site_root_idempotent(vhost)
+
+
+def test_installer_admin_emergency_location_removed(tmp_path):
+    # (xii) A manual emergency admin location added while the
+    # panel was unreachable (2026-12-24) is removed on repair
+    # ONLY when clearly marked "# Admin emergency"; an
+    # unmarked admin location may be intentional, so it stays
+    # and the tool reports it on stderr.
+    base = (
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    client_max_body_size 64m;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "{emergency}"
+        "    location / {\n"
+        "        try_files $uri $uri.html $uri/index.html "
+        "@lmp_site_root;\n"
+        + _ROBOTS_HEADER
+        + "    }\n"
+        "    location @lmp_site_root {\n"
+        "        root /opt/license-manager/site-root;\n"
+        "        autoindex off;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+        "}\n")
+    marked = (
+        "    # Admin emergency (2026-12-24): panel "
+        "unreachable\n"
+        "    location ~* ^/admin(/|$) {\n"
+        "        try_files $uri $uri.html =404;\n"
+        "    }\n")
+    vhost = tmp_path / "license-manager"
+    vhost.write_text(base.replace("{emergency}", marked),
+                     encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    assert "Admin emergency" not in text
+    assert "location ~* ^/admin" not in text
+    assert _ROBOTS_HEADER in text
+    _assert_site_root_idempotent(vhost)
+
+    unmarked = (
+        "    location /admin {\n"
+        "        try_files $uri $uri.html =404;\n"
+        "    }\n")
+    vhost.write_text(base.replace("{emergency}", unmarked),
+                     encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert unmarked in text
+    assert "unmarked admin location" in result.stderr
     _assert_site_root_idempotent(vhost)
