@@ -82,10 +82,25 @@ KNOWN_SEARCH_ENGINES: tuple[str, ...] = (
 # "unresponsive" while they returned 200 externally — a country
 # rule, rate limit or captcha on Google's fetcher IP/UA is the
 # likely cause). Google-Extended (AI training) is NOT here.
+# Googlebot is in this list ONLY with its genuine published
+# signature (below): a bare "Googlebot" UA is the fake-spider
+# spoof the WAF blocks (services/waf_patterns.py), so the
+# verification exemption must never match it by substring. The
+# robots.txt Googlebot group stays a plain token — robots
+# matching is by product token, and the genuine crawler is the
+# one that obeys it.
 GOOGLE_FETCHERS: tuple[str, ...] = (
     "Googlebot", "Google-Site-Verification", "Google-InspectionTool",
     "AdsBot-Google", "Mediapartners-Google",
 )
+
+# Genuine Googlebot signature, valid in Python re and nginx PCRE
+# (\x3b spells ';', which cannot appear raw in a quoted nginx map
+# key). Mirrors the genuine side of FAKE_SPIDER_PATTERN.
+GOOGLEBOT_GENUINE_PATTERN = (
+    r"googlebot[\w-]*\/2\.1\x3b \+https?://www\.google\.com/bot\.html"
+)
+_GOOGLEBOT_GENUINE_RE = re.compile(GOOGLEBOT_GENUINE_PATTERN, re.IGNORECASE)
 
 # Public pages Google verification fetches. The nginx exemption is
 # scoped to exactly these GET paths, so a spoofed UA gains nothing
@@ -100,6 +115,34 @@ ALLOWED_PATHS = ("/robots.txt", "/.well-known/tdmrep.json")
 
 # Hidden trap link (footer, aria-hidden, robots-disallowed).
 HONEYPOT_PATH = "/archive/private-content-index"
+
+# Admin panel must never appear in search results, in ANY form
+# (Reza, 2026-12-23: «/admin به هر شکلی»). robots.txt matching is
+# case-SENSITIVE, so the common case variants are listed
+# explicitly; prefix matching covers /admin, /admin/, every
+# subpath and the RSC flight file /admin.txt. Mixed-case forms
+# beyond these (/AdMiN, ...) cannot be enumerated here - the
+# nginx X-Robots-Tag rule (case-insensitive, install.sh) and the
+# noindex meta in the admin HTML cover those.
+ADMIN_ROBOTS_PREFIXES = ("/admin", "/ADMIN", "/Admin")
+
+# Pre-/admin-move panel URLs (2026-12-15): thin legacy routes that
+# redirect into /admin/*, plus the legacy auth paths. Still panel
+# addresses, so crawlers are told to stay out. Listed with a $
+# anchor + trailing-slash form in robots.txt so a future public
+# page that merely shares a prefix (/about-us) is not blocked.
+# Keep in sync with the legacy route dirs in frontend/src/app/
+# and the nginx regex in installation/install.sh.
+LEGACY_ADMIN_PATHS = (
+    "/about", "/analytics", "/api-keys", "/audit-logs",
+    "/auth", "/blacklist", "/calendar-events", "/cron",
+    "/dashboard", "/database", "/docs", "/downloads",
+    "/firewall", "/ftp", "/ippanel", "/jibit", "/languages",
+    "/licenses", "/monitor", "/network", "/notifications",
+    "/product-groups", "/products", "/profile",
+    "/reset-password", "/roles", "/settings", "/ssl",
+    "/terminal", "/users", "/waf",
+)
 HONEYPOT_BAN_SECONDS = 24 * 3600
 
 # Generic scraper UA fragments for the rate limit. Known SEO/AI
@@ -144,8 +187,21 @@ def is_known_search_engine(user_agent: str | None) -> bool:
 def is_google_fetcher(user_agent: str | None) -> bool:
     if detect_ai_bot(user_agent):
         return False
-    ua = (user_agent or "").lower()
-    return any(name.lower() in ua for name in GOOGLE_FETCHERS)
+    ua = user_agent or ""
+    if _GOOGLEBOT_GENUINE_RE.search(ua):
+        return True
+    lowered = ua.lower()
+    return any(name.lower() in lowered for name in GOOGLE_FETCHERS
+               if name != "Googlebot")
+
+
+def google_fetcher_ua_regex() -> str:
+    """Case-insensitive nginx regex for the verification fetchers:
+    genuine-signature Googlebot plus the other fetcher tokens.
+    A bare "Googlebot" deliberately does not match."""
+    others = "|".join(re.escape(name) for name in GOOGLE_FETCHERS
+                      if name != "Googlebot")
+    return f"(?:{GOOGLEBOT_GENUINE_PATTERN}|{others})"
 
 
 def is_google_verification_request(user_agent: str | None,
@@ -179,6 +235,17 @@ def robots_txt(base_url: str, enabled: bool) -> str:
         "# (see /.well-known/tdmrep.json).",
         "",
     ]
+    # Admin/auth exclusion (Reza, 2026-12-23): the panel in any
+    # form stays out of search. /api/ stays disallowed as before:
+    # API responses (incl. the public license check) are not
+    # search content, and a robots rule never blocks the actual
+    # API clients - it only tells crawlers not to index them.
+    # Public pages (/, /magazine, legal) stay crawlable.
+    admin_rules = [f"Disallow: {prefix}"
+                   for prefix in ADMIN_ROBOTS_PREFIXES]
+    for path in LEGACY_ADMIN_PATHS:
+        admin_rules += [f"Disallow: {path}$", f"Disallow: {path}/"]
+    admin_rules += ["Disallow: /api/", f"Disallow: {HONEYPOT_PATH}"]
     if enabled:
         for name in AI_CRAWLERS:
             lines += [f"User-agent: {name}", "Disallow: /", ""]
@@ -186,18 +253,14 @@ def robots_txt(base_url: str, enabled: bool) -> str:
         lines += [
             f"User-agent: {name}",
             "Allow: /",
-            "Disallow: /admin",
-            "Disallow: /api/",
-            f"Disallow: {HONEYPOT_PATH}",
+            *admin_rules,
             "",
         ]
     lines += [
         "User-agent: *",
         "Allow: /",
         "Allow: /magazine",
-        "Disallow: /admin",
-        "Disallow: /api/",
-        f"Disallow: {HONEYPOT_PATH}",
+        *admin_rules,
         "",
         f"Sitemap: {base_url}/sitemap.xml",
         "",

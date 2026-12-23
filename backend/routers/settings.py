@@ -468,6 +468,14 @@ async def upload_logo(
     content = await file.read()
     url = logo_upload_service.store_logo(db, field, content)
     log_audit(db, current_user.email, "setting.logo_upload", "setting", field, {"url": url})
+    # Branding-flash fix: the served HTML carries the logo via
+    # nginx sub_filter (waf-server.conf) — regenerate it (debounced,
+    # fail-open: the next WAF apply / startup sync does it anyway).
+    try:
+        from services import waf as waf_service
+        waf_service.schedule_branding_apply()
+    except Exception:  # noqa: BLE001
+        pass
     return {"field": field, "url": url}
 
 
@@ -622,4 +630,14 @@ def update_system_setting(
         # Secrets are never written into the audit log in plain text.
         {"value": "***" if "secret" in key else value},
     )
+    # Branding-flash fix: a branding key change regenerates the
+    # nginx sub_filter lines that brand the served HTML for
+    # crawlers/first visits. Debounced (the Settings UI PUTs the
+    # keys sequentially) and fail-open, like the analytics toggle.
+    try:
+        from services import waf as waf_service
+        if key in waf_service.BRANDING_SETTING_KEYS:
+            waf_service.schedule_branding_apply()
+    except Exception:  # noqa: BLE001
+        pass
     return {"message": f"Setting '{key}' updated successfully"}

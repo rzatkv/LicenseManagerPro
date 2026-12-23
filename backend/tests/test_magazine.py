@@ -431,6 +431,14 @@ def test_sitemap_and_robots(client, auth_headers):
     robots = client.get("/robots.txt")
     assert robots.status_code == 200
     assert "Disallow: /admin" in robots.text
+    assert "Disallow: /ADMIN" in robots.text
+    assert "Disallow: /Admin" in robots.text
     assert "Disallow: /api/" in robots.text
     assert "Sitemap:" in robots.text and "/sitemap.xml" in robots.text
     assert article["slug"] in body
+    # Admin in any form stays out of the sitemap too: no admin,
+    # legacy-panel or auth URL is ever listed, only public pages.
+    for forbidden in ("/admin", "/ADMIN", "/Admin", "/dashboard",
+                      "/settings", "/auth", "/reset-password",
+                      "/api/"):
+        assert forbidden not in body, forbidden

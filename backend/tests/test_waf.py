@@ -958,3 +958,252 @@ def test_validate_helpers_raise_clear_errors():
     with pytest.raises(WafValidationError):
         waf_service.validate_settings_partial(
             {"cc_status": 418}, waf_service.DEFAULT_SETTINGS)
+
+
+# ---------------------------------------------------------------------------
+# Branding sub_filter (branding-flash fix, 2026-12-23): the served
+# static HTML must carry the CONFIGURED name/meta/logo for crawlers
+# and first visits, never break nginx, and stay absent for factory
+# branding or an nginx without ngx_http_sub_module.
+# ---------------------------------------------------------------------------
+
+def _set_branding(**values):
+    from services.settings import update_setting
+
+    db = _db()
+    try:
+        for key, value in values.items():
+            update_setting(db, key, value)
+    finally:
+        db.close()
+
+
+def _branding_lines(monkeypatch, supported=True):
+    monkeypatch.setattr(
+        waf_service, "_sub_module_supported", lambda: supported)
+    db = _db()
+    try:
+        return waf_service.branding_sub_filter_lines(db)
+    finally:
+        db.close()
+
+
+def test_branding_sub_filter_custom_fa_name_meta_and_logo(
+        client, monkeypatch):
+    _set_branding(
+        site_name_fa="شرکت نمونه",
+        site_meta_description="توضیح نمونه برای موتور جستجو",
+        logo_url_light="/api/settings/logo/file/abc123.png",
+    )
+    lines = _branding_lines(monkeypatch)
+    joined = "\n".join(lines)
+    # Byte-exact factory patterns from the real build output.
+    assert ("sub_filter '<title>License Manager Pro</title>' "
+            "'<title>شرکت نمونه</title>';") in joined
+    assert ('<div class="lmp-boot-name" id="lmp-boot-name">'
+            "LicenseManagerPro</div>") in joined
+    assert "شرکت نمونه</div>" in joined
+    assert ('<meta name="description" content="License Manager Pro - '
+            'product license verification and admin panel"/>') in joined
+    assert ('<meta name="description" '
+            'content="توضیح نمونه برای موتور جستجو"/>') in joined
+    assert '<meta property="og:title" content="شرکت نمونه"/>' in joined
+    assert ('<meta property="og:description" '
+            'content="توضیح نمونه برای موتور جستجو"/>') in joined
+    assert '<meta name="twitter:card" content="summary"/>' in joined
+    assert "og:url" not in joined and "og:image" not in joined
+    assert ('<link rel="icon" type="image/svg+xml" href="/logo.svg"/>'
+            in joined)
+    assert ('<link rel="icon" '
+            'href="/api/settings/logo/file/abc123.png"/>') in joined
+    assert ('<img id="lmp-boot-logo" '
+            'src="/api/settings/logo/file/abc123.png" alt=""/>') in joined
+    # Defaults stay defaults: no sub_filter_once/types overrides.
+    assert "sub_filter_once" not in joined
+    assert "sub_filter_types" not in joined
+
+
+def test_branding_sub_filter_factory_branding_emits_nothing(
+        client, monkeypatch):
+    # Fresh install seeds only factory values.
+    assert _branding_lines(monkeypatch) == []
+    _set_branding(site_name_fa="لایسنس منیجر پرو",
+                  site_name_en="LicenseManagerPro",
+                  site_name="License Manager Pro",
+                  logo_url="./logo.svg")
+    assert _branding_lines(monkeypatch) == []
+
+
+def test_branding_sub_filter_name_precedence(client, monkeypatch):
+    # Custom legacy beats a factory fa name and a custom en name.
+    _set_branding(site_name_fa="لایسنس منیجر پرو",
+                  site_name="Legacy Custom",
+                  site_name_en="English Custom")
+    joined = "\n".join(_branding_lines(monkeypatch))
+    assert "<title>Legacy Custom</title>" in joined
+    # A custom fa name wins over both.
+    _set_branding(site_name_fa="نام فارسی")
+    joined = "\n".join(_branding_lines(monkeypatch))
+    assert "<title>نام فارسی</title>" in joined
+    # Meta unset -> falls back to the custom name.
+    assert '<meta property="og:description" content="نام فارسی"/>' in joined
+
+
+def test_branding_sub_filter_meta_only_custom(client, monkeypatch):
+    _set_branding(site_meta_description="Only the meta is custom")
+    joined = "\n".join(_branding_lines(monkeypatch))
+    assert "sub_filter '<title>" not in joined
+    assert ('<meta name="description" '
+            'content="Only the meta is custom"/>') in joined
+    assert ('<meta property="og:title" '
+            'content="License Manager Pro"/>') in joined
+
+
+def test_branding_sub_filter_hostile_name_is_escaped(client, monkeypatch):
+    hostile = '"><script>alert(1)</script>$x;{}\\#\'`'
+    _set_branding(site_name_fa=hostile,
+                  site_meta_description=hostile)
+    lines = _branding_lines(monkeypatch)
+    joined = "\n".join(lines)
+    # Nothing raw that could break the quoted nginx string, start a
+    # variable/comment, or inject markup.
+    assert "<script>" not in joined
+    assert "$x" not in joined
+    for line in lines:
+        # Exactly the two quoted strings + terminating semicolon:
+        # the replacement carries no raw single quote or $.
+        assert line.count("'") == 4, line
+        assert "$" not in line, line
+    assert ("&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"
+            "&#36;x&#59;&#123;&#125;&#92;&#35;&#x27;&#96;") in joined
+
+
+def test_branding_sub_filter_logo_rules(client, monkeypatch):
+    # data: logo (legacy stored) is never baked into served HTML.
+    _set_branding(logo_url_light="data:image/png;base64,iVBORw0KGgo=")
+    assert _branding_lines(monkeypatch) == []
+    # http: and protocol-relative are refused too.
+    _set_branding(logo_url_light="http://cdn.example.com/logo.png")
+    assert _branding_lines(monkeypatch) == []
+    _set_branding(logo_url_light="//cdn.example.com/logo.png")
+    assert _branding_lines(monkeypatch) == []
+    # https is accepted; & is HTML-escaped in the attribute.
+    _set_branding(logo_url_light="https://cdn.example.com/l.png?a=1&b=2")
+    joined = "\n".join(_branding_lines(monkeypatch))
+    assert ('<link rel="icon" '
+            'href="https://cdn.example.com/l.png?a=1&amp;b=2"/>') in joined
+    # Light unset -> legacy shared logo (frontend resolve order).
+    _set_branding(logo_url_light="",
+                  logo_url="/api/settings/logo/file/legacy.png")
+    joined = "\n".join(_branding_lines(monkeypatch))
+    assert "legacy.png" in joined
+
+
+def test_branding_sub_filter_omitted_without_sub_module(
+        client, monkeypatch):
+    _set_branding(site_name_fa="شرکت نمونه")
+    assert _branding_lines(monkeypatch, supported=False) == []
+
+
+def test_sub_module_probe_parses_nginx_v_and_fails_open(monkeypatch):
+    import types
+
+    monkeypatch.setattr(waf_service, "_sub_probe_cache", None)
+    monkeypatch.setattr(
+        waf_service, "run_command",
+        lambda argv, timeout=10, sudo=False: types.SimpleNamespace(
+            stdout="",
+            stderr="nginx version: nginx/1.28.0\nconfigure arguments: "
+                   "--with-http_sub_module --with-http_ssl_module"))
+    assert waf_service._sub_module_supported() is True
+    # Positive result is cached: a later failing probe is not run.
+    def boom(argv, timeout=10, sudo=False):
+        raise AssertionError("probe must be cached")
+    monkeypatch.setattr(waf_service, "run_command", boom)
+    assert waf_service._sub_module_supported() is True
+
+    monkeypatch.setattr(waf_service, "_sub_probe_cache", None)
+    monkeypatch.setattr(
+        waf_service, "run_command",
+        lambda argv, timeout=10, sudo=False: types.SimpleNamespace(
+            stdout="", stderr="configure arguments: --with-http_ssl_module"))
+    assert waf_service._sub_module_supported() is False
+
+    monkeypatch.setattr(waf_service, "_sub_probe_cache", None)
+    def missing(argv, timeout=10, sudo=False):
+        raise CommandError("command not found: nginx")
+    monkeypatch.setattr(waf_service, "run_command", missing)
+    assert waf_service._sub_module_supported() is False
+    monkeypatch.setattr(waf_service, "_sub_probe_cache", None)
+
+
+def test_apply_retries_without_branding_when_nginx_t_refuses(
+        client, waf_env, monkeypatch):
+    _set_branding(site_name_fa="شرکت نمونه")
+    monkeypatch.setattr(
+        waf_service, "_sub_module_supported", lambda: True)
+    calls = []
+
+    def runner(argv, timeout=10, sudo=False):
+        calls.append(list(argv))
+        if argv[1:] == ["-t"] and calls.count(argv) == 1:
+            raise CommandError(
+                "nginx exited 1", returncode=1,
+                stderr='unknown directive "sub_filter"')
+        return object()
+
+    db = _db()
+    try:
+        result = waf_service.apply_config(db, runner=runner)
+    finally:
+        db.close()
+    assert result == {"ok": True, "error": None}
+    server_conf = (waf_env["dir"] / "waf-server.conf").read_text()
+    assert "sub_filter" not in server_conf
+    # -t (refused) -> -t (without branding) -> reload.
+    assert [c[1:] for c in calls] == [["-t"], ["-t"], ["reload", "nginx"]]
+
+
+def test_startup_sync_includes_branding_lines(client, waf_env, monkeypatch):
+    _set_branding(site_name_fa="شرکت نمونه")
+    monkeypatch.setattr(
+        waf_service, "_sub_module_supported", lambda: True)
+    result = waf_service.startup_sync()
+    assert result is not None and result["ok"] is True
+    server_conf = (waf_env["dir"] / "waf-server.conf").read_text()
+    assert "sub_filter '<title>License Manager Pro</title>'" in server_conf
+    assert "شرکت نمونه" in server_conf
+
+
+def test_settings_put_branding_key_schedules_regeneration(
+        client, auth_headers, monkeypatch):
+    scheduled = []
+    monkeypatch.setattr(
+        waf_service, "schedule_branding_apply",
+        lambda: scheduled.append(True))
+    resp = client.put("/api/settings/site_name_fa",
+                      json={"key": "site_name_fa", "value": "شرکت نمونه"},
+                      headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert scheduled == [True]
+    # A non-branding key does not schedule anything.
+    resp = client.put("/api/settings/panel_domain",
+                      json={"key": "panel_domain", "value": ""},
+                      headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert scheduled == [True]
+
+
+def test_branding_apply_debounce_coalesces(monkeypatch):
+    import time as time_module
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    applied = []
+    monkeypatch.setattr(
+        waf_service, "_apply_branding_config",
+        lambda: applied.append(True))
+    monkeypatch.setattr(waf_service, "_branding_apply_timer", None)
+    for _ in range(3):
+        assert waf_service.schedule_branding_apply(delay=0.05) is True
+    time_module.sleep(0.3)
+    assert applied == [True]

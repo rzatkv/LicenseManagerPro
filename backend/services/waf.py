@@ -65,7 +65,11 @@ from database import utcnow
 from models import WafCustomRule, WafListEntry, WafRegionRule, WafTrafficRule
 from services import geoip, waf_patterns
 from services.command_runner import CommandError, run_command
-from services.settings import get_setting_default, update_setting
+from services.settings import (
+    DEFAULT_META_DESCRIPTION,
+    get_setting_default,
+    update_setting,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -905,7 +909,235 @@ def _priority_maps(enabled: bool) -> tuple[str, str]:
     return "\n".join(action_lines), "\n".join(reason_lines)
 
 
-def generate_configs(db: Session) -> tuple[str, str]:
+# ---------------------------------------------------------------------------
+# Branding sub_filter (branding-flash fix, 2026-12-23)
+# ---------------------------------------------------------------------------
+# The static export ships the FACTORY branding in every HTML file
+# (<title>, meta description, favicon, boot-splash name/logo); the
+# configured branding only arrives via GET /auth/branding after the
+# JS bundle loads. Crawlers and first visits therefore saw
+# "License Manager Pro" — an SEO defect and a visible splash/tab
+# flash. nginx sub_filter (server context, waf-server.conf) rewrites
+# the factory strings to the configured branding in the HTML as it
+# is served, so the first byte already carries the real name, meta,
+# favicon and splash. The search strings below are byte-exact
+# against a real live-config build (frontend/out/index.html,
+# verified 2026-12-23); if a future frontend change alters the
+# markup, the pattern simply stops matching (fail-safe: factory
+# branding, exactly today's behaviour) instead of breaking.
+# sub_filter_types stays the default (text/html) and sub_filter_once
+# stays ON (the default): every pattern occurs exactly once in the
+# shell, and the React flight payload carries only escaped copies
+# that must NOT be rewritten.
+#
+# Safety: admin-controlled values are HTML-escaped, then every
+# nginx metacharacter ($ " ; { } backslash # backtick, quotes) is
+# entity-encoded, so no value can break out of the single-quoted
+# sub_filter strings or inject a variable/directive — the same
+# forbidden set validate_literal enforces, applied by encoding
+# (a site name may legitimately contain ';' or '$'; crawlers and
+# browsers decode the entities back to the exact name). The logo
+# is only rewritten when it is a same-origin path or an https URL —
+# never a data: URL (a stored legacy data-URL logo stays a
+# client-side swap, as today).
+_FACTORY_TITLE_HTML = "<title>License Manager Pro</title>"
+_FACTORY_META_HTML = (
+    '<meta name="description" content="'
+    + DEFAULT_META_DESCRIPTION + '"/>'
+)
+_FACTORY_FAVICON_HTML = (
+    '<link rel="icon" type="image/svg+xml" href="/logo.svg"/>'
+)
+# React preloads the boot-splash <img>; without this the browser
+# still fetches the factory logo on every first visit.
+_FACTORY_LOGO_PRELOAD_HTML = '<link rel="preload" href="/logo.svg" as="image"/>'
+_FACTORY_BOOT_LOGO_HTML = '<img id="lmp-boot-logo" src="/logo.svg" alt=""/>'
+_FACTORY_BOOT_NAME_HTML = (
+    '<div class="lmp-boot-name" id="lmp-boot-name">LicenseManagerPro</div>'
+)
+_FACTORY_NAMES = {
+    "site_name_fa": "لایسنس منیجر پرو",
+    "site_name": "License Manager Pro",
+    "site_name_en": "LicenseManagerPro",
+}
+# Settings keys whose change must regenerate the branding lines.
+BRANDING_SETTING_KEYS = frozenset({
+    "site_name", "site_name_fa", "site_name_en",
+    "site_meta_description",
+    "logo_url", "logo_url_light", "logo_url_dark",
+})
+
+_sub_probe_cache: tuple[bool, float] | None = None
+_sub_probe_lock = threading.Lock()
+_SUB_PROBE_NEGATIVE_TTL_SECONDS = 300
+
+
+def _sub_module_supported() -> bool:
+    """True when the installed nginx carries ngx_http_sub_module.
+
+    Probed via ``nginx -V`` (configure arguments land on stderr)
+    and cached: a positive result for the process lifetime, a
+    negative one for a few minutes (nginx may be installed/upgraded
+    after the backend starts). Any probe failure is fail-open —
+    the branding lines are simply omitted, never a broken config.
+    """
+    global _sub_probe_cache
+    now = time.monotonic()
+    with _sub_probe_lock:
+        if _sub_probe_cache is not None:
+            supported, probed_at = _sub_probe_cache
+            if supported or now - probed_at < _SUB_PROBE_NEGATIVE_TTL_SECONDS:
+                return supported
+    try:
+        proc = run_command([_nginx_binary(), "-V"], timeout=5)
+        text = (f"{getattr(proc, 'stdout', '') or ''}\n"
+                f"{getattr(proc, 'stderr', '') or ''}")
+        supported = ("ngx_http_sub_module" in text
+                     or "--with-http_sub_module" in text)
+    except Exception:  # noqa: BLE001 - probe must fail open
+        supported = False
+    with _sub_probe_lock:
+        _sub_probe_cache = (supported, now)
+    return supported
+
+
+def _mark_sub_unsupported() -> None:
+    """Forget a positive probe after nginx -t refused the branding
+    lines (e.g. the module is built dynamic but not load_module'd):
+    generation omits them until the negative cache expires."""
+    global _sub_probe_cache
+    with _sub_probe_lock:
+        _sub_probe_cache = (False, time.monotonic())
+
+
+def _clean_branding_text(value, limit: int) -> str:
+    """Collapse all whitespace (newlines included) and cap length —
+    a stored value must never span config lines."""
+    return " ".join(str(value or "").split())[:limit].strip()
+
+
+def _crawler_site_name(db: Session) -> str:
+    """Configured name for crawlers/first paint, or "" when only
+    factory defaults are set (emit nothing then). Precedence:
+    site_name_fa, then a custom legacy site_name, then
+    site_name_en — a value equal to its factory default counts as
+    unset, mirroring GET /auth/branding."""
+    for key in ("site_name_fa", "site_name", "site_name_en"):
+        value = _clean_branding_text(get_setting_default(db, key, ""), 100)
+        if value and value != _FACTORY_NAMES[key]:
+            return value
+    return ""
+
+
+def _crawler_meta_description(db: Session, site_name: str) -> str:
+    """Configured meta description; falls back to the custom site
+    name, else "" (leave the factory tag untouched)."""
+    value = _clean_branding_text(
+        get_setting_default(db, "site_meta_description", ""), 160)
+    if value and value != DEFAULT_META_DESCRIPTION:
+        return value
+    return site_name
+
+
+def _safe_branding_logo(value) -> str:
+    """The logo URL when it may be baked into served HTML: a
+    same-origin path or an https URL with no whitespace/control or
+    nginx/HTML metacharacters. Anything else (data:, http:,
+    protocol-relative, relative, factory) returns ""."""
+    url = str(value or "").strip()
+    if not url or url in ("./logo.svg", "/logo.svg", "logo.svg"):
+        return ""
+    if len(url) > 2000:
+        return ""
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace()
+           or ch in "\"'<>\\;{}$#`" for ch in url):
+        return ""
+    if url.startswith("https://") and len(url) > len("https://"):
+        return url
+    if url.startswith("/") and not url.startswith("//"):
+        return url
+    return ""
+
+
+def _crawler_logo(db: Session) -> str:
+    """Light-theme logo for the served HTML, resolved in the same
+    order the frontend uses in light mode (light, then dark, then
+    the legacy shared logo — utils/branding.js resolveLogoUrl).
+    The first configured value wins; if it is not bakeable
+    (data:/http:/relative) nothing is emitted and the client-side
+    swap keeps handling it, exactly as before this fix."""
+    for key in ("logo_url_light", "logo_url_dark", "logo_url"):
+        value = str(get_setting_default(db, key, "") or "").strip()
+        if value:
+            return _safe_branding_logo(value)
+    return ""
+
+
+_SUB_FILTER_ESCAPES = {
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+    "'": "&#x27;", "$": "&#36;", ";": "&#59;", "{": "&#123;",
+    "}": "&#125;", "\\": "&#92;", "#": "&#35;", "`": "&#96;",
+}
+
+
+def _escape_sub_filter_value(text: str) -> str:
+    """HTML-escape and entity-encode every character that is
+    special to nginx config or to the single-quoted sub_filter
+    string, in ONE pass (sequential replaces would corrupt the
+    entities themselves — &quot; contains a ';'). The result can
+    never terminate the string, start a variable, a comment or a
+    directive; browsers/crawlers decode it back to the exact
+    configured text."""
+    return "".join(_SUB_FILTER_ESCAPES.get(ch, ch) for ch in text)
+
+
+def branding_sub_filter_lines(db: Session) -> list[str]:
+    """sub_filter lines (server context) rewriting the factory
+    branding in the static HTML to the configured branding.
+    Empty when nginx lacks the sub module or nothing is
+    configured beyond the factory defaults."""
+    if not _sub_module_supported():
+        return []
+    name = _crawler_site_name(db)
+    meta = _crawler_meta_description(db, name)
+    logo = _crawler_logo(db)
+    lines: list[str] = []
+    if name:
+        esc_name = _escape_sub_filter_value(name)
+        lines.append(
+            f"sub_filter '{_FACTORY_TITLE_HTML}' "
+            f"'<title>{esc_name}</title>';")
+        lines.append(
+            f"sub_filter '{_FACTORY_BOOT_NAME_HTML}' "
+            f"'<div class=\"lmp-boot-name\" id=\"lmp-boot-name\">"
+            f"{esc_name}</div>';")
+    if meta:
+        esc_meta = _escape_sub_filter_value(meta)
+        esc_title = _escape_sub_filter_value(name or "License Manager Pro")
+        lines.append(
+            f"sub_filter '{_FACTORY_META_HTML}' "
+            f"'<meta name=\"description\" content=\"{esc_meta}\"/>"
+            f"<meta property=\"og:title\" content=\"{esc_title}\"/>"
+            f"<meta property=\"og:description\" content=\"{esc_meta}\"/>"
+            f"<meta name=\"twitter:card\" content=\"summary\"/>';")
+    if logo:
+        esc_logo = _escape_sub_filter_value(logo)
+        # No type attribute: the configured logo may be PNG/JPEG —
+        # browsers sniff it, exactly like branding-init.js does.
+        lines.append(
+            f"sub_filter '{_FACTORY_FAVICON_HTML}' "
+            f"'<link rel=\"icon\" href=\"{esc_logo}\"/>';")
+        lines.append(
+            f"sub_filter '{_FACTORY_LOGO_PRELOAD_HTML}' "
+            f"'<link rel=\"preload\" href=\"{esc_logo}\" as=\"image\"/>';")
+        lines.append(
+            f"sub_filter '{_FACTORY_BOOT_LOGO_HTML}' "
+            f"'<img id=\"lmp-boot-logo\" src=\"{esc_logo}\" alt=\"\"/>';")
+    return lines
+
+
+def generate_configs(db: Session,
+                     include_branding: bool = True) -> tuple[str, str]:
     """(waf-http.conf, waf-server.conf) text for the current DB state."""
     settings = load_settings(db)
     lists = {kind: active_list_entries(db, kind) for kind in LIST_KINDS}
@@ -913,12 +1145,21 @@ def generate_configs(db: Session) -> tuple[str, str]:
     traffic = traffic_rules(db)
     custom = custom_rules(db)
     from services import ai_bots
+    branding_lines: list[str] = []
+    if include_branding:
+        try:
+            branding_lines = branding_sub_filter_lines(db)
+        except Exception:  # noqa: BLE001 - branding must fail open
+            logger.exception("Branding sub_filter generation failed")
+            branding_lines = []
     return _generate(settings, lists, region, traffic, custom, waf_dir(),
-                     ai_block=ai_bots.block_enabled(db))
+                     ai_block=ai_bots.block_enabled(db),
+                     branding_lines=branding_lines)
 
 
 def _generate(settings, lists, region, traffic, custom,
-              directory: Path, ai_block: bool = True) -> tuple[str, str]:
+              directory: Path, ai_block: bool = True,
+              branding_lines: list[str] | None = None) -> tuple[str, str]:
     blocks: list[str] = [
         "# Generated by LicenseManagerPro WAF — do not edit by hand.",
         "# Regenerated on every WAF change; manual edits are lost.",
@@ -1055,13 +1296,18 @@ def _generate(settings, lists, region, traffic, custom,
 
     # Google branding-verification fetcher exemption, scoped to
     # GET home/legal pages only (see ai_bots.GOOGLE_FETCHERS).
+    # Googlebot matches only with its genuine signature — a bare
+    # "Googlebot" UA is the fake-spider spoof and must stay
+    # blocked (mirrors ai_bots.is_google_fetcher / evaluate()).
+    # The trailing .* before :<uri> is load-bearing: real fetcher
+    # UAs continue past the token ("Google-Site-Verification/1.0",
+    # "...bot.html)"), so anchoring the token directly against
+    # :<uri> would never match them.
     from services import ai_bots as _ai_bots
-    _google_names = "|".join(
-        re.escape(n) for n in _ai_bots.GOOGLE_FETCHERS)
     blocks.append(
         'map "$request_method:$http_user_agent:$uri" '
         "$lmp_google_public {\n"
-        f'    "~*^GET:.*({_google_names}):'
+        f'    "~*^GET:.*{_ai_bots.google_fetcher_ua_regex()}.*:'
         '(/|/privacy-policy/?|/terms-of-service/?)$" 1;\n'
         "    default 0;\n}")
 
@@ -1157,6 +1403,15 @@ def _generate(settings, lists, region, traffic, custom,
         "# Generated by LicenseManagerPro WAF — do not edit by hand.",
         f"access_log {log_path} lmp_waf;",
     ]
+    if branding_lines:
+        # Branding sub_filter (see branding_sub_filter_lines):
+        # server context, inherited by every location that does not
+        # define its own sub_filter. Default sub_filter_types
+        # (text/html) and sub_filter_once (on) are deliberate.
+        server_lines.append(
+            "# Configured branding in the static HTML (crawlers + "
+            "first visit).")
+        server_lines.extend(branding_lines)
     if ai_block:
         server_lines.append(
             'if ($lmp_ai_block = "1") { return 403; }')
@@ -1326,13 +1581,30 @@ def apply_config(db: Session, runner=None) -> dict:
     result: dict = {"ok": False, "error": None}
     previous: dict[Path, bytes | None] = {}
     try:
-        http_conf, server_conf = generate_configs(db)
         directory.mkdir(parents=True, exist_ok=True)
         for path in (http_path, server_path):
             previous[path] = path.read_bytes() if path.exists() else None
-        _write_atomic(http_path, http_conf.encode("utf-8"))
-        _write_atomic(server_path, server_conf.encode("utf-8"))
-        run([_nginx_binary(), "-t"], timeout=15, sudo=True)
+        # Branding sub_filter lines are fail-open decoration: if
+        # nginx -t refuses a config that carries them (module built
+        # dynamic but not loaded, despite the -V probe), regenerate
+        # WITHOUT them and apply that — a branding problem must
+        # never block a WAF change or take the site down.
+        for include_branding in (True, False):
+            http_conf, server_conf = generate_configs(
+                db, include_branding=include_branding)
+            _write_atomic(http_path, http_conf.encode("utf-8"))
+            _write_atomic(server_path, server_conf.encode("utf-8"))
+            try:
+                run([_nginx_binary(), "-t"], timeout=15, sudo=True)
+            except CommandError:
+                if include_branding and "sub_filter" in server_conf:
+                    logger.warning(
+                        "nginx -t refused the branding sub_filter "
+                        "lines; retrying without them")
+                    _mark_sub_unsupported()
+                    continue
+                raise
+            break
         run(["systemctl", "reload", "nginx"], timeout=15, sudo=True)
         result = {"ok": True, "error": None}
     except CommandError as exc:
@@ -1353,6 +1625,48 @@ def apply_config(db: Session, runner=None) -> dict:
         logger.exception("WAF apply failed unexpectedly, rolled back")
     _save_last_apply(db, result)
     return result
+
+
+# Debounced regeneration after a branding change (settings PUT /
+# logo upload). The Settings UI saves the branding keys with
+# sequential PUTs, so applying on every key would reload nginx
+# half a dozen times per save; instead each change re-arms a
+# trailing timer and one apply runs ~2s after the last key.
+_branding_apply_timer: threading.Timer | None = None
+_branding_apply_lock = threading.Lock()
+BRANDING_APPLY_DEBOUNCE_SECONDS = 2.0
+
+
+def _apply_branding_config() -> None:
+    """Timer body: regenerate + apply, fail-open (the next WAF
+    apply / startup sync regenerates anyway)."""
+    try:
+        from database import SessionLocal
+
+        db = SessionLocal()
+        try:
+            apply_config(db)
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 - branding apply must fail open
+        logger.exception("Branding config regeneration failed")
+
+
+def schedule_branding_apply(
+        delay: float = BRANDING_APPLY_DEBOUNCE_SECONDS) -> bool:
+    """Coalesce branding changes into one trailing apply_config.
+    Returns False (no-op) under pytest, like start_waf_worker."""
+    global _branding_apply_timer
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return False
+    with _branding_apply_lock:
+        if _branding_apply_timer is not None:
+            _branding_apply_timer.cancel()
+        _branding_apply_timer = threading.Timer(
+            delay, _apply_branding_config)
+        _branding_apply_timer.daemon = True
+        _branding_apply_timer.start()
+    return True
 
 
 # ---------------------------------------------------------------------------

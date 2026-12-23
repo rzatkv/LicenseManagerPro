@@ -895,6 +895,30 @@ def test_installer_static_contract():
     assert text.count('\n        set \\$lmp_rsc "";') == 1
     assert 'if (\\$lmp_rsc = "1") { rewrite ^(.*[^/])\\$ ' \
         '\\$1.txt last; rewrite ^(.*)/\\$ \\$1.txt last; }' in text
+    # Admin noindex (2026-12-23): one case-insensitive pattern,
+    # shared by the rendered vhost (heredoc-escaped $) and the
+    # repair patcher, driving a variable X-Robots-Tag in
+    # location / - public pages keep the noai default, admin in
+    # any form gains noindex/nofollow.
+    assert "ADMIN_ROBOTS_PATTERN" in text
+    assert _ADMIN_ROBOTS_PATTERN.replace("$", "\\$") in text
+    assert 'set \\$lmp_robots_tag "noai, noimageai";' in text
+    assert 'set \\$lmp_robots_tag "noindex, nofollow, noai, ' \
+        'noimageai";' in text
+    assert "add_header X-Robots-Tag \\$lmp_robots_tag always;" \
+        in text
+    for uri in ("/admin", "/admin/", "/ADMIN", "/Admin",
+                "/AdMiN/login", "/admin/login", "/admin.txt",
+                "/ADMIN.txt", "/dashboard", "/settings",
+                "/auth/callback", "/reset-password",
+                "/product-groups", "/products"):
+        assert re.search(_ADMIN_ROBOTS_PATTERN, uri, re.I), uri
+    for uri in ("/", "/magazine", "/magazine/article",
+                "/privacy-policy", "/terms-of-service",
+                "/administrator", "/admin.txt.bak", "/about-us",
+                "/productsx", "/27112110.txt", "/robots.txt",
+                "/sitemap.xml"):
+        assert not re.search(_ADMIN_ROBOTS_PATTERN, uri, re.I), uri
 
 
 def test_installer_dry_run_renders_site_root_vhost(tmp_path):
@@ -930,6 +954,14 @@ def test_installer_dry_run_renders_site_root_vhost(tmp_path):
     assert 'if ($lmp_rsc = "1") { rewrite ^(.*[^/])$ ' \
         '$1.txt last; rewrite ^(.*)/$ $1.txt last; }' in output
     assert "location = /robots.txt {" in output
+    # Admin noindex rendered inside location /: case-insensitive
+    # pattern, variable header, public default unchanged.
+    assert 'set $lmp_robots_tag "noai, noimageai";' in output
+    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' in output
+    assert "add_header X-Robots-Tag $lmp_robots_tag always;" \
+        in output
+    assert 'add_header X-Robots-Tag "noai, noimageai" always;' \
+        not in output
     # Dry-run describes discovery + probe, performs neither.
     assert "nginx -T" in output
     assert "probe actual serving" in output
@@ -1032,8 +1064,8 @@ def _assert_site_root_idempotent(vhost, domain=None):
 
 def test_installer_site_root_vhost_already_wired_unchanged(tmp_path):
     # (i) Installer-generated shape: explicit .txt location +
-    # fallback + named location + 64m already present, so the
-    # pass is a byte-exact no-op.
+    # fallback + named location + 64m + admin-noindex wiring
+    # already present, so the pass is a byte-exact no-op.
     vhost = tmp_path / "license-manager"
     original = (
         "server {\n"
@@ -1052,7 +1084,8 @@ def test_installer_site_root_vhost_already_wired_unchanged(tmp_path):
         "        try_files $uri =404;\n"
         "    }\n"
         "    location / {\n"
-        "        try_files $uri $uri.html $uri/index.html "
+        + _ROBOTS_BLOCK
+        + "        try_files $uri $uri.html $uri/index.html "
         "@lmp_site_root;\n"
         "    }\n"
         "    location @lmp_site_root {\n"
@@ -1283,6 +1316,27 @@ _RSC_BLOCK = (
     '        if ($lmp_rsc = "1") { rewrite ^(.*[^/])$ $1.txt last; '
     'rewrite ^(.*)/$ $1.txt last; }\n')
 
+# Admin noindex (2026-12-23): the exact pattern render_nginx_vhost
+# and the vhost patcher emit. $uri is decoded/normalised and ~*
+# is case-insensitive, so this one regex covers /admin, /ADMIN,
+# /Admin, mixed case, /%61dmin (decoded before matching),
+# trailing slash, subpaths, any query string (not in $uri) and
+# the RSC flight file /admin.txt.
+_ADMIN_ROBOTS_PATTERN = (
+    r"^/(admin|about|analytics|api-keys|audit-logs|auth|"
+    r"blacklist|calendar-events|cron|dashboard|database|docs|"
+    r"downloads|firewall|ftp|ippanel|jibit|languages|licenses|"
+    r"monitor|network|notifications|product-groups|products|"
+    r"profile|reset-password|roles|settings|ssl|terminal|"
+    r"users|waf)(/|\.txt$|$)")
+
+_ROBOTS_BLOCK = (
+    '        set $lmp_robots_tag "noai, noimageai";\n'
+    f'        if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}") '
+    '{ set $lmp_robots_tag "noindex, nofollow, noai, '
+    'noimageai"; }\n'
+    "        add_header X-Robots-Tag $lmp_robots_tag always;\n")
+
 
 def test_installer_txt_location_inserted_into_existing_vhost(
         tmp_path):
@@ -1342,8 +1396,8 @@ def test_installer_txt_location_inserted_into_existing_vhost(
 def test_installer_txt_location_manual_block_recognised(tmp_path):
     # (vii) Reza's manual live patch (2026-12-23, verified 200):
     # ^/[^/]+\.txt$ + @lmp_txt_frontend. Repair recognises it:
-    # neither duplicated nor removed. Fully wired otherwise, so
-    # the pass is a byte-exact no-op.
+    # neither duplicated nor removed. Fully wired otherwise
+    # (incl. admin-noindex), so the pass is a byte-exact no-op.
     manual = (
         "    location ~ ^/[^/]+\\.txt$ {\n"
         "        root /opt/license-manager/site-root;\n"
@@ -1367,6 +1421,7 @@ def test_installer_txt_location_manual_block_recognised(tmp_path):
         "    root /opt/license-manager/frontend/out;\n"
         + manual
         + "    location / {\n"
+        + _ROBOTS_BLOCK
         + _RSC_BLOCK
         + "        try_files $uri $uri.html $uri/index.html "
         "@lmp_site_root;\n"
@@ -1404,4 +1459,113 @@ def test_installer_txt_location_manual_block_recognised(tmp_path):
     assert text.count(r"location ~ ^/[^/]+\.txt$ {") == 1
     assert "location @lmp_site_root {" in text
     assert _RSC_BLOCK in text
+    _assert_site_root_idempotent(vhost)
+
+
+def test_installer_admin_noindex_inserted_into_live_vhost(tmp_path):
+    # (viii) Reza's live shape: certbot HTTPS block, location /
+    # with the literal noai X-Robots-Tag. Repair wires the
+    # variable (public default = the old literal), leaves the
+    # redirect block and /api/ alone, and is idempotent.
+    vhost = tmp_path / "license-manager"
+    vhost.write_text(
+        "server {\n"
+        "    listen 80;\n"
+        "    server_name example.com;\n"
+        "    return 301 https://$host$request_uri;\n"
+        "}\n"
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    client_max_body_size 64m;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    location / {\n"
+        "        auth_request /__lmp_waf_challenge_check;\n"
+        + _RSC_BLOCK
+        + "        try_files $uri $uri.html $uri/index.html "
+        "@lmp_site_root;\n"
+        '        add_header X-Frame-Options "DENY" always;\n'
+        '        add_header X-Robots-Tag "noai, noimageai" '
+        "always;\n"
+        '        add_header TDM-Reservation "1" always;\n'
+        "    }\n"
+        "    location @lmp_site_root {\n"
+        "        root /opt/license-manager/site-root;\n"
+        "        autoindex off;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+        "    location /api/ {\n"
+        "        proxy_pass http://127.0.0.1:8000;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    assert _ROBOTS_BLOCK.splitlines()[0] in text
+    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' in text
+    assert "add_header X-Robots-Tag $lmp_robots_tag always;" \
+        in text
+    assert 'add_header X-Robots-Tag "noai, noimageai" always;' \
+        not in text
+    # Challenge/RSC/try_files and the other headers untouched;
+    # wiring only in the serving block, never the redirect.
+    assert "auth_request /__lmp_waf_challenge_check;" in text
+    assert _RSC_BLOCK in text
+    assert 'add_header TDM-Reservation "1" always;' in text
+    assert text.count("$lmp_robots_tag") == 3
+    assert text.index("$lmp_robots_tag") \
+        > text.index("listen 443")
+    _assert_site_root_idempotent(vhost)
+
+
+def test_installer_admin_noindex_foreign_vhost_keeps_hsts(tmp_path):
+    # (ix) Foreign proxy vhost: location / has NO add_header, so
+    # inserting one must repeat the inherited server-level HSTS
+    # or it would silently drop for every response there.
+    vhost = tmp_path / "example.com.conf"
+    vhost.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        '    add_header Strict-Transport-Security '
+        '"max-age=31536000; includeSubDomains" always;\n'
+        "    location / {\n"
+        "        proxy_pass http://127.0.0.1:3000;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    loc = text[text.index("    location / {"):]
+    assert 'add_header Strict-Transport-Security ' \
+        '"max-age=31536000; includeSubDomains" always;' in loc
+    assert "add_header X-Robots-Tag $lmp_robots_tag always;" \
+        in loc
+    assert f'if ($uri ~* "{_ADMIN_ROBOTS_PATTERN}")' in loc
+    _assert_site_root_idempotent(vhost)
+
+
+def test_installer_admin_noindex_existing_noindex_left_alone(
+        tmp_path):
+    # (x) A location / whose literal X-Robots-Tag already says
+    # noindex needs no variable wiring; only the site-root
+    # wiring is added, the header stays byte-identical.
+    vhost = tmp_path / "license-manager"
+    vhost.write_text(
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    server_name example.com;\n"
+        "    root /opt/license-manager/frontend/out;\n"
+        "    location / {\n"
+        "        try_files $uri $uri.html =404;\n"
+        '        add_header X-Robots-Tag "noindex, nofollow" '
+        "always;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8")
+    result, text = _site_root_vhost(vhost)
+    assert result.stdout.strip() == "changed"
+    assert 'add_header X-Robots-Tag "noindex, nofollow" always;' \
+        in text
+    assert "$lmp_robots_tag" not in text
     _assert_site_root_idempotent(vhost)

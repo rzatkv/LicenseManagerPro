@@ -1222,6 +1222,11 @@ setup_site_root() {
 #
 # Wiring inserted per serving block (idempotent; a second run is
 # byte-identical):
+#   * admin noindex (2026-12-23): location / sets
+#     $lmp_robots_tag (noindex/nofollow for /admin in any form +
+#     legacy panel/auth routes, the previous literal tag as the
+#     public default) and its X-Robots-Tag add_header emits the
+#     variable - see ADMIN_ROBOTS_PATTERN in the tool.
 #   * client_max_body_size 64m at server level (50MB panel upload
 #     + multipart overhead; an existing smaller value is raised,
 #     a larger one is kept).
@@ -1579,6 +1584,26 @@ def internal_location_text():
 # render_nginx_vhost.
 TXT_PATTERN = r"^/(?:\.well-known/.+|[^/]+)\.txt$"
 
+# Admin noindex (Reza, 2026-12-23: /admin in ANY form out of
+# Google): location / sets $lmp_robots_tag to noindex/nofollow
+# (+ the noai reservation) for the admin segment, the legacy
+# pre-/admin-move panel routes and the legacy auth paths, and
+# the location's X-Robots-Tag add_header emits the variable.
+# $uri is decoded/normalised by nginx and ~* is case-insensitive,
+# so /ADMIN, /Admin, mixed case, /%61dmin, //admin, trailing
+# slash, subpaths and any query string are all covered; \.txt$
+# covers the RSC flight file of the segment root (/admin.txt).
+# Keep the path list in sync with render_nginx_vhost below and
+# LEGACY_ADMIN_PATHS in backend/services/ai_bots.py.
+ADMIN_ROBOTS_PATTERN = (
+    r"^/(admin|about|analytics|api-keys|audit-logs|auth|"
+    r"blacklist|calendar-events|cron|dashboard|database|docs|"
+    r"downloads|firewall|ftp|ippanel|jibit|languages|licenses|"
+    r"monitor|network|notifications|product-groups|products|"
+    r"profile|reset-password|roles|settings|ssl|terminal|"
+    r"users|waf)(/|\.txt$|$)"
+)
+
 
 def txt_location_text(frontend, with_regex=True, with_named=True):
     lines = []
@@ -1874,6 +1899,89 @@ for server in servers:
                     inserted = True
             if not inserted:
                 tail_parts.append(block)
+    # Admin noindex wiring in location / (see
+    # ADMIN_ROBOTS_PATTERN). Idempotent: a block already carrying
+    # the set/if + variable header (installer vhost, or a second
+    # repair run) is left byte-identical. An existing literal
+    # X-Robots-Tag without noindex becomes the variable's
+    # default value, so public pages keep exactly the header
+    # they had; a literal already containing noindex is left
+    # alone (the whole location is already noindex). A foreign
+    # variable-valued header is left alone too. No location /
+    # (it may come from an include) = nothing safe to patch.
+    if loc_root is not None:
+        robots_sets = [
+            node for node in direct(loc_root, "set")
+            if arg_texts(node)[:1] == ["$lmp_robots_tag"]]
+        robots_headers = [
+            node for node in direct(loc_root, "add_header")
+            if arg_texts(node)
+            and arg_texts(node)[0].lower() == "x-robots-tag"]
+        header_var = any(
+            len(arg_texts(node)) > 1
+            and arg_texts(node)[1] == "$lmp_robots_tag"
+            for node in robots_headers)
+        literal = None
+        foreign_var = False
+        for node in robots_headers:
+            args = arg_texts(node)
+            if len(args) > 1 and args[1].startswith("$"):
+                if args[1] != "$lmp_robots_tag":
+                    foreign_var = True
+            elif len(args) > 1:
+                literal = node
+        already_noindex = literal is not None and "noindex" in \
+            arg_texts(literal)[1].lower()
+        if not already_noindex and not foreign_var:
+            default_tag = arg_texts(literal)[1] \
+                if literal is not None else "noai, noimageai"
+            admin_tag = "noindex, nofollow" + (
+                f", {default_tag}" if default_tag else "")
+            loc_text = text[loc_root.brace.end:loc_root.close.start]
+            set_lines = (
+                "        # Admin noindex (install.sh): /admin in\n"
+                "        # any form (case/encoded/slash/query)\n"
+                "        # out of search; public pages keep the\n"
+                "        # default tag below.\n"
+                f'        set $lmp_robots_tag "{default_tag}";\n'
+                f'        if ($uri ~* "{ADMIN_ROBOTS_PATTERN}")'
+                f' {{ set $lmp_robots_tag "{admin_tag}"; }}\n')
+            insert_parts = []
+            if not robots_sets:
+                insert_parts.append(set_lines)
+            elif "noindex" not in loc_text:
+                # Partial/manual wiring: a default set with no
+                # admin branch. Add the branch right after the
+                # last set so it is not overwritten by it.
+                add_edit(
+                    robots_sets[-1].semi.end,
+                    robots_sets[-1].semi.end,
+                    f'\n        if ($uri ~* '
+                    f'"{ADMIN_ROBOTS_PATTERN}")'
+                    f' {{ set $lmp_robots_tag "{admin_tag}"; }}')
+            if literal is not None:
+                add_edit(literal.args[1].start,
+                         literal.args[1].end, "$lmp_robots_tag")
+            elif not header_var:
+                if not direct(loc_root, "add_header"):
+                    # First add_header in this location would
+                    # drop every inherited server-level one
+                    # (HSTS etc.): repeat them verbatim first.
+                    for node in direct(server, "add_header"):
+                        parts = [
+                            f'"{arg}"' if any(
+                                char in arg for char in " \t;{}")
+                            else arg
+                            for arg in arg_texts(node)]
+                        insert_parts.append(
+                            "        add_header "
+                            + " ".join(parts) + ";\n")
+                insert_parts.append(
+                    "        add_header X-Robots-Tag "
+                    "$lmp_robots_tag always;\n")
+            if insert_parts:
+                add_edit(loc_root.brace.end, loc_root.brace.end,
+                         "\n" + "".join(insert_parts))
     if need_internal:
         # Internal location before the named one in the tail.
         at = 1 if tail_parts and "__lmp_site_root" in tail_parts[0] \
@@ -2045,7 +2153,7 @@ ensure_site_root_vhost() {
     local dump="" candidates_file="" candidate="" canon=""
     local installer_canon=""
     if [ "$DRY_RUN" = "1" ]; then
-        info "Would verify the file-manager site-root location (@lmp_site_root, explicit top-level/.well-known .txt location with @lmp_txt_frontend fallback, try_files fallback or existence route, client_max_body_size 64m) is present in every serving server block of the rewritten vhost and of every other config file 'nginx -T' shows serving ${SITE_HOST:-the site host} (exact server_name token only, never sibling subdomains); where a block lacks it, insert it per file with a backup, gate on 'nginx -t', reload on success, restore the previous file byte-for-byte and warn on failure; then probe actual serving with a temporary site-root probe file fetched from 127.0.0.1 (HTTP Host header and HTTPS --resolve) and warn loudly if it is not served (never fail the install for this)."
+        info "Would verify the file-manager site-root location (@lmp_site_root, explicit top-level/.well-known .txt location with @lmp_txt_frontend fallback, try_files fallback or existence route, client_max_body_size 64m, admin X-Robots-Tag noindex wiring in location /) is present in every serving server block of the rewritten vhost and of every other config file 'nginx -T' shows serving ${SITE_HOST:-the site host} (exact server_name token only, never sibling subdomains); where a block lacks it, insert it per file with a backup, gate on 'nginx -t', reload on success, restore the previous file byte-for-byte and warn on failure; then probe actual serving with a temporary site-root probe file fetched from 127.0.0.1 (HTTP Host header and HTTPS --resolve) and warn loudly if it is not served (never fail the install for this)."
         return 0
     fi
     if [ -z "${NGINX_VHOST_FILE:-}" ] || [ ! -f "$NGINX_VHOST_FILE" ]; then
@@ -3916,6 +4024,27 @@ $_more_clear_headers
         error_page 414 /errors/414.html;
         error_page 429 /errors/429.html;
 
+        # Admin noindex (Reza, 2026-12-23: /admin in ANY form out
+        # of Google): X-Robots-Tag gains noindex/nofollow for the
+        # admin segment, the legacy pre-/admin-move panel routes
+        # and the legacy auth paths; public pages keep only the
+        # noai reservation. A set/if inside location / (not a
+        # separate admin location) so the challenge auth_request,
+        # RSC rewrite and try_files below keep working untouched,
+        # and no add_header inheritance is dropped. \$uri is
+        # decoded and normalised by nginx before matching, so
+        # /%61dmin, //admin and /admin%2fdashboard all match;
+        # ~* makes /ADMIN, /Admin and mixed case match; the
+        # query string is not part of \$uri, so ?_rsc= and any
+        # other query cannot evade it; \.txt\$ covers the RSC
+        # flight file of the segment root (/admin.txt). Keep the
+        # path list in sync with LEGACY_ADMIN_PATHS in
+        # backend/services/ai_bots.py (robots.txt) and with
+        # admin_robots_insert in site_root_vhost_tool above,
+        # which patches existing/certbot/foreign vhosts.
+        set \$lmp_robots_tag "noai, noimageai";
+        if (\$uri ~* "^/(admin|about|analytics|api-keys|audit-logs|auth|blacklist|calendar-events|cron|dashboard|database|docs|downloads|firewall|ftp|ippanel|jibit|languages|licenses|monitor|network|notifications|product-groups|products|profile|reset-password|roles|settings|ssl|terminal|users|waf)(/|\.txt\$|\$)") { set \$lmp_robots_tag "noindex, nofollow, noai, noimageai"; }
+
         # Next.js SPA navigation: RSC requests (?_rsc=) need the
         # static-export .txt flight file, not .html (Reza 2026-12-16:
         # magazine navigation must not visibly reload).
@@ -3958,7 +4087,10 @@ $_more_clear_headers
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
         # Anti-AI-scraping rights reservation (2026-12-16): noai /
         # TDM headers on the static HTML; mirrors backend/main.py.
-        add_header X-Robots-Tag "noai, noimageai" always;
+        # The value is the variable set at the top of this
+        # location: admin/legacy/auth paths also carry
+        # noindex, nofollow (2026-12-23, see above).
+        add_header X-Robots-Tag \$lmp_robots_tag always;
         add_header TDM-Reservation "1" always;
         add_header Link '</.well-known/tdmrep.json>; rel="tdmrep"' always;
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org https://www.googletagmanager.com https://www.clarity.ms; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org https://www.google-analytics.com https://www.googletagmanager.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org https://www.googletagmanager.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
