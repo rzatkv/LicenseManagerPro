@@ -2,5 +2,5 @@
 :HL["/LicenseManagerPro/_next/static/chunks/0mvc0efubdisf.css","style"]
 :HL["/LicenseManagerPro/logo.svg","image"]
 2:[["children",{"s":"__PAGE__","h":160}]]
-1:[["children",{"s":"dashboard","h":96,"c":"$Q2"}]]
-0:{"b":"_Srkn4Q8ZvD9mIYG384TA","t":{"t":{"s":"","h":84,"c":"$Q1"}}}
+1:[["children",{"s":"dashboard","h":64,"c":"$Q2"}]]
+0:{"b":"iMZHxUXkvoqvDL6A-Oip7","t":{"t":{"s":"","h":20,"c":"$Q1"}}}
