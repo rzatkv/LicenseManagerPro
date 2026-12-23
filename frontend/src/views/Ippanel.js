@@ -621,7 +621,7 @@ function SendSection() {
                         <textarea rows={2} value={viaUrl.message} onChange={(e) => setViaUrl((p) => ({...p, message: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.apikey")}>
-                        <input type="password" autoComplete="new-password" value={viaUrl.apikey} onChange={(e) => setViaUrl((p) => ({...p, apikey: e.target.value}))} />
+                        <input type="password" autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")} value={viaUrl.apikey} onChange={(e) => setViaUrl((p) => ({...p, apikey: e.target.value}))} />
                     </Field>
                     <Field label={t("ippanel.username")}>
                         <input type="text" value={viaUrl.username} onChange={(e) => setViaUrl((p) => ({...p, username: e.target.value}))} />

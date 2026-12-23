@@ -355,7 +355,7 @@ function PageAuditLogs({scope}) {
                     <span className="search-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
                     </span>
-                    <input
+                    <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true"
                         type="text"
                         className="search-input"
                         placeholder={t("audit.searchPlaceholderScoped")}

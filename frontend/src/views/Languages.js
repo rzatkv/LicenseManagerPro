@@ -173,7 +173,7 @@ export function LanguagesPanel() {
         <div className="lang-editor">
           {isBuiltin && <p className="hint">{t("languages.cannotDeleteBuiltin")}</p>}
           <div className="lang-editor-tools">
-            <input type="text" placeholder={t("languages.searchKeys")} value={search} onChange={(e) => { setSearch(e.target.value); setKeyPage(1); }} />
+            <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="text" placeholder={t("languages.searchKeys")} value={search} onChange={(e) => { setSearch(e.target.value); setKeyPage(1); }} />
           </div>
                                         <TabDropdown
                       ariaLabel={t("languages.section")}

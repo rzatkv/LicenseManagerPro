@@ -439,7 +439,7 @@ function Ftp() {
                                 )}
                             </div>
                             <div className="ftp-toolbar">
-                                <input type="text" className="ftp-search" placeholder={t("ftp.searchPlaceholder")}
+                                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="text" className="ftp-search" placeholder={t("ftp.searchPlaceholder")}
                                     value={search} onChange={(e) => setSearch(e.target.value)} />
                             </div>
                             {accountsLoading ? (
@@ -1064,7 +1064,7 @@ function FtpLogs({t, lang, calendarSystem, toast}) {
         <section className="glass-card ftp-card" aria-label={t("ftp.logsTitle")}>
             <h2>{t("ftp.logsTitle")}</h2>
             <form className="ftp-toolbar" onSubmit={(e) => { e.preventDefault(); setPage(1); setAppliedSearch(search.trim()); }}>
-                <input type="text" className="ftp-search" placeholder={t("ftp.logsSearchPlaceholder")}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="text" className="ftp-search" placeholder={t("ftp.logsSearchPlaceholder")}
                     value={search} onChange={(e) => setSearch(e.target.value)} />
                 <button type="submit">{t("common.search")}</button>
             </form>

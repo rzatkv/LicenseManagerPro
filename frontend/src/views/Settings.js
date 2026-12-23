@@ -1831,7 +1831,7 @@ function Settings() {
                             {t("settings.googleClientSecret")}
                             <input
                                 type="password"
-                                autoComplete="new-password"
+                                autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                                 placeholder={oauth.google_client_secret_configured ? "••••••••" : ""}
                                 value={oauth.google_client_secret}
                                 onChange={(e) => setOauth((prev) => ({...prev, google_client_secret: e.target.value}))}
@@ -1863,7 +1863,7 @@ function Settings() {
                             {t("settings.githubClientSecret")}
                             <input
                                 type="password"
-                                autoComplete="new-password"
+                                autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                                 placeholder={oauth.github_client_secret_configured ? "••••••••" : ""}
                                 value={oauth.github_client_secret}
                                 onChange={(e) => setOauth((prev) => ({...prev, github_client_secret: e.target.value}))}
@@ -2289,7 +2289,7 @@ function Settings() {
                                                         {t("settings.captchaSecretKey")}
                                                         <input
                                                             type="password"
-                                                            autoComplete="new-password"
+                                                            autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                                                             placeholder={captcha.secret_configured ? "••••••••" : ""}
                                                             value={captcha.secret_key}
                                                             onChange={(e) => setCaptcha((prev) => ({...prev, secret_key: e.target.value}))}
@@ -2611,7 +2611,7 @@ function Settings() {
                         {t("settings.jibitApiKey")}
                         <input
                             type="password"
-                            autoComplete="new-password"
+                            autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                             dir="ltr"
                             disabled={!isMainAdmin}
                             placeholder={jibitCfg.api_key_configured ? jibitCfg.api_key_masked : ""}
@@ -2624,7 +2624,7 @@ function Settings() {
                         {t("settings.jibitSecretKey")}
                         <input
                             type="password"
-                            autoComplete="new-password"
+                            autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                             dir="ltr"
                             disabled={!isMainAdmin}
                             placeholder={jibitCfg.secret_key_configured ? jibitCfg.secret_key_masked : ""}
@@ -2700,7 +2700,7 @@ function Settings() {
                                                 <label key={field} className="settings-field">
                                                     {t(`settings.smsFields.${field}`)}
                                                     <input
-                                                        type={field === "api_key" ? "password" : "text"}
+                                                        type={field === "api_key" ? "password" : "text"} autoComplete={field === "api_key" ? "new-password" : "off"} name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                                                         placeholder={field === "sender" ? (sms.providers.ippanel && sms.providers.ippanel.sender) || "" : ""}
                                                         value={(sms.providers.ippanel && sms.providers.ippanel[field]) || ""}
                                                         onChange={(e) => setSmsField("ippanel", field, e.target.value)}
@@ -2896,7 +2896,7 @@ function Settings() {
                                             {t("settings.smtpPassword")}
                                             <input
                                                 type="password"
-                                                autoComplete="new-password"
+                                                autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                                                 placeholder={email.password_configured ? "••••••••" : ""}
                                                 value={email.password}
                                                 onChange={(e) => setEmail((prev) => ({...prev, password: e.target.value}))}
@@ -3036,7 +3036,7 @@ function Settings() {
                                             {t("settings.telegramBotToken")}
                                             <input
                                                 type="password"
-                                                autoComplete="new-password"
+                                                autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                                                 placeholder={telegram.token_configured ? "••••••••" : ""}
                                                 value={telegram.bot_token}
                                                 onChange={(e) => setTelegram((prev) => ({...prev, bot_token: e.target.value}))}

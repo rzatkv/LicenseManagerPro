@@ -650,7 +650,7 @@ function Database() {
                         <div className="toolbar">
                             <button type="button" onClick={openInsertRow}><Plus size={16} />{t("database.insertRow")}</button>
                             <form className="search-wrap" onSubmit={onSearchRows}>
-                                <input
+                                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true"
                                     type="text" className="search-input"
                                     placeholder={t("database.searchPlaceholder")}
                                     value={search}

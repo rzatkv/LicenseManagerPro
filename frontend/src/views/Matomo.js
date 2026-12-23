@@ -31,7 +31,7 @@ export default function Matomo() {
               ["matomo_site_id", t("matomo.siteId"), "1"],
               ["matomo_token", t("matomo.token"), ""]].map(([key, label, ph]) => (
                 <label key={key} className="analytics-field"><span>{label}</span>
-                    <input dir="ltr" type={key === "matomo_token" ? "password" : "text"}
+                    <input dir="ltr" type={key === "matomo_token" ? "password" : "text"} autoComplete={key === "matomo_token" ? "new-password" : "off"} name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                         value={form[key]} placeholder={ph}
                         onChange={(e) => setForm({...form, [key]: e.target.value})} /></label>))}
             <div className="analytics-actions">

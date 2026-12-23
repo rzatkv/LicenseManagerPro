@@ -315,7 +315,7 @@ function Landing() {
                         <label className="cl-search">
                             <Search size={17} aria-hidden="true" />
                             <input
-                                type="search"
+                                type="search" autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true"
                                 value={query}
                                 onChange={(e) => onSearch(e.target.value)}
                                 placeholder={header.search_placeholder}
@@ -647,7 +647,7 @@ function Landing() {
                         <div className="cl-faq-tools">
                             <label className="cl-faq-search">
                                 <Search size={19} aria-hidden="true" />
-                                <input type="search" value={faqQuery}
+                                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={faqQuery}
                                        onChange={(e) => setFaqQuery(e.target.value)}
                                        placeholder={content.faq.search_placeholder}
                                        aria-label={content.faq.search_placeholder} />

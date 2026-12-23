@@ -255,7 +255,7 @@ export function MagazineList() {
                 <form className="mag-filters" role="search" onSubmit={(e) => e.preventDefault()}>
                     <label className="mag-search">
                         <span className="mag-honeypot">{t("common.search")}</span>
-                        <input type="search" value={search} placeholder={t("magazine.searchPlaceholder")}
+                        <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={search} placeholder={t("magazine.searchPlaceholder")}
                                aria-label={t("magazine.searchPlaceholder")}
                                onChange={(e) => setSearch(e.target.value)} />
                     </label>

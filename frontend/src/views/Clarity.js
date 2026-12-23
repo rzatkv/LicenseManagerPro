@@ -177,7 +177,7 @@ export default function Clarity() {
                     placeholder="abcd1234ef" />
                 <small>{t("clarity.projectIdHint")}</small></label>
             <label className="analytics-field"><span>{t("clarity.token")}</span>
-                <input dir="ltr" type="password" autoComplete="off"
+                <input dir="ltr" type="password" autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                     value={token} onChange={(e) => setToken(e.target.value)}
                     placeholder={tokenConfigured
                         ? t("clarity.tokenConfigured")

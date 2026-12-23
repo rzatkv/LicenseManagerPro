@@ -568,7 +568,7 @@ function Products() {
                   onToggle={(ev) => toggleIn("webhook_events", ev, wizardForm, setWizardForm)}
                 />
               </div>
-              <input type="text" placeholder={t("products.webhookSecret")} value={wizardForm.webhook_secret} onChange={(e) => setWizardForm({...wizardForm, webhook_secret: e.target.value})} />
+              <input type="password" autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")} placeholder={t("products.webhookSecret")} value={wizardForm.webhook_secret} onChange={(e) => setWizardForm({...wizardForm, webhook_secret: e.target.value})} />
             </>
           )}
           {wizardStep === 3 && (
@@ -622,7 +622,7 @@ function Products() {
               onToggle={(ev) => toggleIn("webhook_events", ev, form, setForm)}
             />
           </div>
-          <input type="text" placeholder={t("products.webhookSecret")} value={form.webhook_secret} onChange={(e) => setForm({...form, webhook_secret: e.target.value})} />
+          <input type="password" autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")} placeholder={t("products.webhookSecret")} value={form.webhook_secret} onChange={(e) => setForm({...form, webhook_secret: e.target.value})} />
           <div className="form-row">
             <button type="submit">{t("common.save")}</button>
             <button type="button" className="btn-ghost" onClick={resetForm}>{t("common.cancel")}</button>
@@ -668,7 +668,7 @@ function Products() {
           <span className="search-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
           </span>
-          <input type="text" className="search-input" placeholder={t("products.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="text" className="search-input" placeholder={t("products.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
       </div>
 

@@ -468,7 +468,7 @@ function JibitHistory({t, lang, renderResult}) {
                 </label>
                 <label className="jibit-field">
                     {t("common.search")}
-                    <input type="search" value={filters.search}
+                    <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={filters.search}
                         placeholder={t("jibit.historySearch")}
                         onChange={(e) => setFilter("search", e.target.value)}
                         onKeyDown={(e) => { if (e.key === "Enter") apply(); }} />

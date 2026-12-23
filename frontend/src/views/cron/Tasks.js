@@ -287,7 +287,7 @@ export default function Tasks() {
                         <option key={type} value={type}>{typeLabel(type, t)}</option>
                     ))}
                 </select>
-                <input className="cron-search" type="search" value={search}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" className="cron-search" type="search" value={search}
                     placeholder={t("cron.searchPlaceholder")}
                     aria-label={t("cron.searchPlaceholder")}
                     onChange={(e) => setSearch(e.target.value)} />

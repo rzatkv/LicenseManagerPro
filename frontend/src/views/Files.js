@@ -619,7 +619,7 @@ function Files() {
                         </nav>
 
                         <div className="files-toolbar">
-                            <input type="text" className="files-search"
+                            <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="text" className="files-search"
                                 placeholder={t("files.searchPlaceholder")}
                                 aria-label={t("common.search")}
                                 value={search}

@@ -188,7 +188,7 @@ export default function Lists() {
                     </>
                 )}
                 <span className="spacer" />
-                <input className="waf-search" value={search} placeholder={t("waf.listSearch")}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" className="waf-search" value={search} placeholder={t("waf.listSearch")}
                     aria-label={t("common.search")}
                     onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
             </div>

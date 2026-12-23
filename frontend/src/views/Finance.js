@@ -84,7 +84,7 @@ export function CustomerSelector({value, onChange, initialName}) {
         <div className="finance-selector">
             <label className="field-label">
                 <span>{t("finance.customer")}</span>
-                <input type="search" value={query} placeholder={t("finance.searchCustomer")}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={query} placeholder={t("finance.searchCustomer")}
                     onChange={(e) => search(e.target.value)} />
             </label>
             {results.length > 0 && (
@@ -144,7 +144,7 @@ function ProductSelector({item, onChange}) {
             <div className="finance-selector">
                 <label className="field-label">
                     <span>{t("finance.product")}</span>
-                    <input type="search" value={query} placeholder={t("finance.searchProduct")}
+                    <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={query} placeholder={t("finance.searchProduct")}
                         onChange={(e) => search(e.target.value)} />
                 </label>
                 {results.length > 0 && (
@@ -306,7 +306,7 @@ function OrdersPage() {
                 {canCreate && <button onClick={openCreate}><Plus size={16} />{t("orders.create")}</button>}
             </div>
             <div className="finance-filters">
-                <input type="search" value={search} placeholder={t("finance.search")}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={search} placeholder={t("finance.search")}
                     onChange={(e) => setSearch(e.target.value)} />
                 <select value={status} onChange={(e) => setStatus(e.target.value)}>
                     <option value="">{t("finance.all")}</option>
@@ -550,7 +550,7 @@ export function Invoices() {
                 )}
             </div>
             <div className="finance-filters">
-                <input type="search" value={search} placeholder={t("finance.search")}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={search} placeholder={t("finance.search")}
                     onChange={(e) => setSearch(e.target.value)} />
                 <select value={kind} onChange={(e) => setKind(e.target.value)}>
                     <option value="">{t("finance.all")}</option>
@@ -669,7 +669,7 @@ export function Transactions() {
                 )}
             </div>
             <div className="finance-filters">
-                <input type="search" value={search} placeholder={t("finance.search")}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="search" value={search} placeholder={t("finance.search")}
                     onChange={(e) => setSearch(e.target.value)} />
                 <select value={kind} onChange={(e) => setKind(e.target.value)}>
                     <option value="">{t("finance.all")}</option>

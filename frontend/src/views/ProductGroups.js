@@ -166,7 +166,7 @@ function ProductGroups() {
             <div className="groups-card glass-card">
                 <h3>{t("groups.title")}</h3>
                 <div className="search-wrap">
-                    <input type="text" className="search-input" placeholder={t("groups.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} />
+                    <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" type="text" className="search-input" placeholder={t("groups.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} />
                 </div>
                 <div className="filter-container">
                     <label htmlFor="group-status-filter">{t("groups.filterStatus")}:</label>

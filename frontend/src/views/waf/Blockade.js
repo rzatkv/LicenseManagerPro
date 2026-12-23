@@ -119,7 +119,7 @@ export default function Blockade() {
             </div>
 
             <form className="waf-toolbar" onSubmit={submitSearch}>
-                <input className="waf-search" value={search} placeholder={t("waf.blockadeSearch")}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" className="waf-search" value={search} placeholder={t("waf.blockadeSearch")}
                     aria-label={t("common.search")}
                     onChange={(e) => setSearch(e.target.value)} />
                 <button type="submit">{t("common.search")}</button>

@@ -93,7 +93,7 @@ function GlobalSearch() {
       <div className="global-search-box">
         <span className="global-search-icon" aria-hidden="true">⌕</span>
         <input
-          type="search"
+          type="search" autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true"
           value={query}
           placeholder={t("search.placeholder")}
           aria-label={t("search.placeholder")}

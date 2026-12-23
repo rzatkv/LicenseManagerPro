@@ -559,7 +559,7 @@ export function AnalyticsSettingsForm({onSaved}) {
                         onChange={(e) => setForm({...form, google_oauth_client_id: e.target.value})} />)}
                 {field(t("analytics.oauthClientSecret"), t("analytics.oauthSecretHint"),
                     <input dir="ltr" type="password" value={form.google_oauth_client_secret}
-                        autoComplete="new-password"
+                        autoComplete="new-password" name="lmp-secret-value" data-lpignore="true" data-1p-ignore="true" readOnly onFocus={(e) => e.currentTarget.removeAttribute("readonly")}
                         onChange={(e) => setForm({...form, google_oauth_client_secret: e.target.value})} />)}
                 <div className="analytics-actions">
                     <button type="button" className="analytics-btn primary" onClick={connectOauth}>

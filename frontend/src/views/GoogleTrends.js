@@ -119,7 +119,7 @@ function CountrySelector({geo, countries, onChange, t, label}) {
             <span aria-hidden="true">▾</span>
         </button>
         {open && (<span className="gt-country-pop">
-            <input ref={inputRef} value={search}
+            <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" ref={inputRef} value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={onKeyDown}
                 placeholder={t("trends.countrySearchPlaceholder")}
@@ -512,7 +512,7 @@ export default function GoogleTrends() {
                 e.preventDefault();
                 if (query.trim()) { pick(query.trim()); setQuery(""); }
             }}>
-                <input value={query} onChange={(e) => setQuery(e.target.value)}
+                <input autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true" value={query} onChange={(e) => setQuery(e.target.value)}
                        placeholder={t("trends.searchPlaceholder")} aria-label={t("trends.search")} />
                 <button type="submit" aria-label={t("trends.explore")} title={t("trends.explore")}>⌕</button>
             </form>

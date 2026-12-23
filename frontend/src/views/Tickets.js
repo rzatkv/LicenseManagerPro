@@ -330,7 +330,7 @@ function Tickets() {
 
             <div className="tickets-filters glass-card">
                 <input
-                    type="search"
+                    type="search" autoComplete="off" name="lmp-search" data-lpignore="true" data-1p-ignore="true"
                     placeholder={t("tickets.searchPlaceholder")}
                     value={filters.search}
                     onChange={(e) => onSearch(e.target.value)}
