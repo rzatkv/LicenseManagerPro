@@ -518,6 +518,9 @@ PRODUCTION_PRUNE_FILE_NAMES=(
 # list_production_violations DIR - print one violating path per line
 # (nothing = clean). Scans only project-owned files: backend/venv,
 # frontend/node_modules and frontend/build are skipped, as above.
+# site-root is skipped too: it holds admin-placed public files (file
+# manager), which are user data - a verification file that happens to
+# match a prune pattern (test_*.py, SKILL.md, ...) must survive.
 list_production_violations() {
     local dir="$1" rel="" name=""
     local -a find_args=()
@@ -536,7 +539,7 @@ list_production_violations() {
     find_args=("${find_args[@]:1}")
     find "$dir" \
         \( -path "$dir/backend/venv" -o -path "$dir/frontend/node_modules" \
-           -o -path "$dir/frontend/build" \) -prune -o \
+           -o -path "$dir/frontend/build" -o -path "$dir/site-root" \) -prune -o \
         \( "${find_args[@]}" \) -print 2>/dev/null
     } | LC_ALL=C sort -u
 }
@@ -596,6 +599,9 @@ Remove them from the source tree (or from the exclusion lists in install.sh if o
 #   backend/venv, frontend/node_modules - installed dependencies
 #   frontend/out, frontend/.next, frontend/build - build output/cache
 #   backend/uploads                     - uploaded logos (user data)
+#   site-root/                          - file-manager public site root
+#                                         (verification files placed by
+#                                         the admin must survive repair)
 #   waf/                                - generated WAF confs/logs/GeoIP
 #   backups/, cron/, updates/           - update snapshots, cron logs,
 #                                         staged update tarballs
@@ -613,6 +619,9 @@ src, dst = sys.argv[1], sys.argv[2]
 PRESERVE = {".env", "backend/.env", "frontend/.env", ".installed"}
 PRESERVE_DIRS = ("backend/venv", "backend/uploads", "frontend/node_modules",
                  "frontend/out", "frontend/.next", "frontend/build",
+                 # site-root: file-manager public files (e.g. domain
+                 # verification .txt) - user data, never deleted.
+                 "site-root",
                  "waf", "backups", "cron", "updates", ".git")
 def preserved(rel):
     return (rel in PRESERVE or rel.endswith(".db")
@@ -872,7 +881,7 @@ location @lmp_waf_challenge_failopen {
     if (\$uri ~ \.txt\$) { set \$lmp_rsc ""; }
     if (\$lmp_rsc = "1") { rewrite ^(.*[^/])\$ \$1.txt last; rewrite ^(.*)/\$ \$1.txt last; }
     rewrite ^(.+)/\$ \$1 break;
-    try_files \$uri \$uri.html \$uri/index.html =404;
+    try_files \$uri \$uri.html \$uri/index.html @lmp_site_root;
 }
 EOF
 }
@@ -1130,6 +1139,236 @@ ensure_waf_include_after_certbot() {
             warn "WAF: inserting the WAF server include into $NGINX_VHOST_FILE failed 'nginx -t' or the reload, so the vhost was restored to the certbot-written version. The site stays up, but the WAF may not cover HTTPS until the include is added by hand and nginx is reloaded: include $INSTALL_DIR/waf/waf-server.conf;"
         else
             warn "WAF: inserting the WAF server include into $NGINX_VHOST_FILE failed AND the certbot-written vhost could not be restored from $backup. Check $NGINX_VHOST_FILE and run 'nginx -t' by hand; the running nginx still serves its previous config."
+            return 0
+        fi
+        rm -f "$backup"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# File manager site root («مدیریت فایل», Reza 2026-12-23): files the
+# admin places in $INSTALL_DIR/site-root from the panel are served by
+# nginx at the domain root (e.g. /27112110.txt) through the
+# @lmp_site_root named location render_nginx_vhost emits: static
+# files only (no fastcgi/proxy - uploaded code never executes),
+# autoindex off, sandbox CSP, and a sensitive-name guard mirroring
+# backend/services/file_manager.py is_sensitive_name (dotfiles except
+# .well-known, key/config/log/backup extensions, config.*/credential*/
+# secret* names return 404 even if planted on disk by hand).
+# location / falls back to @lmp_site_root instead of =404, so panel
+# routes keep priority and only otherwise-404 paths reach site-root.
+# The named location inherits the server-level branded error_pages.
+# ---------------------------------------------------------------------------
+
+# setup_site_root - Step 8, beside setup_waf_files. Idempotent and
+# repair-safe: the directory and everything in it is user data
+# (sync_tree_delete preserves site-root/, the production-tree prune
+# skips it); only ownership/mode of the directory itself are healed.
+setup_site_root() {
+    local site_root="$INSTALL_DIR/site-root"
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would create the file-manager site root $site_root (owner $SERVICE_USER, mode 755); existing files in it are kept."
+        return 0
+    fi
+    mkdir -p "$site_root" \
+        || die "Step 8 failed: could not create the file-manager site root $site_root."
+    chown "$SERVICE_USER":"$SERVICE_USER" "$site_root" 2>/dev/null \
+        || warn "File manager: could not chown $site_root to $SERVICE_USER; the panel may be unable to place files there."
+    chmod 755 "$site_root" 2>/dev/null \
+        || warn "File manager: could not chmod 755 $site_root; nginx may be unable to serve files from it."
+    # SELinux (RHEL enforcing): nginx workers must be allowed to read
+    # the site root; new files inherit the directory label.
+    if [ "${OS_FAMILY:-}" = "rhel" ] && command -v chcon >/dev/null 2>&1; then
+        chcon -t httpd_sys_content_t "$site_root" 2>/dev/null \
+            || warn "File manager: could not set the SELinux type httpd_sys_content_t on $site_root; under SELinux enforcing, nginx may be unable to serve site-root files."
+    fi
+    info "File-manager site root ready: $site_root (served at the domain root, static only)."
+}
+
+# site_root_insert_vhost FILE - ensure every serving server block in
+# FILE (an existing vhost, e.g. after certbot rewrote it for HTTPS)
+# carries the file-manager site-root wiring: the @lmp_site_root named
+# location, the location / try_files fallback to it (instead of
+# =404), and client_max_body_size 64m (50MB panel upload + multipart
+# overhead). Prints "changed" or "unchanged"; exits non-zero (file
+# untouched) on a parse failure. Step 8 rewrites the vhost from
+# render_nginx_vhost on every install/repair, so this is the
+# belt-and-braces pass for whatever certbot / the SSL helper did to
+# the file afterwards - the same pattern as waf_insert_server_include.
+# Keep the location block in sync with render_nginx_vhost.
+site_root_insert_vhost() {
+    python3 - "$1" "$INSTALL_DIR" <<'PYEOF'
+import re
+import sys
+
+path, install_dir = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines(keepends=True)
+except OSError as exc:
+    print(f"cannot read {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+LOCATION = [
+    "\n",
+    "    # File manager site root (install.sh): static files only,\n",
+    "    # sensitive names 404 (mirrors the backend guard).\n",
+    "    location @lmp_site_root {\n",
+    f"        root {install_dir}/site-root;\n",
+    "        autoindex off;\n",
+    '        if ($uri ~* "(^|/)\\.(?!well-known(/|$))|'
+    "(^|/)(config\\.|credential|secret)|"
+    '\\.(key|pem|p12|pfx|sql|bak|log|ini|conf|config|yml|yaml|toml)$")'
+    " { return 404; }\n",
+    "        try_files $uri =404;\n",
+    '        add_header X-Content-Type-Options "nosniff" always;\n',
+    '        add_header Content-Security-Policy "sandbox" always;\n',
+    '        add_header X-Robots-Tag "noindex" always;\n',
+    '        add_header Strict-Transport-Security '
+    '"max-age=31536000; includeSubDomains" always;\n',
+    "    }\n",
+]
+
+
+def code_only(line):
+    if line.lstrip().startswith("#"):
+        return ""
+    line = re.sub(r'"[^"]*"', '""', line)
+    if "#" in line:
+        line = line.split("#", 1)[0]
+    return line
+
+
+blocks = []
+idx = 0
+while idx < len(lines):
+    if re.match(r"\s*server\s*\{", lines[idx]):
+        depth = 0
+        end = None
+        for j in range(idx, len(lines)):
+            code = code_only(lines[j])
+            depth += code.count("{") - code.count("}")
+            if depth == 0:
+                end = j
+                break
+        if end is None:
+            print(
+                f"{path}: unbalanced braces in the server block "
+                f"starting at line {idx + 1}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        blocks.append((idx, end))
+        idx = end + 1
+    else:
+        idx += 1
+
+if not blocks:
+    print(f"{path}: no server block found", file=sys.stderr)
+    sys.exit(1)
+
+# In-place line replacements and insertions, applied back to front
+# so earlier indices stay valid.
+replacements = {}
+insertions = []
+serving = 0
+for start, end in blocks:
+    block = lines[start:end + 1]
+    block_text = "".join(block)
+    # Non-serving block (certbot redirect/404): no locations and no
+    # root - site-root files are only served by the real vhost.
+    if "location" not in block_text and "root " not in block_text:
+        continue
+    serving += 1
+    has_location = "@lmp_site_root" in block_text
+    has_body_size = False
+    for offset, line in enumerate(block):
+        if line.lstrip().startswith("#"):
+            continue
+        body = re.match(r"(\s*)client_max_body_size\s+[^;\s]+\s*;", line)
+        if body:
+            has_body_size = True
+            wanted = f"{body.group(1)}client_max_body_size 64m;\n"
+            if line != wanted:
+                replacements[start + offset] = wanted
+        if "try_files $uri $uri.html $uri/index.html =404;" in line:
+            replacements[start + offset] = line.replace(
+                "try_files $uri $uri.html $uri/index.html =404;",
+                "try_files $uri $uri.html $uri/index.html @lmp_site_root;")
+    if not has_body_size:
+        insert_at = start + 1
+        for offset, line in enumerate(block):
+            if re.match(r"\s*server_name\s", line):
+                insert_at = start + offset + 1
+                break
+        insertions.append(
+            (insert_at, ["    client_max_body_size 64m;\n"]))
+    if not has_location:
+        insertions.append((end, LOCATION))
+
+if serving == 0:
+    print(f"{path}: no serving server block found", file=sys.stderr)
+    sys.exit(1)
+if not replacements and not insertions:
+    print("unchanged")
+    sys.exit(0)
+
+for index, new_line in replacements.items():
+    lines[index] = new_line
+for index, new_lines in sorted(insertions, key=lambda item: -item[0]):
+    lines[index:index] = new_lines
+
+try:
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.writelines(lines)
+except OSError as exc:
+    print(f"cannot write {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+print("changed")
+PYEOF
+}
+
+# ensure_site_root_vhost - Step 10, after certbot / the custom-SSL
+# reapply rewrote the vhost: verify the site-root wiring survived in
+# every serving block, insert it where missing, gate on `nginx -t`,
+# reload on success, restore the previous file and warn on failure.
+# Warn-only, never die (the ensure_waf_include_after_certbot pattern):
+# HTTPS without the site-root fallback beats a broken site, and the
+# next --repair rewrites the vhost from the template anyway.
+ensure_site_root_vhost() {
+    local backup="" result=""
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would verify the file-manager site-root location (@lmp_site_root, try_files fallback, client_max_body_size 64m) is present in every serving server block of the rewritten vhost; if a block lacks it, insert it, gate on 'nginx -t', reload on success, restore the previous vhost and warn on failure (never fail the install for this)."
+        return 0
+    fi
+    if [ -z "${NGINX_VHOST_FILE:-}" ] || [ ! -f "$NGINX_VHOST_FILE" ]; then
+        warn "File manager: vhost file '${NGINX_VHOST_FILE:-}' not found; cannot verify the site-root location. Files placed in $INSTALL_DIR/site-root will not be served until the vhost contains the @lmp_site_root location and location / falls back to it."
+        return 0
+    fi
+    backup="$(mktemp)" || backup=""
+    if [ -z "$backup" ] || ! cp -a "$NGINX_VHOST_FILE" "$backup"; then
+        [ -n "$backup" ] && rm -f "$backup"
+        warn "File manager: could not back up $NGINX_VHOST_FILE, so the site-root vhost check is skipped (the vhost is left exactly as it is)."
+        return 0
+    fi
+    if ! result="$(site_root_insert_vhost "$NGINX_VHOST_FILE")"; then
+        rm -f "$backup"
+        warn "File manager: could not verify/insert the site-root location in $NGINX_VHOST_FILE (see the error above); the vhost is left exactly as it is. Check that every serving server block contains the @lmp_site_root location and that location / falls back to it instead of =404."
+        return 0
+    fi
+    if [ "$result" = "unchanged" ]; then
+        rm -f "$backup"
+        info "File-manager site-root location verified in the vhost ($NGINX_VHOST_FILE)."
+        return 0
+    fi
+    if nginx -t && systemctl reload nginx; then
+        rm -f "$backup"
+        info "Inserted the file-manager site-root location into the vhost and reloaded nginx."
+    else
+        if cp -a "$backup" "$NGINX_VHOST_FILE"; then
+            warn "File manager: inserting the site-root location into $NGINX_VHOST_FILE failed 'nginx -t' or the reload, so the vhost was restored to its previous version. The site stays up, but files in $INSTALL_DIR/site-root will not be served until the @lmp_site_root location is added by hand and nginx is reloaded."
+        else
+            warn "File manager: inserting the site-root location into $NGINX_VHOST_FILE failed AND the previous vhost could not be restored from $backup. Check $NGINX_VHOST_FILE and run 'nginx -t' by hand; the running nginx still serves its previous config."
             return 0
         fi
         rm -f "$backup"
@@ -1438,6 +1677,12 @@ ipsum|ipsum.txt|10000|https://raw.githubusercontent.com/stamparm/ipsum/master/ip
 #                                 FILE (a vhost) where a serving
 #                                 server block lacks it, print
 #                                 changed/unchanged, then exit
+#   --site-root-vhost=FILE        insert the file-manager site-root
+#                                 location + try_files fallback +
+#                                 client_max_body_size 64m into FILE
+#                                 (a vhost) where a serving server
+#                                 block lacks them, print
+#                                 changed/unchanged, then exit
 # The two WAF modes honour --install-dir for the include path and
 # only edit the named file (no nginx -t / reload - the Step 8/10
 # wrappers around the same helpers do that).
@@ -1445,6 +1690,7 @@ CHECK_TREE=""
 PRUNE_TREE=""
 WAF_HTTP_INCLUDE_FILE=""
 WAF_VHOST_INCLUDE_FILE=""
+SITE_ROOT_VHOST_FILE=""
 SYNC_TREE_SRC=""
 SYNC_TREE_DST=""
 REMOVE_STALE_FRONTEND=""
@@ -1462,6 +1708,7 @@ for arg in "$@"; do
         --prune-production-tree=*) PRUNE_TREE="${arg#--prune-production-tree=}" ;;
         --waf-http-include=*) WAF_HTTP_INCLUDE_FILE="${arg#--waf-http-include=}" ;;
         --waf-vhost-include=*) WAF_VHOST_INCLUDE_FILE="${arg#--waf-vhost-include=}" ;;
+        --site-root-vhost=*) SITE_ROOT_VHOST_FILE="${arg#--site-root-vhost=}" ;;
         --sync-tree-src=*) SYNC_TREE_SRC="${arg#--sync-tree-src=}" ;;
         --sync-tree-dst=*) SYNC_TREE_DST="${arg#--sync-tree-dst=}" ;;
         --remove-stale-frontend=*) REMOVE_STALE_FRONTEND="${arg#--remove-stale-frontend=}" ;;
@@ -1499,6 +1746,10 @@ if [ -n "$WAF_HTTP_INCLUDE_FILE" ]; then
 fi
 if [ -n "$WAF_VHOST_INCLUDE_FILE" ]; then
     waf_insert_server_include "$WAF_VHOST_INCLUDE_FILE"
+    exit 0
+fi
+if [ -n "$SITE_ROOT_VHOST_FILE" ]; then
+    site_root_insert_vhost "$SITE_ROOT_VHOST_FILE"
     exit 0
 fi
 
@@ -2839,7 +3090,9 @@ $_more_clear_headers
     # HTTP and active once TLS is terminated.
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
-    client_max_body_size 10m;
+    # 64m: the file-manager upload limit is 50MB per file, plus
+    # multipart overhead (was 10m before the file manager).
+    client_max_body_size 64m;
 
     root $INSTALL_DIR/frontend/out;
     index index.html;
@@ -2892,7 +3145,11 @@ $_more_clear_headers
         # callback, 2026-12-16). Strip the slash internally so
         # \$uri.html resolves; query string is preserved.
         rewrite ^(.+)/\$ \$1 break;
-        try_files \$uri \$uri.html \$uri/index.html =404;
+        # File manager site root: panel routes keep priority; only
+        # paths the static export does not have fall through to
+        # @lmp_site_root (admin-placed public files, e.g. domain
+        # verification .txt), which 404s when the file is absent.
+        try_files \$uri \$uri.html \$uri/index.html @lmp_site_root;
 
         # Security headers for nginx-served static files (audit fix
         # D#5 — the same clickjacking gap as the CRA meta CSP, worker
@@ -2919,6 +3176,29 @@ $_more_clear_headers
         add_header TDM-Reservation "1" always;
         add_header Link '</.well-known/tdmrep.json>; rel="tdmrep"' always;
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org https://www.googletagmanager.com https://www.clarity.ms; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://telegram.org https://www.google-analytics.com https://www.googletagmanager.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://oauth.telegram.org https://www.googletagmanager.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
+    }
+
+    # File manager site root («مدیریت فایل», Reza 2026-12-23): files
+    # placed in $INSTALL_DIR/site-root from the panel, served at the
+    # domain root. Static files ONLY - no fastcgi/proxy here, so
+    # uploaded code never executes; autoindex off; sandbox CSP so an
+    # uploaded HTML file cannot run script in the panel origin. The
+    # sensitive-name guard mirrors the backend
+    # (services/file_manager.py is_sensitive_name): dotfiles except
+    # .well-known, key/config/log/backup extensions and
+    # config.*/credential*/secret* names 404 even if planted on disk
+    # by hand. Server-level branded error_pages are inherited, so a
+    # missing file still gets the themed 404. Keep this block in
+    # sync with site_root_insert_vhost above.
+    location @lmp_site_root {
+        root $INSTALL_DIR/site-root;
+        autoindex off;
+        if (\$uri ~* "(^|/)\.(?!well-known(/|\$))|(^|/)(config\.|credential|secret)|\.(key|pem|p12|pfx|sql|bak|log|ini|conf|config|yml|yaml|toml)\$") { return 404; }
+        try_files \$uri =404;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "sandbox" always;
+        add_header X-Robots-Tag "noindex" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     }
 
     # Web terminal WebSocket: needs the Upgrade handshake headers
@@ -3136,8 +3416,9 @@ fi
 
 if [ "$DRY_RUN" = "1" ]; then
     setup_waf_files
+    setup_site_root
     ensure_waf_http_include
-    info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/out, SPA fallback; /api proxy to 127.0.0.1:8000; WAF server include inside the server block)."
+    info "Vhost: server_name $SERVER_NAMES (root $INSTALL_DIR/frontend/out, SPA fallback to the file-manager site root $INSTALL_DIR/site-root; /api proxy to 127.0.0.1:8000; WAF server include inside the server block)."
     render_nginx_vhost "$SERVER_NAMES" "80"
     info "Would back up $NGINX_MAIN_CONF and the current vhost, write the vhost, then run: nginx -t && systemctl enable --now nginx && systemctl reload nginx"
     info "On 'nginx -t' failure the backups are restored and the install aborts WITHOUT reloading - the running nginx keeps serving its previous config."
@@ -3146,8 +3427,11 @@ if [ "$DRY_RUN" = "1" ]; then
 else
     # WAF groundwork first: the vhost includes waf-server.conf,
     # which needs the waf-http.conf variables/log format and the
-    # access log path to exist before `nginx -t` can pass.
+    # access log path to exist before `nginx -t` can pass. The
+    # file-manager site root is created beside it (the vhost's
+    # @lmp_site_root location points there).
     setup_waf_files
+    setup_site_root
     # Back up the two files this step modifies (nginx.conf gains the
     # WAF http include, the vhost is rewritten). If `nginx -t`
     # rejects the result, both are restored byte-for-byte and the
@@ -3312,6 +3596,13 @@ else
         info "HTTPS skipped; plain HTTP will be used."
     fi
 fi
+
+# File-manager site root: Step 8 rewrote the vhost from the template
+# (which carries @lmp_site_root), but certbot / the SSL helper have
+# since rewritten it again - verify the wiring survived in every
+# serving block and re-insert it where missing (nginx -t gated,
+# revert + warn on failure, never fails the install).
+ensure_site_root_vhost
 
 # First admin account. Registration is open only while no users exist
 # (first-admin bootstrap in backend/routers/auth.py), so this is safe to

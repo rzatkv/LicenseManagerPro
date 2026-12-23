@@ -57,7 +57,7 @@ def test_permissions_match_demo_mock():
     assert m, "demo permission list not found"
     demo_perms = {"audit:delete"} | set(re.findall(r'"([^"]+)"', m.group(1)))
     assert sorted(demo_perms) == ALL_PERMISSIONS
-    assert len(demo_perms) == 69  # +finance (11) +magazine (3) +analytics (2)
+    assert len(demo_perms) == 74  # +finance (11) +magazine (3) +analytics (2) +files (5)
 
 
 def test_manager_seed_matches_demo():

@@ -54,6 +54,7 @@ from routers import (
     waf_challenge,
     cron,
     ftp,
+    files,
     ssl,
     terminal,
     tickets,
@@ -551,6 +552,7 @@ app.include_router(waf_challenge.router, prefix="/api/waf/challenge",
                    tags=["WAF Challenge"])
 app.include_router(cron.router, prefix="/api/cron", tags=["Cron"])
 app.include_router(ftp.router, prefix="/api/ftp", tags=["FTP"])
+app.include_router(files.router, prefix="/api/files", tags=["Files"])
 app.include_router(ssl.router, prefix="/api/ssl", tags=["SSL"])
 app.include_router(tickets.router, prefix="/api/tickets", tags=["Tickets"])
 app.include_router(

@@ -247,6 +247,19 @@ ALL_PERMISSIONS: list[str] = sorted(
         # آمار و سئو page + Search Console report,
         # analytics:settings = GA4/GSC/retention settings + purge.
         "analytics:read", "analytics:settings",
+        # File manager round («مدیریت فایل», Reza 2026-12-23):
+        # categorized permissions for the Addons file-manager page.
+        # Same pattern — NO built-in role gets any of them by
+        # default; only the admin role holds them via "*"; the main
+        # admin grants them per role in Roles. files:read = roots /
+        # list / info / view text content, files:create = new file /
+        # folder / upload, files:update = edit content / rename,
+        # files:delete = delete entries, files:download = download.
+        "files:read",
+        "files:create",
+        "files:update",
+        "files:delete",
+        "files:download",
     }
 )
 

@@ -603,6 +603,11 @@ function seed() {
             // Jibit round: scoped jibit seed rows for the page log tab.
             {id: 43, actor_email: "demo@demo.com", action: "jibit.query", entity: "jibit", entity_id: "postal.address", details: {operation: "postal.address", inputs: {code: "123••••90"}}, result: "success", created_at: isoDaysAgo(1)},
             {id: 44, actor_email: "demo@demo.com", action: "jibit.settings.test", entity: "jibit", entity_id: null, details: {}, result: "success", created_at: isoDaysAgo(2)},
+            // File Manager round: scoped files seed rows for the page log tab.
+            {id: 45, actor_email: "demo@demo.com", action: "files.file.create", entity: "file", entity_id: "site:robots.txt", details: {root: "site", path: "robots.txt"}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 46, actor_email: "demo@demo.com", action: "files.file.upload", entity: "file", entity_id: "site:uploads/banner.jpg", details: {root: "site", path: "uploads/banner.jpg"}, result: "success", created_at: isoDaysAgo(1)},
+            {id: 47, actor_email: "manager@demo.com", action: "files.file.edit", entity: "file", entity_id: "site:index.html", details: {root: "site", path: "index.html"}, result: "success", created_at: isoDaysAgo(2)},
+            {id: 48, actor_email: "demo@demo.com", action: "files.folder.create", entity: "file", entity_id: "site:uploads", details: {root: "site", path: "uploads"}, result: "success", created_at: isoDaysAgo(3)},
         ],
 
         // Tickets round (2026-12-15): departments + tickets + thread.
@@ -656,7 +661,7 @@ function seed() {
         nextPeriodId: 6,
         nextProductFileId: 2,
         nextDeliveryId: 3,
-        nextAuditLogId: 45,
+        nextAuditLogId: 49,
         nextGroupId: 3,
         nextNotificationId: 4,
         nextBlacklistId: 1,
@@ -858,6 +863,95 @@ function seed() {
                 {id: 6, created_at: isoDaysAgo(1), username: "shopfiles", ip: "203.0.113.10", action: "logout", path: null, result: "success"},
             ],
             nextLogId: 7,
+        },
+        // File Manager demo state (Reza, 2026-12-23): a mock
+        // filesystem — website root (public), project folder and
+        // another project — persisted like the FTP state, so
+        // create/edit/upload/rename/delete visibly mutate the tree
+        // and survive a reload. Text files carry their content;
+        // binary-ish files carry only name/size metadata.
+        files: {
+            limits: {max_upload_bytes: 50 * 1024 * 1024, max_files_per_upload: 20, max_edit_bytes: 1024 * 1024},
+            roots: [
+                {
+                    id: "site", kind: "site", label: "Website root",
+                    path: "/var/www/mrwhmcs.ir/public_html",
+                    writable: true, public_base: "/",
+                    children: [
+                        {name: "index.html", type: "file", size: 214, modified_at: isoDaysAgo(1),
+                         permissions_text: "rw-r--r--",
+                         content: "<!DOCTYPE html>\n<html lang=\"fa\" dir=\"rtl\">\n<head><meta charset=\"utf-8\"><title>mrwhmcs.ir</title></head>\n<body><h1>به سایت ما خوش آمدید</h1></body>\n</html>\n"},
+                        {name: "robots.txt", type: "file", size: 64, modified_at: isoDaysAgo(4),
+                         permissions_text: "rw-r--r--",
+                         content: "User-agent: *\nAllow: /\nSitemap: https://mrwhmcs.ir/sitemap.xml\n"},
+                        {name: "sitemap.xml", type: "file", size: 318, modified_at: isoDaysAgo(2),
+                         permissions_text: "rw-r--r--",
+                         content: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>https://mrwhmcs.ir/</loc></url>\n</urlset>\n"},
+                        {name: "assets", type: "folder", size: 0, modified_at: isoDaysAgo(6),
+                         permissions_text: "rwxr-xr-x",
+                         children: [
+                            {name: "style.css", type: "file", size: 96, modified_at: isoDaysAgo(6),
+                             permissions_text: "rw-r--r--",
+                             content: "body { font-family: Vazirmatn, sans-serif; margin: 0; }\n"},
+                            {name: "logo.png", type: "file", size: 48213, modified_at: isoDaysAgo(9),
+                             permissions_text: "rw-r--r--"},
+                         ]},
+                        {name: "uploads", type: "folder", size: 0, modified_at: isoDaysAgo(3),
+                         permissions_text: "rwxr-xr-x",
+                         children: [
+                            {name: "banner.jpg", type: "file", size: 184320, modified_at: isoDaysAgo(1),
+                             permissions_text: "rw-r--r--"},
+                            {name: "price-list.pdf", type: "file", size: 96256, modified_at: isoDaysAgo(5),
+                             permissions_text: "rw-r--r--"},
+                         ]},
+                        {name: "current", type: "symlink", size: 7, modified_at: isoDaysAgo(12),
+                         permissions_text: "rwxrwxrwx"},
+                    ],
+                },
+                {
+                    id: "app", kind: "app", label: "Project folder",
+                    path: "/opt/license-manager",
+                    writable: true, public_base: null,
+                    children: [
+                        {name: "README.md", type: "file", size: 128, modified_at: isoDaysAgo(2),
+                         permissions_text: "rw-r--r--",
+                         content: "# LicenseManagerPro\n\nپنل مدیریت لایسنس.\n"},
+                        {name: "config.json", type: "file", size: 82, modified_at: isoDaysAgo(7),
+                         permissions_text: "rw-------",
+                         content: "{\n  \"site_name\": \"License Manager Pro\",\n  \"debug\": false\n}\n"},
+                        {name: "backend", type: "folder", size: 0, modified_at: isoDaysAgo(1),
+                         permissions_text: "rwxr-xr-x",
+                         children: [
+                            {name: "main.py", type: "file", size: 112, modified_at: isoDaysAgo(1),
+                             permissions_text: "rw-r--r--",
+                             content: "from fastapi import FastAPI\n\napp = FastAPI(title=\"License Manager Pro\")\n"},
+                         ]},
+                        {name: "frontend", type: "folder", size: 0, modified_at: isoDaysAgo(1),
+                         permissions_text: "rwxr-xr-x",
+                         children: [
+                            {name: "package.json", type: "file", size: 74, modified_at: isoDaysAgo(1),
+                             permissions_text: "rw-r--r--",
+                             content: "{\n  \"name\": \"license-manager-pro-frontend\",\n  \"private\": true\n}\n"},
+                         ]},
+                    ],
+                },
+                {
+                    id: "project-shop", kind: "project", label: "shop.example.com",
+                    path: "/var/www/shop.example.com/public_html",
+                    writable: true, public_base: null,
+                    children: [
+                        {name: "index.php", type: "file", size: 58, modified_at: isoDaysAgo(8),
+                         permissions_text: "rw-r--r--",
+                         content: "<?php\n// Silence is golden.\n"},
+                        {name: "wp-content", type: "folder", size: 0, modified_at: isoDaysAgo(8),
+                         permissions_text: "rwxr-xr-x",
+                         children: [
+                            {name: "uploads", type: "folder", size: 0, modified_at: isoDaysAgo(8),
+                             permissions_text: "rwxr-xr-x", children: []},
+                         ]},
+                    ],
+                },
+            ],
         },
         // SSL demo state (SSL round): the panel's own HTTPS
         // certificate — a Let's Encrypt cert with a future expiry —
@@ -1217,6 +1311,9 @@ function loadDb() {
                 // FTP round: same backfill for the FTP demo state +
                 // scoped log rows.
                 if (!parsed.ftp) parsed.ftp = fresh.ftp;
+                // File Manager round: same backfill for the mock
+                // filesystem + scoped log rows (below).
+                if (!parsed.files) parsed.files = fresh.files;
                 // SSL round: same backfill for the SSL demo state +
                 // scoped log rows.
                 if (!parsed.ssl) parsed.ssl = fresh.ssl;
@@ -1260,6 +1357,10 @@ function loadDb() {
                 }
                 if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^ftp\./.test(l.action || ""))) {
                     const scoped = fresh.audit_logs.filter((l) => /^ftp\./.test(l.action || ""));
+                    scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
+                }
+                if (parsed.audit_logs && !parsed.audit_logs.some((l) => /^files\./.test(l.action || ""))) {
+                    const scoped = fresh.audit_logs.filter((l) => /^files\./.test(l.action || ""));
                     scoped.forEach((l) => { parsed.audit_logs.push({...l, id: parsed.nextAuditLogId++}); });
                 }
                 if (!parsed.firewall) parsed.firewall = fresh.firewall;
@@ -2146,7 +2247,11 @@ export async function mockRequest(method, endpoint, body) {
     // v3.0: auto-strip 4-byte characters (mirrors the backend middleware):
     // when the strip_4byte setting is on, every JSON body is stripped of
     // emoji etc. before any handler sees it.
-    if (body && typeof body === "object" && db.settings.strip_4byte !== "off") {
+    // File Manager upload: the body is a real FormData — the deep
+    // strip would flatten it to {} (no enumerable entries), so it
+    // passes through untouched.
+    const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+    if (body && typeof body === "object" && !isFormData && db.settings.strip_4byte !== "off") {
         body = strip4byteDeep(body);
     }
 
@@ -3446,7 +3551,7 @@ export async function mockRequest(method, endpoint, body) {
             // a bare array, response_model=list[str]): the Roles page reads
             // it with Array.isArray, and a wrapped {permissions: [...]}
             // object silently produced an empty checklist (v2.3.1 defect).
-            return ["audit:delete", "audit:read", "blacklist:write", "cron:read", "customers:create", "customers:delete", "customers:read", "customers:update", "customers:verify", "dashboard:read", "database:read", "email:write", "firewall:read", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "monitor:read", "network:read", "notifications:write", "products:files", "products:pricing", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "jibit:query", "jibit:read", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "orders:read", "orders:create", "orders:update", "orders:delete", "invoices:read", "invoices:create", "invoices:update", "invoices:delete", "finance:read", "finance:write", "reports:read", "magazine:read", "magazine:write", "magazine:publish", "analytics:read", "analytics:settings", "tickets:read", "tickets:create", "tickets:reply", "tickets:update", "tickets:delete", "departments:read", "departments:write", "departments:delete", "users:write", "waf:read"];
+            return ["audit:delete", "audit:read", "blacklist:write", "cron:read", "customers:create", "customers:delete", "customers:read", "customers:update", "customers:verify", "dashboard:read", "database:read", "email:write", "firewall:read", "files:create", "files:delete", "files:download", "files:read", "files:update", "ftp:create", "ftp:delete", "ftp:logs", "ftp:read", "ftp:service", "ftp:update", "languages:write", "monitor:read", "network:read", "notifications:write", "products:files", "products:pricing", "products:write", "roles:write", "security:captcha", "security:license-locking", "security:twofa-model", "settings:write", "sms:read", "sms:write", "jibit:query", "jibit:read", "ssl:apply", "ssl:read", "ssl:settings", "system:check-expiring", "system:update", "system:update-check", "telegram:write", "terminal:use", "orders:read", "orders:create", "orders:update", "orders:delete", "invoices:read", "invoices:create", "invoices:update", "invoices:delete", "finance:read", "finance:write", "reports:read", "magazine:read", "magazine:write", "magazine:publish", "analytics:read", "analytics:settings", "tickets:read", "tickets:create", "tickets:reply", "tickets:update", "tickets:delete", "departments:read", "departments:write", "departments:delete", "users:write", "waf:read"];
         }
         if (method === "GET" && parts.length === 1) {
             requireRole(["admin"]);
@@ -3903,7 +4008,7 @@ export async function mockRequest(method, endpoint, body) {
         // the legacy admin/manager gate of the unscoped history page.
         const scope = query.get("scope");
         if (scope) {
-            if (!["firewall", "network", "database", "terminal", "ftp", "ssl", "jibit"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
+            if (!["firewall", "network", "database", "terminal", "ftp", "ssl", "jibit", "files"].includes(scope)) fail(400, `Unknown scope: ${scope}`);
             requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
             requirePermission("audit:read");
         } else {
@@ -3920,7 +4025,7 @@ export async function mockRequest(method, endpoint, body) {
     // (minus pagination), aggregated per admin / action / day.
     if (parts[0] === "audit-logs" && method === "GET" && parts.length === 2 && parts[1] === "summary") {
         const scope = query.get("scope");
-        if (!scope || !["firewall", "network", "database", "terminal", "ftp", "ssl", "jibit"].includes(scope)) fail(400, "summary requires scope=firewall|network|database|terminal|ftp|ssl|jibit");
+        if (!scope || !["firewall", "network", "database", "terminal", "ftp", "ssl", "jibit", "files"].includes(scope)) fail(400, "summary requires scope=firewall|network|database|terminal|ftp|ssl|jibit|files");
         requirePermission(scope === "terminal" ? "terminal:use" : `${scope}:read`);
         requirePermission("audit:read");
         const list = filterAuditLogs(query);
@@ -6757,6 +6862,284 @@ export async function mockRequest(method, endpoint, body) {
             save();
             return {ok: true, ...ftpSslStatus()};
         }
+    }
+
+    // ---- File Manager (Reza, 2026-12-23) --------------------------------
+    // Mock filesystem mirroring the /files contract: files:read
+    // opens/list/info/content, files:create create/upload,
+    // files:update edit/rename, files:delete, files:download.
+    // Errors carry err.detail = {code, message, path} exactly like
+    // the backend, so the page's code->i18n mapping is exercised.
+    if (parts[0] === "files") {
+        if (!db.files) db.files = seed().files;
+        const filesState = db.files;
+        const TEXT_EXTS = new Set(["txt", "html", "htm", "css", "js", "json", "xml", "md",
+            "php", "py", "ini", "conf", "log", "csv", "svg", "yml", "yaml", "env", "sh"]);
+        const SENSITIVE_NAMES = new Set([".env", ".htaccess", "wp-config.php"]);
+        const failFiles = (status, code, message, path) =>
+            fail(status, message, {code, message, ...(path ? {path} : {})});
+        const publicRoot = (root) => ({
+            id: root.id, kind: root.kind, label: root.label, path: root.path,
+            writable: !!root.writable, public_base: root.public_base || null,
+        });
+        const findRoot = (id) => {
+            const root = (filesState.roots || []).find((r) => r.id === id);
+            if (!root) failFiles(404, "root_not_found", `Unknown root: ${id || ""}`);
+            return root;
+        };
+        const cleanPath = (raw) => {
+            const value = String(raw || "").replace(/^\/+|\/+$/g, "");
+            if (!value) return "";
+            const segments = value.split("/");
+            if (segments.some((s) => !s || s === "." || s === "..")) {
+                failFiles(400, "path_outside_root", `Path is outside the root: ${raw}`, String(raw || ""));
+            }
+            return segments.join("/");
+        };
+        const isEditable = (node) => {
+            if (node.type !== "file") return false;
+            const ext = String(node.name || "").split(".").pop().toLowerCase();
+            return TEXT_EXTS.has(ext) && (node.size || 0) <= filesState.limits.max_edit_bytes;
+        };
+        const toEntry = (root, node, nodePath) => ({
+            name: node.name,
+            path: nodePath,
+            type: node.type,
+            size: node.type === "folder" ? 0 : (node.size || 0),
+            modified_at: node.modified_at,
+            permissions: node.permissions_text,
+            permissions_text: node.permissions_text,
+            is_symlink: node.type === "symlink",
+            editable: isEditable(node),
+            public_url: root.public_base && node.type === "file"
+                ? root.public_base + nodePath.split("/").map(encodeURIComponent).join("/")
+                : null,
+        });
+        // Resolve a path to {node, parentChildren, name}; "" is the
+        // root itself (a synthetic folder node over root.children).
+        const resolvePath = (root, rawPath) => {
+            const clean = cleanPath(rawPath);
+            if (!clean) {
+                return {
+                    node: {name: root.label, type: "folder", children: root.children,
+                        modified_at: null, permissions_text: "rwxr-xr-x"},
+                    parentChildren: null, name: "", path: "",
+                };
+            }
+            const segments = clean.split("/");
+            let children = root.children;
+            let node = null;
+            for (let i = 0; i < segments.length; i++) {
+                node = (children || []).find((n) => n.name === segments[i]);
+                if (!node) failFiles(404, "path_not_found", `Not found: ${clean}`, clean);
+                if (i < segments.length - 1) {
+                    if (node.type !== "folder") failFiles(400, "not_a_folder", `Not a folder: ${segments[i]}`, clean);
+                    children = node.children || (node.children = []);
+                }
+            }
+            return {node, parentChildren: children, name: segments[segments.length - 1], path: clean};
+        };
+        const validateName = (rawName) => {
+            const name = String(rawName || "").trim();
+            if (!name || name === "." || name === ".." || /[/\\]/.test(name)) {
+                failFiles(400, "invalid_name", `Invalid name: ${rawName || ""}`, name);
+            }
+            if (SENSITIVE_NAMES.has(name.toLowerCase())) {
+                failFiles(403, "sensitive_name", `Protected file name: ${name}`, name);
+            }
+            return name;
+        };
+        const nowIso = () => new Date().toISOString();
+        const auditFile = (action, root, entryPath) =>
+            logAudit(action, "file", `${root.id}:${entryPath}`, {root: root.id, path: entryPath});
+
+        if (method === "GET" && barePath === "/files/roots") {
+            requirePermission("files:read");
+            return {roots: filesState.roots.map(publicRoot), limits: {...filesState.limits}};
+        }
+        if (method === "GET" && barePath === "/files/list") {
+            requirePermission("files:read");
+            const root = findRoot(query.get("root"));
+            const {node, path: clean} = resolvePath(root, query.get("path"));
+            if (node.type !== "folder") failFiles(400, "not_a_folder", `Not a folder: ${clean}`, clean);
+            const q = (query.get("q") || "").trim().toLowerCase();
+            let children = [...(node.children || [])];
+            if (q) children = children.filter((n) => n.name.toLowerCase().includes(q));
+            const sort = query.get("sort") || "name";
+            const dir = query.get("order") === "desc" ? -1 : 1;
+            children.sort((a, b) => {
+                // Folders first, then the chosen key.
+                const folderRank = (n) => (n.type === "folder" ? 0 : 1);
+                if (folderRank(a) !== folderRank(b)) return folderRank(a) - folderRank(b);
+                if (sort === "size") return ((a.size || 0) - (b.size || 0)) * dir;
+                if (sort === "modified") return String(a.modified_at || "").localeCompare(String(b.modified_at || "")) * dir;
+                return a.name.localeCompare(b.name) * dir;
+            });
+            const page = Math.max(1, Number(query.get("page")) || 1);
+            const perPage = Math.max(1, Number(query.get("per_page")) || 50);
+            const segments = clean ? clean.split("/") : [];
+            return {
+                root: publicRoot(root),
+                path: clean,
+                breadcrumb: segments.map((name, i) => ({name, path: segments.slice(0, i + 1).join("/")})),
+                entries: children.slice((page - 1) * perPage, page * perPage)
+                    .map((n) => toEntry(root, n, clean ? `${clean}/${n.name}` : n.name)),
+                total: children.length, page, per_page: perPage,
+            };
+        }
+        if (method === "GET" && barePath === "/files/info") {
+            requirePermission("files:read");
+            const root = findRoot(query.get("root"));
+            const {node, path: clean} = resolvePath(root, query.get("path"));
+            return {...toEntry(root, node, clean), owner: "www-data", group: "www-data"};
+        }
+        if (method === "GET" && barePath === "/files/content") {
+            requirePermission("files:read");
+            const root = findRoot(query.get("root"));
+            const {node, path: clean} = resolvePath(root, query.get("path"));
+            if (node.type !== "file") failFiles(400, "not_a_file", `Not a file: ${clean}`, clean);
+            if (!isEditable(node)) failFiles(400, "not_text", `Not a text file: ${clean}`, clean);
+            return {name: node.name, path: clean, content: node.content || "",
+                size: node.size || 0, modified_at: node.modified_at};
+        }
+        if (method === "PUT" && barePath === "/files/content") {
+            requirePermission("files:update");
+            const root = findRoot(body && body.root);
+            const {node, path: clean} = resolvePath(root, body && body.path);
+            if (node.type !== "file") failFiles(400, "not_a_file", `Not a file: ${clean}`, clean);
+            if (!isEditable(node)) failFiles(400, "not_text", `Not a text file: ${clean}`, clean);
+            const content = String((body && body.content) || "");
+            if (new Blob([content]).size > filesState.limits.max_edit_bytes) {
+                failFiles(413, "file_too_large", `Content is larger than ${filesState.limits.max_edit_bytes} bytes`, clean);
+            }
+            node.content = content;
+            node.size = new Blob([content]).size;
+            node.modified_at = nowIso();
+            auditFile("files.file.edit", root, clean);
+            save();
+            return toEntry(root, node, clean);
+        }
+        if (method === "POST" && (barePath === "/files/file" || barePath === "/files/folder")) {
+            requirePermission("files:create");
+            const isFolder = barePath === "/files/folder";
+            const root = findRoot(body && body.root);
+            const {node: parent, path: clean} = resolvePath(root, body && body.path);
+            if (parent.type !== "folder") failFiles(400, "not_a_folder", `Not a folder: ${clean}`, clean);
+            const name = validateName(body && body.name);
+            const children = parent.children || (parent.children = []);
+            if (children.some((n) => n.name === name)) {
+                failFiles(409, "already_exists", `Already exists: ${name}`, clean ? `${clean}/${name}` : name);
+            }
+            const node = isFolder
+                ? {name, type: "folder", size: 0, modified_at: nowIso(),
+                   permissions_text: "rwxr-xr-x", children: []}
+                : {name, type: "file", size: 0, modified_at: nowIso(),
+                   permissions_text: "rw-r--r--", content: ""};
+            children.push(node);
+            const entryPath = clean ? `${clean}/${name}` : name;
+            auditFile(isFolder ? "files.folder.create" : "files.file.create", root, entryPath);
+            save();
+            return toEntry(root, node, entryPath);
+        }
+        if (method === "POST" && barePath === "/files/upload") {
+            requirePermission("files:create");
+            const form = body;
+            const root = findRoot(form && form.get ? form.get("root") : null);
+            const {node: parent, path: clean} = resolvePath(root, form && form.get ? form.get("path") : "");
+            if (parent.type !== "folder") failFiles(400, "not_a_folder", `Not a folder: ${clean}`, clean);
+            const overwrite = form && form.get && String(form.get("overwrite")) === "true";
+            const uploadedFiles = form && form.getAll ? form.getAll("files") : [];
+            const children = parent.children || (parent.children = []);
+            const uploaded = [];
+            const errors = [];
+            uploadedFiles.forEach((file, index) => {
+                const name = String((file && file.name) || "").trim();
+                const entryPath = clean ? `${clean}/${name}` : name;
+                if (index >= filesState.limits.max_files_per_upload) {
+                    errors.push({name, code: "file_too_large",
+                        message: `More than ${filesState.limits.max_files_per_upload} files in one upload`});
+                    return;
+                }
+                try {
+                    validateName(name);
+                } catch (err) {
+                    errors.push({name, code: (err.detail && err.detail.code) || "invalid_name",
+                        message: err.message});
+                    return;
+                }
+                if ((file.size || 0) > filesState.limits.max_upload_bytes) {
+                    errors.push({name, code: "file_too_large",
+                        message: `${name} is larger than ${filesState.limits.max_upload_bytes} bytes`});
+                    return;
+                }
+                const existing = children.find((n) => n.name === name);
+                if (existing && !overwrite) {
+                    errors.push({name, code: "already_exists", message: `Already exists: ${name}`});
+                    return;
+                }
+                if (existing && existing.type === "folder") {
+                    errors.push({name, code: "already_exists", message: `A folder already exists: ${name}`});
+                    return;
+                }
+                const ext = name.split(".").pop().toLowerCase();
+                const node = existing || {name, type: "file", permissions_text: "rw-r--r--"};
+                node.type = "file";
+                node.size = file.size || 0;
+                node.modified_at = nowIso();
+                // Demo metadata only: text uploads keep placeholder
+                // content so edit/download visibly work afterwards.
+                node.content = TEXT_EXTS.has(ext) ? `Uploaded in demo: ${name}\n` : undefined;
+                if (!existing) children.push(node);
+                uploaded.push(toEntry(root, node, entryPath));
+                auditFile("files.file.upload", root, entryPath);
+            });
+            save();
+            return {uploaded, errors};
+        }
+        if (method === "POST" && barePath === "/files/rename") {
+            requirePermission("files:update");
+            const root = findRoot(body && body.root);
+            const {node, parentChildren, path: clean} = resolvePath(root, body && body.path);
+            if (!parentChildren) failFiles(400, "invalid_name", "The root itself cannot be renamed", clean);
+            const newName = validateName(body && body.new_name);
+            if (parentChildren.some((n) => n !== node && n.name === newName)) {
+                failFiles(409, "already_exists", `Already exists: ${newName}`, clean);
+            }
+            const parentPath = clean.split("/").slice(0, -1).join("/");
+            node.name = newName;
+            node.modified_at = nowIso();
+            const entryPath = parentPath ? `${parentPath}/${newName}` : newName;
+            auditFile("files.entry.rename", root, entryPath);
+            save();
+            return toEntry(root, node, entryPath);
+        }
+        if (method === "DELETE" && barePath === "/files/entry") {
+            requirePermission("files:delete");
+            const root = findRoot(query.get("root"));
+            const {node, parentChildren, name, path: clean} = resolvePath(root, query.get("path"));
+            if (!parentChildren) failFiles(400, "invalid_name", "The root itself cannot be deleted", clean);
+            const recursive = query.get("recursive") === "true";
+            if (node.type === "folder" && (node.children || []).length > 0 && !recursive) {
+                failFiles(409, "folder_not_empty", `Folder is not empty: ${clean}`, clean);
+            }
+            const index = parentChildren.findIndex((n) => n.name === name);
+            if (index >= 0) parentChildren.splice(index, 1);
+            auditFile("files.entry.delete", root, clean);
+            save();
+            return {deleted: true, path: clean};
+        }
+        if (method === "GET" && barePath === "/files/download") {
+            requirePermission("files:download");
+            const root = findRoot(query.get("root"));
+            const {node, path: clean} = resolvePath(root, query.get("path"));
+            if (node.type !== "file") failFiles(400, "not_a_file", `Not a file: ${clean}`, clean);
+            auditFile("files.file.download", root, clean);
+            save();
+            // api.js getBlob turns this into the downloaded Blob.
+            return {blob: new Blob([node.content != null ? node.content : `Demo file: ${node.name}\n`],
+                {type: "application/octet-stream"})};
+        }
+        fail(404, `Demo API has no route ${method} ${path}`);
     }
 
     // ---- SSL (SSL round) -------------------------------------------------

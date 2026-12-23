@@ -1,5 +1,5 @@
 "use client";
-import {API_BASE_URL, DEMO_MODE} from "../config";
+import {API_BASE_URL} from "../config";
 import {handleSessionExpired, isSessionExpiredDetail} from "./auth";
 // v3.0.6 (security, M7): demoData is loaded LAZILY, only in demo mode.
 // It used to be a static import, so the demo mock (demo users, demo API
@@ -190,7 +190,19 @@ export const delBody = (endpoint, body) => withLoading(() => request("DELETE", e
  * the caller renders its placeholder instead of a broken image.
  */
 const getBlobInner = async (endpoint) => {
-    if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") return null;
+    if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
+        // File Manager (2026-12-23): the demo mock filesystem serves
+        // real bytes for /files/download, so downloading in the demo
+        // actually downloads the file. Every other endpoint keeps
+        // returning null (placeholder), as before. The env literal
+        // test is load-bearing — see the tree-shaking note at top.
+        if (String(endpoint || "").startsWith("/files/download")) {
+            const data = await (await loadMockRequest())("GET", endpoint);
+            if (data && data.blob) return data.blob;
+            return new Blob([String((data && data.content) || "")], {type: "text/plain;charset=utf-8"});
+        }
+        return null;
+    }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         headers: {...authHeaders()},
     });
@@ -210,7 +222,19 @@ const getBlobInner = async (endpoint) => {
  * @returns {Promise<any>}
  */
 const postFormInner = async (endpoint, formData) => {
-    if (DEMO_MODE) throw new Error("File upload is not available in demo mode");
+    if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") {
+        // File Manager (2026-12-23): the demo mock filesystem accepts
+        // the FormData itself (file name/size metadata), so uploading
+        // in the demo really adds the file to the tree. Every other
+        // endpoint keeps throwing, as before. The env literal test
+        // is load-bearing — see the tree-shaking note at top; the
+        // old DEMO_MODE binding test could not fold, so this branch
+        // now follows the same literal pattern as request()/getBlob.
+        if (String(endpoint || "").startsWith("/files/upload")) {
+            return (await loadMockRequest())("POST", endpoint, formData);
+        }
+        throw new Error("File upload is not available in demo mode");
+    }
     try {
         const response = await fetch(`${API_BASE_URL}${endpoint}`, {
             method: "POST",

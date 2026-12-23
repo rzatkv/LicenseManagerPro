@@ -74,6 +74,13 @@ const ACTION_LABEL_KEYS = {
     "ssl.renew": "audit.action.sslRenew",
     "ssl.custom_upload": "audit.action.sslCustomUpload",
     "ssl.settings.update": "audit.action.sslSettingsUpdate",
+    "files.file.create": "audit.action.filesFileCreate",
+    "files.file.upload": "audit.action.filesFileUpload",
+    "files.file.edit": "audit.action.filesFileEdit",
+    "files.file.download": "audit.action.filesFileDownload",
+    "files.folder.create": "audit.action.filesFolderCreate",
+    "files.entry.rename": "audit.action.filesEntryRename",
+    "files.entry.delete": "audit.action.filesEntryDelete",
 };
 
 const EMPTY_FILTERS = {q: "", actor: "", action: "", fromDate: "", toDate: "", result: "", entityId: ""};

@@ -129,12 +129,13 @@ function check(name, cond, extra) {
   // firewall/network/database rows (audit-logs round) + 3 scoped
   // terminal rows (terminal round) + 4 scoped ftp rows (FTP round)
   // + 2 scoped ssl rows (SSL round) + 2 scoped jibit rows
-  // (Jibit round), 44 total.
+  // (Jibit round) + 4 scoped files rows (File Manager round),
+  // 48 total.
   const a1 = await mockRequest("GET", "/audit-logs?skip=0&limit=10");
   const row = a1.items && a1.items[0];
   const shapeOk = row && ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in row);
   const allShapeOk = (a1.items || []).every((r) => ["id", "actor_email", "action", "entity", "entity_id", "details", "created_at"].every((f) => f in r));
-  check("audit logs seeded (44 rows: 5 legacy + 11 channel + 28 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 44 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
+  check("audit logs seeded (48 rows: 5 legacy + 11 channel + 32 scoped) with contract fields", a1.items && a1.items.length === 10 && a1.total === 48 && shapeOk && allShapeOk, JSON.stringify(a1 && a1.total));
   // 9b. Channel filter separates the streams (v3.0 per-channel logs).
   const aEmail = await mockRequest("GET", "/audit-logs?channel=email&skip=0&limit=50");
   check("audit logs channel=email returns only email rows", aEmail.items && aEmail.items.length > 0 && aEmail.items.every((r) => (r.action || "").startsWith("notify.email_")), JSON.stringify(aEmail && aEmail.total));
@@ -144,9 +145,10 @@ function check(name, cond, extra) {
   const aLic = await mockRequest("GET", "/audit-logs?entity=license&skip=0&limit=10");
   check("audit logs entity=license filters", aLic.items && aLic.items.length > 0 && aLic.items.every((r) => r.entity === "license"), JSON.stringify(aLic && aLic.total));
   // 11. Audit logs: actor filter (1 legacy + 2 scoped firewall rows +
-  // 1 scoped terminal row + 1 ftp settings row + 1 ssl settings row).
+  // 1 scoped terminal row + 1 ftp settings row + 1 ssl settings row +
+  // 1 files delete row).
   const aMgr = await mockRequest("GET", "/audit-logs?actor=manager@demo.com&skip=0&limit=10");
-  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 6 && aMgr.items.every((r) => r.actor_email === "manager@demo.com"), JSON.stringify(aMgr && aMgr.total));
+  check("audit logs actor filter matches", aMgr.items && aMgr.items.length === 7 && aMgr.items.every((r) => r.actor_email === "manager@demo.com"), JSON.stringify(aMgr && aMgr.total));
 
   // 12. Mutation appends product.create
   const before = (await mockRequest("GET", "/audit-logs?skip=0&limit=1")).total;
@@ -847,7 +849,7 @@ function check(name, cond, extra) {
   const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Layout.js"), "utf8");
   check("Layout reads branding from the public endpoint", layoutSrc.includes('get("/auth/branding")'));
   check("menu: Jibit sits in Add-ons next to IPPanel, permission+feature gated",
-        layoutSrc.includes('routes: ["/admin/calendar-events", "/admin/ippanel", "/admin/jibit"]') &&
+        layoutSrc.includes('routes: ["/admin/calendar-events", "/admin/ippanel", "/admin/jibit", "/admin/files"]') &&
         layoutSrc.indexOf('to: "/admin/ippanel"') < layoutSrc.indexOf('to: "/admin/jibit"') &&
         layoutSrc.includes('hasPermission("jibit:read") && features.jibit') &&
         layoutSrc.includes("canManage && features.ippanel") &&
@@ -1400,6 +1402,27 @@ function check(name, cond, extra) {
   try { await mockRequest("GET", "/ssl/status"); } catch (e) { sslMgr403 = e.status === 403; }
   check("manager without ssl:read gets 403", sslMgr403);
   await mockRequest("POST", "/auth/login", {email: "demo@demo.com"});
+
+  // ---- File Manager (مدیریت فایل round) -----------------------------------
+  const fileRoots = await mockRequest("GET", "/files/roots");
+  check("files roots include site root with public base",
+        fileRoots.roots.some((r) => r.kind === "site" && r.public_base === "/") &&
+        fileRoots.limits.max_upload_bytes > 0);
+  const verifyFile = await mockRequest("POST", "/files/file",
+        {root: "site", path: "", name: "27112110.txt"});
+  check("files verification file created empty in site root",
+        verifyFile.size === 0 && verifyFile.public_url === "/27112110.txt");
+  const siteList = await mockRequest("GET", "/files/list?root=site&path=&page=1&per_page=50");
+  check("files site root lists the verification file",
+        siteList.entries.some((e) => e.name === "27112110.txt" && e.public_url === "/27112110.txt"));
+  let sensitiveBlocked = false;
+  try {
+    await mockRequest("POST", "/files/file", {root: "site", path: "", name: ".env"});
+  } catch (e) { sensitiveBlocked = !!(e.detail && e.detail.code === "sensitive_name"); }
+  check("files sensitive name blocked in site root", sensitiveBlocked);
+  const filesAudit = await mockRequest("GET", "/audit-logs?scope=files&skip=0&limit=10");
+  check("files audit scope rows",
+        filesAudit.total >= 4 && filesAudit.items.every((l) => l.action.startsWith("files.")));
 
   // ---- Jibit inquiry + feature switches (Jibit round) ---------------------
   const features0 = await mockRequest("GET", "/settings/features");

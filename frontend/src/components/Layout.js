@@ -26,6 +26,7 @@ import {
   BrickWall, Waypoints, DatabaseZap, SquareTerminal, Clock3, FolderSync,
   BadgeCheck, History, PanelTop, GalleryHorizontalEnd, HeartHandshake,
   Workflow, Route, ShieldCheck, Quote, CircleHelp, PanelBottom,
+  FolderTree,
 } from "lucide-react";
 import "./Layout.css";
 
@@ -66,6 +67,7 @@ const ICONS = {
   calendarEvents: <CalendarDays size={18} />,
   ippanel: <MessageSquareText size={18} />,
   jibit: <Fingerprint size={18} />,
+  files: <FolderTree size={18} />,
   finance: <Landmark size={18} />,
   invoices: <ReceiptText size={18} />,
   reports: <FileChartColumn size={18} />,
@@ -372,10 +374,13 @@ function Layout({children}) {
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
     // events settings page, and IPPanel (moved here from the top-level
     // nav; the /ippanel route and page are unchanged).
-    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/admin/calendar-events", "/admin/ippanel", "/admin/jibit"], items: [
+    {id: "addons", label: t("nav.groupAddons"), icon: ICONS.addons, routes: ["/admin/calendar-events", "/admin/ippanel", "/admin/jibit", "/admin/files"], items: [
       {to: "/admin/calendar-events", label: t("nav.calendarEvents"), icon: ICONS.calendarEvents, show: true},
       {to: "/admin/ippanel", label: t("nav.ippanel"), icon: ICONS.ippanel, show: canManage && features.ippanel},
       {to: "/admin/jibit", label: t("nav.jibit"), icon: ICONS.jibit, show: hasPermission("jibit:read") && features.jibit},
+      // File Manager (Reza, 2026-12-23): place files in any project,
+      // incl. the website root (domain verification files).
+      {to: "/admin/files", label: t("nav.files"), icon: ICONS.files, show: hasPermission("files:read")},
     ]},
     // Finance (2026-12-15): orders/invoices/transactions/reports.
     {id: "finance", label: t("nav.groupFinance"), icon: ICONS.finance, routes: ["/admin/invoices", "/admin/financial-reports", "/admin/transactions"], items: [

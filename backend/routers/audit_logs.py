@@ -52,6 +52,7 @@ SCOPE_PREFIXES = {
     "ftp": "ftp.",
     "ssl": "ssl.",
     "jibit": "jibit.",
+    "files": "files.",
 }
 
 # Per-page scope -> the page's view permission. The terminal page is
@@ -68,6 +69,8 @@ SCOPE_PERMISSIONS = {
     "ssl": "ssl:read",
     # Jibit page: the audit-log tab follows the page view permission.
     "jibit": "jibit:read",
+    # File manager page: same pattern.
+    "files": "files:read",
 }
 
 

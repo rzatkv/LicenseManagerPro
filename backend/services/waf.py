@@ -1263,7 +1263,9 @@ def _generate(settings, lists, region, traffic, custom,
         # Trailing-slash static routes: strip internally or the
         # directory hit 403s (no index.html) — OAuth callback fix.
         "    rewrite ^(.+)/$ $1 break;",
-        "    try_files $uri $uri.html $uri/index.html =404;",
+        # File Manager round: site-root files (e.g. a domain-
+        # verification .txt) must serve even fail-open.
+        "    try_files $uri $uri.html $uri/index.html @lmp_site_root;",
         '    add_header X-Frame-Options "DENY" always;',
         '    add_header X-Content-Type-Options "nosniff" always;',
         '    add_header Referrer-Policy "no-referrer" always;',

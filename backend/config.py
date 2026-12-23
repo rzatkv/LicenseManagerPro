@@ -68,6 +68,23 @@ RATE_LIMIT_PUBLIC_PER_MINUTE = int(os.getenv("RATE_LIMIT_PUBLIC_PER_MINUTE", "60
 RATE_LIMIT_2FA_PER_MINUTE = int(os.getenv("RATE_LIMIT_2FA_PER_MINUTE", "5"))
 RATE_LIMIT_CAPTCHA_PER_MINUTE = int(os.getenv("RATE_LIMIT_CAPTCHA_PER_MINUTE", "10"))
 
+# --- File manager («مدیریت فایل», services/file_manager.py) -------------
+# The public site root: files placed here from the panel are served by
+# nginx at the domain root as static files only (sensitive names are
+# blocked in the backend and 404 in nginx). Empty = <install_dir>/
+# site-root, which install.sh creates (owner service user, mode 755)
+# and preserves across repairs.
+LMP_SITE_ROOT = os.getenv("LMP_SITE_ROOT", "")
+# Explicit file-manager root list as JSON, replacing server discovery
+# (site + app + nginx vhost roots + /var/www subdirs) entirely:
+#   [{"id": "site", "kind": "site", "label": "Site root",
+#     "path": "/opt/license-manager/site-root", "public_base": "/"}]
+# kind is "site" | "app" | "project"; public_base is "/" for the site
+# root, null elsewhere. A set-but-invalid value fails closed (no
+# roots). The service reads both variables from the environment at
+# request time, so changes need only a backend restart.
+LMP_FILE_ROOTS = os.getenv("LMP_FILE_ROOTS", "")
+
 # --- Optional SMTP settings for utils.email.send_email -------------------
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

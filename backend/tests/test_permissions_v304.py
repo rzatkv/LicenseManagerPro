@@ -301,7 +301,7 @@ def test_sms_balance_needs_sms_read(client, auth_headers):
 def test_all_permissions_listed(client, auth_headers):
     perms = client.get("/api/roles/permissions", headers=auth_headers).json()
     assert isinstance(perms, list)
-    assert len(perms) == 64  # +finance orders/invoices/finance/reports (11)
+    assert len(perms) == 74  # +finance (11) +magazine (3) +analytics (2) +files (5), stale 64 fixed 2026-12-23
     for key in (
         "security:twofa-model",
         "security:license-locking",
