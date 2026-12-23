@@ -518,6 +518,10 @@ function seed() {
             // Analytics: empty GTM/GA ids = nothing injected (demo).
             ga_measurement_id: "",
             gtm_container_id: "",
+            // Clarity: no project ID (nothing injected), but a demo
+            // Data Export token so the insights cards show in demo.
+            clarity_project_id: "",
+            clarity_api_token: "demo-clarity-token",
         },
         product_groups: productGroups,
         // Customers (کاربران round): natural persons, distinct from
@@ -1497,6 +1501,26 @@ function fail(status, message, detail) {
     throw error;
 }
 
+// Clarity: bare ID or full installation snippet -> bare ID,
+// "" = off, null = invalid. Mirrors backend
+// normalize_clarity_project_id / ga.js extractClarityProjectId.
+function extractClarityId(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    const lowered = text.toLowerCase();
+    if (/^[a-z0-9]{6,20}$/.test(lowered)) return lowered;
+    const patterns = [
+        /clarity\.ms\/tag\/([a-z0-9]{6,20})/i,
+        /["']clarity["']\s*,\s*["']script["']\s*,\s*["']([a-z0-9]{6,20})["']/i,
+        /clarity\.microsoft\.com\/projects\/view\/([a-z0-9]{6,20})/i,
+    ];
+    for (const pattern of patterns) {
+        const match = text.match(pattern);
+        if (match) return match[1].toLowerCase();
+    }
+    return null;
+}
+
 function currentUser() {
     return db.users.find((u) => u.id === db.currentUserId) || db.users[0];
 }
@@ -1739,7 +1763,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "system_currency", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "gtm_container_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled", "google_oauth_client_id", "google_oauth_client_secret", "google_oauth_refresh_token", "google_oauth_email", "google_oauth_state"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "gtm_container_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled", "google_oauth_client_id", "google_oauth_client_secret", "google_oauth_refresh_token", "google_oauth_email", "google_oauth_state", "clarity_project_id", "clarity_api_token", "matomo_token", "matomo_site_id", "matomo_url"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -8858,6 +8882,7 @@ export async function mockRequest(method, endpoint, body) {
             ga4_key_masked: "dem***@demo.iam.gserviceaccount.com",
             ai_bot_block_enabled: db.settings.ai_bot_block_enabled !== "off",
             clarity_project_id: db.settings.clarity_project_id || "",
+            clarity_token_configured: !!db.settings.clarity_api_token,
             matomo_url: db.settings.matomo_url || "",
             matomo_site_id: db.settings.matomo_site_id || "",
             matomo_token_configured: !!db.settings.matomo_token,
@@ -8953,7 +8978,15 @@ export async function mockRequest(method, endpoint, body) {
                 }
             }
             if (b.gsc_site_url !== undefined) db.settings.gsc_site_url = b.gsc_site_url;
-            if (b.clarity_project_id !== undefined) db.settings.clarity_project_id = b.clarity_project_id;
+            if (b.clarity_project_id !== undefined) {
+                const cid = extractClarityId(b.clarity_project_id);
+                if (cid === null) fail(400, "clarity_project_id is not valid");
+                db.settings.clarity_project_id = cid;
+            }
+            if (b.clarity_api_token) {
+                db.settings.clarity_api_token =
+                    b.clarity_api_token === "__CLEAR__" ? "" : b.clarity_api_token;
+            }
             if (b.matomo_url !== undefined) db.settings.matomo_url = b.matomo_url;
             if (b.matomo_site_id !== undefined) db.settings.matomo_site_id = b.matomo_site_id;
             if (b.matomo_token) db.settings.matomo_token = "stored";
@@ -8980,8 +9013,56 @@ export async function mockRequest(method, endpoint, body) {
         }
         if (parts[1] === "clarity" && parts[2] === "settings") {
             requirePermission("analytics:settings");
-            if (method === "PUT") { db.settings.clarity_project_id = (body || {}).clarity_project_id || ""; save(); }
-            return {clarity_project_id: db.settings.clarity_project_id || ""};
+            if (method === "PUT") {
+                const cid = extractClarityId((body || {}).clarity_project_id);
+                if (cid === null) fail(400, "clarity_project_id is not valid");
+                const rawToken = (body || {}).clarity_api_token;
+                if (rawToken && rawToken !== "__CLEAR__"
+                        && String(rawToken).trim().length < 20) {
+                    fail(400, "clarity_api_token is not valid");
+                }
+                db.settings.clarity_project_id = cid;
+                if (rawToken) {
+                    db.settings.clarity_api_token =
+                        rawToken === "__CLEAR__" ? "" : String(rawToken).trim();
+                }
+                save();
+            }
+            return {clarity_project_id: db.settings.clarity_project_id || "",
+                    clarity_token_configured: !!db.settings.clarity_api_token};
+        }
+        if (parts[1] === "clarity" && parts[2] === "insights") {
+            requirePermission("analytics:read");
+            if (!db.settings.clarity_api_token) {
+                return {configured: false, code: "missing_token",
+                        days: 3, metrics: []};
+            }
+            // Clearly demo numbers (backend shape: metric groups).
+            return {configured: true, code: "ok", days: 3, cached: true,
+                fetched_at: new Date().toISOString(),
+                metrics: [
+                    {metricName: "Traffic", information: [{
+                        totalSessionCount: "1842",
+                        totalBotSessionCount: "213",
+                        distantUserCount: "1290",
+                        PagesPerSessionPercentage: 2.4}]},
+                    {metricName: "PopularPages", information: [
+                        {url: "https://example.com/", visitsCount: "920"},
+                        {url: "https://example.com/magazine", visitsCount: "540"},
+                        {url: "https://example.com/privacy-policy", visitsCount: "180"}]},
+                    {metricName: "Device", information: [
+                        {device: "Mobile", sessionsCount: "1210"},
+                        {device: "Desktop", sessionsCount: "632"}]},
+                    {metricName: "ReferrerURL", information: [
+                        {referrerUrl: "https://www.google.com/", sessionsCount: "760"},
+                        {referrerUrl: "https://t.me/", sessionsCount: "240"}]},
+                    {metricName: "DeadClickCount", information: [
+                        {count: "37"}]},
+                    {metricName: "RageClickCount", information: [
+                        {count: "5"}]},
+                    {metricName: "ScrollDepth", information: [
+                        {averageScrollDepth: "62"}]},
+                ]};
         }
         if (parts[1] === "matomo" && parts[2] === "settings") {
             requirePermission("analytics:settings");

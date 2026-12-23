@@ -93,7 +93,10 @@ class AnalyticsSettingsRequest(BaseModel):
     # OAuth alternative: client id plain, secret write-only.
     google_oauth_client_id: str | None = Field(default=None, max_length=255)
     google_oauth_client_secret: str | None = Field(default=None, max_length=255)
-    clarity_project_id: str | None = Field(default=None, max_length=32)
+    # Bare ID or the full Clarity installation snippet (extracted).
+    clarity_project_id: str | None = Field(default=None, max_length=4000)
+    # Write-only Data Export API token; "__CLEAR__" removes it.
+    clarity_api_token: str | None = Field(default=None, max_length=2000)
     matomo_url: str | None = Field(default=None, max_length=255)
     matomo_site_id: str | None = Field(default=None, max_length=16)
     matomo_token: str | None = Field(default=None, max_length=255)
@@ -275,10 +278,21 @@ def put_settings(
                        else analytics_service.encrypt_secret(raw_secret))
         changed.append("google_oauth_client_secret")
     if payload.clarity_project_id is not None:
-        cid = payload.clarity_project_id.strip().lower()
-        if cid and not analytics_service.CLARITY_PROJECT_ID_RE.match(cid):
+        cid = analytics_service.normalize_clarity_project_id(
+            payload.clarity_project_id)
+        if cid is None:
             raise HTTPException(status_code=400, detail={"code": "invalid_clarity_project_id", "field": "clarity_project_id"})
         update_setting(db, "clarity_project_id", cid); changed.append("clarity_project_id")
+    if payload.clarity_api_token:
+        raw_token = payload.clarity_api_token.strip()
+        if raw_token != "__CLEAR__" and (
+                len(raw_token) < 20 or any(c.isspace() for c in raw_token)):
+            raise HTTPException(status_code=400, detail={"code": "invalid_clarity_token", "field": "clarity_api_token"})
+        update_setting(db, "clarity_api_token",
+                       "" if raw_token == "__CLEAR__"
+                       else analytics_service.encrypt_secret(raw_token))
+        analytics_service.clear_clarity_cache()
+        changed.append("clarity_api_token")
     if payload.matomo_url is not None:
         murl = payload.matomo_url.strip().rstrip("/")
         if murl and not murl.startswith("https://"):
@@ -402,25 +416,61 @@ def get_gsc_sites(
 
 
 class ClaritySettingsRequest(BaseModel):
-    clarity_project_id: str | None = Field(default=None, max_length=32)
+    # Bare ID or the full Clarity installation snippet (extracted).
+    clarity_project_id: str | None = Field(default=None, max_length=4000)
+    # Write-only Data Export API token; empty keeps the stored
+    # token, "__CLEAR__" removes it. Never returned.
+    clarity_api_token: str | None = Field(default=None, max_length=2000)
+
+
+def _clarity_settings_out(db: Session) -> dict:
+    cfg = analytics_service.analytics_config(db)
+    return {"clarity_project_id": cfg["clarity_project_id"],
+            "clarity_token_configured": cfg["clarity_token_configured"]}
 
 
 @router.get("/clarity/settings")
 def get_clarity_settings(db: Session = Depends(get_db),
                          _u: User = Depends(require_permission("analytics:settings"))):
-    cfg = analytics_service.analytics_config(db)
-    return {"clarity_project_id": cfg["clarity_project_id"]}
+    return _clarity_settings_out(db)
 
 
 @router.put("/clarity/settings")
 def put_clarity_settings(payload: ClaritySettingsRequest, db: Session = Depends(get_db),
                          current_user: User = Depends(require_permission("analytics:settings"))):
-    cid = (payload.clarity_project_id or "").strip().lower()
-    if cid and not analytics_service.CLARITY_PROJECT_ID_RE.match(cid):
+    cid = analytics_service.normalize_clarity_project_id(
+        payload.clarity_project_id)
+    if cid is None:
         raise HTTPException(status_code=400, detail={"code": "invalid_clarity_project_id", "field": "clarity_project_id"})
+    changed = ["clarity_project_id"]
+    if payload.clarity_api_token:
+        raw_token = payload.clarity_api_token.strip()
+        if raw_token != "__CLEAR__" and (
+                len(raw_token) < 20 or any(c.isspace() for c in raw_token)):
+            raise HTTPException(status_code=400, detail={"code": "invalid_clarity_token", "field": "clarity_api_token"})
+        update_setting(db, "clarity_api_token",
+                       "" if raw_token == "__CLEAR__"
+                       else analytics_service.encrypt_secret(raw_token))
+        analytics_service.clear_clarity_cache()
+        changed.append("clarity_api_token")
     update_setting(db, "clarity_project_id", cid)
-    log_audit(db, current_user.email, "setting.update", "setting", "clarity", {"changed": ["clarity_project_id"]})
-    return {"clarity_project_id": cid}
+    # Audit the KEYS only — never the token value.
+    log_audit(db, current_user.email, "setting.update", "setting", "clarity", {"changed": changed})
+    return _clarity_settings_out(db)
+
+
+@router.get("/clarity/insights")
+def get_clarity_insights(days: int = 3, refresh: bool = False,
+                         db: Session = Depends(get_db),
+                         _u: User = Depends(require_permission("analytics:read"))):
+    """Native dashboard cards from the Data Export API (cached,
+    quota-guarded in the service). Recordings/heatmaps are not in
+    this API — they stay in the Clarity dashboard (new tab)."""
+    if days not in (1, 2, 3):
+        raise HTTPException(status_code=400,
+                            detail={"code": "invalid_clarity_days"})
+    return analytics_service.clarity_insights(db, days=days,
+                                              refresh=refresh)
 
 
 class MatomoSettingsRequest(BaseModel):

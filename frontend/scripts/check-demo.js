@@ -1695,6 +1695,51 @@ function check(name, cond, extra) {
   check("finance shamsi report", finReport.totals.paid_amount >= 99000 && finReport.rows.length >= 1, JSON.stringify(finReport.totals));
   check("finance permissions catalogued", ["orders:read", "invoices:create", "finance:write", "reports:read"].every((p) => permArr.includes(p)));
 
+  // Clarity round: snippet paste extracts the ID, public config
+  // carries it (configured state), junk is rejected, clearing works.
+  const claritySnippet = '<script type="text/javascript">'
+    + '(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};'
+    + 't=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;'
+    + 'y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})'
+    + '(window, document, "clarity", "script", "abcd1234ef");</script>';
+  const claritySaved = await mockRequest("PUT", "/analytics/clarity/settings",
+    {clarity_project_id: claritySnippet});
+  check("clarity snippet extracts project id",
+    claritySaved.clarity_project_id === "abcd1234ef",
+    JSON.stringify(claritySaved));
+  const clarityCfg = await mockRequest("GET", "/public/analytics/config");
+  check("clarity public config carries saved id",
+    clarityCfg.clarity_project_id === "abcd1234ef",
+    JSON.stringify(clarityCfg.clarity_project_id));
+  let clarityBad = false;
+  try {
+    await mockRequest("PUT", "/analytics/clarity/settings",
+      {clarity_project_id: "not a clarity id!"});
+  } catch (e) { clarityBad = e.status === 400; }
+  check("clarity junk rejected", clarityBad);
+  const clarityCleared = await mockRequest("PUT", "/analytics/clarity/settings",
+    {clarity_project_id: ""});
+  check("clarity clearing turns it off",
+    clarityCleared.clarity_project_id === "");
+  check("clarity demo token seeded configured",
+    clarityCleared.clarity_token_configured === true);
+  const clarityInsights = await mockRequest("GET",
+    "/analytics/clarity/insights?days=3");
+  check("clarity demo insights show metrics",
+    clarityInsights.code === "ok"
+    && clarityInsights.metrics.some((m) => m.metricName === "Traffic")
+    && clarityInsights.metrics.some((m) => m.metricName === "PopularPages"),
+    JSON.stringify(clarityInsights.code));
+  const clarityTokenCleared = await mockRequest("PUT",
+    "/analytics/clarity/settings",
+    {clarity_project_id: "", clarity_api_token: "__CLEAR__"});
+  check("clarity token clearing works",
+    clarityTokenCleared.clarity_token_configured === false);
+  const clarityNoToken = await mockRequest("GET",
+    "/analytics/clarity/insights?days=3");
+  check("clarity insights missing-token state",
+    clarityNoToken.code === "missing_token");
+
   console.log(`\n${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

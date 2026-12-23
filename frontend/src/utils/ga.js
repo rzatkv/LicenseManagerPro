@@ -21,9 +21,20 @@ export function isValidGtmId(id) {
     return GTM_ID_RE.test(normalizeId(id));
 }
 
+// Public = everything except the admin panel, the API and auth
+// routes. The old whitelist (/, /magazine*) silently excluded the
+// Legal pages (/privacy-policy, /terms-of-service) where
+// AnalyticsGate is mounted, so GA/Clarity never loaded there
+// (2026-12-24). AnalyticsGate only mounts on public shells, so
+// widening here cannot leak tags into the panel.
+const NON_PUBLIC_SEGMENTS = new Set(
+    ["admin", "api", "auth", "login", "reset-password"]);
+
 export function isPublicPath(pathname) {
-    const path = String(pathname || "/");
-    return path === "/" || path === "/magazine" || path.startsWith("/magazine/");
+    const path = String(pathname || "/").split(/[?#]/)[0] || "/";
+    if (!path.startsWith("/")) return false;
+    const segment = (path.split("/")[1] || "").toLowerCase();
+    return !NON_PUBLIC_SEGMENTS.has(segment);
 }
 
 /** config: {ga_measurement_id, gtm_container_id, consent_enabled,
@@ -186,6 +197,28 @@ export function loadGtm(config) {
 
 export const CLARITY_ID_RE = /^[a-z0-9]{6,20}$/;
 export function isValidClarityId(id) { return CLARITY_ID_RE.test(String(id || "").trim().toLowerCase()); }
+
+/** Accept what clarity.microsoft.com actually gives: the bare
+ *  project ID, the full installation snippet, the tag URL or the
+ *  dashboard URL. Returns the bare lowercase ID, "" for empty
+ *  (turns Clarity off), or null when nothing recognisable is in
+ *  there. Mirrors backend normalize_clarity_project_id. */
+export function extractClarityProjectId(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    const lowered = text.toLowerCase();
+    if (CLARITY_ID_RE.test(lowered)) return lowered;
+    const patterns = [
+        /clarity\.ms\/tag\/([a-z0-9]{6,20})/i,
+        /["']clarity["']\s*,\s*["']script["']\s*,\s*["']([a-z0-9]{6,20})["']/i,
+        /clarity\.microsoft\.com\/projects\/view\/([a-z0-9]{6,20})/i,
+    ];
+    for (const pattern of patterns) {
+        const match = text.match(pattern);
+        if (match) return match[1].toLowerCase();
+    }
+    return null;
+}
 export function shouldLoadClarity(config, consent, pathname) {
     if (!config || !isValidClarityId(config.clarity_project_id)) return false;
     if (!isPublicPath(pathname)) return false;

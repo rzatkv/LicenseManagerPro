@@ -10,12 +10,23 @@ describe("GA injection gating", () => {
         expect(isValidGaId(null)).toBe(false);
     });
 
-    test("public paths only (landing + magazine, never admin)", () => {
+    test("public paths: all public pages, never admin/api/auth", () => {
         expect(isPublicPath("/")).toBe(true);
         expect(isPublicPath("/magazine")).toBe(true);
         expect(isPublicPath("/magazine/article")).toBe(true);
+        // Legal pages mount AnalyticsGate too — the old whitelist
+        // silently excluded them (2026-12-24).
+        expect(isPublicPath("/privacy-policy")).toBe(true);
+        expect(isPublicPath("/terms-of-service")).toBe(true);
+        expect(isPublicPath("/admin")).toBe(false);
         expect(isPublicPath("/admin/dashboard")).toBe(false);
         expect(isPublicPath("/admin/login")).toBe(false);
+        expect(isPublicPath("/admin/reset-password")).toBe(false);
+        expect(isPublicPath("/api/public/analytics/config")).toBe(false);
+        expect(isPublicPath("/auth/callback")).toBe(false);
+        expect(isPublicPath("/login")).toBe(false);
+        expect(isPublicPath("/reset-password")).toBe(false);
+        expect(isPublicPath("admin")).toBe(false);
     });
 
     test("no ID = nothing injected", () => {
@@ -114,5 +125,57 @@ describe("GTM injection gating", () => {
         expect(pushDataLayer("page_view", {page_path: "/magazine"})).toBe(true);
         expect(window.dataLayer[window.dataLayer.length - 1])
             .toEqual({event: "page_view", page_path: "/magazine"});
+    });
+});
+
+import {
+    extractClarityProjectId, isValidClarityId, loadClarity,
+    shouldLoadClarity,
+} from "./ga";
+
+describe("Clarity injection gating", () => {
+    const snippet = '<script type="text/javascript">'
+        + '(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};'
+        + 't=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;'
+        + 'y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})'
+        + '(window, document, "clarity", "script", "abcd1234ef");</script>';
+
+    test("bare ID, snippet, tag URL and dashboard URL all extract", () => {
+        expect(extractClarityProjectId("abcd1234ef")).toBe("abcd1234ef");
+        expect(extractClarityProjectId(" ABCD1234EF ")).toBe("abcd1234ef");
+        expect(extractClarityProjectId(snippet)).toBe("abcd1234ef");
+        expect(extractClarityProjectId(
+            "https://www.clarity.ms/tag/xyz98765ab")).toBe("xyz98765ab");
+        expect(extractClarityProjectId(
+            "https://clarity.microsoft.com/projects/view/qwer1234ty/dashboard"))
+            .toBe("qwer1234ty");
+        expect(extractClarityProjectId("")).toBe("");
+        expect(extractClarityProjectId(null)).toBe("");
+        expect(extractClarityProjectId("not a clarity id!")).toBeNull();
+        expect(extractClarityProjectId("ab")).toBeNull();
+    });
+
+    test("public + consent gating, legal pages included, admin never", () => {
+        const cfg = {clarity_project_id: "abcd1234ef", consent_enabled: true};
+        expect(isValidClarityId("abcd1234ef")).toBe(true);
+        expect(shouldLoadClarity(cfg, null, "/")).toBe(false);
+        expect(shouldLoadClarity(cfg, "accepted", "/")).toBe(true);
+        expect(shouldLoadClarity(cfg, "accepted", "/privacy-policy")).toBe(true);
+        expect(shouldLoadClarity(cfg, "accepted", "/terms-of-service")).toBe(true);
+        expect(shouldLoadClarity(cfg, "accepted", "/admin/clarity")).toBe(false);
+        expect(shouldLoadClarity(
+            {clarity_project_id: "", consent_enabled: false}, null, "/"))
+            .toBe(false);
+        expect(shouldLoadClarity(
+            {...cfg, consent_enabled: false}, null, "/magazine")).toBe(true);
+    });
+
+    test("loadClarity injects the tag exactly once; empty ID never", () => {
+        expect(loadClarity({clarity_project_id: ""})).toBe(false);
+        expect(loadClarity({clarity_project_id: "abcd1234ef"})).toBe(true);
+        expect(loadClarity({clarity_project_id: "abcd1234ef"})).toBe(false);
+        const scripts = document.querySelectorAll(
+            'script[src="https://www.clarity.ms/tag/abcd1234ef"]');
+        expect(scripts.length).toBe(1);
     });
 });

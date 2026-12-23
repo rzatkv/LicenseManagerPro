@@ -99,6 +99,38 @@ def _safe_int(value, default: int = 0) -> int:
 GA_MEASUREMENT_ID_RE = re.compile(r"^G-[A-Z0-9]{4,20}$")
 GTM_CONTAINER_ID_RE = re.compile(r"^GTM-[A-Z0-9]{4,20}$")
 CLARITY_PROJECT_ID_RE = re.compile(r"^[a-z0-9]{6,20}$")
+# clarity.microsoft.com hands out a full <script> snippet, not the
+# bare ID — accept both and extract the ID (2026-12-24: pasting the
+# snippet failed validation, so Clarity looked "impossible" while it
+# was simply never configured).
+_CLARITY_TAG_RE = re.compile(
+    r"clarity\.ms/tag/([a-z0-9]{6,20})", re.IGNORECASE)
+_CLARITY_SNIPPET_RE = re.compile(
+    r"""["']clarity["']\s*,\s*["']script["']\s*,\s*["']([a-z0-9]{6,20})["']""",
+    re.IGNORECASE)
+_CLARITY_VIEW_RE = re.compile(
+    r"clarity\.microsoft\.com/projects/view/([a-z0-9]{6,20})",
+    re.IGNORECASE)
+
+
+def normalize_clarity_project_id(raw) -> str | None:
+    """Bare ID, full installation snippet, tag URL or dashboard URL
+    -> bare lowercase ID. "" stays "" (turns Clarity off); anything
+    else unrecognisable returns None (caller rejects with 400)."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    lowered = text.lower()
+    if CLARITY_PROJECT_ID_RE.match(lowered):
+        return lowered
+    for pattern in (_CLARITY_TAG_RE, _CLARITY_SNIPPET_RE,
+                    _CLARITY_VIEW_RE):
+        match = pattern.search(text)
+        if match:
+            return match.group(1).lower()
+    return None
+
+
 MATOMO_SITE_ID_RE = re.compile(r"^\d{1,10}$")
 
 # (UA substring lowercased, display name). Order matters: specific
@@ -519,8 +551,12 @@ def analytics_config(db: Session) -> dict:
         "google_oauth_connected": oauth_connected(db),
         "google_oauth_email_masked": _masked_email(_setting_str(db, "google_oauth_email", "")),
         # Anti-AI-scraping toggle (2026-12-16), default ON.
-        "clarity_project_id": (_setting_str(db, "clarity_project_id", "").strip().lower()
-                               if CLARITY_PROJECT_ID_RE.match(_setting_str(db, "clarity_project_id", "").strip().lower()) else ""),
+        "clarity_project_id": (normalize_clarity_project_id(
+            _setting_str(db, "clarity_project_id", "")) or ""),
+        # Data Export API token: write-only, encrypted at rest,
+        # only this flag ever leaves the server.
+        "clarity_token_configured": bool(
+            _setting_str(db, "clarity_api_token", "").strip()),
         "matomo_url": _setting_str(db, "matomo_url", "").strip().rstrip("/"),
         "matomo_site_id": (_setting_str(db, "matomo_site_id", "").strip()
                            if MATOMO_SITE_ID_RE.match(_setting_str(db, "matomo_site_id", "").strip()) else ""),
@@ -2027,6 +2063,128 @@ def matomo_report(db: Session, days: int = 28) -> dict:
     if isinstance(payload, dict) and payload.get("result") == "error":
         raise Ga4Error("permission", google_message=str(payload.get("message") or "")[:300])
     return {"configured": True, "summary": payload if isinstance(payload, dict) else {}}
+
+
+# --- Microsoft Clarity Data Export API ------------------------------
+# The Clarity dashboard itself cannot be embedded (Microsoft blocks
+# framing) and proxying it would break auth/ToS, so the panel shows
+# native cards from the official Data Export API instead:
+# GET https://www.clarity.ms/export-data/api/v1/project-live-insights
+# Bearer token from Clarity Settings -> Data Export. Hard limits:
+# 10 requests/project/day, last 1-3 days only, aggregate metrics —
+# no recordings/heatmaps (those stay in the Clarity dashboard,
+# opened in a new tab). Cache 6h + refresh floor 1h + self cap
+# 8 fetches/day keep us safely under the quota.
+CLARITY_INSIGHTS_URL = (
+    "https://www.clarity.ms/export-data/api/v1/project-live-insights")
+_CLARITY_CACHE: dict = {}
+_CLARITY_CACHE_TTL = 6 * 3600
+_CLARITY_REFRESH_FLOOR = 3600
+_CLARITY_DAILY_SELF_CAP = 8
+_CLARITY_FETCH_TIMES: list = []
+_CLARITY_LOCK = threading.Lock()
+
+
+def clear_clarity_cache() -> None:
+    with _CLARITY_LOCK:
+        _CLARITY_CACHE.clear()
+
+
+def _fetch_clarity_insights(token: str, days: int):
+    """One upstream call. Returns (status, payload-or-None).
+    Split out so tests mock this, never the network."""
+    import httpx
+    with httpx.Client(timeout=20, trust_env=False) as client:
+        response = client.get(
+            CLARITY_INSIGHTS_URL, params={"numOfDays": days},
+            headers={"Authorization": f"Bearer {token}",
+                     "Content-Type": "application/json"})
+    if response.status_code != 200:
+        return response.status_code, None
+    try:
+        return 200, response.json()
+    except Exception:
+        return 502, None
+
+
+def _normalize_clarity_metrics(payload) -> list:
+    """Sanitize the metric-group array: known shape only, scalar
+    values, capped rows — the panel renders generically from this."""
+    groups = []
+    if not isinstance(payload, list):
+        return groups
+    for group in payload[:30]:
+        if not isinstance(group, dict):
+            continue
+        name = str(group.get("metricName") or "").strip()[:80]
+        rows = group.get("information")
+        if not name or not isinstance(rows, list):
+            continue
+        clean_rows = []
+        for row in rows[:50]:
+            if not isinstance(row, dict):
+                continue
+            clean = {}
+            for key, value in list(row.items())[:20]:
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    clean[str(key)[:60]] = value
+                elif isinstance(value, str):
+                    clean[str(key)[:60]] = value[:300]
+            if clean:
+                clean_rows.append(clean)
+        groups.append({"metricName": name, "information": clean_rows})
+    return groups
+
+
+def clarity_insights(db: Session, days: int = 3,
+                     refresh: bool = False) -> dict:
+    """Cached Data Export insights. Never raises for the expected
+    states — the panel renders exact fa/en text per code."""
+    days = days if days in (1, 2, 3) else 3
+    try:
+        token = decrypt_secret(_setting_str(db, "clarity_api_token", ""))
+    except Exception:
+        token = ""
+    if not token:
+        return {"configured": False, "code": "missing_token",
+                "days": days, "metrics": []}
+    now = time.time()
+    with _CLARITY_LOCK:
+        cached = _CLARITY_CACHE.get(days)
+        if cached and now - cached[0] < _CLARITY_CACHE_TTL and (
+                not refresh
+                or now - cached[0] < _CLARITY_REFRESH_FLOOR):
+            return {**cached[1], "cached": True}
+        # Self-imposed daily cap, under Microsoft's 10/day.
+        _CLARITY_FETCH_TIMES[:] = [
+            ts for ts in _CLARITY_FETCH_TIMES if now - ts < 86400]
+        if len(_CLARITY_FETCH_TIMES) >= _CLARITY_DAILY_SELF_CAP:
+            if cached:
+                return {**cached[1], "cached": True,
+                        "code": "quota_exceeded"}
+            return {"configured": True, "code": "quota_exceeded",
+                    "days": days, "metrics": []}
+        _CLARITY_FETCH_TIMES.append(now)
+    try:
+        status, payload = _fetch_clarity_insights(token, days)
+    except Exception:
+        status, payload = 502, None
+    if status != 200:
+        code = {401: "invalid_token", 403: "invalid_token",
+                429: "quota_exceeded", 400: "bad_request"}.get(
+                    status, "upstream")
+        with _CLARITY_LOCK:
+            cached = _CLARITY_CACHE.get(days)
+        if cached:
+            return {**cached[1], "cached": True, "code": code}
+        return {"configured": True, "code": code, "days": days,
+                "metrics": [], "http_status": status}
+    result = {"configured": True, "code": "ok", "days": days,
+              "metrics": _normalize_clarity_metrics(payload),
+              "fetched_at": utcnow().isoformat() + "Z"}
+    with _CLARITY_LOCK:
+        _CLARITY_CACHE[days] = (now, result)
+    return {**result, "cached": False}
 
 # --- Google Trends (realtime Trending-now, default geo=IR) ----------
 # Primary source is the live Trending page for the past 4 hours

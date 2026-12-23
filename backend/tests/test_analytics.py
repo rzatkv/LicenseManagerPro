@@ -1789,3 +1789,149 @@ def test_trends_export_worldwide_suppresses_fake_items():
     assert "فهرست سراسری ندارد" in sheets[0]  # overview note (fa)
     assert "ترند 1" not in sheets[1]  # trends sheet empty
     assert "ساعت 39" in sheets[2]  # Explore timeline still exported
+
+
+CLARITY_SNIPPET = (
+    '<script type="text/javascript">'
+    "(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){"
+    "(c[a].q=c[a].q||[]).push(arguments)};"
+    't=l.createElement(r);t.async=1;'
+    't.src="https://www.clarity.ms/tag/"+i;'
+    "y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})"
+    '(window, document, "clarity", "script", "abcd1234ef");</script>'
+)
+
+
+def test_clarity_normalize_extracts_snippet():
+    n = svc.normalize_clarity_project_id
+    assert n("abcd1234ef") == "abcd1234ef"
+    assert n(" ABCD1234EF ") == "abcd1234ef"
+    assert n(CLARITY_SNIPPET) == "abcd1234ef"
+    assert n("https://www.clarity.ms/tag/xyz98765ab") == "xyz98765ab"
+    assert n("https://clarity.microsoft.com/projects/view/"
+             "qwer1234ty/dashboard") == "qwer1234ty"
+    assert n("") == ""
+    assert n(None) == ""
+    assert n("not a clarity id!") is None
+    assert n("ab") is None
+
+
+def test_clarity_settings_snippet_and_gating(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    # Not configured: public config carries nothing to inject.
+    resp = client.get("/api/public/analytics/config")
+    assert resp.json()["clarity_project_id"] == ""
+    # Full snippet (what clarity.microsoft.com gives) is accepted
+    # and only the bare ID is stored/exposed.
+    resp = client.put("/api/analytics/clarity/settings", headers=headers,
+                      json={"clarity_project_id": CLARITY_SNIPPET})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["clarity_project_id"] == "abcd1234ef"
+    resp = client.get("/api/public/analytics/config")
+    assert resp.json()["clarity_project_id"] == "abcd1234ef"
+    # Junk rejected on both endpoints; stored value untouched.
+    for url in ("/api/analytics/clarity/settings", "/api/analytics/settings"):
+        resp = client.put(url, headers=headers,
+                          json={"clarity_project_id": "not a clarity id!"})
+        assert resp.status_code == 400, url
+    resp = client.get("/api/analytics/clarity/settings", headers=headers)
+    assert resp.json()["clarity_project_id"] == "abcd1234ef"
+    # Bare ID via the general settings endpoint, then clearing.
+    resp = client.put("/api/analytics/settings", headers=headers,
+                      json={"clarity_project_id": "xyz98765ab"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["clarity_project_id"] == "xyz98765ab"
+    resp = client.put("/api/analytics/clarity/settings", headers=headers,
+                      json={"clarity_project_id": ""})
+    assert resp.status_code == 200
+    assert resp.json()["clarity_project_id"] == ""
+
+
+def test_clarity_token_write_only_and_insights(client, admin_token,
+                                               monkeypatch):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    # No token: honest missing state, no upstream call.
+    resp = client.get("/api/analytics/clarity/insights", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["configured"] is False
+    assert resp.json()["code"] == "missing_token"
+    # Short/junk token rejected.
+    resp = client.put("/api/analytics/clarity/settings", headers=headers,
+                      json={"clarity_project_id": "abcd1234ef",
+                            "clarity_api_token": "short"})
+    assert resp.status_code == 400
+    # Valid token: stored encrypted, only the flag comes back.
+    fake_token = "eyJhbGciOiJIUzI1NiJ9.fake-token-for-tests-only.0123456789"
+    resp = client.put("/api/analytics/clarity/settings", headers=headers,
+                      json={"clarity_project_id": "abcd1234ef",
+                            "clarity_api_token": fake_token})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"clarity_project_id": "abcd1234ef",
+                           "clarity_token_configured": True}
+    assert fake_token not in resp.text
+    resp = client.get("/api/settings", headers=headers)
+    assert "clarity_api_token" not in resp.json()
+    resp = client.put("/api/settings/clarity_api_token", headers=headers,
+                      json={"key": "clarity_api_token", "value": "x"})
+    assert resp.status_code == 400
+    # Mocked upstream: metrics normalized, second call cached
+    # (quota guard — upstream hit exactly once).
+    calls = []
+
+    def fake_fetch(token, days):
+        calls.append((token, days))
+        assert token == fake_token
+        return 200, [
+            {"metricName": "Traffic", "information": [
+                {"totalSessionCount": "120", "totalBotSessionCount": "10",
+                 "distantUserCount": "90",
+                 "PagesPerSessionPercentage": 2.5}]},
+            {"metricName": "PopularPages", "information": [
+                {"url": "https://example.com/", "visitsCount": "80"}]},
+            {"metricName": "Junk", "information": "nope"},
+        ]
+
+    monkeypatch.setattr(svc, "_fetch_clarity_insights", fake_fetch)
+    svc.clear_clarity_cache()
+    resp = client.get("/api/analytics/clarity/insights?days=3",
+                      headers=headers)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["code"] == "ok" and body["cached"] is False
+    assert [m["metricName"] for m in body["metrics"]] == [
+        "Traffic", "PopularPages"]
+    resp = client.get("/api/analytics/clarity/insights?days=3&refresh=true",
+                      headers=headers)
+    assert resp.json()["cached"] is True
+    assert len(calls) == 1  # refresh floor + cache protect quota
+    # Invalid days rejected before any upstream call.
+    resp = client.get("/api/analytics/clarity/insights?days=7",
+                      headers=headers)
+    assert resp.status_code == 400
+    assert len(calls) == 1
+    # Clearing the token returns to the missing state.
+    resp = client.put("/api/analytics/clarity/settings", headers=headers,
+                      json={"clarity_project_id": "abcd1234ef",
+                            "clarity_api_token": "__CLEAR__"})
+    assert resp.json()["clarity_token_configured"] is False
+    resp = client.get("/api/analytics/clarity/insights", headers=headers)
+    assert resp.json()["code"] == "missing_token"
+
+
+def test_clarity_insights_error_codes(client, admin_token, monkeypatch):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    fake_token = "eyJhbGciOiJIUzI1NiJ9.fake-token-for-tests-only.0123456789"
+    client.put("/api/analytics/clarity/settings", headers=headers,
+               json={"clarity_project_id": "abcd1234ef",
+                     "clarity_api_token": fake_token})
+    for status, code in ((401, "invalid_token"), (403, "invalid_token"),
+                         (429, "quota_exceeded"), (500, "upstream")):
+        svc.clear_clarity_cache()
+        monkeypatch.setattr(
+            svc, "_fetch_clarity_insights",
+            lambda token, days, s=status: (s, None))
+        resp = client.get("/api/analytics/clarity/insights",
+                          headers=headers)
+        assert resp.status_code == 200
+        assert resp.json()["code"] == code, status
+        assert resp.json()["metrics"] == []

@@ -104,3 +104,12 @@
 .trends-news{color:var(--muted);font-size:13px;line-height:1.9;text-decoration:none}
 .trends-news:hover{color:var(--text);text-decoration:underline}
 @media(max-width:560px){.trends-pic{width:52px;height:52px}.trends-rank{min-width:24px;font-size:16px}}
+
+/* Clarity status banner: saved state at a glance (on/off). */
+.clarity-status { display: flex; flex-direction: column; gap: 8px;
+    border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; }
+.clarity-status.on { border-color: rgba(5, 150, 105, 0.45); }
+.clarity-status.off { border-color: rgba(245, 158, 11, 0.5); }
+.clarity-status p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.9; }
+.clarity-status .clarity-unsaved { color: #B45309; font-weight: 600; }
+.analytics-field textarea { resize: vertical; min-height: 52px; }

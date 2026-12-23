@@ -1527,7 +1527,7 @@ def _generate(settings, lists, region, traffic, custom,
         "    add_header Permissions-Policy"
         ' "camera=(), microphone=(), geolocation=()" always;',
         "    add_header Content-Security-Policy \"default-src 'self';"
-        " script-src 'self' 'unsafe-inline' https://telegram.org https://www.googletagmanager.com;"
+        " script-src 'self' 'unsafe-inline' https://telegram.org https://www.googletagmanager.com https://*.clarity.ms;"
         " style-src 'self' 'unsafe-inline';"
         " img-src 'self' data: blob: https://telegram.org https://www.google-analytics.com https://www.googletagmanager.com;"
         " media-src 'self' blob:;"
