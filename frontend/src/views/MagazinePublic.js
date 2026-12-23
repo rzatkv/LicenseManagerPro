@@ -42,6 +42,10 @@ export function useBrandingShell() {
     const [logoUrlLight, setLogoUrlLight] = useState(() => readBrandingCache()?.logoUrlLight || "");
     const [logoUrlDark, setLogoUrlDark] = useState(() => readBrandingCache()?.logoUrlDark || "");
     const [siteMetaDescription, setSiteMetaDescription] = useState(() => readBrandingCache()?.siteMetaDescription || "");
+    // Ready-gate (branding-flash fix, 2026-12-23, Landing/Login
+    // pattern): with no cache the brand blocks stay neutral until
+    // the branding fetch settles.
+    const [brandingReady, setBrandingReady] = useState(() => readBrandingCache() !== null);
     useEffect(() => {
         let cancelled = false;
         get("/auth/branding").then((data) => {
@@ -53,8 +57,9 @@ export function useBrandingShell() {
             if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
             if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
             if (data.site_meta_description !== undefined) setSiteMetaDescription(data.site_meta_description || "");
-            writeBrandingCache(brandingPayloadToCache(data));
-        }).catch(() => {});
+            writeBrandingCache(brandingPayloadToCache(data), {replace: true});
+            setBrandingReady(true);
+        }).catch(() => { if (!cancelled) setBrandingReady(true); });
         return () => { cancelled = true; };
     }, []);
     useEffect(() => {
@@ -66,21 +71,24 @@ export function useBrandingShell() {
         // "./logo.svg" is relative to the landing root; nested
         // magazine routes must absolutize it against the base path.
         logo: rawLogo.startsWith("./") ? `${BASE_PATH}/${rawLogo.slice(2)}` : rawLogo,
+        brandingReady,
     };
 }
 
 export function MagazineShell({children}) {
     const {t} = useLanguage();
-    const {displayName, logo} = useBrandingShell();
+    const {displayName, logo, brandingReady} = useBrandingShell();
     return (
         <div className="mag-shell">
             <PublicMotion />
             <AnalyticsGate />
             <header className="mag-header">
                 <div className="mag-wrap mag-header-row">
-                    <Link href="/" className="mag-brand">
-                        <img src={logo} alt="" />
-                        <span>{displayName}</span>
+                    <Link href="/" className="mag-brand" aria-label={brandingReady ? displayName : t("magazine.home")}>
+                        {brandingReady
+                            ? <img src={logo} alt="" />
+                            : <span className="mag-brand-logo--pending" aria-hidden="true" />}
+                        <span>{brandingReady ? displayName : ""}</span>
                     </Link>
                     <nav className="mag-nav" aria-label={t("magazine.title")}>
                         <Link href="/">{t("magazine.home")}</Link>
@@ -168,6 +176,9 @@ function useLangParam() {
 export function MagazineList() {
     const {t, lang} = useLanguage();
     useLangParam();
+    // Tab title follows the CONFIGURED display name, not the
+    // translation's factory appName (branding-flash fix).
+    const {displayName, brandingReady} = useBrandingShell();
     const [articles, setArticles] = useState(null);
     const [totalPages, setTotalPages] = useState(1);
     const [categories, setCategories] = useState([]);
@@ -217,7 +228,9 @@ export function MagazineList() {
     useEffect(load, [load]);
 
     useEffect(() => applySeo({
-        title: `${t("magazine.title")} | ${t("common.appName")}`,
+        title: brandingReady
+            ? `${t("magazine.title")} | ${displayName}`
+            : t("magazine.title"),
         description: t("magazine.subtitle"),
         canonicalPath: "/magazine",
         lang,
@@ -229,7 +242,7 @@ export function MagazineList() {
                 {"@type": "ListItem", position: 2, name: t("magazine.title"), item: "/magazine"},
             ],
         }],
-    }), [t, lang]);
+    }), [t, lang, displayName, brandingReady]);
 
     const filtering = Boolean(debounced || category || tag || featuredOnly);
     return (

@@ -17,7 +17,7 @@
 import React, {useEffect, useRef, useState} from "react";
 import {usePathname} from "next/navigation";
 import {useLanguage} from "../i18n";
-import {readBrandingCache, resolveLogoUrl} from "../utils/branding";
+import {BRANDING_CHANGED_EVENT, readBrandingCache, resolveLogoUrl} from "../utils/branding";
 
 export const API_LOADING_EVENT = "lmp:api-loading";
 
@@ -35,11 +35,35 @@ export function hideBootSplash() {
     }, wait);
 }
 
+// Branding-flash fix (2026-12-23): the loader logo comes from the
+// branding cache only. With no cache (first visit) it stays
+// NEUTRAL (null — ring + text, no logo) instead of flashing the
+// factory logo; a Settings save (lmp:branding-changed) updates it
+// live. Event fields that are present win over the cache —
+// including blanks, so a cleared logo really clears — while
+// absent fields keep the cached value.
 function useLogo() {
-    const [logo, setLogo] = useState(() => resolveLogoUrl(readBrandingCache() || {}, false));
+    const [logo, setLogo] = useState(null);
     useEffect(() => {
-        const dark = document.documentElement.dataset.theme === "dark";
-        setLogo(resolveLogoUrl(readBrandingCache() || {}, dark));
+        const update = (detail) => {
+            const cache = readBrandingCache();
+            if (!cache && !detail) {
+                setLogo(null);
+                return;
+            }
+            const pick = (key) => (detail && detail[key] !== undefined
+                ? detail[key] : (cache || {})[key]);
+            const dark = document.documentElement.dataset.theme === "dark";
+            setLogo(resolveLogoUrl({
+                logoUrl: pick("logoUrl"),
+                logoUrlLight: pick("logoUrlLight"),
+                logoUrlDark: pick("logoUrlDark"),
+            }, dark));
+        };
+        update(null);
+        const onBrandingChanged = (event) => update((event && event.detail) || {});
+        window.addEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
+        return () => window.removeEventListener(BRANDING_CHANGED_EVENT, onBrandingChanged);
     }, []);
     return logo;
 }
@@ -112,7 +136,7 @@ export default function LoadingExperience() {
             {mode === "route" && (
                 <span className="lmp-loader-pill" aria-hidden="true">
                     <span className="lmp-loader-ring">
-                        <img src={logo} alt="" />
+                        {logo && <img src={logo} alt="" />}
                     </span>
                     <span className="lmp-loader-text">{t("common.loading")}</span>
                     <span className="lmp-loading-dots"><i /><i /><i /></span>
@@ -123,15 +147,23 @@ export default function LoadingExperience() {
 }
 
 // Centered branded loader for Next.js loading.js route segments
-// (public site + panel). No hooks: safe as a server component.
+// (public site + panel). Client component (this module is
+// "use client"): the logo comes from the branding cache via
+// useLogo — neutral (no logo) on a first visit, never the
+// hardcoded factory logo (branding-flash fix, 2026-12-23). An
+// explicit logoSrc prop still wins when a caller passes one.
 export function PageLoader({logoSrc}) {
+    const cachedLogo = useLogo();
+    const src = logoSrc !== undefined ? logoSrc : cachedLogo;
     return (
         <div className="lmp-page-loader" role="status" aria-label="Loading">
             <span className="lmp-boot-orbit" aria-hidden="true">
                 <span className="lmp-boot-ring" />
                 <span className="lmp-boot-logo">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={logoSrc} alt="" />
+                    {src && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={src} alt="" />
+                    )}
                 </span>
                 <i className="lmp-boot-sat lmp-boot-sat--a" />
                 <i className="lmp-boot-sat lmp-boot-sat--b" />

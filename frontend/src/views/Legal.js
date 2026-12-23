@@ -39,6 +39,11 @@ function useBranding() {
     const [logoUrlDark, setLogoUrlDark] = useState(() => readBrandingCache()?.logoUrlDark || "");
     const [siteMetaDescription, setSiteMetaDescription] = useState(() => readBrandingCache()?.siteMetaDescription || "");
     const [brandingTick, setBrandingTick] = useState(0);
+    // Ready-gate (branding-flash fix, 2026-12-23, Landing/Login
+    // pattern): with no cache the brand blocks stay neutral until
+    // the branding fetch settles — the factory name/logo is never
+    // rendered as if it were the configuration.
+    const [brandingReady, setBrandingReady] = useState(() => readBrandingCache() !== null);
     useEffect(() => {
         let cancelled = false;
         get("/auth/branding").then((data) => {
@@ -50,9 +55,10 @@ function useBranding() {
             if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
             if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
             if (data.site_meta_description !== undefined) setSiteMetaDescription(data.site_meta_description || "");
-            writeBrandingCache(brandingPayloadToCache(data));
+            writeBrandingCache(brandingPayloadToCache(data), {replace: true});
             setBrandingTick((n) => n + 1);
-        }).catch(() => {});
+            setBrandingReady(true);
+        }).catch(() => { if (!cancelled) setBrandingReady(true); });
         return () => { cancelled = true; };
     }, []);
     useEffect(() => {
@@ -64,12 +70,13 @@ function useBranding() {
         displayName: resolveSiteName({siteName, siteNameFa, siteNameEn}, lang),
         logo: rawLogo.startsWith("./") ? `${base}/${rawLogo.slice(2)}` : rawLogo,
         brandingTick,
+        brandingReady,
     };
 }
 
 export default function Legal({kind}) {
     const {lang} = useLanguage();
-    const {displayName, logo, brandingTick} = useBranding();
+    const {displayName, logo, brandingTick, brandingReady} = useBranding();
     // Admin-edited version (2026-12-17): when a page was published
     // from /admin/magazine/privacy|terms it replaces the built-in
     // seed copy below. The HTML arrives already sanitized by the
@@ -109,10 +116,12 @@ export default function Legal({kind}) {
     const num = (n) => String(n).replace(/\d/g, (d) => (lang === "fa" ? "۰۱۲۳۴۵۶۷۸۹"[d] : d));
 
     useEffect(() => applySeo({
-        title: `${page.title} | ${displayName}`,
+        // No factory name in the tab title / JSON-LD before the
+        // branding is known (ready-gate above).
+        title: brandingReady ? `${page.title} | ${displayName}` : page.title,
         description: page.meta,
         canonicalPath: path,
-        image: logo,
+        image: brandingReady ? logo : "",
         lang,
         jsonLd: [{
             "@context": "https://schema.org",
@@ -121,9 +130,11 @@ export default function Legal({kind}) {
             description: page.meta,
             inLanguage: lang === "fa" ? "fa-IR" : "en",
             dateModified: updatedIso,
-            isPartOf: {"@type": "WebSite", name: displayName, url: "https://mrwhmcs.ir/"},
+            ...(brandingReady
+                ? {isPartOf: {"@type": "WebSite", name: displayName, url: "https://mrwhmcs.ir/"}}
+                : {}),
         }],
-    }), [page, displayName, logo, lang, path, brandingTick, updatedIso]);
+    }), [page, displayName, logo, lang, path, brandingTick, brandingReady, updatedIso]);
 
     return (
         <div className="cl legal">
@@ -131,9 +142,11 @@ export default function Legal({kind}) {
             <AnalyticsGate />
             <header className="cl-header">
                 <div className="cl-wrap cl-header-row">
-                    <Link className="cl-brand" href="/" aria-label={displayName}>
-                        <img src={logo} alt="" className="cl-logo" />
-                        <span className="cl-brand-name">{displayName}</span>
+                    <Link className="cl-brand" href="/" aria-label={brandingReady ? displayName : ui.home}>
+                        {brandingReady
+                            ? <img src={logo} alt="" className="cl-logo" />
+                            : <span className="cl-logo cl-logo--pending" aria-hidden="true" />}
+                        <span className="cl-brand-name">{brandingReady ? displayName : ""}</span>
                     </Link>
                     <div className="cl-header-tools">
                         <ThemeToggle />
@@ -224,7 +237,7 @@ export default function Legal({kind}) {
 
             <footer className="legal-footer">
                 <div className="cl-wrap legal-footer-row">
-                    <span>© {displayName} — {ui.rights}</span>
+                    <span>{brandingReady ? `© ${displayName} — ${ui.rights}` : ui.rights}</span>
                     <nav aria-label={ui.toc}>
                         <Link href="/privacy-policy">{ui.privacy}</Link>
                         <Link href="/terms-of-service">{ui.terms}</Link>

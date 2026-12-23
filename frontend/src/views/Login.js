@@ -210,7 +210,7 @@ function Login() {
                 if (data.site_meta_description !== undefined) setSiteMetaDescription(data.site_meta_description || "");
                 // No-branding-flash: refresh the pre-paint cache so
                 // the NEXT load already knows this branding.
-                writeBrandingCache(brandingPayloadToCache(data));
+                writeBrandingCache(brandingPayloadToCache(data), {replace: true});
                 setBrandingReady(true);
             })
             .catch(() => { setBrandingReady(true); });

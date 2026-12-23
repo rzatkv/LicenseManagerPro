@@ -1,8 +1,9 @@
 // Route-segment loader (public site): shown instantly while the
 // next page chunk/data loads, so navigation never looks frozen.
-import {BASE_PATH} from "../config";
+// The logo comes from the branding cache (neutral on a first
+// visit) — never the hardcoded factory logo.
 import {PageLoader} from "../components/LoadingExperience";
 
 export default function Loading() {
-    return <PageLoader logoSrc={`${BASE_PATH}/logo.svg`} />;
+    return <PageLoader />;
 }

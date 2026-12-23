@@ -4,29 +4,31 @@
   },
   "overrides": {
     "@babel/core": "$@babel/core",
-    "glob": "^15.0.5",
+    "@types/jsdom": "^30.0.0",
+    "glob": "^15.0.10",
     "jsdom": "^31.3.0",
+    "minimatch": "^11.0.22",
     "test-exclude": "^8.0.0"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "flag-icons": "^7.9.0",
-    "framer-motion": "^15.0.2",
-    "lucide-react": "^1.91.0",
-    "next": "16.5.1",
+    "framer-motion": "^15.0.3",
+    "lucide-react": "^1.96.0",
+    "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.11.3",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.7",
+    "@babel/core": "^8.1.9",
     "@babel/preset-env": "^8.1.5",
     "@babel/preset-react": "^8.1.5",
-    "babel-jest": "^30.0.0",
-    "jest": "^30.0.0",
-    "jest-environment-jsdom": "^30.0.0"
+    "babel-jest": "^30.5.2",
+    "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2"
   },
   "name": "license-manager-pro-frontend",
   "private": true,

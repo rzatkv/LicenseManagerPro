@@ -71,7 +71,13 @@ export default function RootLayout({children}) {
                     never looks like a frozen blank page. The inline
                     script localizes it (stored language + cached
                     branding) pre-paint; Providers fades it out after
-                    mount via hideBootSplash(). */}
+                    mount via hideBootSplash(). Branding-flash fix
+                    (2026-12-23): with no cache the splash stays
+                    NEUTRAL (logo + name hidden) instead of showing
+                    the factory branding — unless the served HTML was
+                    already branded server-side (nginx sub_filter on
+                    the live panel), which the script detects and
+                    leaves untouched. */}
                 <div id="lmp-boot" className="lmp-boot" role="status" aria-label="Loading">
                     <div className="lmp-boot-card">
                         <span className="lmp-boot-orbit" aria-hidden="true">
@@ -101,15 +107,20 @@ export default function RootLayout({children}) {
                             "document.documentElement.dir=fa?'rtl':'ltr';" +
                             "var cache=null;try{cache=JSON.parse(localStorage.getItem('lmp-branding')||'null');}catch(e){}" +
                             "var clean=function(v){return v&&String(v).trim()?String(v).trim():'';};" +
-                            "var name=fa?'لایسنس منیجر پرو':'LicenseManagerPro';" +
+                            "var img=document.getElementById('lmp-boot-logo');" +
+                            "var n=document.getElementById('lmp-boot-name');" +
                             "if(cache){var legacy=clean(cache.siteName);var custom=legacy&&legacy!=='License Manager Pro'?legacy:'';" +
-                            "name=(fa?clean(cache.siteNameFa):clean(cache.siteNameEn))||custom||name;" +
+                            "var name=(fa?clean(cache.siteNameFa):clean(cache.siteNameEn))||custom||(fa?'لایسنس منیجر پرو':'LicenseManagerPro');" +
                             "var mode=document.documentElement.dataset.theme;" +
                             "var logo=clean(mode==='dark'?cache.logoUrlDark:cache.logoUrlLight)||clean(mode==='dark'?cache.logoUrlLight:cache.logoUrlDark)||clean(cache.logoUrl);" +
-                            "if(logo){var img=document.getElementById('lmp-boot-logo');" +
+                            "if(logo){" +
                             "if(img&&!/^(https?:|data:|blob:|\\/\\/)/i.test(logo)&&logo.charAt(0)!=='/')logo='" + BASE_PATH + "/'+logo.replace(/^\\.\\//,'');" +
-                            "if(img)img.src=logo;}}" +
-                            "var n=document.getElementById('lmp-boot-name');if(n)n.textContent=name;" +
+                            "if(img)img.src=logo;}" +
+                            "if(n)n.textContent=name;" +
+                            "}else{" +
+                            "var branded=(n&&n.textContent&&n.textContent!=='LicenseManagerPro')||(img&&img.getAttribute('src')&&img.getAttribute('src')!=='" + BASE_PATH + "/logo.svg');" +
+                            "if(!branded){if(img)img.style.visibility='hidden';if(n)n.textContent='\\u00a0';}" +
+                            "}" +
                             "var t=document.getElementById('lmp-boot-text');if(t)t.textContent=fa?'در حال بارگذاری…':'Loading…';" +
                             "}catch(e){}})();",
                     }}

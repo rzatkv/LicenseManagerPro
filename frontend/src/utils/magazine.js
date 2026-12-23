@@ -167,7 +167,13 @@ const SEO_MARK = "data-lmp-seo";
 /** Inject per-page SEO into <head> (static export has no server):
  * title, description, canonical, OpenGraph, Twitter card, hreflang
  * fa/en alternates and JSON-LD. Replaces only nodes we marked, so
- * branding-init defaults survive on other pages. Returns cleanup. */
+ * branding-init defaults survive on other pages. Returns cleanup.
+ *
+ * Branding-flash fix (2026-12-23): meta tags that ALREADY exist in
+ * the served HTML — the shell's <meta name="description"> and the
+ * og:/twitter: tags nginx sub_filter injects with the configured
+ * branding — are UPDATED in place (previous content restored on
+ * cleanup), never duplicated with a second tag. */
 export function applySeo({title, description, canonicalPath, image,
                           type = "website", lang = "fa", jsonLd = []}) {
     if (typeof document === "undefined") return () => {};
@@ -185,8 +191,19 @@ export function applySeo({title, description, canonicalPath, image,
         head.appendChild(node);
         return node;
     };
+    const restoreMeta = [];
+    const setMeta = (attr, key, content) => {
+        if (content === undefined || content === null || content === "") return;
+        const existing = head.querySelector(`meta[${attr}="${key}"]:not([${SEO_MARK}])`);
+        if (existing) {
+            restoreMeta.push([existing, existing.getAttribute("content")]);
+            existing.setAttribute("content", content);
+        } else {
+            add("meta", {[attr]: key, content});
+        }
+    };
     const canonical = canonicalPath ? absoluteUrl(canonicalPath) : "";
-    if (description) add("meta", {name: "description", content: description});
+    setMeta("name", "description", description);
     if (canonical) {
         add("link", {rel: "canonical", href: canonical});
         const sep = canonical.includes("?") ? "&" : "?";
@@ -194,22 +211,26 @@ export function applySeo({title, description, canonicalPath, image,
         add("link", {rel: "alternate", hreflang: "en", href: `${canonical}${sep}lang=en`});
         add("link", {rel: "alternate", hreflang: "x-default", href: canonical});
     }
-    add("meta", {property: "og:title", content: title});
-    add("meta", {property: "og:description", content: description});
-    add("meta", {property: "og:type", content: type});
-    add("meta", {property: "og:url", content: canonical});
-    add("meta", {property: "og:locale", content: lang === "fa" ? "fa_IR" : "en_US"});
-    if (image) add("meta", {property: "og:image", content: absoluteUrl(image)});
-    add("meta", {name: "twitter:card",
-                 content: image ? "summary_large_image" : "summary"});
-    add("meta", {name: "twitter:title", content: title});
-    add("meta", {name: "twitter:description", content: description});
-    if (image) add("meta", {name: "twitter:image", content: absoluteUrl(image)});
+    setMeta("property", "og:title", title);
+    setMeta("property", "og:description", description);
+    setMeta("property", "og:type", type);
+    setMeta("property", "og:url", canonical);
+    setMeta("property", "og:locale", lang === "fa" ? "fa_IR" : "en_US");
+    if (image) setMeta("property", "og:image", absoluteUrl(image));
+    setMeta("name", "twitter:card",
+            image ? "summary_large_image" : "summary");
+    setMeta("name", "twitter:title", title);
+    setMeta("name", "twitter:description", description);
+    if (image) setMeta("name", "twitter:image", absoluteUrl(image));
     (jsonLd || []).filter(Boolean).forEach((entry) => {
         add("script", {type: "application/ld+json"}, JSON.stringify(entry));
     });
     return () => {
         head.querySelectorAll(`[${SEO_MARK}]`).forEach((node) => node.remove());
+        restoreMeta.forEach(([node, content]) => {
+            if (content === null) node.removeAttribute("content");
+            else node.setAttribute("content", content);
+        });
         document.title = previousTitle;
     };
 }

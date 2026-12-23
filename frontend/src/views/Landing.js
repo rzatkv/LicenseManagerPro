@@ -98,7 +98,7 @@ function Landing() {
                 if (data.logo_url_light !== undefined) setLogoUrlLight(data.logo_url_light || "");
                 if (data.logo_url_dark !== undefined) setLogoUrlDark(data.logo_url_dark || "");
                 if (data.site_meta_description !== undefined) setSiteMetaDescription(data.site_meta_description || "");
-                writeBrandingCache(brandingPayloadToCache(data));
+                writeBrandingCache(brandingPayloadToCache(data), {replace: true});
                 setBrandingReady(true);
             })
             .catch(() => { if (!cancelled) setBrandingReady(true); });

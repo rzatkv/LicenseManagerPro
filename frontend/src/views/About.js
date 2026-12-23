@@ -104,11 +104,15 @@ function About() {
         };
     });
     const displayName = resolveSiteName(branding, lang);
+    // Ready-gate (branding-flash fix, 2026-12-23, Landing/Login
+    // pattern): with no cache the hero brand stays neutral until
+    // the branding fetch settles — no factory logo/name flash.
+    const [brandingReady, setBrandingReady] = useState(() => readBrandingCache() !== null);
     useEffect(() => {
         let cancelled = false;
         get("/auth/branding")
-            .then((data) => { if (!cancelled && data) { setBranding(data); writeBrandingCache(brandingPayloadToCache(data)); } })
-            .catch(() => {});
+            .then((data) => { if (!cancelled && data) { setBranding(data); writeBrandingCache(brandingPayloadToCache(data), {replace: true}); setBrandingReady(true); } })
+            .catch(() => { if (!cancelled) setBrandingReady(true); });
         return () => { cancelled = true; };
     }, []);
     const [version, setVersion] = useState("");
@@ -300,9 +304,13 @@ function About() {
     return (
         <div className="about-container page-enter">
             <section className="about-hero glass-card">
-                <img src={resolveLogoUrl(branding, isDark)} alt={displayName} className="about-logo" />
+                {brandingReady
+                    ? <img src={resolveLogoUrl(branding, isDark)} alt={displayName} className="about-logo" />
+                    : <span className="about-logo" style={{display: "block"}} aria-hidden="true" />}
                 <div className="about-hero-text">
-                    <h1 className="gradient-text">{displayName}</h1>
+                    {brandingReady
+                        ? <h1 className="gradient-text">{displayName}</h1>
+                        : <h1 className="gradient-text" aria-hidden="true">{"\u00a0"}</h1>}
                     <p className="about-version">
                         {t("about.version")} {version || "-"}
                         {DEMO_MODE && <span className="badge badge-accent">{t("common.demo")}</span>}

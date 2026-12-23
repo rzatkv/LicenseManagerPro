@@ -193,14 +193,28 @@ export function readBrandingCache() {
         return null;
     }
 }
-// Merges a (partial) branding payload into the cache. Blank values
-// in the payload do not erase cached values.
-export function writeBrandingCache(patch = {}) {
+// Writes a branding payload into the cache. Two modes
+// (branding-flash fix, 2026-12-23):
+//  - merge (default): a PARTIAL payload (a Settings save broadcast,
+//    which may omit keys it did not touch — e.g. the legacy
+//    siteName) is merged over the cache; blank/absent values do
+//    not erase cached ones.
+//  - replace: a FULL payload (every GET /auth/branding fetch) is
+//    authoritative — it replaces the cache wholesale, so a logo
+//    or name the admin CLEARED actually clears instead of the
+//    stale cached value flashing back on the next load. An
+//    all-blank full payload removes the cache entirely (the next
+//    visit starts neutral, like a first visit).
+export function writeBrandingCache(patch = {}, {replace = false} = {}) {
     try {
         if (typeof localStorage === "undefined") return;
-        const prev = readBrandingCache() || {};
-        const next = sanitizeBrandingCache({...prev, ...patch});
-        if (!next) return;
+        const next = replace
+            ? sanitizeBrandingCache(patch)
+            : sanitizeBrandingCache({...(readBrandingCache() || {}), ...patch});
+        if (!next) {
+            if (replace) localStorage.removeItem(BRANDING_CACHE_KEY);
+            return;
+        }
         localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify(next));
     } catch (e) {}
 }

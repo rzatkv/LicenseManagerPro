@@ -15,6 +15,7 @@
 }
 .mag-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 800; min-width: 0; }
 .mag-brand img { width: 38px; height: 38px; object-fit: contain; }
+.mag-brand-logo--pending { width: 38px; height: 38px; flex: none; display: inline-block; }
 .mag-brand span { overflow-wrap: anywhere; }
 .mag-nav { display: flex; gap: 14px; margin-inline-start: auto; flex-wrap: wrap; align-items: center; }
 .mag-nav a { color: var(--text); text-decoration: none; font-weight: 600; }
@@ -236,6 +237,7 @@ html[data-theme="dark"] .mag-header { background: var(--glass-menu); border-bott
 .mag-header-row { padding-block: 12px; }
 .mag-brand { font-size: 19px; }
 .mag-brand img { width: 44px; height: 44px; }
+.mag-brand-logo--pending { width: 44px; height: 44px; }
 .mag-nav a {
     padding: 8px 18px; border-radius: 999px; font-size: 15.5px;
 }
