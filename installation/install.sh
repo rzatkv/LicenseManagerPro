@@ -1610,7 +1610,10 @@ TXT_PATTERN = r"^/(?:\.well-known/.+|[^/]+)\.txt$"
 # $uri is decoded/normalised by nginx and ~* is case-insensitive,
 # so /ADMIN, /Admin, mixed case, /%61dmin, //admin, trailing
 # slash, subpaths and any query string are all covered; \.txt$
-# covers the RSC flight file of the segment root (/admin.txt).
+# covers the RSC flight file of the segment root (/admin.txt)
+# and \.html$ the try_files internal rewrite of the exact
+# segment root (/admin -> /admin.html, live 2026-12-24: the
+# exact root lacked noindex while /admin/files had it).
 # Keep the path list in sync with the map in
 # write_fingerprint_conf below and LEGACY_ADMIN_PATHS in
 # backend/services/ai_bots.py.
@@ -1620,7 +1623,7 @@ ADMIN_ROBOTS_PATTERN = (
     r"downloads|firewall|ftp|ippanel|jibit|languages|licenses|"
     r"monitor|network|notifications|product-groups|products|"
     r"profile|reset-password|roles|settings|ssl|terminal|"
-    r"users|waf)(/|\.txt$|$)"
+    r"users|waf)(/|\.(txt|html)$|$)"
 )
 
 
@@ -4006,7 +4009,10 @@ render_fingerprint_conf() {
     # /Admin, mixed case, /%61dmin, //admin, trailing slash,
     # subpaths and any query string are all covered; \.txt$
     # covers the RSC flight file of the segment root
-    # (/admin.txt, also where the ?_rsc= rewrite lands). The
+    # (/admin.txt, also where the ?_rsc= rewrite lands) and
+    # \.html$ the try_files internal rewrite of the exact
+    # segment root (/admin -> /admin.html; live 2026-12-24
+    # the exact root lacked noindex, /admin/files had it). The
     # whole regex key is quoted, the form nginx documents for
     # map regexes. Keep the path list in sync with
     # ADMIN_ROBOTS_PATTERN in site_root_vhost_tool above and
@@ -4015,7 +4021,7 @@ render_fingerprint_conf() {
     # do not redefine it (duplicate map variable = emerg).
     case "$1" in
         *'$lmp_robots_tag'*) ;;
-        *) echo 'map $uri $lmp_robots_tag { "~*^/(admin|about|analytics|api-keys|audit-logs|auth|blacklist|calendar-events|cron|dashboard|database|docs|downloads|firewall|ftp|ippanel|jibit|languages|licenses|monitor|network|notifications|product-groups|products|profile|reset-password|roles|settings|ssl|terminal|users|waf)(/|\.txt$|$)" "noindex, nofollow, noai, noimageai"; default "noai, noimageai"; }' ;;
+        *) echo 'map $uri $lmp_robots_tag { "~*^/(admin|about|analytics|api-keys|audit-logs|auth|blacklist|calendar-events|cron|dashboard|database|docs|downloads|firewall|ftp|ippanel|jibit|languages|licenses|monitor|network|notifications|product-groups|products|profile|reset-password|roles|settings|ssl|terminal|users|waf)(/|\.(txt|html)$|$)" "noindex, nofollow, noai, noimageai"; default "noai, noimageai"; }' ;;
     esac
 }
 write_fingerprint_conf() {

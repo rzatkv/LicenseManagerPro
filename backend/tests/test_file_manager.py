@@ -914,14 +914,22 @@ def test_installer_static_contract():
     assert 'set \\$lmp_robots_tag' not in text
     assert "add_header X-Robots-Tag \\$lmp_robots_tag always;" \
         in text
+    # .html forms matter: exact /admin internally rewrites
+    # via try_files to /admin.html, so $uri at map evaluation
+    # is /admin.html (live 2026-12-24: /admin lacked noindex
+    # while /admin/files had it). Same for legacy roots.
     for uri in ("/admin", "/admin/", "/ADMIN", "/Admin",
                 "/AdMiN/login", "/admin/login", "/admin/files",
-                "/admin/files/", "/admin.txt",
+                "/admin/files/", "/admin.txt", "/admin.html",
+                "/ADMIN.html", "/settings.html",
+                "/dashboard.html",
                 "/ADMIN.txt", "/dashboard", "/settings",
                 "/auth/callback", "/reset-password",
                 "/product-groups", "/products"):
         assert re.search(_ADMIN_ROBOTS_PATTERN, uri, re.I), uri
     for uri in ("/", "/magazine", "/magazine/article",
+                "/magazine.html", "/administrator.html",
+                "/admin.html.bak",
                 "/privacy-policy", "/terms-of-service",
                 "/administrator", "/admin.txt.bak", "/about-us",
                 "/productsx", "/27112110.txt", "/robots.txt",
@@ -1342,7 +1350,7 @@ _ADMIN_ROBOTS_PATTERN = (
     r"downloads|firewall|ftp|ippanel|jibit|languages|licenses|"
     r"monitor|network|notifications|product-groups|products|"
     r"profile|reset-password|roles|settings|ssl|terminal|"
-    r"users|waf)(/|\.txt$|$)")
+    r"users|waf)(/|\.(txt|html)$|$)")
 
 _ROBOTS_MAP_LINE = (
     'map $uri $lmp_robots_tag { '
