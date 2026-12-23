@@ -25,7 +25,9 @@
 (function () {
     var DEFAULT_FA = "لایسنس منیجر پرو";
     var DEFAULT_EN = "LicenseManagerPro";
-    var DEFAULT_META = "License Manager Pro - manage API keys, licenses, users and system settings";
+    // Must match DEFAULT_META_DESCRIPTION in src/utils/branding.js
+    // (and the static shell / backend default) — aligned 2026-12-23.
+    var DEFAULT_META = "License Manager Pro - product license verification and admin panel";
     var DEFAULT_LOGO = "./logo.svg";
     try {
         var cache = null;
