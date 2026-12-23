@@ -83,7 +83,14 @@
             link.rel = "icon";
             document.head.appendChild(link);
         }
+        // The shipped link carries type="image/svg+xml" for the
+        // factory logo; a configured PNG/JPEG logo with that type
+        // left on is rejected by some browsers — drop it and let
+        // the content be sniffed.
+        if (href !== base + "/logo.svg") link.removeAttribute("type");
         link.href = href;
+        var apple = document.querySelector("link[rel='apple-touch-icon']");
+        if (apple) apple.href = href;
     } catch (e) {
         /* Never break the page load — React applies branding on mount. */
     }
