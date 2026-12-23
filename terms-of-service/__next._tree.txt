@@ -7,4 +7,4 @@
 :HL["/LicenseManagerPro/logo.svg","image"]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"terms-of-service","h":64,"c":"$Q2"}]]
-0:{"b":"iMZHxUXkvoqvDL6A-Oip7","t":{"t":{"s":"","h":20,"c":"$Q1"}}}
+0:{"b":"R10o7VXK8O6U7BZ1Y6bZ7","t":{"t":{"s":"","h":20,"c":"$Q1"}}}
