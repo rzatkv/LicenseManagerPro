@@ -21,7 +21,7 @@ import {
   ChevronsLeft, ChevronsRight, ShieldAlert, MessageSquareText, Fingerprint,
   Boxes, Layers3, ClipboardList, LibraryBig, Newspaper, FileLock2, Scale,
   KeyRound, ShieldUser, Blocks, Braces, Radar, ChartNoAxesCombined, ScanEye,
-  ChartPie, Flame, Landmark, ReceiptText, FileChartColumn, WalletCards,
+  Flame, Landmark, ReceiptText, FileChartColumn, WalletCards,
   UserCog, ContactRound, Headset, Ticket, Building2, Gauge, MonitorCog,
   BrickWall, Waypoints, DatabaseZap, SquareTerminal, Clock3, FolderSync,
   BadgeCheck, History, PanelTop, GalleryHorizontalEnd, HeartHandshake,
@@ -61,7 +61,6 @@ const ICONS = {
   seo: <Radar size={18} />,
   analytics: <ChartNoAxesCombined size={18} />,
   clarity: <ScanEye size={18} />,
-  matomo: <ChartPie size={18} />,
   trends: <Flame size={18} />,
   addons: <Puzzle size={18} />,
   calendarEvents: <CalendarDays size={18} />,
@@ -364,11 +363,10 @@ function Layout({children}) {
     {id: "resources", label: t("nav.groupResources"), icon: ICONS.resources, routes: ["/admin/docs"], items: [
       {to: "/admin/docs", label: t("nav.apiDocs"), icon: ICONS.docs, show: true},
     ]},
-    // SEO Center (Reza, 2026-12-16): GA + Clarity + Matomo, above Add-ons.
-    {id: "seoCenter", label: t("nav.groupSeoCenter"), icon: ICONS.seo, routes: ["/admin/analytics", "/admin/clarity", "/admin/matomo", "/admin/trends"], items: [
+    // SEO Center (Reza, 2026-12-16): GA + Clarity + Trends, above Add-ons.
+    {id: "seoCenter", label: t("nav.groupSeoCenter"), icon: ICONS.seo, routes: ["/admin/analytics", "/admin/clarity", "/admin/trends"], items: [
       {to: "/admin/analytics", label: t("nav.analytics"), icon: ICONS.analytics, show: hasPermission("analytics:read")},
       {to: "/admin/clarity", label: t("nav.clarity"), icon: ICONS.clarity, show: hasPermission("analytics:read")},
-      {to: "/admin/matomo", label: t("nav.matomo"), icon: ICONS.matomo, show: hasPermission("analytics:read")},
       {to: "/admin/trends", label: t("nav.trends"), icon: ICONS.trends, show: hasPermission("analytics:read")},
     ]},
     // v3.0.23: Add-ons — the add-on style pages: the custom calendar
