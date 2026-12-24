@@ -131,7 +131,6 @@ def normalize_clarity_project_id(raw) -> str | None:
     return None
 
 
-MATOMO_SITE_ID_RE = re.compile(r"^\d{1,10}$")
 
 # (UA substring lowercased, display name). Order matters: specific
 # engines before the generic fallback at the end of detect_bot().
@@ -557,10 +556,6 @@ def analytics_config(db: Session) -> dict:
         # only this flag ever leaves the server.
         "clarity_token_configured": bool(
             _setting_str(db, "clarity_api_token", "").strip()),
-        "matomo_url": _setting_str(db, "matomo_url", "").strip().rstrip("/"),
-        "matomo_site_id": (_setting_str(db, "matomo_site_id", "").strip()
-                           if MATOMO_SITE_ID_RE.match(_setting_str(db, "matomo_site_id", "").strip()) else ""),
-        "matomo_token_configured": bool(_setting_str(db, "matomo_token", "").strip()),
         "ai_bot_block_enabled": ai_bots.block_enabled(db),
         "ai_crawlers_blocked": list(ai_bots.AI_CRAWLERS),
     }
@@ -576,8 +571,6 @@ def public_analytics_config(db: Session) -> dict:
         "consent_enabled": cfg["ga_consent_enabled"],
         "ip_anonymize": cfg["ga_ip_anonymize"],
         "clarity_project_id": cfg["clarity_project_id"],
-        "matomo_url": cfg["matomo_url"],
-        "matomo_site_id": cfg["matomo_site_id"],
     }
 
 
@@ -2032,37 +2025,6 @@ def ga4_test_connection(db: Session) -> dict:
             result["measurement_match"] = None
             result["streams_error"] = exc.code
     return result
-
-
-def matomo_report(db: Session, days: int = 28) -> dict:
-    """Matomo Reporting API proxy (token stays server-side)."""
-    cfg = analytics_config(db)
-    try:
-        token = decrypt_secret(_setting_str(db, "matomo_token", ""))
-    except Exception:
-        token = ""
-    if not cfg["matomo_url"] or not cfg["matomo_site_id"] or not token:
-        return {"configured": False, "rows": []}
-    import httpx
-    days = _safe_days(days, 28)
-    try:
-        with httpx.Client(timeout=20, trust_env=False) as client:
-            response = client.get(f"{cfg['matomo_url']}/index.php", params={
-                "module": "API", "method": "VisitsSummary.get",
-                "idSite": cfg["matomo_site_id"], "period": "range",
-                "date": f"last{days}", "format": "JSON", "token_auth": token})
-    except Exception:
-        raise Ga4Error("upstream") from None
-    if response.status_code != 200:
-        _raise_google_error(response)
-    try:
-        payload = response.json()
-    except Exception:
-        raise Ga4Error("upstream",
-                       http_status=response.status_code) from None
-    if isinstance(payload, dict) and payload.get("result") == "error":
-        raise Ga4Error("permission", google_message=str(payload.get("message") or "")[:300])
-    return {"configured": True, "summary": payload if isinstance(payload, dict) else {}}
 
 
 # --- Microsoft Clarity Data Export API ------------------------------

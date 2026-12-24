@@ -97,9 +97,6 @@ class AnalyticsSettingsRequest(BaseModel):
     clarity_project_id: str | None = Field(default=None, max_length=4000)
     # Write-only Data Export API token; "__CLEAR__" removes it.
     clarity_api_token: str | None = Field(default=None, max_length=2000)
-    matomo_url: str | None = Field(default=None, max_length=255)
-    matomo_site_id: str | None = Field(default=None, max_length=16)
-    matomo_token: str | None = Field(default=None, max_length=255)
 
 
 def _rate_limit_collect(request: Request) -> None:
@@ -293,20 +290,6 @@ def put_settings(
                        else analytics_service.encrypt_secret(raw_token))
         analytics_service.clear_clarity_cache()
         changed.append("clarity_api_token")
-    if payload.matomo_url is not None:
-        murl = payload.matomo_url.strip().rstrip("/")
-        if murl and not murl.startswith("https://"):
-            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_url", "field": "matomo_url"})
-        update_setting(db, "matomo_url", murl); changed.append("matomo_url")
-    if payload.matomo_site_id is not None:
-        msid = payload.matomo_site_id.strip()
-        if msid and not analytics_service.MATOMO_SITE_ID_RE.match(msid):
-            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_site_id", "field": "matomo_site_id"})
-        update_setting(db, "matomo_site_id", msid); changed.append("matomo_site_id")
-    if payload.matomo_token:
-        raw_token = payload.matomo_token.strip()
-        update_setting(db, "matomo_token", "" if raw_token == "__CLEAR__" else analytics_service.encrypt_secret(raw_token))
-        changed.append("matomo_token")
     if payload.ai_bot_block_enabled is not None:
         update_setting(db, "ai_bot_block_enabled",
                        "on" if payload.ai_bot_block_enabled else "off")
@@ -473,42 +456,6 @@ def get_clarity_insights(days: int = 3, refresh: bool = False,
                                               refresh=refresh)
 
 
-class MatomoSettingsRequest(BaseModel):
-    matomo_url: str | None = Field(default=None, max_length=255)
-    matomo_site_id: str | None = Field(default=None, max_length=16)
-    matomo_token: str | None = Field(default=None, max_length=255)
-
-
-@router.get("/matomo/settings")
-def get_matomo_settings(db: Session = Depends(get_db),
-                        _u: User = Depends(require_permission("analytics:settings"))):
-    cfg = analytics_service.analytics_config(db)
-    return {"matomo_url": cfg["matomo_url"], "matomo_site_id": cfg["matomo_site_id"],
-            "matomo_token_configured": cfg["matomo_token_configured"]}
-
-
-@router.put("/matomo/settings")
-def put_matomo_settings(payload: MatomoSettingsRequest, db: Session = Depends(get_db),
-                        current_user: User = Depends(require_permission("analytics:settings"))):
-    changed = []
-    if payload.matomo_url is not None:
-        murl = payload.matomo_url.strip().rstrip("/")
-        if murl and not murl.startswith("https://"):
-            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_url", "field": "matomo_url"})
-        update_setting(db, "matomo_url", murl); changed.append("matomo_url")
-    if payload.matomo_site_id is not None:
-        msid = payload.matomo_site_id.strip()
-        if msid and not analytics_service.MATOMO_SITE_ID_RE.match(msid):
-            raise HTTPException(status_code=400, detail={"code": "invalid_matomo_site_id", "field": "matomo_site_id"})
-        update_setting(db, "matomo_site_id", msid); changed.append("matomo_site_id")
-    if payload.matomo_token:
-        raw = payload.matomo_token.strip()
-        update_setting(db, "matomo_token", "" if raw == "__CLEAR__" else analytics_service.encrypt_secret(raw))
-        changed.append("matomo_token")
-    log_audit(db, current_user.email, "setting.update", "setting", "matomo", {"changed": changed})
-    return get_matomo_settings(db, current_user)
-
-
 def _trends_geo_or_400(geo: str) -> str:
     """geo contract: default IR, "" worldwide (Explore only;
     Trending-now geo="" returns worldwide_trending_unsupported
@@ -665,17 +612,6 @@ def get_trends_explore(keyword: str = "", keywords: str = "",
     return analytics_service.google_trends_explore(
         keyword, range, lang, geo=geo, keywords=keywords,
         category=category, property=property)
-
-@router.get("/matomo")
-def get_matomo(days: int = 28, db: Session = Depends(get_db),
-               _u: User = Depends(require_permission("analytics:read"))):
-    try:
-        return analytics_service.matomo_report(db, days=days)
-    except analytics_service.Ga4Error as exc:
-        raise _ga4_error_response(exc) from None
-    except Exception as exc:
-        raise _unexpected_error(exc, "Matomo report") from None
-
 
 @router.post("/purge")
 def purge(

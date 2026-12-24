@@ -119,8 +119,6 @@ def test_ga_settings_gating(client, admin_token):
         "consent_enabled": True,
         "ip_anonymize": True,
         "clarity_project_id": "",
-        "matomo_url": "",
-        "matomo_site_id": "",
     }
     # Generic settings API must not expose or accept the GSC secret.
     resp = client.put("/api/settings/gsc_service_account_json",

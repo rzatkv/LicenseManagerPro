@@ -174,7 +174,7 @@ SYSTEM_MANAGED: frozenset[str] = frozenset(
         "ai_bot_block_enabled",
         "google_oauth_client_id", "google_oauth_client_secret",
         "google_oauth_refresh_token", "google_oauth_email",
-        "google_oauth_state", "matomo_token", "matomo_site_id", "matomo_url", "clarity_project_id",
+        "google_oauth_state", "clarity_project_id",
         "clarity_api_token",
     }
 )
@@ -189,7 +189,7 @@ NEVER_EXPOSE_VIA_API: frozenset[str] = frozenset(
     {"captcha_config", "sms_config", "email_config", "telegram_config",
      "google_client_secret", "github_client_secret", "jibit_config",
      "gsc_service_account_json", "ga4_service_account_json",
-     "google_oauth_client_secret", "google_oauth_refresh_token", "matomo_token",
+     "google_oauth_client_secret", "google_oauth_refresh_token",
      "clarity_api_token",
      "google_oauth_state"}
 )
