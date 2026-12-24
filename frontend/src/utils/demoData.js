@@ -1763,7 +1763,7 @@ function isValidHostname(value) {
 // Settings the demo mock accepts through PUT /settings/{key} (mirrors the
 // backend allowlist); system-managed keys are rejected, unknown keys 404.
 const EDITABLE_SETTINGS = ["site_name", "site_name_fa", "site_name_en", "site_meta_description", "logo_url", "logo_url_light", "logo_url_dark", "widget_news_visible", "widget_list_rows", "panel_domain", "maintenance_mode", "maintenance_message", "date_calendar", "strip_4byte", "twofa_channel", "twofa_sms_pattern", "twofa_sms_pattern_var", "login_sms_pattern", "login_sms_pattern_var", "login_sms_text", "login_sms_code_length", "login_sms_code_ttl_seconds", "login_sms_resend_cooldown_seconds", "login_sms_max_resends", "login_sms_resend_block_seconds", "customer_sms_pattern", "customer_sms_pattern_var", "customer_sms_text", "bruteforce_max_attempts", "bruteforce_ban_minutes", "terminal_gate_mode", "terminal_blocked_commands", "session_duration_hours", "system_encoding", "product_notes_enabled", "system_currency", "google_client_id", "google_client_secret", "github_client_id", "github_client_secret", "vat_percent", "official_invoice_enabled", "proforma_validity_days", "seller_name", "seller_economic_code", "seller_national_id", "seller_register_number", "seller_province", "seller_county", "seller_city", "seller_address", "seller_postal_code", "seller_phone", "invoice_signature_url", "invoice_stamp_url", "invoice_notes"];
-const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "gtm_container_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled", "google_oauth_client_id", "google_oauth_client_secret", "google_oauth_refresh_token", "google_oauth_email", "google_oauth_state", "clarity_project_id", "clarity_api_token", "matomo_token", "matomo_site_id", "matomo_url"];
+const SYSTEM_MANAGED_SETTINGS = ["app_version", "latest_version", "last_updated", "license_security", "captcha_config", "sms_config", "email_config", "telegram_config", "notification_channels", "notification_texts", "sms_ippanel_patterns", "jibit_config", "ga_measurement_id", "gtm_container_id", "ga_consent_enabled", "ga_ip_anonymize", "analytics_retention_days", "gsc_site_url", "gsc_service_account_json", "ga4_property_id", "ga4_service_account_json", "ai_bot_block_enabled", "google_oauth_client_id", "google_oauth_client_secret", "google_oauth_refresh_token", "google_oauth_email", "google_oauth_state", "clarity_project_id", "clarity_api_token"];
 
 function validateSettingValue(key, value) {
     if (key === "panel_domain") {
@@ -8849,8 +8849,6 @@ export async function mockRequest(method, endpoint, body) {
                 consent_enabled: db.settings.ga_consent_enabled !== "off",
                 ip_anonymize: db.settings.ga_ip_anonymize !== "off",
                 clarity_project_id: db.settings.clarity_project_id || "",
-                matomo_url: db.settings.matomo_url || "",
-                matomo_site_id: db.settings.matomo_site_id || "",
             };
         }
         if (method === "POST" && parts[2] === "collect") return null;
@@ -8883,9 +8881,6 @@ export async function mockRequest(method, endpoint, body) {
             ai_bot_block_enabled: db.settings.ai_bot_block_enabled !== "off",
             clarity_project_id: db.settings.clarity_project_id || "",
             clarity_token_configured: !!db.settings.clarity_api_token,
-            matomo_url: db.settings.matomo_url || "",
-            matomo_site_id: db.settings.matomo_site_id || "",
-            matomo_token_configured: !!db.settings.matomo_token,
             google_oauth_client_id: db.settings.google_oauth_client_id || "",
             google_oauth_secret_configured: !!db.settings.google_oauth_client_secret,
             google_oauth_connected: !!db.settings.google_oauth_connected,
@@ -8987,9 +8982,6 @@ export async function mockRequest(method, endpoint, body) {
                 db.settings.clarity_api_token =
                     b.clarity_api_token === "__CLEAR__" ? "" : b.clarity_api_token;
             }
-            if (b.matomo_url !== undefined) db.settings.matomo_url = b.matomo_url;
-            if (b.matomo_site_id !== undefined) db.settings.matomo_site_id = b.matomo_site_id;
-            if (b.matomo_token) db.settings.matomo_token = "stored";
             if (b.google_oauth_client_id !== undefined) db.settings.google_oauth_client_id = b.google_oauth_client_id;
             if (b.google_oauth_client_secret) db.settings.google_oauth_client_secret = "stored";
             save();
@@ -9063,15 +9055,6 @@ export async function mockRequest(method, endpoint, body) {
                     {metricName: "ScrollDepth", information: [
                         {averageScrollDepth: "62"}]},
                 ]};
-        }
-        if (parts[1] === "matomo" && parts[2] === "settings") {
-            requirePermission("analytics:settings");
-            if (method === "PUT") { const b = body || {};
-                if (b.matomo_url !== undefined) db.settings.matomo_url = b.matomo_url;
-                if (b.matomo_site_id !== undefined) db.settings.matomo_site_id = b.matomo_site_id;
-                if (b.matomo_token) db.settings.matomo_token = "stored"; save(); }
-            return {matomo_url: db.settings.matomo_url || "", matomo_site_id: db.settings.matomo_site_id || "",
-                matomo_token_configured: !!db.settings.matomo_token};
         }
         if (method === "GET" && parts[1] === "trends" && parts[2] === "explore") {
             requirePermission("analytics:read");
@@ -9272,10 +9255,6 @@ export async function mockRequest(method, endpoint, body) {
                 total: items.length, pool_total: pool.length,
                 source: `google-trends-realtime-${hours}h+rss`,
                 items};
-        }
-        if (method === "GET" && parts[1] === "matomo") {
-            requirePermission("analytics:read");
-            return {configured: true, summary: {nb_visits: 4210, nb_uniq_visitors: 3100, nb_actions: 9800}};
         }
         if (method === "POST" && parts[1] === "purge") {
             requirePermission("analytics:settings");
